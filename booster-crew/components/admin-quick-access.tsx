@@ -2383,7 +2383,7 @@ function MemberDetailPanel({
           ) : null}
         </div>
         <p className="mt-1 text-[11.5px] leading-relaxed text-rose-600/90">
-          이 회원의 계정·세션·소셜 연동·소속이 영구 삭제되며 되돌아갈 수 없어요.
+          이 회원의 계정·세션·소셜 연동·소속이 영구 삭제되며 되돌릴 수 없어요.
         </p>
 
         {deleteBlocked ? (
