@@ -1280,9 +1280,9 @@ export function drawOverlayScrim(ctx: Ctx, w: number, h: number): void {
 }
 
 /**
- * 사진 + 하단 스크림 + 스티커를 한 장의 PNG 로 합성한다 (고화질 · 긴 변 ≤ 1920px).
+ * 사진 + 하단 스크림 + 스티커를 한 장의 PNG 로 합성한다 (원본 해상도 유지 · 안전 상한 긴 변 4096px / 16MP).
  *  · 미리보기와 같은 크롭·좌표·크기·음영을 사용한다.
- *  · 스티커는 박스 크기에 맞춰 좌표계를 변환한 뒤 paintRunSticker 로 그린다(벡터 해상도).
+ *  · 스티커는 박스 크기에 맞춰 좌표계를 변환한 뒤 paintRunSticker 로 그린다(출력 폭에 비례한 벡터 해상도).
  */
 export function renderRunStickerPhotoComposite(
   canvas: HTMLCanvasElement,
@@ -1319,11 +1319,52 @@ export function renderRunStickerPhotoComposite(
   return { outW: out.outW, outH: out.outH };
 }
 
-export function canvasToStickerPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("PNG 생성에 실패했습니다."));
-    }, "image/png");
+function canvasToBlobSafe(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob ?? null), type, quality);
+    } catch {
+      resolve(null);
+    }
   });
+}
+
+/**
+ * 합성 캔버스를 이미지 Blob 으로 내보낸다 — 실제 결과 크기(width/height)도 함께 돌려준다.
+ *  · 원본 해상도(12MP) PNG 는 8~15MB 수준 — toBlob 이 정상 동작하면 그대로 PNG.
+ *  · toBlob 이 null(메모리 부족 등)로 실패할 때만 폴백: ① JPEG 0.95 → ② 절반 크기로 축소한 PNG.
+ *    폴백 결과의 실제 MIME 은 blob.type, 실제 크기는 반환된 width/height 로 확인할 수 있다.
+ */
+export type StickerExportBlob = { blob: Blob; width: number; height: number };
+
+export async function canvasToStickerExportBlob(canvas: HTMLCanvasElement): Promise<StickerExportBlob> {
+  const png = await canvasToBlobSafe(canvas, "image/png");
+  if (png) return { blob: png, width: canvas.width, height: canvas.height };
+  // ① JPEG 0.95 로 한 번 더 시도
+  const jpeg = await canvasToBlobSafe(canvas, "image/jpeg", 0.95);
+  if (jpeg) return { blob: jpeg, width: canvas.width, height: canvas.height };
+  // ② 그래도 실패 — 절반 크기로 안전 축소 후 PNG 재시도
+  const fallback = document.createElement("canvas");
+  fallback.width = Math.max(1, Math.round(canvas.width / 2));
+  fallback.height = Math.max(1, Math.round(canvas.height / 2));
+  const fctx = fallback.getContext("2d");
+  if (fctx) {
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = "high";
+    fctx.drawImage(canvas, 0, 0, fallback.width, fallback.height);
+    const retry = await canvasToBlobSafe(fallback, "image/png");
+    if (retry) return { blob: retry, width: fallback.width, height: fallback.height };
+    const retryJpeg = await canvasToBlobSafe(fallback, "image/jpeg", 0.95);
+    if (retryJpeg) return { blob: retryJpeg, width: fallback.width, height: fallback.height };
+  }
+  throw new Error("PNG 생성에 실패했습니다.");
+}
+
+/** PNG Blob (실패 시에만 JPEG/축소 폴백) — 투명 스티커 경로 호환용 */
+export async function canvasToStickerPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return (await canvasToStickerExportBlob(canvas)).blob;
 }

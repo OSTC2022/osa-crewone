@@ -12,6 +12,7 @@ import {
   OVERLAY_DEFAULT_FRAME_RATIO,
   OVERLAY_FRAME_RATIOS,
   OVERLAY_MAX_LONG_SIDE,
+  OVERLAY_MAX_PIXELS,
   OVERLAY_PHOTO_LOAD_MAX_SIDE,
   OVERLAY_PLACEMENT_CENTER,
   OVERLAY_SCALE_DEFAULT,
@@ -21,6 +22,7 @@ import {
   OVERLAY_SCRIM_STOPS,
   OVERLAY_SCRIM_TOP_RATIO,
   OVERLAY_STICKER_ASPECT,
+  capOverlaySize,
   clampOverlayCenter,
   clampOverlayScale,
   computeOverlayCrop,
@@ -100,23 +102,54 @@ test("computeOverlayCrop — 비정상 입력은 0 크롭", () => {
   assert.deepEqual(computeOverlayCrop(0, 1000, "4:5"), { sx: 0, sy: 0, sw: 0, sh: 0 });
 });
 
-/* ── 출력 해상도 (긴 변 ≤ 1920 · 업스케일 없음) ─────────────── */
+/* ── 출력 해상도 (원본 해상도 유지 · 안전 상한 긴 변 ≤ 4096px / 16MP · 업스케일 없음) ── */
 
-test("computeOverlayOutput — 긴 변을 1920px 로 맞춘다 (원본 → 1920×1440)", () => {
-  assert.ok(OVERLAY_MAX_LONG_SIDE >= 1600 && OVERLAY_MAX_LONG_SIDE <= 2048);
-  const out = computeOverlayOutput(4000, 3000, "original");
-  assert.equal(out.outW, 1920);
-  assert.equal(out.outH, 1440);
-  assert.equal(Math.max(out.outW, out.outH), OVERLAY_MAX_LONG_SIDE);
+test("computeOverlayOutput — 3000×4000 원본은 3000×4000 그대로 (무축소)", () => {
+  const out = computeOverlayOutput(3000, 4000, "original");
+  assert.equal(out.outW, 3000);
+  assert.equal(out.outH, 4000);
+  assert.deepEqual({ sx: out.sx, sy: out.sy, sw: out.sw, sh: out.sh }, { sx: 0, sy: 0, sw: 3000, sh: 4000 });
 });
 
-test("computeOverlayOutput — 4:5 → 1536×1920 · 9:16 → 1080×1920 (프레임 비율 일치)", () => {
-  const o45 = computeOverlayOutput(4000, 3000, "4:5");
-  assert.deepEqual({ w: o45.outW, h: o45.outH }, { w: 1536, h: 1920 });
-  const o916 = computeOverlayOutput(4000, 3000, "9:16");
-  assert.deepEqual({ w: o916.outW, h: o916.outH }, { w: 1080, h: 1920 });
+test("computeOverlayOutput — 4032×3024 원본도 4032×3024 그대로 (무축소)", () => {
+  const out = computeOverlayOutput(4032, 3024, "original");
+  assert.equal(out.outW, 4032);
+  assert.equal(out.outH, 3024);
+});
+
+test("computeOverlayOutput — 3000×4000 의 4:5 / 9:16 은 중앙 크롭한 최대 해상도", () => {
+  const o45 = computeOverlayOutput(3000, 4000, "4:5");
+  assert.deepEqual({ w: o45.outW, h: o45.outH }, { w: 3000, h: 3750 });
+  assert.equal(o45.sy, 125);
+  const o916 = computeOverlayOutput(3000, 4000, "9:16");
+  assert.deepEqual({ w: o916.outW, h: o916.outH }, { w: 2250, h: 4000 });
   assert.ok(Math.abs(o45.outW / o45.outH - 4 / 5) < 0.002);
   assert.ok(Math.abs(o916.outW / o916.outH - 9 / 16) < 0.002);
+});
+
+test("computeOverlayOutput — 4000×3000(가로)의 4:5 / 9:16 도 크롭 최대 해상도 (축소 없음)", () => {
+  const o45 = computeOverlayOutput(4000, 3000, "4:5");
+  assert.deepEqual({ w: o45.outW, h: o45.outH }, { w: 2400, h: 3000 });
+  const o916 = computeOverlayOutput(4000, 3000, "9:16");
+  assert.deepEqual({ w: o916.outW, h: o916.outH }, { w: 1688, h: 3000 });
+  assert.ok(Math.abs(o45.outW / o45.outH - 4 / 5) < 0.002);
+  assert.ok(Math.abs(o916.outW / o916.outH - 9 / 16) < 0.002);
+});
+
+test("computeOverlayOutput — 5000×4000 초과 시 긴 변 4096px 안전 캡 (4096×3277)", () => {
+  assert.equal(OVERLAY_MAX_LONG_SIDE, 4096);
+  assert.equal(OVERLAY_MAX_PIXELS, 16_000_000);
+  const out = computeOverlayOutput(5000, 4000, "original");
+  assert.equal(out.outW, 4096);
+  assert.ok(Math.max(out.outW, out.outH) <= OVERLAY_MAX_LONG_SIDE);
+  assert.ok(out.outW * out.outH <= OVERLAY_MAX_PIXELS);
+  assert.ok(Math.abs(out.outW / out.outH - 5000 / 4000) < 0.002, "비율 유지");
+});
+
+test("computeOverlayOutput — 정사각형 초고화질(8000×8000)은 16MP 안전 캡 (4000×4000)", () => {
+  const out = computeOverlayOutput(8000, 8000, "original");
+  assert.deepEqual({ w: out.outW, h: out.outH }, { w: 4000, h: 4000 });
+  assert.ok(out.outW * out.outH <= OVERLAY_MAX_PIXELS);
 });
 
 test("computeOverlayOutput — 작은 사진은 확대하지 않는다 (800×600 그대로)", () => {
@@ -131,17 +164,31 @@ test("computeOverlayOutput — maxLong 인자로 상한을 바꿀 수 있다", (
   assert.equal(out.outH, 750);
 });
 
-test("fitPhotoLoadSize — 2560 초과만 축소 (4000×3000 → 2560×1920), 이하는 null", () => {
-  assert.equal(OVERLAY_PHOTO_LOAD_MAX_SIDE, 2560);
-  assert.deepEqual(fitPhotoLoadSize(4000, 3000), { width: 2560, height: 1920 });
-  assert.deepEqual(fitPhotoLoadSize(3000, 4000), { width: 1920, height: 2560 });
-  assert.equal(fitPhotoLoadSize(2560, 1920), null);
+test("capOverlaySize — 상한 이하는 scaled=false 그대로, 넘을 때만 비율 유지 축소", () => {
+  assert.deepEqual(capOverlaySize(3000, 4000), { width: 3000, height: 4000, scaled: false });
+  assert.deepEqual(capOverlaySize(5000, 4000), { width: 4096, height: 3277, scaled: true });
+  assert.deepEqual(capOverlaySize(8000, 8000), { width: 4000, height: 4000, scaled: true });
+});
+
+test("fitPhotoLoadSize — 12MP 원본은 축소하지 않는다 (3000×4000 · 4032×3024 → null)", () => {
+  assert.equal(OVERLAY_PHOTO_LOAD_MAX_SIDE, 4096);
+  assert.equal(fitPhotoLoadSize(3000, 4000), null);
+  assert.equal(fitPhotoLoadSize(4032, 3024), null);
+  assert.equal(fitPhotoLoadSize(4096, 3072), null); // 12.58MP — 4096px·16MP 이내
   assert.equal(fitPhotoLoadSize(1000, 800), null);
   assert.equal(fitPhotoLoadSize(0, 0), null);
-  // 3000×2250 를 2560 폭으로 줄인 뒤 4:5 / 9:16 중앙 크롭 → 긴 변 1920 상한이 온전히 나온다
-  const loaded = fitPhotoLoadSize(3000, 2250);
-  assert.deepEqual(computeOverlayOutput(loaded.width, loaded.height, "4:5", OVERLAY_MAX_LONG_SIDE).outW, 1536);
-  assert.deepEqual(computeOverlayOutput(loaded.width, loaded.height, "9:16", OVERLAY_MAX_LONG_SIDE).outH, 1920);
+});
+
+test("fitPhotoLoadSize — 초고화질만 긴 변 4096px / 16MP 안전 캡", () => {
+  assert.deepEqual(fitPhotoLoadSize(5000, 4000), { width: 4096, height: 3277 });
+  assert.deepEqual(fitPhotoLoadSize(4000, 5000), { width: 3277, height: 4096 });
+  assert.deepEqual(fitPhotoLoadSize(8000, 8000), { width: 4000, height: 4000 });
+  const sq = fitPhotoLoadSize(8000, 8000);
+  assert.ok(sq.width * sq.height <= OVERLAY_MAX_PIXELS);
+  // 로드 캡 후에도 원본 비율 저장은 그대로 캡 크기(추가 축소 없음)
+  const loaded = fitPhotoLoadSize(5000, 4000);
+  const out = computeOverlayOutput(loaded.width, loaded.height, "original");
+  assert.deepEqual({ w: out.outW, h: out.outH }, { w: 4096, h: 3277 });
 });
 
 /* ── 크기 · 위치 ─────────────────────────────────────────── */
@@ -291,4 +338,22 @@ test("캔버스 소스 — 사진 합성은 스티커를 벡터 좌표계 변환
   // 기존 투명 렌더러는 그대로 1080×1920 + clearRect
   assert.ok(canvasSrc.includes("export function renderRunSticker"));
   assert.ok(canvasSrc.includes("ctx.clearRect(0, 0, W, H)"));
+});
+
+test("캔버스 소스 — PNG 인코딩이 null 일 때만 JPEG 0.95 → 절반 축소 PNG 폴백", () => {
+  assert.ok(canvasSrc.includes("export async function canvasToStickerExportBlob"));
+  assert.ok(canvasSrc.includes('canvasToBlobSafe(canvas, "image/png")'));
+  assert.ok(canvasSrc.includes('canvasToBlobSafe(canvas, "image/jpeg", 0.95)'));
+  assert.ok(canvasSrc.includes("canvas.width / 2"));
+  // 모달은 실제 blob.type 에 맞춰 확장자를 고른다
+  assert.ok(modalSrc.includes("canvasToStickerExportBlob"));
+  assert.ok(modalSrc.includes('exported.blob.type === "image/jpeg"'));
+});
+
+test("모달 소스 — 출력 정보는 실제 저장 픽셀 크기를 그대로 표시한다", () => {
+  assert.ok(modalSrc.includes("사진 합성 PNG · ${overlayOut.outW}×${overlayOut.outH} (${ratioLabel})"));
+  assert.ok(modalSrc.includes("computeOverlayOutput(photo.width, photo.height, frameRatio)"));
+  // 1920/2560 축소 상한이 남아 있지 않다
+  assert.ok(!modalSrc.includes("긴 변 ≤ 2048"));
+  assert.ok(!canvasSrc.includes("긴 변 ≤ 1920"));
 });

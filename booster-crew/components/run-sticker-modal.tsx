@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
+  canvasToStickerExportBlob,
   canvasToStickerPngBlob,
   preloadRunStickerEmblem,
   preloadRunStickerMap,
@@ -111,7 +112,8 @@ type LoadedOverlayPhoto = {
 };
 
 /**
- * 사진 파일을 읽어 EXIF 회전을 보정하고 긴 변 ≤ 2048 로 줄여 둔다 (메모리 안전).
+ * 사진 파일을 읽어 EXIF 회전을 보정한다 — 일반 휴대폰 원본(12MP · 3000×4000 등)은 축소 없이 그대로 쓰고,
+ * 50MP/100MP 같은 초고화질만 안전 한계(긴 변 4096px · 16MP)로 줄여 둔다 (메모리 안전).
  *  · createImageBitmap({ imageOrientation: "from-image" }) 우선 — 실패(미지원)하면 <img> 디코딩으로 폴백.
  */
 async function loadOverlayPhoto(file: File): Promise<LoadedOverlayPhoto> {
@@ -134,7 +136,7 @@ async function loadOverlayPhoto(file: File): Promise<LoadedOverlayPhoto> {
           bmp.close();
           bmp = resized;
         } catch {
-          // resize 옵션 미지원 — 원본 그대로 두고 출력 시 1920 상한으로 다시 줄인다
+          // resize 옵션 미지원 — 원본 그대로 두고 출력 시 4096px/16MP 안전 상한으로 다시 줄인다
         }
       }
       if (bmp.width > 0 && bmp.height > 0) {
@@ -751,8 +753,15 @@ export function RunStickerModal({
       sticker: opts,
     });
     if (size.outW <= 0 || size.outH <= 0) return null;
-    const blob = await canvasToStickerPngBlob(canvas);
-    return { blob, fileName: overlayFileName(record.dateKey), outW: size.outW, outH: size.outH };
+    const exported = await canvasToStickerExportBlob(canvas);
+    // 원본 해상도 PNG 인코딩이 실패(null)한 경우에만 JPEG 등 폴백이 온다 — 확장자·MIME 을 실제 blob 에 맞춘다
+    const isJpeg = exported.blob.type === "image/jpeg";
+    return {
+      blob: exported.blob,
+      fileName: overlayFileName(record.dateKey, isJpeg ? "jpg" : "png"),
+      outW: exported.width,
+      outH: exported.height,
+    };
   }, [record, photo, templateId, theme, accent, hrMax, frameRatio, placement, scale, scrim]);
 
   async function onOverlayDownload() {
@@ -778,7 +787,7 @@ export function RunStickerModal({
     try {
       const out = await buildOverlayBlob();
       if (!out) throw new Error("no canvas");
-      const file = new File([out.blob], out.fileName, { type: "image/png" });
+      const file = new File([out.blob], out.fileName, { type: out.blob.type || "image/png" });
       const canShareFiles =
         typeof navigator !== "undefined" &&
         typeof navigator.canShare === "function" &&

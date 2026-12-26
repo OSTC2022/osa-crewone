@@ -76,10 +76,15 @@ export function overlayPhotoAspect(
 export type OverlayCrop = { sx: number; sy: number; sw: number; sh: number };
 export type OverlayOutput = OverlayCrop & { outW: number; outH: number };
 
-/** 출력 긴 변 상한 (1600~2048 범위 · 메모리 안전) */
-export const OVERLAY_MAX_LONG_SIDE = 1920;
-/** 원본 사진을 읽을 때의 긴 변 상한 — 휴대폰 원본(수천 px)을 그대로 들고 있지 않는다 */
-export const OVERLAY_PHOTO_LOAD_MAX_SIDE = 2560;
+/**
+ * 출력 긴 변 상한 — 일반 휴대폰 원본(12MP · 3000×4000 · 4032×3024)은 100% 그대로 저장하고,
+ * 50MP/100MP 같은 초고화질 사진만 iOS/모바일 Safari 안전 한계에서 자른다.
+ */
+export const OVERLAY_MAX_LONG_SIDE = 4096;
+/** 출력 총 픽셀 상한 (약 16MP) — Safari 캔버스 면적 한계(16,777,216px) 아래로 안전하게 */
+export const OVERLAY_MAX_PIXELS = 16_000_000;
+/** 원본 사진을 읽을 때의 긴 변 상한 — 4096px 이하이면 원본을 그대로 들고 있는다 */
+export const OVERLAY_PHOTO_LOAD_MAX_SIDE = 4096;
 
 /** 중앙 크롭(object-cover) 원본 사각형 — 원본 비율이면 사진 전체 */
 export function computeOverlayCrop(
@@ -115,7 +120,48 @@ export function computeOverlayCrop(
 }
 
 /**
- * 최종 사진 저장 크기 — 크롭 영역을 긴 변 ≤ maxLong 으로 맞춘다(작은 사진은 확대하지 않는다).
+ * 상한(긴 변 ≤ maxLong, 총 픽셀 ≤ maxPixels) 안에 들어오도록 비율을 유지한 크기를 구한다.
+ *  · 이미 상한 이하면 그대로(무축소, scaled=false) — 3000×4000 · 4032×3024 같은 12MP 원본은 손대지 않는다.
+ *  · 상한을 넘을 때만 줄인다(업스케일 없음).
+ */
+export function capOverlaySize(
+  w: number,
+  h: number,
+  maxLong: number = OVERLAY_MAX_LONG_SIDE,
+  maxPixels: number = OVERLAY_MAX_PIXELS,
+): { width: number; height: number; scaled: boolean } {
+  const width0 = Math.max(1, Math.round(w));
+  const height0 = Math.max(1, Math.round(h));
+  const long = Math.max(width0, height0);
+  const area = width0 * height0;
+  const overLong = maxLong > 0 && long > maxLong;
+  const overPixels = maxPixels > 0 && area > maxPixels;
+  if (!overLong && !overPixels) return { width: width0, height: height0, scaled: false };
+  let width = width0;
+  let height = height0;
+  if (overLong) {
+    if (width0 >= height0) {
+      width = maxLong;
+      height = Math.max(1, Math.round((height0 * maxLong) / width0));
+    } else {
+      height = maxLong;
+      width = Math.max(1, Math.round((width0 * maxLong) / height0));
+    }
+  }
+  if (overPixels && width * height > maxPixels) {
+    const k = Math.sqrt(maxPixels / (width * height));
+    width = Math.max(1, Math.floor(width * k));
+    height = Math.max(1, Math.floor(height * k));
+  }
+  // 반올림 오차로 상한을 살짝 넘지 않게 마지막 확인
+  while (maxPixels > 0 && width * height > maxPixels) width = Math.max(1, width - 1);
+  return { width, height, scaled: true };
+}
+
+/**
+ * 최종 사진 저장 크기 — 크롭 영역의 실제 픽셀 크기를 그대로 쓴다(작은 사진은 확대하지 않는다).
+ *  · 원본 비율: 3000×4000 → 3000×4000, 4032×3024 → 4032×3024 무축소.
+ *  · 4:5 / 9:16: 중앙 크롭한 최대 해상도(역시 긴 변 4096px · 16MP 안전 상한만 적용).
  * outW/outH 는 크롭 비율을 그대로 유지한다.
  */
 export function computeOverlayOutput(
@@ -123,31 +169,29 @@ export function computeOverlayOutput(
   srcH: number,
   ratioId: OverlayFrameRatioId,
   maxLong: number = OVERLAY_MAX_LONG_SIDE,
+  maxPixels: number = OVERLAY_MAX_PIXELS,
 ): OverlayOutput {
   const crop = computeOverlayCrop(srcW, srcH, ratioId);
   if (crop.sw <= 0 || crop.sh <= 0) return { ...crop, outW: 0, outH: 0 };
-  const long = Math.max(crop.sw, crop.sh);
-  const k = maxLong > 0 && long > maxLong ? maxLong / long : 1;
-  return {
-    ...crop,
-    outW: Math.max(1, Math.round(crop.sw * k)),
-    outH: Math.max(1, Math.round(crop.sh * k)),
-  };
+  const size = capOverlaySize(crop.sw, crop.sh, maxLong, maxPixels);
+  return { ...crop, outW: size.width, outH: size.height };
 }
 
-/** 로드 시 축소할 크기 — 이미 maxSide 이하면 null(그대로 사용) */
+/**
+ * 로드 시 축소할 크기 — 긴 변 ≤ maxSide(4096) 이고 총 픽셀 ≤ maxPixels(16MP) 이면 null(원본 그대로 사용).
+ *  · 12MP 원본(3000×4000 · 4032×3024)은 null → 축소 없이 원본 해상도 유지.
+ *  · 5000×4000 · 8000×8000 같은 초고화질만 안전 한계로 축소한다.
+ */
 export function fitPhotoLoadSize(
   srcW: number,
   srcH: number,
   maxSide: number = OVERLAY_PHOTO_LOAD_MAX_SIDE,
+  maxPixels: number = OVERLAY_MAX_PIXELS,
 ): { width: number; height: number } | null {
-  const long = Math.max(srcW, srcH);
-  if (!(long > 0) || !(maxSide > 0) || long <= maxSide) return null;
-  const k = maxSide / long;
-  return {
-    width: Math.max(1, Math.round(srcW * k)),
-    height: Math.max(1, Math.round(srcH * k)),
-  };
+  if (!(srcW > 0) || !(srcH > 0)) return null;
+  const capped = capOverlaySize(srcW, srcH, maxSide, maxPixels);
+  if (!capped.scaled) return null;
+  return { width: capped.width, height: capped.height };
 }
 
 /* ── 스티커 박스 (출력 px) ────────────────────────────────────── */
@@ -223,12 +267,16 @@ export function fitOverlayStage(maxW: number, maxH: number, aspect: number): { w
 
 /* ── 파일 이름 ───────────────────────────────────────────────── */
 
-export function overlayFileName(dateKey: string | null | undefined): string {
+export function overlayFileName(
+  dateKey: string | null | undefined,
+  ext: "png" | "jpg" = "png",
+): string {
+  const fallback = `crewone-run-overlay.${ext}`;
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateKey ?? ""));
-  if (!m) return "crewone-run-overlay.png";
+  if (!m) return fallback;
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return "crewone-run-overlay.png";
-  return `crewone-run-overlay-${m[1]}-${m[2]}-${m[3]}.png`;
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return fallback;
+  return `crewone-run-overlay-${m[1]}-${m[2]}-${m[3]}.${ext}`;
 }
