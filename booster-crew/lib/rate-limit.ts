@@ -193,6 +193,9 @@ export const RATE_LIMIT_POLICIES = {
   "auth:verify-email-code": { limit: 10, windowMs: 60_000 },
   "auth:reset-password": { limit: 10, windowMs: 60_000 },
   "auth:credentials": { limit: 10, windowMs: 60_000 },
+  // 소셜 로그인(카카오·구글) 시작 · 신규 온보딩 완료
+  "auth:oauth_start": { limit: 30, windowMs: 60_000 },
+  "auth:oauth_complete": { limit: 10, windowMs: 60_000 },
   // 공개 쓰기 / 응원 API
   "live:cheer": { limit: 30, windowMs: 60_000 },
   "live:create-room": { limit: 10, windowMs: 60_000 },

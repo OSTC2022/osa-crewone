@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { LoginView } from "@/components/login-view";
 import { getSession } from "@/lib/auth";
+import { getOAuthProviderStatus, isOAuthProvider, oauthErrorMessage } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,15 @@ function sanitizeNext(value: string | undefined): string {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ code?: string; next?: string; tab?: string; mode?: string; reset?: string }>;
+  searchParams: Promise<{
+    code?: string;
+    next?: string;
+    tab?: string;
+    mode?: string;
+    reset?: string;
+    oauth_error?: string;
+    provider?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const session = await getSession();
@@ -42,6 +51,11 @@ export default async function LoginPage({
   const userAgent = (await headers()).get("user-agent") ?? "";
   const kakaoHint = /KAKAOTALK/i.test(userAgent) && (nextPath === "/pace" || nextPath.startsWith("/pace?"));
 
+  // 소셜 로그인(카카오·구글) — 키가 등록된 provider 여부만 전달한다(키 값은 절대 내보내지 않음)
+  const oauthProviders = getOAuthProviderStatus();
+  const oauthError = oauthErrorMessage(sp.oauth_error);
+  const oauthProvider = isOAuthProvider(sp.provider) ? sp.provider : null;
+
   return (
     <div className="mx-auto max-w-xl py-4">
       <LoginView
@@ -51,6 +65,9 @@ export default async function LoginPage({
         initialMode={initialMode}
         notice={notice}
         kakaoHint={kakaoHint}
+        oauthProviders={oauthProviders}
+        oauthError={oauthError}
+        oauthErrorProvider={oauthProvider}
       />
     </div>
   );

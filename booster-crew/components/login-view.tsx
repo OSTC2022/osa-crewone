@@ -40,6 +40,9 @@ export function LoginView({
   initialMode = "solo",
   notice = "",
   kakaoHint = false,
+  oauthProviders = { kakao: false, google: false },
+  oauthError = "",
+  oauthErrorProvider = null,
 }: {
   initialCode: string;
   nextPath: string;
@@ -48,11 +51,33 @@ export function LoginView({
   notice?: string;
   /** 카카오톡 인앱 브라우저로 /login?next=/pace 를 열었을 때 보여 주는 보조 안내 1줄 */
   kakaoHint?: boolean;
+  /** 소셜 로그인 키 등록 여부(서버에서 전달) — false 면 버튼 클릭 시 "키 연결 준비 중" 안내만 띄운다 */
+  oauthProviders?: { kakao: boolean; google: boolean };
+  /** /login?oauth_error=… 콜백 오류를 서버에서 문구로 바꿔 전달 */
+  oauthError?: string;
+  oauthErrorProvider?: "kakao" | "google" | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"login" | "signup">(initialTab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 소셜 로그인 안내(키 미등록 등) — 배너로 표시
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const [oauthErr, setOauthErr] = useState<string>(oauthError);
+
+  const providerLabel = (provider: "kakao" | "google") => (provider === "kakao" ? "카카오" : "구글");
+  function startOAuth(provider: "kakao" | "google") {
+    setError(null);
+    setOauthErr("");
+    if (!oauthProviders[provider]) {
+      setOauthNotice(`${providerLabel(provider)} 키 연결 준비 중이에요. 지금은 이메일로 가입할 수 있어요.`);
+      return;
+    }
+    setOauthNotice(null);
+    const params = new URLSearchParams({ mode: "login" });
+    if (nextPath) params.set("next", nextPath);
+    window.location.assign(`/api/auth/oauth/${provider}/start?${params.toString()}`);
+  }
 
   // ── 로그인 탭 ──────────────────────────────────────────────
   const [loginUsername, setLoginUsername] = useState("");
@@ -422,6 +447,7 @@ export function LoginView({
           onClick={() => {
             setTab("login");
             setError(null);
+            setOauthErr("");
           }}
           className={tabClass(tab === "login")}
         >
@@ -435,6 +461,7 @@ export function LoginView({
           onClick={() => {
             setTab("signup");
             setError(null);
+            setOauthErr("");
           }}
           className={tabClass(tab === "signup")}
         >
@@ -452,6 +479,73 @@ export function LoginView({
           {error}
         </div>
       )}
+      {oauthErr && !error && (
+        <div
+          data-testid="oauth-error"
+          data-provider={oauthErrorProvider ?? undefined}
+          role="alert"
+          className="relative mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600"
+        >
+          {oauthErr}
+        </div>
+      )}
+
+      {/* 소셜 로그인 — 카카오(#FEE500) · 구글(화이트+보더) — 기존 아이디/비밀번호 폼과 '또는' 구분선으로 나눈다 */}
+      <div className="relative mt-5" data-testid="oauth-buttons">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            id="oauth-kakao"
+            data-testid="oauth-kakao"
+            data-oauth-configured={oauthProviders.kakao ? "true" : "false"}
+            onClick={() => startOAuth("kakao")}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FEE500] px-4 text-[13.5px] font-extrabold text-[#191919] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors hover:bg-[#F9DB00] active:bg-[#F2D400]"
+          >
+            <KakaoIcon />
+            <span>카카오로 시작하기</span>
+            {!oauthProviders.kakao ? (
+              <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold text-[#191919]/70">준비 중</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            id="oauth-google"
+            data-testid="oauth-google"
+            data-oauth-configured={oauthProviders.google ? "true" : "false"}
+            onClick={() => startOAuth("google")}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13.5px] font-extrabold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100"
+          >
+            <GoogleIcon />
+            <span>구글로 시작하기</span>
+            {!oauthProviders.google ? (
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-500">준비 중</span>
+            ) : null}
+          </button>
+        </div>
+        {oauthNotice ? (
+          <div
+            data-testid="oauth-notice"
+            role="status"
+            aria-live="polite"
+            className="mt-2.5 flex items-start justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-[12.5px] leading-snug font-semibold text-slate-700"
+          >
+            <span>{oauthNotice}</span>
+            <button
+              type="button"
+              aria-label="안내 닫기"
+              onClick={() => setOauthNotice(null)}
+              className="shrink-0 text-slate-400 hover:text-slate-600"
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
+        <div className="mt-4 flex items-center gap-3 text-[11px] font-bold text-slate-400">
+          <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+          <span>또는</span>
+          <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+        </div>
+      </div>
 
       {tab === "login" ? (
         <div className="relative mt-5 space-y-4">
@@ -1138,5 +1232,35 @@ export function LoginView({
         </div>
       )}
     </div>
+  );
+}
+
+/** 카카오 로고 말풍선 아이콘 (노란 버튼 #FEE500 위 다크 톤) */
+function KakaoIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" fill="currentColor" aria-hidden="true">
+      <path d="M12 3.2C6.86 3.2 2.7 6.42 2.7 10.4c0 2.55 1.68 4.78 4.22 6.06-.18.66-.67 2.42-.77 2.8-.12.47.17.46.35.34.14-.1 2.26-1.53 3.18-2.16.75.11 1.52.17 2.32.17 5.14 0 9.3-3.22 9.3-7.21S17.14 3.2 12 3.2z" />
+    </svg>
+  );
+}
+
+/** 구글 'G' 4색 아이콘 (화이트 버튼) */
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.76-2.11-6.7-4.94H1.3v3.09A12 12 0 0 0 12 24z"
+      />
+      <path fill="#FBBC05" d="M5.3 14.31a7.2 7.2 0 0 1 0-4.62V6.6H1.3a12 12 0 0 0 0 10.8l4-3.09z" />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.76 0 3.34.61 4.59 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.6l4 3.09C6.24 6.86 8.88 4.75 12 4.75z"
+      />
+    </svg>
   );
 }

@@ -19,6 +19,7 @@ import { getMemberSocialState } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import { getSuuntoConfig } from "@/lib/suunto";
 import { getCorosConfig } from "@/lib/coros";
+import { getOAuthProviderStatus, oauthErrorMessage, oauthLinkedMessage } from "@/lib/oauth";
 import { computeVdotTrainingSummary } from "@/lib/training-vdot";
 import type { CrewGarminConnectionRow } from "@/lib/types";
 
@@ -30,7 +31,7 @@ type TeamLite = { name: string; color: string };
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; oauth?: string; oauth_error?: string; provider?: string }>;
 }) {
   const sp = await searchParams;
   const initialTab = normalizeAccountTab(sp.tab);
@@ -59,6 +60,7 @@ export default async function AccountPage({
     socialRes,
     teamRes,
     crewCountTask,
+    oauthRes,
   ] = await Promise.all([
     getMyJoinApplications(member, crew),
     approvedCrew && crew ? getMembersByCrew(crew.id) : Promise.resolve([]),
@@ -110,6 +112,12 @@ export default async function AccountPage({
       : Promise.resolve({ data: null }),
     // 가입 크루 수 (승인+대기 합계) — 2개 꽉 차면 추가 신청 폼 대신 안내
     countMemberCrews(member.id).catch(() => 0),
+    // 🔗 소셜 계정 연결(카카오·구글) — 061 마이그레이션 전이면 에러 → 아래에서 빈 목록으로 안전 처리
+    db
+      .from("crew_member_oauth")
+      .select("provider, provider_email, provider_nickname, created_at")
+      .eq("member_id", member.id)
+      .order("created_at", { ascending: true }),
   ]);
 
   const crewsForPanel = session.memberships
@@ -168,6 +176,24 @@ export default async function AccountPage({
   const social =
     socialRes ?? { likeCount: 0, likedByMe: false, subscriberCount: 0, subscribedByMe: false, isSelf: true };
   const team = (teamRes.data as TeamLite | null) ?? null;
+
+  // 🔗 소셜 계정 연결(카카오·구글) — 연결됨/미연결 + provider 활성 여부
+  const oauthLinks = (
+    (oauthRes?.data as
+      | { provider: string; provider_email: string | null; provider_nickname: string | null; created_at: string }[]
+      | null
+      | undefined) ?? []
+  )
+    .filter((row) => row.provider === "kakao" || row.provider === "google")
+    .map((row) => ({
+      provider: row.provider as "kakao" | "google",
+      email: row.provider_email,
+      nickname: row.provider_nickname,
+      createdAt: row.created_at,
+    }));
+  const oauth = { providers: getOAuthProviderStatus(), links: oauthLinks };
+  const oauthInitialNotice = sp.oauth === "linked" ? oauthLinkedMessage(sp.provider) : "";
+  const oauthInitialError = oauthErrorMessage(sp.oauth_error);
 
   const placeholderCrew = {
     id: "",
@@ -252,6 +278,9 @@ export default async function AccountPage({
         }}
         suunto={suunto}
         coros={coros}
+        oauth={oauth}
+        oauthInitialNotice={oauthInitialNotice}
+        oauthInitialError={oauthInitialError}
         initialTab={initialTab}
         joinPanel={
           <MyJoinApplications

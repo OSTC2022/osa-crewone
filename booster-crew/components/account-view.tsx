@@ -28,6 +28,7 @@ import {
   type MemberCardCustomization,
 } from "@/lib/card-custom";
 import { formatPhone } from "@/lib/format";
+import { formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { formatBytesLabel } from "@/lib/media-shared";
 import {
   FEATURED_PB_OPTIONS,
@@ -108,6 +109,15 @@ type Props = {
     connected: boolean;
     connectedAt: string | null;
   };
+  /** 🔗 소셜 계정 연결(카카오·구글) — provider 활성 여부 + 내 연결 목록 */
+  oauth?: {
+    providers: { kakao: boolean; google: boolean };
+    links: { provider: "kakao" | "google"; email: string | null; nickname: string | null; createdAt: string }[];
+  };
+  /** /account?oauth=linked… — 소셜 연결 성공 안내(서버에서 문구로 변환) */
+  oauthInitialNotice?: string;
+  /** /account?oauth_error=… — 소셜 연결 실패 안내 */
+  oauthInitialError?: string;
   /** URL ?tab= 값으로 처음 열 탭 — 없으면 첫 탭(내 프로필) */
   initialTab?: AccountTabKey;
   /** 내 가입 현황 탭 내용 (서버 컴포넌트 page.tsx 에서 주입) */
@@ -158,6 +168,9 @@ export function AccountView({
   garmin,
   suunto = { configured: false, connected: false, username: null, connectedAt: null },
   coros = { configured: false, connected: false, connectedAt: null },
+  oauth = { providers: { kakao: false, google: false }, links: [] },
+  oauthInitialNotice = "",
+  oauthInitialError = "",
   initialTab = "profile",
   joinPanel,
   blockedPanel,
@@ -252,6 +265,52 @@ export function AccountView({
   const [accMsg, setAccMsg] = useState<string | null>(null);
   const [accErr, setAccErr] = useState<string | null>(null);
 
+  // 🔗 소셜 계정 연결(카카오·구글) — 연결됨/연결하기/해제
+  const [oauthLinks, setOauthLinks] = useState(oauth.links);
+  const [oauthBusy, setOauthBusy] = useState<"kakao" | "google" | null>(null);
+  const [oauthMsg, setOauthMsg] = useState<string | null>(oauthInitialNotice || null);
+  const [oauthErr, setOauthErr] = useState<string | null>(oauthInitialError || null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const oauthLinksKey = oauth.links.map((l) => l.provider).sort().join(",");
+  const [oauthLinksSyncKey, setOauthLinksSyncKey] = useState(oauthLinksKey);
+  if (oauthLinksSyncKey !== oauthLinksKey) {
+    setOauthLinksSyncKey(oauthLinksKey);
+    setOauthLinks(oauth.links);
+  }
+  function oauthLabel(provider: "kakao" | "google"): string {
+    return provider === "kakao" ? "카카오" : "구글";
+  }
+  function onConnectOAuth(provider: "kakao" | "google") {
+    setOauthErr(null);
+    setOauthNotice(null);
+    if (!oauth.providers[provider]) {
+      setOauthNotice(`${oauthLabel(provider)} 키 연결 준비 중이에요. 키가 연결되면 여기서 바로 소셜 계정을 연결할 수 있어요.`);
+      return;
+    }
+    window.location.assign(`/api/auth/oauth/${provider}/start?mode=link&next=${encodeURIComponent("/account?tab=account")}`);
+  }
+  async function onUnlinkOAuth(provider: "kakao" | "google") {
+    if (oauthBusy) return;
+    setOauthErr(null);
+    setOauthNotice(null);
+    setOauthMsg(null);
+    setOauthBusy(provider);
+    try {
+      const res = await fetch(`/api/auth/oauth/${provider}`, { method: "DELETE" });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || data.ok !== true) {
+        throw new Error(typeof data.error === "string" ? data.error : "소셜 계정 연결을 해제하지 못했어요.");
+      }
+      setOauthLinks((prev) => prev.filter((link) => link.provider !== provider));
+      setOauthMsg(`${oauthLabel(provider)} 계정 연결을 해제했어요.`);
+      router.refresh();
+    } catch (err) {
+      setOauthErr(err instanceof Error ? err.message : "소셜 계정 연결을 해제하지 못했어요.");
+    } finally {
+      setOauthBusy(null);
+    }
+  }
+
   // 내 기본 정보 (본인만 볼 수 있음) — 생년월일·성별·주소·이메일
   const [infoBirth6, setInfoBirth6] = useState(info.birthDate6);
   const [infoGender, setInfoGender] = useState(info.genderDigit);
@@ -294,7 +353,7 @@ export function AccountView({
   // 성공 알림은 레이아웃을 밀지 않는 상단 고정 플로팅 토스트로 잠깐(2.2초)만 띄운다
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
   const toastSeqRef = useRef(0);
-  const successMsg = infoMsg ?? recordsVisMsg ?? coverMsg ?? profileMsg ?? accMsg ?? null;
+  const successMsg = infoMsg ?? recordsVisMsg ?? coverMsg ?? profileMsg ?? accMsg ?? oauthMsg ?? null;
   useEffect(() => {
     if (!successMsg) return;
     toastSeqRef.current += 1;
@@ -306,6 +365,7 @@ export function AccountView({
       setCoverMsg(null);
       setProfileMsg(null);
       setAccMsg(null);
+      setOauthMsg(null);
     }, 2200);
     return () => window.clearTimeout(timer);
   }, [successMsg]);
@@ -1260,6 +1320,110 @@ export function AccountView({
               </div>
             </form>
           </section>
+
+          {/* 🔗 소셜 계정 연결(카카오 · 구글) — 연결됨/연결하기/해제 */}
+          <div className="mt-4 border-t border-sky-100 pt-4" data-testid="account-oauth-section">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[14px] font-extrabold text-slate-900">🔗 소셜 계정 연결</h3>
+              <span className="text-[11px] font-semibold text-slate-400">카카오 · 구글로 바로 로그인</span>
+            </div>
+            <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
+              연결해 두면 다음부터 로그인 화면에서 카카오·구글 버튼 한 번으로 바로 들어올 수 있어요.
+            </p>
+            <div className="mt-2.5 space-y-2">
+              {(["kakao", "google"] as const).map((provider) => {
+                const linked = oauthLinks.find((link) => link.provider === provider) ?? null;
+                const configured = oauth.providers[provider];
+                const label = oauthLabel(provider);
+                return (
+                  <div
+                    key={provider}
+                    data-testid={`account-oauth-row-${provider}`}
+                    data-linked={linked ? "true" : "false"}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                      linked ? "border-sky-200 bg-sky-50" : "border-slate-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-black ${
+                          provider === "kakao"
+                            ? "bg-[#FEE500] text-[#191919]"
+                            : "border border-slate-200 bg-white text-blue-600"
+                        }`}
+                      >
+                        {provider === "kakao" ? "K" : "G"}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-slate-900">
+                          <span>{label}</span>
+                          {linked ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
+                              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              연결됨
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-500">
+                              {configured ? "연결 안 됨" : "준비 중"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                          {linked
+                            ? `${linked.email ? `${linked.email} · ` : ""}연결 ${formatKoreanDate(isoToKstDateKey(linked.createdAt))}`
+                            : configured
+                              ? `${label} 계정을 연결할 수 있어요.`
+                              : `${label} 키 연결 준비 중이에요.`}
+                        </div>
+                      </div>
+                    </div>
+                    {linked ? (
+                      <button
+                        type="button"
+                        data-testid={`account-oauth-unlink-${provider}`}
+                        onClick={() => void onUnlinkOAuth(provider)}
+                        disabled={oauthBusy !== null}
+                        className="btn-danger shrink-0 !px-3 !py-1.5 !text-[12px]"
+                      >
+                        {oauthBusy === provider ? "해제 중…" : "연결 해제"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`account-oauth-connect-${provider}`}
+                        onClick={() => onConnectOAuth(provider)}
+                        className="btn-ghost shrink-0 !px-3 !py-1.5 !text-[12px]"
+                      >
+                        연결하기
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {oauthNotice ? (
+              <p
+                data-testid="account-oauth-notice"
+                role="status"
+                className="mt-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11.5px] leading-snug font-semibold text-slate-700"
+              >
+                {oauthNotice}
+              </p>
+            ) : null}
+            {oauthErr ? (
+              <p
+                data-testid="account-oauth-error"
+                role="alert"
+                className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] leading-snug font-semibold text-red-600"
+              >
+                {oauthErr}
+              </p>
+            ) : null}
+            <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
+              마지막 로그인 수단인 소셜 계정은 해제할 수 없어요. 먼저 아이디·비밀번호를 등록하거나 다른 소셜 계정을 연결해 주세요.
+            </p>
+          </div>
         </section>
       </div>
 
