@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api";
 import { isPlatformAdmin } from "@/lib/auth";
 import type { QuickMemberUpdateInput } from "@/lib/admin-quick-access";
-import { applyQuickMemberUpdate, loadQuickMemberDetail } from "@/lib/admin-quick-access-server";
+import { applyQuickMemberUpdate, deleteQuickMember, loadQuickMemberDetail } from "@/lib/admin-quick-access-server";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +45,8 @@ export async function GET(
   try {
     const detail = await loadQuickMemberDetail(getDb(), memberId);
     if (!detail) return jsonError("회원을 찾을 수 없습니다.", 404);
-    return jsonOk({ detail });
+    // viewerId — 현재 로그인한 관리자 본인 id(회원 상세의 「계정 삭제」 가 본인 계정을 UI 에서도 막도록)
+    return jsonOk({ detail, viewerId: auth.session.member.id });
   } catch (error) {
     console.error("[admin/quick-access/members/:id] GET", error instanceof Error ? error.message : error);
     return jsonError("회원 정보를 불러오지 못했습니다.", 500);
@@ -77,5 +78,34 @@ export async function PATCH(
   } catch (error) {
     console.error("[admin/quick-access/members/:id] PATCH", error instanceof Error ? error.message : error);
     return jsonError("회원 정보를 저장하지 못했습니다.", 500);
+  }
+}
+
+/**
+ * 회원 계정 영구 삭제 — 플랫폼 관리자 전용.
+ *  · 본인 계정 · platform_admin 계정은 거부(validateQuickMemberDelete)
+ *  · 세션·소셜 연동·소속·신발장·판매자·마일리지 정리 후 crew_members 행 삭제(나머지는 DB CASCADE)
+ */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireSession();
+  if (auth.error) return auth.error;
+  if (!isPlatformAdmin(auth.session.member)) {
+    return jsonError("플랫폼 관리자만 회원 계정을 삭제할 수 있습니다.", 403);
+  }
+  const { id } = await params;
+  const memberId = str(id);
+  if (!memberId) return jsonError("회원을 선택해 주세요.", 400);
+  try {
+    const result = await deleteQuickMember(getDb(), memberId, auth.session.member.id);
+    if (!result.ok) return jsonError(result.error, result.status);
+    revalidatePath("/admin");
+    revalidatePath("/", "layout");
+    return jsonOk({ deleted: true, memberId, memberName: result.memberName });
+  } catch (error) {
+    console.error("[admin/quick-access/members/:id] DELETE", error instanceof Error ? error.message : error);
+    return jsonError("계정을 삭제하지 못했습니다.", 500);
   }
 }

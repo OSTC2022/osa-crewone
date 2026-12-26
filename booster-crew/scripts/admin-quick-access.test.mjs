@@ -6,17 +6,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ADMIN_MEMBER_SORT_LABEL,
   EMPTY_QUICK_SUMMARY,
+  QUICK_DELETE_ADMIN_ERROR,
+  QUICK_DELETE_SELF_ERROR,
   QUICK_MEMBER_MAX_LIMIT,
   QUICK_MEMBER_PAGE_SIZE,
   QUICK_MEMBER_SORT_LABEL,
+  adminMemberSortDefaultDir,
+  adminMemberSortSummaryLabel,
   buildQuickCrewCardOptions,
   buildQuickSummary,
   calcQuickAge,
+  compareAdminMembers,
   compareQuickMembers,
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPhone,
+  isOAuthPlaceholderPhone,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickPhone,
@@ -28,8 +35,10 @@ import {
   quickSortDefaultDir,
   quickSortSummaryLabel,
   quickSourceLabel,
+  validateQuickMemberDelete,
   validateQuickMemberUpdate,
 } from "../lib/admin-quick-access.ts";
+import { formatPhone, formatPhoneInput } from "../lib/format.ts";
 
 test("요약 배지 — 승인 대기 인원 = 가입 신청 + 추가 크루 신청, 개설 대기 크루는 별도", () => {
   assert.deepEqual(EMPTY_QUICK_SUMMARY, {
@@ -137,6 +146,82 @@ test("전화번호 정규화·표시", () => {
   assert.equal(formatQuickPhone("01012345678"), "010-1234-5678");
   assert.equal(formatQuickPhone("021234567"), "02-123-4567");
   assert.equal(formatQuickPhone(""), "");
+});
+
+test("소셜 가입 자리값(oauth:) — 가짜 전화번호로 표시하지 않는다", () => {
+  // 카카오 소셜 회원 원스텝의 실제 저장값: oauth:kakao:5294116676 → 예전엔 529-411-6676 으로 보였다
+  assert.equal(isOAuthPlaceholderPhone("oauth:kakao:5294116676"), true);
+  assert.equal(isOAuthPlaceholderPhone("oauth:google:109876543210"), true);
+  assert.equal(isOAuthPlaceholderPhone(" OAUTH:NAVER:abc "), true);
+  assert.equal(isOAuthPlaceholderPhone("01012345678"), false);
+  assert.equal(isOAuthPlaceholderPhone(""), false);
+  assert.equal(isOAuthPlaceholderPhone(null), false);
+  assert.equal(isOAuthPlaceholderPhone(undefined), false);
+  // 공통 헬퍼(상세·목록·/admin 표·계정 화면) 모두 빈 값 → 화면에서 「-」/「연락처 없음」으로 대체
+  assert.equal(formatQuickPhone("oauth:kakao:5294116676"), "");
+  assert.equal(formatQuickPhone("oauth:google:109876543210"), "");
+  assert.equal(formatPhone("oauth:kakao:5294116676"), "");
+  assert.equal(formatPhoneInput("oauth:kakao:5294116676"), "");
+  // 일반 번호는 그대로 포맷
+  assert.equal(formatPhone("01012345678"), "010-1234-5678");
+  assert.equal(formatPhoneInput("01012345678"), "010-1234-5678");
+});
+
+test("계정 삭제 안전 가드 — 본인 계정·총관리자 계정은 삭제 불가", () => {
+  const normal = { id: "m1", name: "조용규", platformRole: "member" };
+  assert.deepEqual(validateQuickMemberDelete(normal, "admin-1"), { ok: true });
+  // 본인 계정
+  assert.deepEqual(validateQuickMemberDelete(normal, "m1"), {
+    ok: false,
+    error: QUICK_DELETE_SELF_ERROR,
+    status: 403,
+  });
+  assert.equal(QUICK_DELETE_SELF_ERROR, "현재 로그인한 본인 계정은 삭제할 수 없어요.");
+  // 총관리자(platform_admin) 계정 — 다른 관리자가 시도해도 거부
+  const admin = { id: "m2", name: "운영자", platformRole: "admin" };
+  assert.deepEqual(validateQuickMemberDelete(admin, "admin-1"), {
+    ok: false,
+    error: QUICK_DELETE_ADMIN_ERROR,
+    status: 403,
+  });
+  assert.equal(QUICK_DELETE_ADMIN_ERROR, "총관리자 계정은 삭제할 수 없어요. 먼저 권한을 해제해 주세요.");
+  // 본인이자 총관리자 → 본인 계정 문구 우선
+  assert.equal(validateQuickMemberDelete(admin, "m2").error, QUICK_DELETE_SELF_ERROR);
+  // 빈 id
+  assert.equal(validateQuickMemberDelete({ id: "", name: "", platformRole: "member" }, "admin-1").ok, false);
+});
+
+test("/admin 전체 회원 정렬 — 가입순·접속일순·ㄱㄴㄷ순·이번 달(monthKm) + ↑/↓", () => {
+  assert.deepEqual(ADMIN_MEMBER_SORT_LABEL, {
+    joined: "가입순",
+    active: "접속일순",
+    name: "ㄱㄴㄷ순",
+    month: "이번 달",
+  });
+  assert.equal(adminMemberSortDefaultDir("joined"), "desc");
+  assert.equal(adminMemberSortDefaultDir("active"), "desc");
+  assert.equal(adminMemberSortDefaultDir("name"), "asc");
+  assert.equal(adminMemberSortDefaultDir("month"), "desc");
+  assert.equal(adminMemberSortSummaryLabel({ sort: "month", dir: "desc" }), "이번 달 거리 많은순");
+  assert.equal(adminMemberSortSummaryLabel({ sort: "month", dir: "asc" }), "이번 달 거리 적은순");
+  assert.equal(adminMemberSortSummaryLabel({ sort: "joined", dir: "desc" }), "최신 가입순");
+  assert.equal(adminMemberSortSummaryLabel({ sort: "name", dir: "asc" }), "ㄱㄴㄷ순");
+
+  const rows = [
+    { id: "a", name: "박하늘", createdAt: "2026-12-20T00:00:00Z", lastActiveAt: "2026-12-24T00:00:00Z", monthKm: 10.5 },
+    { id: "b", name: "김가람", createdAt: "2026-12-22T00:00:00Z", lastActiveAt: null, monthKm: 0 },
+    { id: "c", name: "강나루", createdAt: "2026-12-21T00:00:00Z", lastActiveAt: "2026-12-26T00:00:00Z", monthKm: 57.1 },
+    { id: "d", name: "하루", createdAt: "2026-12-23T00:00:00Z", lastActiveAt: "2026-12-21T00:00:00Z", monthKm: 10.5 },
+  ];
+  const ids = (sort, dir) => [...rows].sort((x, y) => compareAdminMembers(x, y, sort, dir)).map((r) => r.id);
+  // 이번 달 — 내림(많은순) / 오름(적은순) · 동점 10.5(a·d)은 최신 가입(d) → a 순
+  assert.deepEqual(ids("month", "desc"), ["c", "d", "a", "b"]);
+  assert.deepEqual(ids("month", "asc"), ["b", "d", "a", "c"]);
+  // 기존 3종은 총회원 정렬 규칙을 그대로 따른다
+  assert.deepEqual(ids("joined", "desc"), ["d", "b", "c", "a"]);
+  assert.deepEqual(ids("joined", "asc"), ["a", "c", "b", "d"]);
+  assert.deepEqual(ids("active", "desc"), ["c", "a", "d", "b"]);
+  assert.deepEqual(ids("active", "asc"), ["d", "a", "c", "b"]);
 });
 
 test("만 나이 계산 — 생년월일 6자리 + 성별 1자리(세기 구분), 생일 전후", () => {
@@ -257,6 +342,22 @@ test("인라인 수정 검증 — 입력 규칙 오류", () => {
   const cleared = validateQuickMemberUpdate({ email: "  " }, baseTarget);
   assert.equal(cleared.ok, true);
   assert.equal(cleared.patch.email, null);
+});
+
+test("인라인 수정 검증 — 소셜 가입 회원의 자리값 전화번호는 빈 입력이면 그대로 둔다", () => {
+  const social = { ...baseTarget, phone: "oauth:kakao:5294116676" };
+  // 빈 전화번호로 이름만 바꾸면 자리값은 유지되고 이름만 patch
+  const renamed = validateQuickMemberUpdate({ name: "원스텝2", phone: "" }, social);
+  assert.equal(renamed.ok, true);
+  assert.deepEqual(renamed.patch, { name: "원스텝2" });
+  // 전화번호만 빈 값이면 변경 없음 오류(자리값은 남아 있으므로 유지)
+  assert.equal(validateQuickMemberUpdate({ phone: "" }, social).error, "변경된 내용이 없습니다.");
+  // 실제 번호를 입력하면 자리값을 실제 번호로 교체
+  const withPhone = validateQuickMemberUpdate({ phone: "010-2222-3333" }, social);
+  assert.equal(withPhone.ok, true);
+  assert.deepEqual(withPhone.patch, { phone: "01022223333" });
+  // 일반 회원은 빈 전화번호를 여전히 거부
+  assert.equal(validateQuickMemberUpdate({ phone: "" }, baseTarget).error, "전화번호를 정확히 입력해 주세요.");
 });
 
 test("인라인 수정 검증 — 총관리자·크루장 보호", () => {

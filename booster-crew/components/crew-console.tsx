@@ -2119,7 +2119,7 @@ export function CrewConsole({
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap">{roleBadge(m.crewRole)}</td>
                     <td className="py-2.5 pr-3 font-mono whitespace-nowrap text-slate-700" data-testid={`member-phone-${m.id}`}>
-                      {formatPhone(m.phone)}
+                      {formatPhone(m.phone) || "-"}
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap">
                       <select

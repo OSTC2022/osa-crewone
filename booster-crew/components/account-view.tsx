@@ -1141,7 +1141,7 @@ export function AccountView({
                 </div>
                 <div>
                   <span className="mb-1 block text-[12px] font-bold text-slate-700">연락처</span>
-                  <div className="field cursor-default bg-slate-50 font-mono text-slate-700">{formatPhone(member.phone)}</div>
+                  <div className="field cursor-default bg-slate-50 font-mono text-slate-700">{formatPhone(member.phone) || "-"}</div>
                 </div>
               </div>
               {infoErr && (

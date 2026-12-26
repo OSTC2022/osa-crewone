@@ -139,6 +139,51 @@ export function quickSortSummaryLabel(state: QuickMemberSortState): string {
   return state.dir === "asc" ? "ㄱㄴㄷ순" : "ㄱㄴㄷ 역순";
 }
 
+/**
+ * /admin 「전체 회원 통합 조회」 정렬 기준 — 운영자 콘솔 총회원 탭의 3종(가입순·접속일순·ㄱㄴㄷ순)에
+ * 「이번 달」(이번 달 마일리지 km)을 더한 4종. 칩을 다시 누르면 오름↑/내림↓ 전환.
+ */
+export type AdminMemberSort = "joined" | "active" | "name" | "month";
+export type AdminMemberSortState = { sort: AdminMemberSort; dir: QuickSortDir };
+
+export const ADMIN_MEMBER_SORT_LABEL: Record<AdminMemberSort, string> = {
+  joined: "가입순",
+  active: "접속일순",
+  name: "ㄱㄴㄷ순",
+  month: "이번 달",
+};
+
+/** 정렬 기준을 처음 골랐을 때의 기본 방향 — 가입순·접속일순·이번 달은 내림(↓), ㄱㄴㄷ순은 가나다(↑) */
+export function adminMemberSortDefaultDir(sort: AdminMemberSort): QuickSortDir {
+  return sort === "name" ? "asc" : "desc";
+}
+
+/** 현재 정렬 설명 — 예) 최신 가입순 · 최근 접속순 · ㄱㄴㄷ순 · 이번 달 거리 많은순 */
+export function adminMemberSortSummaryLabel(state: AdminMemberSortState): string {
+  if (state.sort === "month") return state.dir === "asc" ? "이번 달 거리 적은순" : "이번 달 거리 많은순";
+  return quickSortSummaryLabel({ sort: state.sort, dir: state.dir });
+}
+
+type AdminSortableMember = QuickSortableMember & { monthKm?: number | null };
+
+/**
+ * /admin 전체 회원 통합 조회 정렬 비교자.
+ *  · joined·active·name 은 총회원 탭과 같은 compareQuickMembers 규칙을 그대로 쓴다(접속 기록 없음은 항상 맨 뒤)
+ *  · month: 이번 달 마일리지(monthKm) 오름/내림 — 동점이면 최신 가입순 → id 순으로 고정
+ */
+export function compareAdminMembers(
+  a: AdminSortableMember,
+  b: AdminSortableMember,
+  sort: AdminMemberSort,
+  dir: QuickSortDir,
+): number {
+  if (sort !== "month") return compareQuickMembers(a, b, sort, dir);
+  const av = Number.isFinite(Number(a.monthKm)) ? Number(a.monthKm) : 0;
+  const bv = Number.isFinite(Number(b.monthKm)) ? Number(b.monthKm) : 0;
+  if (av !== bv) return (av - bv) * (dir === "asc" ? 1 : -1);
+  return compareQuickMembers(a, b, "joined", "desc");
+}
+
 type QuickSortableMember = {
   id?: string;
   name: string;
@@ -522,8 +567,17 @@ export function normalizeQuickSearchQuery(raw: unknown): string {
     .trim();
 }
 
-/** "01012345678" → "010-1234-5678" (02 지역번호는 자릿수에 맞게) */
+/**
+ * 소셜(카카오·구글) 가입 회원의 전화번호 자리값인지 — `oauth:<provider>:<id>`.
+ * 실제 번호가 아니라서 숫자만 추려 표시하면 529-411-6676 같은 가짜 번호가 되므로 빈 값으로 처리한다.
+ */
+export function isOAuthPlaceholderPhone(phone: string | null | undefined): boolean {
+  return /^oauth:/i.test(String(phone ?? "").trim());
+}
+
+/** "01012345678" → "010-1234-5678" (02 지역번호는 자릿수에 맞게) · 소셜 자리값(oauth:...)은 "" */
 export function formatQuickPhone(phone: string | null | undefined): string {
+  if (isOAuthPlaceholderPhone(phone)) return "";
   const p = normalizeQuickPhone(phone);
   if (!p) return "";
   if (p.startsWith("02")) {
@@ -558,10 +612,17 @@ export function validateQuickMemberUpdate(
   }
 
   // 전화번호
+  //  · 소셜 가입 회원(phone = oauth:...)은 실제 번호가 없다 — 입력을 비워 두면 자리값을 그대로 둔다(다른 항목만 수정 가능)
+  //  · 실제 번호를 입력하면 정규화 검증 후 자리값을 실제 번호로 교체한다
   if (raw.phone !== undefined) {
-    const phone = normalizeQuickPhone(raw.phone);
-    if (!isValidQuickPhone(phone)) return { ok: false, error: "전화번호를 정확히 입력해 주세요." };
-    if (phone !== (target.phone ?? "")) patch.phone = phone;
+    const rawPhone = String(raw.phone ?? "").trim();
+    if (!rawPhone && isOAuthPlaceholderPhone(target.phone)) {
+      // keep placeholder — no patch
+    } else {
+      const phone = normalizeQuickPhone(rawPhone);
+      if (!isValidQuickPhone(phone)) return { ok: false, error: "전화번호를 정확히 입력해 주세요." };
+      if (phone !== (target.phone ?? "")) patch.phone = phone;
+    }
   }
 
   // 이메일 (비우면 null)
@@ -632,4 +693,33 @@ export function validateQuickMemberUpdate(
     return { ok: false, error: "변경된 내용이 없습니다." };
   }
   return { ok: true, patch };
+}
+
+/**
+ * 계정 삭제 안전 가드 — 서버 route 와 UI 가 같은 문구·규칙을 쓴다.
+ *  · 본인 계정(현재 로그인한 총관리자 자신)은 삭제할 수 없다
+ *  · platform_admin(총관리자) 계정은 삭제할 수 없다 — 먼저 권한을 해제해야 한다
+ */
+export type QuickMemberDeleteTarget = {
+  id: string;
+  name: string;
+  platformRole: string | null | undefined;
+};
+export type QuickMemberDeleteGuard = { ok: true } | { ok: false; error: string; status: number };
+
+export const QUICK_DELETE_SELF_ERROR = "현재 로그인한 본인 계정은 삭제할 수 없어요.";
+export const QUICK_DELETE_ADMIN_ERROR = "총관리자 계정은 삭제할 수 없어요. 먼저 권한을 해제해 주세요.";
+
+export function validateQuickMemberDelete(
+  target: QuickMemberDeleteTarget,
+  actorMemberId: string | null | undefined,
+): QuickMemberDeleteGuard {
+  if (!target?.id) return { ok: false, error: "회원을 선택해 주세요.", status: 400 };
+  if (actorMemberId && target.id === actorMemberId) {
+    return { ok: false, error: QUICK_DELETE_SELF_ERROR, status: 403 };
+  }
+  if (target.platformRole === "admin") {
+    return { ok: false, error: QUICK_DELETE_ADMIN_ERROR, status: 403 };
+  }
+  return { ok: true };
 }

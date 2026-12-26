@@ -8,6 +8,7 @@ import {
   normalizeQuickMemberSort,
   normalizeQuickSearchQuery,
   quickGenderLabel,
+  validateQuickMemberDelete,
   validateQuickMemberUpdate,
   type QuickMemberDetail,
   type QuickMemberDetailMember,
@@ -728,4 +729,76 @@ export async function applyQuickMemberUpdate(
   const detail = await loadQuickMemberDetail(db, memberId);
   if (!detail) return { ok: false, error: "저장 후 회원 정보를 불러오지 못했습니다.", status: 500 };
   return { ok: true, detail };
+}
+
+export type QuickMemberDeleteOutcome =
+  | { ok: true; memberName: string }
+  | { ok: false; error: string; status: number };
+
+/**
+ * 계정 삭제 전에 명시적으로 정리할 자식 테이블(자식 → 부모 순).
+ *  · 실제 DB 는 crew_members(id) 를 참조하는 FK 대부분이 ON DELETE CASCADE/SET NULL 이라
+ *    crew_members 행 삭제만으로 정리되지만, cascade 가 빠진 테이블이 있어도 안전하도록 먼저 지운다.
+ *  · 테이블이 아직 없으면(마이그레이션 전) 조용히 넘어간다.
+ *  · 작성 글·댓글(author_id)·초대 이벤트·주문(buyer_member_id)·크루장(owner_member_id) 등은
+ *    DB 의 SET NULL 규칙을 그대로 둔다(콘텐츠 보존).
+ */
+const QUICK_DELETE_CHILD_TABLES = [
+  "crew_sessions",
+  "crew_member_oauth",
+  "crew_memberships",
+  "crew_member_shoes",
+  "crew_sellers",
+  "crew_mileage_logs",
+] as const;
+
+/**
+ * 회원 계정 영구 삭제 — 플랫폼 총관리자 전용 route 가 호출.
+ *  · 본인 계정·platform_admin 계정은 validateQuickMemberDelete 로 거부(실수·권한 상실 방지)
+ *  · 자식 테이블(세션·소셜 연동·소속·신발장·판매자·마일리지)을 먼저 정리한 뒤 crew_members 행을 삭제
+ *    (나머지 crew_* 자식 행은 DB ON DELETE CASCADE 가 함께 정리)
+ */
+export async function deleteQuickMember(
+  db: SupabaseClient,
+  memberId: string,
+  actorMemberId: string,
+): Promise<QuickMemberDeleteOutcome> {
+  const { data: targetData, error: targetError } = await db
+    .from("crew_members")
+    .select("id, name, platform_role")
+    .eq("id", memberId)
+    .maybeSingle();
+  if (targetError) {
+    console.error("[admin-quick-access] delete target", targetError.message);
+    return { ok: false, error: "회원 정보를 불러오지 못했습니다.", status: 500 };
+  }
+  const target = targetData as { id: string; name: string; platform_role: string | null } | null;
+  if (!target) return { ok: false, error: "회원을 찾을 수 없습니다.", status: 404 };
+
+  const guard = validateQuickMemberDelete(
+    { id: target.id, name: target.name, platformRole: target.platform_role },
+    actorMemberId,
+  );
+  if (!guard.ok) return guard;
+
+  for (const table of QUICK_DELETE_CHILD_TABLES) {
+    const { error } = await db.from(table).delete().eq("member_id", memberId);
+    if (error && !/does not exist|schema cache|Could not find the table/i.test(error.message)) {
+      console.error(`[admin-quick-access] delete ${table}`, error.message);
+    }
+  }
+
+  const { data: deletedRows, error: deleteError } = await db
+    .from("crew_members")
+    .delete()
+    .eq("id", memberId)
+    .select("id");
+  if (deleteError) {
+    console.error("[admin-quick-access] delete member", deleteError.message);
+    return { ok: false, error: `계정을 삭제하지 못했습니다: ${deleteError.message}`, status: 500 };
+  }
+  if (!deletedRows || (deletedRows as Array<{ id: string }>).length === 0) {
+    return { ok: false, error: "회원을 찾을 수 없습니다.", status: 404 };
+  }
+  return { ok: true, memberName: target.name };
 }

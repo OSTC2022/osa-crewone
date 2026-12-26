@@ -18,7 +18,18 @@ export function isValidPhone(normalized: string): boolean {
  *  · 숫자만 입력해도 11자리 3-4-4 (010-1234-5678), 10자리 3-3-4 (02는 2-4-4/2-3-4)로 변환
  *  · 숫자 외 문자는 제거하고 11자리까지만 받는다 → 백스페이스도 숫자 하나씩 자연스럽게 지워진다
  */
+/**
+ * 소셜(카카오·구글) 가입 회원의 전화번호 자리값인지 — phone NOT NULL + UNIQUE 를 피하려고
+ * `oauth:<provider>:<id>` 가 저장돼 있다. 이 값은 실제 전화번호가 아니므로 숫자만 추려 표시하면
+ * 가짜 번호처럼 보인다(예: oauth:kakao:5294116676 → 529-411-6676).
+ */
+export function isOAuthPlaceholderPhone(raw: string | null | undefined): boolean {
+  return /^oauth:/i.test(String(raw ?? "").trim());
+}
+
 export function formatPhoneInput(raw: string | null | undefined): string {
+  // 소셜 자리값은 입력창에 가짜 숫자로 풀리지 않도록 빈 값으로 둔다
+  if (isOAuthPlaceholderPhone(raw)) return "";
   let d = String(raw ?? "").replace(/\D/g, "");
   if (d.startsWith("82") && d.length >= 12) d = `0${d.slice(2)}`;
   d = d.slice(0, 11);
@@ -37,6 +48,8 @@ export function formatPhoneInput(raw: string | null | undefined): string {
 }
 
 export function formatPhone(normalized: string): string {
+  // 소셜 자리값(oauth:...)은 실제 번호가 아니므로 빈 문자열 — 표시하는 쪽에서 「-」로 대체한다
+  if (isOAuthPlaceholderPhone(normalized)) return "";
   if (normalized.length === 11) {
     return `${normalized.slice(0, 3)}-${normalized.slice(3, 7)}-${normalized.slice(7)}`;
   }

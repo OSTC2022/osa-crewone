@@ -6,6 +6,14 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AdminQuickAccessWidget } from "@/components/admin-quick-access";
+import {
+  ADMIN_MEMBER_SORT_LABEL,
+  adminMemberSortDefaultDir,
+  adminMemberSortSummaryLabel,
+  compareAdminMembers,
+  type AdminMemberSort,
+  type QuickSortDir,
+} from "@/lib/admin-quick-access";
 import { CopyButton } from "@/components/copy-button";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { MemberProfileModal } from "@/components/member-profile-modal";
@@ -83,6 +91,8 @@ type MemberRowView = {
   /** 이번 달 마일리지(km) — 회원 프로필 카드와 같은 기준(활동일 KST 월) */
   monthKm: number;
   createdAt: string;
+  /** 마지막 접속 시각(ISO) — 한 번도 접속한 적 없으면 null */
+  lastActiveAt: string | null;
   /** 운영자 꾸미기 전체 해금(테스터 혜택) — MY CARD 꾸미기 잠금 해제 여부 */
   cardUnlockAll: boolean;
   /** 회원의 전체 크루 소속(최대 2개) — 주 크루 우선 */
@@ -152,6 +162,17 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
   const [betaMode, setBetaMode] = useState(betaInstantCrewApproval);
   const [memberQuery, setMemberQuery] = useState("");
   const [memberCrew, setMemberCrew] = useState<string>("전체");
+  // 전체 회원 통합 조회 정렬 — 가입순 · 접속일순 · ㄱㄴㄷ순 · 이번 달 / 활성 칩을 다시 누르면 ↑↔↓
+  const [memberSort, setMemberSort] = useState<AdminMemberSort>("joined");
+  const [memberSortDir, setMemberSortDir] = useState<QuickSortDir>("desc");
+  function changeMemberSort(next: AdminMemberSort) {
+    if (next === memberSort) {
+      setMemberSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setMemberSort(next);
+      setMemberSortDir(adminMemberSortDefaultDir(next));
+    }
+  }
   // 크루장 지정(양도) — 크루별 선택한 크루원 id / 이전 크루장 전환 역할
   const [ownerPicks, setOwnerPicks] = useState<Record<string, string>>({});
   const [ownerDemotes, setOwnerDemotes] = useState<Record<string, "manager" | "member">>({});
@@ -504,6 +525,10 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
       .toLowerCase();
     return hay.includes(q);
   });
+  // 필터 결과를 그대로 두고 정렬만 적용 — 공식 총회원 정렬 규칙(compareAdminMembers)을 재사용한다
+  const visibleMembers = [...filteredMembers].sort((a, b) =>
+    compareAdminMembers(a, b, memberSort, memberSortDir),
+  );
   const roleLabel = (role: string) => (role === "owner" ? "크루장" : role === "manager" ? "운영진" : "크루원");
 
   // 회원 관리 모달 파생값
@@ -798,9 +823,42 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
             value={memberQuery}
             onChange={(e) => setMemberQuery(e.target.value)}
           />
-          <span className="shrink-0 text-[11.5px] font-bold text-slate-500">
-            {filteredMembers.length}명 / 전체 {memberRows.length}명
+          <span className="shrink-0 text-[11.5px] font-bold text-slate-500" data-testid="admin-members-count">
+            {filteredMembers.length}명 / 전체 {memberRows.length}명 · {adminMemberSortSummaryLabel({ sort: memberSort, dir: memberSortDir })}
           </span>
+        </div>
+        {/* 정렬 칩 — 운영자 콘솔 「총회원」 탭과 같은 패턴: 가입순 · 접속일순 · ㄱㄴㄷ순 · 이번 달 (다시 누르면 ↑↔↓) */}
+        <div
+          role="group"
+          aria-label="전체 회원 정렬"
+          data-testid="admin-members-sort-bar"
+          className="mt-2 flex w-full items-center gap-1.5"
+        >
+          {(Object.keys(ADMIN_MEMBER_SORT_LABEL) as AdminMemberSort[]).map((key) => {
+            const active = memberSort === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => changeMemberSort(key)}
+                aria-pressed={active}
+                data-testid={`admin-members-sort-${key}`}
+                data-dir={active ? memberSortDir : ""}
+                className={`inline-flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full border px-1.5 text-[11px] font-extrabold whitespace-nowrap transition-colors sm:flex-none sm:px-3 ${
+                  active
+                    ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                    : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-blue-700"
+                }`}
+              >
+                {ADMIN_MEMBER_SORT_LABEL[key]}
+                {active ? (
+                  <span aria-label={memberSortDir === "asc" ? "오름차순" : "내림차순"} className="text-[11px] leading-none">
+                    {memberSortDir === "asc" ? "↑" : "↓"}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
         {/* 모바일(390px) — 슬림 1줄 바(높이 48px): 이름·소속 크루 배지 | 이번 달/누적 km · ⚙️(관리)
             · 바(이름·빈 공간) 탭 → 기존 회원 프로필 카드 모달 · ⚙️ 탭 → 회원 관리 모달(상세 정보·전체 해금 포함)
@@ -811,7 +869,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
               검색 결과가 없습니다.
             </p>
           ) : (
-            filteredMembers.map((m) => {
+            visibleMembers.map((m) => {
               const crews = (
                 m.memberships.length > 0
                   ? m.memberships.map((ms) => ({
@@ -917,7 +975,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                   </td>
                 </tr>
               ) : (
-                filteredMembers.map((m) => (
+                visibleMembers.map((m) => (
                   <tr
                     key={m.id}
                     data-testid={`admin-member-row-${m.id}`}
@@ -968,7 +1026,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                       </span>
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-[11px] text-slate-700">
-                      {formatPhone(m.phone)}
+                      {formatPhone(m.phone) || "-"}
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-slate-700">
                       {formatBirthGender(m.birthDate6, m.genderDigit) || "-"}
@@ -1817,7 +1875,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                     <dt className="font-bold text-slate-500">이메일</dt>
                     <dd className="min-w-0 break-all text-slate-800">{manageMember.email || "-"}</dd>
                     <dt className="font-bold text-slate-500">연락처</dt>
-                    <dd className="whitespace-nowrap font-mono text-slate-800">{formatPhone(manageMember.phone)}</dd>
+                    <dd className="whitespace-nowrap font-mono text-slate-800">{formatPhone(manageMember.phone) || "-"}</dd>
                     <dt className="font-bold text-slate-500">생년월일</dt>
                     <dd className="text-slate-800">
                       {formatBirthGender(manageMember.birthDate6, manageMember.genderDigit) || "-"}

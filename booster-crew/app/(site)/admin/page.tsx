@@ -54,6 +54,7 @@ type AdminMemberRow = Pick<
   | "crew_role"
   | "platform_role"
   | "created_at"
+  | "last_active_at"
   | "card_customization"
 >;
 
@@ -103,7 +104,7 @@ export default async function AdminPage() {
     db
       .from("crew_members")
       .select(
-        "id, crew_id, name, username, email, phone, birth_date6, gender_digit, address, pb_5k, pb_10k, pb_half, pb_full, crew_role, platform_role, created_at, card_customization",
+        "id, crew_id, name, username, email, phone, birth_date6, gender_digit, address, pb_5k, pb_10k, pb_half, pb_full, crew_role, platform_role, created_at, last_active_at, card_customization",
       )
       .order("created_at", { ascending: true }),
     db.from("crew_seasons").select("*").order("start_date", { ascending: false }),
@@ -252,6 +253,7 @@ export default async function AdminPage() {
       totalKm: Math.round((totalKmByMember.get(m.id) ?? 0) * 100) / 100,
       monthKm: Math.round((monthKmByMember.get(m.id) ?? 0) * 100) / 100,
       createdAt: m.created_at,
+      lastActiveAt: m.last_active_at ?? null,
       // 운영자 꾸미기 전체 해금(테스터 혜택) 상태 — MY CARD 꾸미기 잠금 해제
       cardUnlockAll: parseCardCustomization(m.card_customization).adminUnlockAll === true,
       memberships,

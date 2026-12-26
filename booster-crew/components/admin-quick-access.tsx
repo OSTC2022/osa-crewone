@@ -22,6 +22,8 @@ import { MemberProfileModal } from "@/components/member-profile-modal";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 import {
   EMPTY_QUICK_SUMMARY,
+  QUICK_DELETE_ADMIN_ERROR,
+  QUICK_DELETE_SELF_ERROR,
   QUICK_MEMBER_SORT_LABEL,
   QUICK_PENDING_KIND_LABEL,
   buildQuickCrewCardOptions,
@@ -29,6 +31,7 @@ import {
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPhone,
+  isOAuthPlaceholderPhone,
   quickActivityLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
@@ -364,7 +367,8 @@ function buildMemberForm(detail: QuickMemberDetail): MemberFormState {
   const m = detail.member;
   return {
     name: m.name ?? "",
-    phone: m.phone ? formatPhoneInput(m.phone) : "",
+    // 소셜 가입 회원의 oauth:... 자리값은 실제 번호가 아니므로 수정창을 비워 둔다
+    phone: m.phone && !isOAuthPlaceholderPhone(m.phone) ? formatPhoneInput(m.phone) : "",
     email: m.email ?? "",
     address: m.address ?? "",
     bio: m.bio ?? "",
@@ -508,6 +512,10 @@ export function AdminQuickAccessPanel({
   const crewCardReqRef = useRef(0);
   // 판매자(셀러) 지정/해제 — 회원 상세 안의 판매자 섹션에서 호출
   const [sellerBusy, setSellerBusy] = useState(false);
+  // 계정 삭제(2단계 확인) — 회원 상세 맨 아래 위험 구역
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const [deleteConfirming, setDeleteConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // 토스트
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -725,6 +733,7 @@ export function AdminQuickAccessPanel({
   async function reloadDetail(memberId: string, resetForm: boolean) {
     const data = await apiJson(`/api/admin/quick-access/members/${memberId}`);
     const next = data.detail as QuickMemberDetail | undefined;
+    if (typeof data.viewerId === "string") setViewerId(data.viewerId);
     if (next) {
       setDetail(next);
       if (resetForm) setForm(buildMemberForm(next));
@@ -741,6 +750,7 @@ export function AdminQuickAccessPanel({
       setEditing(false);
       setForm(null);
       setConfirmRejectKey(null);
+      setDeleteConfirming(false);
       setDetailLoading(true);
       setCardMember(null);
       setCrewCard(null);
@@ -748,6 +758,7 @@ export function AdminQuickAccessPanel({
       try {
         const data = await apiJson(`/api/admin/quick-access/members/${memberId}`);
         const next = data.detail as QuickMemberDetail | undefined;
+        if (typeof data.viewerId === "string") setViewerId(data.viewerId);
         if (!next) {
           showToast("회원 정보를 찾을 수 없습니다.", "err");
           setSelectedMemberId(null);
@@ -826,6 +837,46 @@ export function AdminQuickAccessPanel({
     }
   }
 
+  /* ── 계정 삭제(2단계 확인) — DELETE /api/admin/quick-access/members/:id ── */
+  async function handleDeleteMember() {
+    if (!detail || deleting) return;
+    const target = detail.member;
+    setDeleting(true);
+    try {
+      await apiJson(`/api/admin/quick-access/members/${target.id}`, { method: "DELETE" });
+      // 목록에서 즉시 제거 + 총회원 카운트 1 감소 + 상세 닫기
+      setResults((prev) => (prev ? prev.filter((row) => row.id !== target.id) : prev));
+      setResultMeta((prev) =>
+        prev
+          ? {
+              matchedTotal: Math.max(0, prev.matchedTotal - 1),
+              totalMembers: Math.max(0, prev.totalMembers - 1),
+              hasMore: prev.hasMore,
+            }
+          : prev,
+      );
+      setSelectedMemberId(null);
+      setDetail(null);
+      setPendingSource(null);
+      setEditing(false);
+      setForm(null);
+      setConfirmRejectKey(null);
+      setDeleteConfirming(false);
+      setCardMember(null);
+      setCrewCard(null);
+      crewCardReqRef.current += 1;
+      showToast(`‘${target.name}’ 회원 계정을 삭제했습니다.`, "ok");
+      void loadPending(true);
+      onChangedRef.current?.();
+      router.refresh();
+    } catch (error) {
+      setDeleteConfirming(false);
+      showToast(error instanceof Error ? error.message : "계정을 삭제하지 못했습니다.", "err");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   function closeDetail() {
     const backToPending = Boolean(pendingSource);
     setSelectedMemberId(null);
@@ -834,6 +885,7 @@ export function AdminQuickAccessPanel({
     setEditing(false);
     setForm(null);
     setConfirmRejectKey(null);
+    setDeleteConfirming(false);
     setCardMember(null);
     setCrewCard(null);
     crewCardReqRef.current += 1;
@@ -911,6 +963,7 @@ export function AdminQuickAccessPanel({
     setEditing(false);
     setForm(null);
     setConfirmRejectKey(null);
+    setDeleteConfirming(false);
     setCardMember(null);
     setCrewCard(null);
     crewCardReqRef.current += 1;
@@ -1061,7 +1114,7 @@ export function AdminQuickAccessPanel({
                                   {p.username ? `@${p.username}` : "아이디 없음"} · {p.email || "이메일 없음"}
                                 </p>
                                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-slate-600">
-                                  <span>📞 {p.phone ? formatQuickPhone(p.phone) : "연락처 없음"}</span>
+                                  <span>📞 {formatQuickPhone(p.phone) || "연락처 없음"}</span>
                                   <span className="tabular-nums">신청 {formatKstDateTime(p.createdAt)}</span>
                                   <span className="font-bold text-amber-700">승인 대기</span>
                                 </div>
@@ -1216,6 +1269,9 @@ export function AdminQuickAccessPanel({
               saving={saving}
               form={form}
               sellerBusy={sellerBusy}
+              selfMemberId={viewerId}
+              deleteBusy={deleting}
+              deleteConfirming={deleteConfirming}
               onBack={closeDetail}
               onCloseDialog={() => onClose?.()}
               onOpenCard={(m) => setCardMember({ id: m.id, name: m.name, avatarUrl: m.avatarUrl })}
@@ -1225,6 +1281,9 @@ export function AdminQuickAccessPanel({
               onAssignSeller={(memberId, storeName) => void assignSellerForDetail(memberId, storeName)}
               onUpdateSeller={(sellerId, patch, okText) => void updateSellerForDetail(sellerId, patch, okText)}
               onRemoveSeller={(sellerId, storeName) => void removeSellerForDetail(sellerId, storeName)}
+              onRequestDelete={() => setDeleteConfirming(true)}
+              onCancelDelete={() => setDeleteConfirming(false)}
+              onConfirmDelete={() => void handleDeleteMember()}
               onStartEdit={() => setEditing(true)}
               onCancelEdit={() => {
                 setEditing(false);
@@ -1354,7 +1413,7 @@ export function AdminQuickAccessPanel({
                           </span>
                           <span className="mt-0.5 block truncate text-[11px] text-slate-500">
                             {m.username ? `@${m.username}` : "아이디 없음"} ·{" "}
-                            {m.phone ? formatQuickPhone(m.phone) : "연락처 없음"} · 가입{" "}
+                            {formatQuickPhone(m.phone) || "연락처 없음"} · 가입{" "}
                             {formatKstDateTime(m.createdAt).slice(0, 10)}
                           </span>
                           <span
@@ -1697,6 +1756,9 @@ function MemberDetailPanel({
   saving,
   form,
   sellerBusy,
+  selfMemberId,
+  deleteBusy,
+  deleteConfirming,
   onBack,
   onCloseDialog,
   onOpenCard,
@@ -1704,6 +1766,9 @@ function MemberDetailPanel({
   onAssignSeller,
   onUpdateSeller,
   onRemoveSeller,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
   onStartEdit,
   onCancelEdit,
   onChangeForm,
@@ -1723,6 +1788,10 @@ function MemberDetailPanel({
   saving: boolean;
   form: MemberFormState | null;
   sellerBusy: boolean;
+  /** 현재 로그인한 플랫폼 관리자 본인 id — 본인 계정은 삭제할 수 없다 */
+  selfMemberId: string | null;
+  deleteBusy: boolean;
+  deleteConfirming: boolean;
   onBack: () => void;
   onCloseDialog: () => void;
   onOpenCard: (member: QuickMemberDetail["member"]) => void;
@@ -1730,6 +1799,9 @@ function MemberDetailPanel({
   onAssignSeller: (memberId: string, storeName: string) => void;
   onUpdateSeller: (sellerId: string, patch: Record<string, unknown>, okText: string) => void;
   onRemoveSeller: (sellerId: string, storeName: string) => void;
+  onRequestDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onChangeForm: (patch: Partial<MemberFormState>) => void;
@@ -1769,6 +1841,12 @@ function MemberDetailPanel({
   const backLabel = pendingSource ? "가입 대기로 돌아가기" : "검색으로 돌아가기";
   const lockRole = m.crewRole === "owner" || m.platformRole === "admin";
   const lockStatus = m.crewRole === "owner" || m.platformRole === "admin";
+  // 계정 삭제 가드 — 본인 계정 · 총관리자(platform_admin) 계정은 UI 에서도 막는다(서버에서도 동일 검증)
+  const isSelf = Boolean(selfMemberId && selfMemberId === m.id);
+  const isProtectedAdmin = m.platformRole === "admin";
+  const deleteBlocked = isSelf || isProtectedAdmin;
+  const deleteBlockedReason = isSelf ? QUICK_DELETE_SELF_ERROR : QUICK_DELETE_ADMIN_ERROR;
+  const isOAuthPhone = isOAuthPlaceholderPhone(m.phone);
   const birthLabel = formatQuickBirth(m.birthDate6, m.genderDigit);
   const pbLabel =
     [
@@ -2004,7 +2082,7 @@ function MemberDetailPanel({
                 id="aq-phone"
                 value={form.phone}
                 onChange={(e) => onChangeForm({ phone: formatPhoneInput(e.target.value) })}
-                placeholder="010-0000-0000"
+                placeholder={isOAuthPhone ? "소셜 가입 — 연락처 미등록 (입력하면 교체)" : "010-0000-0000"}
                 inputMode="tel"
                 className="field tabular-nums !py-2 !text-[13px]"
               />
@@ -2143,7 +2221,7 @@ function MemberDetailPanel({
           <dl className={embedded ? "grid grid-cols-2 gap-x-3 gap-y-2.5" : "grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-3"}>
             <InfoItem label="아이디" value={m.username ? `@${m.username}` : "-"} />
             <InfoItem label="이메일" value={m.email || "-"} />
-            <InfoItem label="전화번호" value={m.phone ? formatQuickPhone(m.phone) : "-"} tabular />
+            <InfoItem label="전화번호" value={formatQuickPhone(m.phone) || "-"} tabular />
             <InfoItem
               label="생년월일 · 나이"
               value={birthLabel ? `${birthLabel}${detail.age != null ? ` · 만 ${detail.age}세` : ""}` : "-"}
@@ -2287,6 +2365,84 @@ function MemberDetailPanel({
               </li>
             ))}
           </ul>
+        )}
+      </div>
+
+      {/* 계정 삭제 — 회원 상세 맨 아래 위험 구역 (2단계 확인 · 본인/총관리자 가드) */}
+      <div
+        data-testid="admin-quick-delete-section"
+        data-delete-blocked={deleteBlocked ? "true" : "false"}
+        className="rounded-2xl border border-rose-200/80 bg-rose-50/60 p-3.5 sm:p-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[13px] font-extrabold text-rose-700">🗑️ 계정 삭제</p>
+          {deleteBlocked ? (
+            <span className="rounded-full bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-rose-500">
+              {isSelf ? "본인 계정" : "총관리자 보호"}
+            </span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-rose-600/90">
+          이 회원의 계정·세션·소셜 연동·소속이 영구 삭제되며 되돌아갈 수 없어요.
+        </p>
+
+        {deleteBlocked ? (
+          <>
+            <p
+              data-testid="admin-quick-delete-blocked-reason"
+              className="mt-2 rounded-xl border border-rose-200/80 bg-white/80 px-2.5 py-2 text-[11.5px] font-bold text-rose-700"
+            >
+              {deleteBlockedReason}
+            </p>
+            <button
+              type="button"
+              disabled
+              data-testid="admin-quick-delete-start-btn"
+              className="mt-2 w-full cursor-not-allowed rounded-xl border border-rose-200 bg-white/70 px-3 py-2 text-[12px] font-extrabold text-rose-300"
+            >
+              계정 삭제
+            </button>
+          </>
+        ) : deleteConfirming ? (
+          <div
+            data-testid="admin-quick-delete-confirm-box"
+            className="mt-2.5 rounded-xl border border-rose-300 bg-white p-3"
+          >
+            <p className="text-[12px] font-semibold leading-relaxed text-rose-700">
+              <b className="font-extrabold">{m.name}</b> 회원의 계정을 정말 영구 삭제할까요?
+              <br />이 작업은 되돌릴 수 없어요.
+            </p>
+            <div className="mt-2.5 flex gap-1.5">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={onConfirmDelete}
+                data-testid="admin-quick-delete-confirm-btn"
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-red-600 px-3 py-2 text-[12px] font-extrabold text-white transition hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteBusy ? <Spinner className="h-3 w-3" /> : null}
+                {deleteBusy ? "삭제 중…" : "영구 삭제"}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={onCancelDelete}
+                data-testid="admin-quick-delete-cancel-btn"
+                className="flex-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-[12px] font-bold text-slate-600 transition hover:bg-rose-50 disabled:opacity-50"
+              >
+                취소
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onRequestDelete}
+            data-testid="admin-quick-delete-start-btn"
+            className="mt-2 w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-[12px] font-extrabold text-rose-600 transition hover:bg-rose-100 active:scale-[0.99]"
+          >
+            계정 삭제
+          </button>
         )}
       </div>
     </div>
