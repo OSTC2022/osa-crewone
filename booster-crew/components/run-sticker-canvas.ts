@@ -50,6 +50,15 @@ import {
   STICKER_CANVAS_NO_SPLIT_SUB,
   STICKER_CANVAS_NO_SPLIT_TITLE,
 } from "@/lib/run-sticker";
+import {
+  OVERLAY_SCRIM_STOPS,
+  OVERLAY_SCRIM_TOP_RATIO,
+  computeOverlayOutput,
+  computeOverlayStickerBox,
+  overlayScrimColor,
+  type OverlayFrameRatioId,
+  type OverlayPlacement,
+} from "@/lib/run-sticker-overlay";
 
 export type RunStickerRenderOptions = {
   template: StickerTemplateId;
@@ -1153,16 +1162,16 @@ function drawMapPoster(d: Draw): void {
 
 /* ── 메인 렌더 ─────────────────────────────────────────────── */
 
-export function renderRunSticker(canvas: HTMLCanvasElement, options: RunStickerRenderOptions): void {
+/**
+ * 스티커를 「현재 좌표계의 1080×1920 논리 공간」에 그린다 — 캔버스 크기·지우기·변환은 호출자가 준비한다.
+ *  · 투명 스티커: renderRunSticker 가 1080×1920 캔버스를 지운 뒤 그대로 호출.
+ *  · 사진 합성: 사진 위 스티커 박스에 translate/scale 한 좌표계에서 그대로 호출 → 목표 크기와 무관하게
+ *    글자가 벡터 해상도로(업스케일 흐림 없이) 그려진다.
+ */
+function paintRunSticker(ctx: Ctx, options: RunStickerRenderOptions): void {
   const W = STICKER_WIDTH;
   const H = STICKER_HEIGHT;
-  if (canvas.width !== W) canvas.width = W;
-  if (canvas.height !== H) canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
   ctx.save();
-  ctx.clearRect(0, 0, W, H);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
 
@@ -1227,6 +1236,87 @@ export function renderRunSticker(canvas: HTMLCanvasElement, options: RunStickerR
       break;
   }
   ctx.restore();
+}
+
+export function renderRunSticker(canvas: HTMLCanvasElement, options: RunStickerRenderOptions): void {
+  const W = STICKER_WIDTH;
+  const H = STICKER_HEIGHT;
+  if (canvas.width !== W) canvas.width = W;
+  if (canvas.height !== H) canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  paintRunSticker(ctx, options);
+}
+
+/* ── 사진에 붙이기(오버레이) 합성 ───────────────────────────── */
+
+export type RunStickerPhotoCompositeOptions = {
+  /** 이미 디코딩·EXIF 보정된 사진 (ImageBitmap | HTMLImageElement) */
+  photo: CanvasImageSource;
+  srcW: number;
+  srcH: number;
+  /** 프레임 비율 (원본 / 4:5 / 9:16 — 중앙 크롭) */
+  frameRatio: OverlayFrameRatioId;
+  /** 스티커 중심 정규화 좌표 (0~1) */
+  placement: OverlayPlacement;
+  /** 스티커 크기 배율 (0.5~1.8 — 1 = 사진 폭) */
+  scale: number;
+  /** 하단 어두운 그라데이션 (기본 ON) */
+  scrim: boolean;
+  sticker: RunStickerRenderOptions;
+};
+
+/** 하단 가독성 스크림 — 미리보기 CSS(overlayScrimCss)와 같은 스톱 */
+export function drawOverlayScrim(ctx: Ctx, w: number, h: number): void {
+  const y0 = Math.round(h * OVERLAY_SCRIM_TOP_RATIO);
+  const g = ctx.createLinearGradient(0, y0, 0, h);
+  for (const s of OVERLAY_SCRIM_STOPS) g.addColorStop(s.t, overlayScrimColor(s.alpha));
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.fillRect(0, y0, w, h - y0);
+  ctx.restore();
+}
+
+/**
+ * 사진 + 하단 스크림 + 스티커를 한 장의 PNG 로 합성한다 (고화질 · 긴 변 ≤ 1920px).
+ *  · 미리보기와 같은 크롭·좌표·크기·음영을 사용한다.
+ *  · 스티커는 박스 크기에 맞춰 좌표계를 변환한 뒤 paintRunSticker 로 그린다(벡터 해상도).
+ */
+export function renderRunStickerPhotoComposite(
+  canvas: HTMLCanvasElement,
+  options: RunStickerPhotoCompositeOptions,
+): { outW: number; outH: number } {
+  const out = computeOverlayOutput(options.srcW, options.srcH, options.frameRatio);
+  if (out.outW <= 0 || out.outH <= 0) return { outW: 0, outH: 0 };
+  if (canvas.width !== out.outW) canvas.width = out.outW;
+  if (canvas.height !== out.outH) canvas.height = out.outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { outW: out.outW, outH: out.outH };
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, out.outW, out.outH);
+
+  // 1) 사진 — 중앙 크롭
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(options.photo, out.sx, out.sy, out.sw, out.sh, 0, 0, out.outW, out.outH);
+  ctx.restore();
+
+  // 2) 하단 어두운 그라데이션 (글이 선명해지게)
+  if (options.scrim) drawOverlayScrim(ctx, out.outW, out.outH);
+
+  // 3) 스티커 — 박스 중심·크기로 좌표계를 옮긴 뒤 1080×1920 논리 좌표로 그린다
+  const box = computeOverlayStickerBox(out.outW, out.outH, options.placement, options.scale);
+  ensureStickerEmblem();
+  ctx.save();
+  ctx.translate(box.cx - box.w / 2, box.cy - box.h / 2);
+  ctx.scale(box.w / STICKER_WIDTH, box.h / STICKER_HEIGHT);
+  paintRunSticker(ctx, options.sticker);
+  ctx.restore();
+  return { outW: out.outW, outH: out.outH };
 }
 
 export function canvasToStickerPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

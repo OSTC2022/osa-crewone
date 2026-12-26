@@ -8,6 +8,7 @@ import {
   preloadRunStickerEmblem,
   preloadRunStickerMap,
   renderRunSticker,
+  renderRunStickerPhotoComposite,
 } from "@/components/run-sticker-canvas";
 import {
   STICKER_ACCENTS,
@@ -23,6 +24,26 @@ import {
   type StickerRunRecord,
   type StickerTextThemeId,
 } from "@/lib/run-sticker";
+import {
+  OVERLAY_DEFAULT_FRAME_RATIO,
+  OVERLAY_FRAME_RATIOS,
+  OVERLAY_PLACEMENT_CENTER,
+  OVERLAY_SCRIM_HEIGHT_PCT,
+  OVERLAY_SCALE_DEFAULT,
+  OVERLAY_SCALE_MAX,
+  OVERLAY_SCALE_MIN,
+  clampOverlayCenter,
+  clampOverlayScale,
+  computeOverlayOutput,
+  fitOverlayStage,
+  fitPhotoLoadSize,
+  overlayFileName,
+  overlayFrameRatioById,
+  overlayPhotoAspect,
+  overlayScrimCss,
+  type OverlayFrameRatioId,
+  type OverlayPlacement,
+} from "@/lib/run-sticker-overlay";
 
 /**
  * 미리보기 체크보드 — CSS 배경일 뿐 실제 저장 PNG(canvas → toBlob)는 항상 완전 투명(α=0)이다.
@@ -77,6 +98,82 @@ function triggerDownload(blob: Blob, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/* ── 사진에 붙이기 — 사진 로드 (100% 클라이언트 · 업로드 없음) ──────── */
+
+type LoadedOverlayPhoto = {
+  /** EXIF 방향이 보정된 사진 소스 (ImageBitmap 우선, 미지원 시 HTMLImageElement) */
+  bitmap: CanvasImageSource;
+  width: number;
+  height: number;
+  /** 미리보기 <img> 용 object URL */
+  url: string;
+  release: () => void;
+};
+
+/**
+ * 사진 파일을 읽어 EXIF 회전을 보정하고 긴 변 ≤ 2048 로 줄여 둔다 (메모리 안전).
+ *  · createImageBitmap({ imageOrientation: "from-image" }) 우선 — 실패(미지원)하면 <img> 디코딩으로 폴백.
+ */
+async function loadOverlayPhoto(file: File): Promise<LoadedOverlayPhoto> {
+  if (file.type && !file.type.startsWith("image/")) throw new Error("not an image");
+  const url = URL.createObjectURL(file);
+  let bitmap: CanvasImageSource | null = null;
+  let width = 0;
+  let height = 0;
+  try {
+    if (typeof createImageBitmap === "function") {
+      let bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const fit = fitPhotoLoadSize(bmp.width, bmp.height);
+      if (fit) {
+        try {
+          const resized = await createImageBitmap(bmp, {
+            resizeWidth: fit.width,
+            resizeHeight: fit.height,
+            resizeQuality: "high",
+          });
+          bmp.close();
+          bmp = resized;
+        } catch {
+          // resize 옵션 미지원 — 원본 그대로 두고 출력 시 1920 상한으로 다시 줄인다
+        }
+      }
+      if (bmp.width > 0 && bmp.height > 0) {
+        bitmap = bmp;
+        width = bmp.width;
+        height = bmp.height;
+      }
+    }
+  } catch {
+    bitmap = null;
+  }
+  if (!bitmap) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    await img.decode();
+    width = img.naturalWidth;
+    height = img.naturalHeight;
+    if (!(width > 0) || !(height > 0)) {
+      URL.revokeObjectURL(url);
+      throw new Error("invalid image");
+    }
+    bitmap = img;
+  }
+  const source = bitmap;
+  return {
+    bitmap: source,
+    width,
+    height,
+    url,
+    release: () => {
+      if (typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap) source.close();
+    },
+  };
+}
+
+/** 모달 모드 — 기존 투명 스티커 / 신규 사진에 붙이기 */
+type StickerMode = "sticker" | "overlay";
+
 /**
  * 크루원 투명 PNG 오버레이 스티커 공유 모달 (순수 클라이언트 Canvas · 추가 비용 0)
  *
@@ -104,8 +201,20 @@ export function RunStickerModal({
   const [slidePos, setSlidePos] = useState(1);
   const [theme, setTheme] = useState<StickerTextThemeId>("white");
   const [accent, setAccent] = useState<StickerAccentId>(STICKER_DEFAULT_ACCENT);
-  const [busy, setBusy] = useState<null | "download" | "copy" | "share">(null);
+  const [busy, setBusy] = useState<null | "download" | "copy" | "share" | "photo-download" | "photo-share">(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 모드 — 기존 투명 스티커 / 신규 사진에 붙이기(오버레이)
+  const [mode, setMode] = useState<StickerMode>("sticker");
+  // 사진에 붙이기 상태 (100% 클라이언트 Canvas · 업로드 없음)
+  const [photo, setPhoto] = useState<LoadedOverlayPhoto | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [frameRatio, setFrameRatio] = useState<OverlayFrameRatioId>(OVERLAY_DEFAULT_FRAME_RATIO);
+  const [placement, setPlacement] = useState<OverlayPlacement>(OVERLAY_PLACEMENT_CENTER);
+  const [scale, setScale] = useState(OVERLAY_SCALE_DEFAULT);
+  const [scrim, setScrim] = useState(true);
+  const [dragging, setDragging] = useState(false);
+  // 미리보기 무대 래퍼 실측 크기 — 프레임 비율에 맞춰 무대 크기를 계산
+  const [stageWrap, setStageWrap] = useState({ w: 0, h: 0 });
   // 크루원 엠블럼 이미지가 로드되면 다시 그려 미리보기에도 엠블럼이 들어간다
   const [emblemVersion, setEmblemVersion] = useState(0);
   const emblemReadyRef = useRef(false);
@@ -114,7 +223,30 @@ export function RunStickerModal({
   const slidePosRef = useRef(1);
   const pendingTargetRef = useRef<number | null>(null);
   const wrapTimerRef = useRef<number | null>(null);
+  const photoRef = useRef<LoadedOverlayPhoto | null>(null);
+  const overlayStickerRef = useRef<HTMLCanvasElement | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const stageElRef = useRef<HTMLDivElement | null>(null);
+  const placementRef = useRef<OverlayPlacement>(OVERLAY_PLACEMENT_CENTER);
+  const scaleRef = useRef(OVERLAY_SCALE_DEFAULT);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const pinchRef = useRef<{
+    d0: number;
+    scale0: number;
+    midX: number;
+    midY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
   const index = toLogicalIndex(slidePos);
+  const templateId = STICKER_TEMPLATES[index].id;
 
   // 모달은 부모가 key(기록 id)로 다시 마운트하므로 열릴 때마다 첫 템플릿부터 시작한다
   // (열림 상태에서 setState 하는 effect 없이 초기화)
@@ -141,7 +273,7 @@ export function RunStickerModal({
 
   // 활성 템플릿 ±1 슬라이드 + 복제에서 실제로 넘어갈 자리만 그린다 (9장 전체 렌더 부담 최소화)
   useEffect(() => {
-    if (!open || !record) return;
+    if (!open || !record || mode !== "sticker") return;
     const logical = toLogicalIndex(slidePos);
     const targets = new Set<number>([slidePos - 1, slidePos, slidePos + 1, logical + 1]);
     let cancelled = false;
@@ -173,21 +305,83 @@ export function RunStickerModal({
     return () => {
       cancelled = true;
     };
-  }, [open, record, slidePos, theme, accent, hrMax, emblemVersion]);
+  }, [open, mode, record, slidePos, theme, accent, hrMax, emblemVersion]);
 
-  // 열릴 때 0번(마지막 복제)이 아니라 실제 1번 슬라이드에 맞춰 시작
+  // 열릴 때·투명 스티커 탭으로 돌아올 때 현재 템플릿의 실제 슬라이드에 맞춘다 (0번 복제가 아니라)
   useEffect(() => {
-    if (!open) return;
-    slidePosRef.current = 1;
+    if (!open || mode !== "sticker") return;
     pendingTargetRef.current = null;
     const align = () => {
       const el = scrollerRef.current;
-      if (el && el.clientWidth > 0) el.scrollLeft = el.clientWidth;
+      if (el && el.clientWidth > 0) el.scrollLeft = slidePosRef.current * el.clientWidth;
     };
     align();
     const raf = window.requestAnimationFrame(align);
     return () => window.cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, mode]);
+
+  // 사진에 붙이기 — 스티커 배치·크기 최신값을 포인터 핸들러에서 바로 읽도록 동기화
+  useEffect(() => {
+    placementRef.current = placement;
+  }, [placement]);
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
+
+  // 모달이 사라질 때 사진 object URL·ImageBitmap 정리 (누수 방지)
+  useEffect(
+    () => () => {
+      const cur = photoRef.current;
+      if (cur) {
+        URL.revokeObjectURL(cur.url);
+        cur.release();
+        photoRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // 사진에 붙이기 — 미리보기 무대 래퍼(가변 높이) 실측 → 프레임 비율에 맞는 무대 크기 계산
+  useEffect(() => {
+    if (!open || mode !== "overlay") return;
+    const el = stageWrapRef.current;
+    if (!el) return;
+    const measure = () => setStageWrap({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [open, mode]);
+
+  // 사진에 붙이기 — 사진 위에 얹을 스티커 레이어를 현재 템플릿·테마·포인트로 그린다
+  //  · photo 가 있어야 레이어 캔버스가 마운트된다 — 사진을 첨부하는 순간(hasPhoto)에 반드시 다시 그린다
+  const hasPhoto = photo != null;
+  useEffect(() => {
+    if (!open || !record || mode !== "overlay" || !hasPhoto) return;
+    const canvas = overlayStickerRef.current;
+    if (!canvas) return;
+    let cancelled = false;
+    const opts = { template: templateId, theme, accent, record, hrMax: hrMax ?? 175 };
+    renderRunSticker(canvas, opts);
+    if (opts.template === "mapPoster") {
+      void preloadRunStickerMap(opts).then(() => {
+        if (!cancelled) renderRunSticker(canvas, opts);
+      });
+    }
+    if (!emblemReadyRef.current) {
+      void preloadRunStickerEmblem().then(() => {
+        emblemReadyRef.current = true;
+        if (!cancelled) setEmblemVersion((v) => v + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [open, mode, hasPhoto, record, templateId, theme, accent, hrMax, emblemVersion]);
 
   // 창 너비가 바뀌면 현재 슬라이드 위치를 유지하도록 다시 맞춘다
   useEffect(() => {
@@ -406,11 +600,234 @@ export function RunStickerModal({
     }
   }
 
+  /* ── 사진에 붙이기(오버레이) 핸들러 ────────────────────────── */
+
+  /** 오버레이 모드의 템플릿 선택 — 캐러셀 없이 slidePos 를 바로 옮긴다 */
+  const setTemplateIndex = useCallback((next: number) => {
+    setMessage(null);
+    const pos = Math.max(0, Math.min(SLIDE_COUNT - 1, next)) + 1;
+    slidePosRef.current = pos;
+    pendingTargetRef.current = null;
+    setSlidePos(pos);
+    const el = scrollerRef.current;
+    if (el && el.clientWidth > 0) el.scrollLeft = pos * el.clientWidth;
+  }, []);
+
+  const applyPhoto = useCallback((next: LoadedOverlayPhoto | null) => {
+    const prev = photoRef.current;
+    photoRef.current = next;
+    if (prev) {
+      URL.revokeObjectURL(prev.url);
+      prev.release();
+    }
+    setPhoto(next);
+  }, []);
+
+  async function onPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 같은 사진을 다시 골라도 반응하게
+    if (!file) return;
+    setPhotoBusy(true);
+    setMessage(null);
+    try {
+      const next = await loadOverlayPhoto(file);
+      applyPhoto(next);
+      // 새 사진은 가운데·100% 에서 시작
+      setPlacement(OVERLAY_PLACEMENT_CENTER);
+      setScale(OVERLAY_SCALE_DEFAULT);
+    } catch {
+      setMessage("사진을 불러오지 못했어요. 다른 사진으로 다시 시도해 주세요.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function resetPlacement() {
+    setPlacement(OVERLAY_PLACEMENT_CENTER);
+    setMessage(null);
+  }
+
+  /* 스티커 드래그 · 두 손가락 핀치 — pointer 이벤트는 무대에 캡처해 손가락이 밖으로 나가도 따라간다 */
+  function onStagePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!photo) return;
+    const stage = stageElRef.current;
+    if (!stage) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      stage.setPointerCapture(e.pointerId);
+    } catch {
+      /* 포인터 캡처 미지원 — 무시 */
+    }
+    if (pointersRef.current.size === 1) {
+      const target = e.target as Element | null;
+      if (target && target.closest('[data-testid="overlay-sticker"]')) {
+        dragRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          originX: placementRef.current.x,
+          originY: placementRef.current.y,
+        };
+        setDragging(true);
+        e.preventDefault();
+      }
+    } else if (pointersRef.current.size === 2) {
+      const pts = [...pointersRef.current.values()];
+      pinchRef.current = {
+        d0: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+        scale0: scaleRef.current,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        originX: placementRef.current.x,
+        originY: placementRef.current.y,
+      };
+      dragRef.current = null;
+      setDragging(false);
+    }
+  }
+
+  function onStagePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const stage = stageElRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const pinch = pinchRef.current;
+    if (pinch && pointersRef.current.size >= 2) {
+      const pts = [...pointersRef.current.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinch.d0 > 0) setScale(clampOverlayScale(pinch.scale0 * (d / pinch.d0)));
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      setPlacement({
+        x: clampOverlayCenter(pinch.originX + (midX - pinch.midX) / rect.width),
+        y: clampOverlayCenter(pinch.originY + (midY - pinch.midY) / rect.height),
+      });
+      return;
+    }
+    const drag = dragRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      setPlacement({
+        x: clampOverlayCenter(drag.originX + (e.clientX - drag.startX) / rect.width),
+        y: clampOverlayCenter(drag.originY + (e.clientY - drag.startY) / rect.height),
+      });
+    }
+  }
+
+  function onStagePointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    pointersRef.current.delete(e.pointerId);
+    if (pinchRef.current && pointersRef.current.size < 2) pinchRef.current = null;
+    if (dragRef.current && dragRef.current.pointerId === e.pointerId) dragRef.current = null;
+    if (pointersRef.current.size === 0) {
+      dragRef.current = null;
+      pinchRef.current = null;
+      setDragging(false);
+    }
+  }
+
+  const buildOverlayBlob = useCallback(async (): Promise<{
+    blob: Blob;
+    fileName: string;
+    outW: number;
+    outH: number;
+  } | null> => {
+    if (!record || !photo) return null;
+    // 엠블럼이 아직 안 왔으면 로드를 기다린 뒤 그려서 저장 사진에 엠블럼이 빠지지 않게 한다
+    await preloadRunStickerEmblem();
+    emblemReadyRef.current = true;
+    const opts = { template: templateId, theme, accent, record, hrMax: hrMax ?? 175 };
+    // 지도 포스터는 타일 로드 후 합성해야 지도가 빠지지 않는다
+    if (opts.template === "mapPoster") await preloadRunStickerMap(opts);
+    const canvas = document.createElement("canvas");
+    const size = renderRunStickerPhotoComposite(canvas, {
+      photo: photo.bitmap,
+      srcW: photo.width,
+      srcH: photo.height,
+      frameRatio,
+      placement,
+      scale,
+      scrim,
+      sticker: opts,
+    });
+    if (size.outW <= 0 || size.outH <= 0) return null;
+    const blob = await canvasToStickerPngBlob(canvas);
+    return { blob, fileName: overlayFileName(record.dateKey), outW: size.outW, outH: size.outH };
+  }, [record, photo, templateId, theme, accent, hrMax, frameRatio, placement, scale, scrim]);
+
+  async function onOverlayDownload() {
+    if (busy || !photo) return;
+    setBusy("photo-download");
+    setMessage(null);
+    try {
+      const out = await buildOverlayBlob();
+      if (!out) throw new Error("no canvas");
+      triggerDownload(out.blob, out.fileName);
+      setMessage(`사진 위에 스티커를 얹어 저장했어요 (${out.outW}×${out.outH} · ${out.fileName})`);
+    } catch {
+      setMessage("사진 저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onOverlayShare() {
+    if (busy || !photo) return;
+    setBusy("photo-share");
+    setMessage(null);
+    try {
+      const out = await buildOverlayBlob();
+      if (!out) throw new Error("no canvas");
+      const file = new File([out.blob], out.fileName, { type: "image/png" });
+      const canShareFiles =
+        typeof navigator !== "undefined" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] });
+      if (canShareFiles) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: "CrewOne 러닝 스티커",
+            text: memberName
+              ? `${memberName} · ${vm?.distanceText ?? ""} 사진 스티커`
+              : `CrewOne ${vm?.distanceText ?? ""} 사진 스티커`,
+          });
+          setMessage("공유 창을 열었어요. 인스타 스토리·카톡으로 바로 보내 보세요.");
+          return;
+        } catch (err) {
+          if ((err as Error)?.name === "AbortError") return;
+          // 공유 실패 → 아래 사진 저장 폴백
+        }
+      }
+      triggerDownload(out.blob, out.fileName);
+      setMessage("이 기기에서는 공유 API를 지원하지 않아 사진으로 저장했어요.");
+    } catch {
+      setMessage("공유용 사진을 만들지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function switchMode(next: StickerMode) {
+    if (next === mode) return;
+    setMessage(null);
+    setDragging(false);
+    pointersRef.current.clear();
+    dragRef.current = null;
+    pinchRef.current = null;
+    setMode(next);
+  }
+
   if (!open || !record || !vm) return null;
   if (typeof document === "undefined") return null;
 
   const active = STICKER_TEMPLATES[index];
   const notice = stickerTemplateNotice(active.id, vm);
+  const stageAspect = photo ? overlayPhotoAspect(photo.width, photo.height, frameRatio) : 4 / 5;
+  const stageBox = fitOverlayStage(stageWrap.w, stageWrap.h, stageAspect);
+  const overlayOut = photo ? computeOverlayOutput(photo.width, photo.height, frameRatio) : null;
+  const scrimStyle = overlayScrimCss();
+  const ratioLabel = overlayFrameRatioById(frameRatio).label;
   return createPortal(
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm"
@@ -432,7 +849,9 @@ export function RunStickerModal({
               📸 스티커 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-slate-500">
-              사진 위에 얹는 투명 스티커 · 실제 지도 포스터 — 좌우로 넘겨 템플릿 {SLIDE_COUNT}종을 골라요
+              {mode === "sticker"
+                ? `사진 위에 얹는 투명 스티커 · 실제 지도 포스터 — 좌우로 넘겨 템플릿 ${SLIDE_COUNT}종을 골라요`
+                : "내 러닝 사진 위에 스티커를 끌어다 얹고 사진 그대로 저장해요"}
             </p>
           </div>
           <button
@@ -446,6 +865,45 @@ export function RunStickerModal({
           </button>
         </div>
 
+        {/* 모드 탭 — 기존 투명 스티커 / 신규 사진에 붙이기 */}
+        <div
+          role="tablist"
+          aria-label="스티커 모드"
+          data-testid="sticker-mode-tabs"
+          className="mt-2.5 grid grid-cols-2 gap-1 rounded-2xl bg-sky-50 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "sticker"}
+            data-testid="sticker-mode-sticker"
+            onClick={() => switchMode("sticker")}
+            className={`rounded-xl px-2 py-1.5 text-[12.5px] font-extrabold transition-colors ${
+              mode === "sticker"
+                ? "bg-white text-blue-700 shadow-sm ring-1 ring-sky-100"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            투명 스티커
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "overlay"}
+            data-testid="sticker-mode-overlay"
+            onClick={() => switchMode("overlay")}
+            className={`rounded-xl px-2 py-1.5 text-[12.5px] font-extrabold transition-colors ${
+              mode === "overlay"
+                ? "bg-white text-blue-700 shadow-sm ring-1 ring-sky-100"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            사진에 붙이기
+          </button>
+        </div>
+
+        {mode === "sticker" ? (
+        <>
         {/* 체크보드 미리보기 + 좌우 스와이프 캐러셀 */}
         <div className="relative mt-2.5">
           <div
@@ -505,6 +963,85 @@ export function RunStickerModal({
             ›
           </button>
         </div>
+        </>
+        ) : (
+        <div className="mt-2.5">
+          {/* 사진에 붙이기 — 사진 미리보기 무대 (스티커를 끌어서 옮긴다) */}
+          <div
+            ref={stageWrapRef}
+            data-testid="overlay-stage-wrap"
+            className="relative mx-auto flex w-full items-center justify-center"
+            style={{ height: "min(46vh, 420px)" }}
+          >
+            {photo ? (
+              <div
+                ref={stageElRef}
+                data-testid="overlay-stage"
+                data-ratio={frameRatio}
+                className="relative touch-none overflow-hidden rounded-2xl bg-slate-900 ring-1 ring-slate-200 select-none"
+                style={{ width: stageBox.w, height: stageBox.h }}
+                onPointerDown={onStagePointerDown}
+                onPointerMove={onStagePointerMove}
+                onPointerUp={onStagePointerEnd}
+                onPointerCancel={onStagePointerEnd}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo.url}
+                  alt="첨부한 러닝 사진"
+                  draggable={false}
+                  data-testid="overlay-photo"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                />
+                {scrim ? (
+                  <div
+                    data-testid="overlay-scrim"
+                    className="pointer-events-none absolute inset-x-0 bottom-0"
+                    style={{ height: `${OVERLAY_SCRIM_HEIGHT_PCT}%`, background: scrimStyle }}
+                  />
+                ) : null}
+                <canvas
+                  ref={overlayStickerRef}
+                  width={STICKER_WIDTH}
+                  height={STICKER_HEIGHT}
+                  data-testid="overlay-sticker"
+                  aria-label={`${active.name} 스티커 — 끌어서 이동, 슬라이더로 크기 조절`}
+                  className={`absolute block cursor-grab touch-none rounded-md active:cursor-grabbing ${
+                    dragging ? "ring-1 ring-white/70" : ""
+                  }`}
+                  style={{
+                    left: `${placement.x * 100}%`,
+                    top: `${placement.y * 100}%`,
+                    width: `${scale * 100}%`,
+                    height: "auto",
+                    transform: "translate(-50%, -50%)",
+                  }}
+                />
+                {dragging ? (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-[10px] font-bold text-white/85">
+                    끌어서 이동 · 두 손가락으로 크기
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <label
+                htmlFor="run-sticker-overlay-photo-input"
+                data-testid="overlay-empty"
+                className="flex h-full max-h-[330px] w-full max-w-[280px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-200 bg-sky-50/60 px-4 text-center"
+              >
+                <span className="text-[28px] leading-none">🖼</span>
+                <span className="text-[13px] font-extrabold text-slate-800">러닝 사진을 불러와 주세요</span>
+                <span className="text-[11px] leading-snug font-semibold text-slate-500">
+                  사진은 기기 안에서만 처리돼요 · 서버 업로드 없음
+                </span>
+                <span className="mt-1 rounded-xl bg-blue-600 px-3 py-1.5 text-[12px] font-extrabold text-white shadow-sm">
+                  {photoBusy ? "불러오는 중…" : "📷 사진 선택"}
+                </span>
+              </label>
+            )}
+          </div>
+        </div>
+        )}
 
         {/* 하단 점 인디케이터 ●○○○○○○○○ */}
         <div className="mt-2 flex items-center justify-center gap-1.5" data-testid="sticker-dots">
@@ -515,7 +1052,7 @@ export function RunStickerModal({
               data-testid={`sticker-dot-${i}`}
               aria-label={`${i + 1}번 템플릿 · ${t.name}`}
               aria-current={i === index ? "true" : undefined}
-              onClick={() => goTo(i)}
+              onClick={() => (mode === "sticker" ? goTo(i) : setTemplateIndex(i))}
               className={`h-2.5 rounded-full transition-all ${
                 i === index ? "w-5 bg-blue-600" : "w-2.5 bg-slate-300 hover:bg-slate-400"
               }`}
@@ -523,11 +1060,42 @@ export function RunStickerModal({
           ))}
         </div>
 
-        <div className="mt-1.5 text-center">
-          <div className="text-[12.5px] font-extrabold text-slate-800" data-testid="sticker-template-name">
-            {index + 1}/{SLIDE_COUNT} · {active.name}
-          </div>
-          <div className="text-[11px] font-semibold text-slate-500">{active.sub}</div>
+        <div className="mt-1.5">
+          {mode === "overlay" ? (
+            <div className="flex items-center gap-2" data-testid="overlay-template-nav">
+              <button
+                type="button"
+                data-testid="overlay-template-prev"
+                aria-label="이전 템플릿"
+                onClick={() => setTemplateIndex((index - 1 + SLIDE_COUNT) % SLIDE_COUNT)}
+                className="shrink-0 rounded-xl border border-sky-100 bg-white px-3 py-1 text-[16px] leading-none font-bold text-blue-700 shadow-sm hover:bg-blue-50"
+              >
+                ‹
+              </button>
+              <div className="min-w-0 flex-1 text-center">
+                <div className="text-[12.5px] font-extrabold text-slate-800" data-testid="sticker-template-name">
+                  {index + 1}/{SLIDE_COUNT} · {active.name}
+                </div>
+                <div className="truncate text-[10.5px] font-semibold text-slate-500">{active.sub}</div>
+              </div>
+              <button
+                type="button"
+                data-testid="overlay-template-next"
+                aria-label="다음 템플릿"
+                onClick={() => setTemplateIndex((index + 1) % SLIDE_COUNT)}
+                className="shrink-0 rounded-xl border border-sky-100 bg-white px-3 py-1 text-[16px] leading-none font-bold text-blue-700 shadow-sm hover:bg-blue-50"
+              >
+                ›
+              </button>
+            </div>
+          ) : (
+            <div className="text-center">
+              <div className="text-[12.5px] font-extrabold text-slate-800" data-testid="sticker-template-name">
+                {index + 1}/{SLIDE_COUNT} · {active.name}
+              </div>
+              <div className="text-[11px] font-semibold text-slate-500">{active.sub}</div>
+            </div>
+          )}
           {notice ? (
             <p
               data-testid="sticker-empty-notice"
@@ -536,7 +1104,117 @@ export function RunStickerModal({
               {notice}
             </p>
           ) : null}
+          {mode === "overlay" && active.id === "mapPoster" ? (
+            <p
+              data-testid="overlay-map-notice"
+              className="mt-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] leading-snug font-bold text-sky-800"
+            >
+              지도 포스터는 불투명 카드예요 — 사진 위에 카드처럼 얹히거나, 사진 없이 통째로 저장하려면 「투명 스티커」 탭에서 저장하세요.
+            </p>
+          ) : null}
         </div>
+
+        {/* 사진에 붙이기 — 사진·비율 · 음영 · 크기 */}
+        {mode === "overlay" ? (
+          <div data-testid="overlay-controls">
+            <input
+              id="run-sticker-overlay-photo-input"
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              data-testid="overlay-photo-input"
+              onChange={onPhotoChange}
+            />
+            <div className="mt-2.5 flex items-center gap-2">
+              <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">사진</span>
+              <label
+                htmlFor="run-sticker-overlay-photo-input"
+                data-testid="overlay-photo-pick"
+                className="shrink-0 cursor-pointer rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-extrabold text-blue-700 hover:bg-blue-50"
+              >
+                📷 {photoBusy ? "불러오는 중…" : photo ? "바꾸기" : "선택"}
+              </label>
+              <div className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+                {OVERLAY_FRAME_RATIOS.map((r) => {
+                  const on = frameRatio === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      data-testid={`overlay-ratio-${r.id}`}
+                      aria-pressed={on}
+                      title={r.hint}
+                      onClick={() => {
+                        setFrameRatio(r.id);
+                        setMessage(null);
+                      }}
+                      className={`rounded-xl border px-1 py-1.5 text-[11.5px] font-extrabold transition-colors ${
+                        on
+                          ? "border-blue-500 bg-blue-50 text-blue-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-blue-200"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {photo ? (
+              <>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">음영</span>
+                  <button
+                    type="button"
+                    data-testid="overlay-scrim-toggle"
+                    aria-pressed={scrim}
+                    onClick={() => {
+                      setScrim((v) => !v);
+                      setMessage(null);
+                    }}
+                    className={`min-w-0 flex-1 rounded-xl border px-2 py-1.5 text-[11.5px] font-extrabold transition-colors ${
+                      scrim
+                        ? "border-blue-500 bg-blue-50 text-blue-700"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-blue-200"
+                    }`}
+                  >
+                    하단 배경 음영 {scrim ? "ON" : "OFF"}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="overlay-reset"
+                    onClick={resetPlacement}
+                    className="shrink-0 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-extrabold text-blue-700 hover:bg-blue-50"
+                  >
+                    위치 초기화
+                  </button>
+                </div>
+
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">크기</span>
+                  <input
+                    type="range"
+                    min={Math.round(OVERLAY_SCALE_MIN * 100)}
+                    max={Math.round(OVERLAY_SCALE_MAX * 100)}
+                    step={1}
+                    value={Math.round(scale * 100)}
+                    data-testid="overlay-scale"
+                    aria-label="스티커 크기"
+                    onChange={(e) => setScale(clampOverlayScale(Number(e.target.value) / 100))}
+                    className="h-1.5 min-w-0 flex-1 cursor-pointer accent-blue-600"
+                  />
+                  <span
+                    data-testid="overlay-scale-value"
+                    className="w-[42px] shrink-0 text-right text-[12px] font-extrabold text-slate-700 tabular-nums"
+                  >
+                    {Math.round(scale * 100)}%
+                  </span>
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* 스타일 토글 — 텍스트 테마 */}
         <div className="mt-2.5 flex items-center gap-2">
@@ -606,48 +1284,88 @@ export function RunStickerModal({
           </div>
         </div>
 
-        {/* 액션 3종 */}
-        <div className="mt-3 grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            data-testid="sticker-download"
-            disabled={busy != null}
-            onClick={onDownload}
-            className="rounded-xl bg-blue-600 px-2 py-2 text-[12px] font-extrabold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
-          >
-            {busy === "download" ? "저장 중…" : "⬇ 다운로드"}
-          </button>
-          <button
-            type="button"
-            data-testid="sticker-copy"
-            disabled={busy != null}
-            onClick={onCopy}
-            className="rounded-xl border border-sky-200 bg-white px-2 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:bg-blue-50 disabled:opacity-50"
-          >
-            {busy === "copy" ? "복사 중…" : "📋 복사"}
-          </button>
-          <button
-            type="button"
-            data-testid="sticker-share"
-            disabled={busy != null}
-            onClick={onShare}
-            className="rounded-xl border border-sky-200 bg-white px-2 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:bg-blue-50 disabled:opacity-50"
-          >
-            {busy === "share" ? "여는 중…" : "📤 공유하기"}
-          </button>
-        </div>
+        {/* 하단 고정 액션 바 — 스크롤해도 저장·공유 버튼이 항상 보인다 */}
+        <div
+          data-testid="sticker-action-bar"
+          className="sticky bottom-0 z-10 -mx-3.5 -mb-3.5 mt-3 rounded-b-3xl border-t border-sky-100 bg-white px-3.5 pt-2 pb-2.5"
+        >
+        {/* 액션 — 투명 스티커: 3종 / 사진에 붙이기: 사진 저장·공유 */}
+        {mode === "sticker" ? (
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              data-testid="sticker-download"
+              disabled={busy != null}
+              onClick={onDownload}
+              className="rounded-xl bg-blue-600 px-2 py-2 text-[12px] font-extrabold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {busy === "download" ? "저장 중…" : "⬇ 다운로드"}
+            </button>
+            <button
+              type="button"
+              data-testid="sticker-copy"
+              disabled={busy != null}
+              onClick={onCopy}
+              className="rounded-xl border border-sky-200 bg-white px-2 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:bg-blue-50 disabled:opacity-50"
+            >
+              {busy === "copy" ? "복사 중…" : "📋 복사"}
+            </button>
+            <button
+              type="button"
+              data-testid="sticker-share"
+              disabled={busy != null}
+              onClick={onShare}
+              className="rounded-xl border border-sky-200 bg-white px-2 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:bg-blue-50 disabled:opacity-50"
+            >
+              {busy === "share" ? "여는 중…" : "📤 공유하기"}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="overlay-download"
+              disabled={busy != null || !photo || photoBusy}
+              onClick={onOverlayDownload}
+              className="rounded-xl bg-blue-600 px-2 py-2 text-[12px] font-extrabold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {busy === "photo-download" ? "저장 중…" : "💾 사진 저장하기"}
+            </button>
+            <button
+              type="button"
+              data-testid="overlay-share"
+              disabled={busy != null || !photo || photoBusy}
+              onClick={onOverlayShare}
+              className="rounded-xl border border-sky-200 bg-white px-2 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:bg-blue-50 disabled:opacity-50"
+            >
+              {busy === "photo-share" ? "여는 중…" : "📤 공유하기"}
+            </button>
+          </div>
+        )}
 
         <p
           data-testid="sticker-message"
           aria-live="polite"
-          className="mt-2 min-h-[15px] text-center text-[11px] leading-snug font-bold text-blue-700"
+          className="mt-1.5 min-h-[15px] text-center text-[11px] leading-snug font-bold text-blue-700"
         >
           {message}
         </p>
-        <p className="mt-1 text-center text-[10.5px] font-semibold text-slate-400">
-          {active.id === "mapPoster" ? "지도 포스터 PNG" : "완전 투명 PNG"} · {STICKER_WIDTH}×{STICKER_HEIGHT} ·{" "}
-          {stickerFileName(record.dateKey)}
+        <p className="mt-0.5 text-center text-[10.5px] font-semibold text-slate-400">
+          {mode === "sticker" ? (
+            <>
+              {active.id === "mapPoster" ? "지도 포스터 PNG" : "완전 투명 PNG"} · {STICKER_WIDTH}×{STICKER_HEIGHT} ·{" "}
+              {stickerFileName(record.dateKey)}
+            </>
+          ) : (
+            <>
+              {overlayOut
+                ? `사진 합성 PNG · ${overlayOut.outW}×${overlayOut.outH} (${ratioLabel})`
+                : "사진 선택 후 저장"}{" "}
+              · {overlayFileName(record.dateKey)}
+            </>
+          )}
         </p>
+        </div>
       </div>
     </div>,
     document.body,
