@@ -11,7 +11,8 @@ import {
   SHOE_PLATE_OPTIONS,
   SHOE_TARGET_KM_BY_CATEGORY,
   buildShoeSearchIndex,
-  formatShoeGauge,
+  formatShoeKm,
+  formatShoeTargetKm,
   isShoeCategory,
   recommendedShoeTargetKm,
   searchRunningShoes,
@@ -28,9 +29,10 @@ import {
 /**
  * 크루원 「👟 내 신발장」 — 러닝화 로테이션 · 오픈 데이터 자동완성 검색 · 수명 게이지
  *
- *  · 신발 카드: 기본 배지(원탭 변경) · 스펙 칩(228g · 8mm · 39/31mm · 카본) · 수명 게이지
+ *  · 신발 카드(컴팩트 아이스 블루): 한 줄 ① [기본 배지·기본으로 버튼] 모델명 · 우측 수명 km(%)
+ *      ② 스펙 인라인 한 줄(칩 테두리 없음) + 교체 알림 · 관리 ▾  ③ 슬림 h-1.5 수명 게이지
  *      0~79% 블루 / 80~99% 앰버(교체 준비) / 100%+ 레드(교체 권장)
- *      수정 / 은퇴·복귀 / 삭제(인라인 확인)
+ *      관리 ▾ 펼침: 수정 / 은퇴·복귀 / 삭제(인라인 확인)
  *  · + 신발 추가 모달: 실시간 자동완성 검색(한글·영문 브랜드/모델) → 후보 탭 시 스펙·권장 수명 자동 입력
  *      카탈로그에 없으면 직접 입력. 기존에 뛴 거리 · 기본 신발 토글.
  *  · 스펙 데이터: ShoeGeometry · Drop & Stack (CC BY 4.0) — 하단 한 줄 출처 표기
@@ -150,6 +152,7 @@ export function ShoeCloset({
   const [modal, setModal] = useState<ModalState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; kind: "retire" | "delete" } | null>(null);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -217,15 +220,20 @@ export function ShoeCloset({
   const retiredShoes = shoes.filter((s) => s.status !== "active");
 
   return (
-    <section className="panel relative overflow-hidden p-4 sm:p-5" data-testid="shoe-closet" aria-label="내 신발장">
-      <div className="pointer-events-none absolute -right-16 -top-20 h-44 w-44 rounded-full bg-blue-100/60 blur-3xl" />
-      <div className="relative flex items-start justify-between gap-2">
+    <section
+      className="relative overflow-hidden rounded-[1.25rem] border border-sky-200/70 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_14px_36px_-26px_rgba(37,99,235,0.32)] sm:p-4"
+      style={{ background: "linear-gradient(180deg, #f4f9ff 0%, #ffffff 62%)" }}
+      data-testid="shoe-closet"
+      aria-label="내 신발장"
+    >
+      <div className="pointer-events-none absolute -right-14 -top-16 h-36 w-36 rounded-full bg-sky-200/40 blur-3xl" />
+      <div className="relative flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900 sm:text-[16px]">👟 내 신발장</h2>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500" data-testid="shoe-closet-count">
-            사용 중 {activeShoes.length}켤레
+          <h2 className="text-[14px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-[15px]">👟 내 신발장</h2>
+          <p className="mt-0.5 truncate text-[10.5px] leading-tight text-slate-500" data-testid="shoe-closet-count">
+            {activeShoes.length}켤레
             {activeShoes.some((s) => s.isDefault)
-              ? ` · 기본 신발 ${activeShoes.find((s) => s.isDefault)?.displayName ?? ""}`
+              ? ` · 기본 ${activeShoes.find((s) => s.isDefault)?.displayName ?? ""}`
               : " · 기본 신발 미지정"}
             <span className="hidden sm:inline"> · 달린 거리가 기본 신발에 자동 누적돼요</span>
           </p>
@@ -234,7 +242,7 @@ export function ShoeCloset({
           type="button"
           data-testid="shoe-add-button"
           onClick={() => setModal({ mode: "add", defaultOn: activeShoes.length === 0 })}
-          className="btn-primary h-9 shrink-0 whitespace-nowrap !px-3 !py-0 !text-[12px]"
+          className="btn-primary h-8 shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px]"
         >
           + 신발 추가
         </button>
@@ -244,7 +252,7 @@ export function ShoeCloset({
         <p
           role="status"
           data-testid="shoe-toast"
-          className="relative mt-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5 text-[11.5px] font-bold text-blue-800"
+          className="relative mt-2 rounded-lg border border-blue-100 bg-blue-50/90 px-2.5 py-1 text-[11px] font-bold text-blue-800"
         >
           {toast}
         </p>
@@ -253,9 +261,9 @@ export function ShoeCloset({
       {shoes.length === 0 ? (
         <div
           data-testid="shoe-empty"
-          className="relative mt-3 rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-6 text-center"
+          className="relative mt-2.5 rounded-xl border border-dashed border-sky-200 bg-white/70 px-3 py-5 text-center"
         >
-          <div className="text-[22px]" aria-hidden="true">
+          <div className="text-[20px]" aria-hidden="true">
             👟
           </div>
           <p className="mt-1 text-[12.5px] font-extrabold text-slate-700">아직 등록한 러닝화가 없어요</p>
@@ -267,20 +275,23 @@ export function ShoeCloset({
             type="button"
             data-testid="shoe-empty-add"
             onClick={() => setModal({ mode: "add", defaultOn: true })}
-            className="btn-primary mt-3 h-9 !px-4 !py-0 !text-[12px]"
+            className="btn-primary mt-3 h-8 !px-3.5 !py-0 !text-[11.5px]"
           >
             + 첫 신발 추가하기
           </button>
         </div>
       ) : (
-        <div className="relative mt-3 space-y-2.5">
-          <ul className="space-y-2" data-testid="shoe-list-active">
+        <div className="relative mt-2.5 space-y-2">
+          <ul className="space-y-1.5" data-testid="shoe-list-active">
             {activeShoes.map((shoe) => (
               <ShoeCard
                 key={shoe.id}
                 shoe={shoe}
                 busyAction={busyAction}
                 confirm={confirm}
+                menuOpen={menuOpenId === shoe.id}
+                onToggleMenu={() => setMenuOpenId((cur) => (cur === shoe.id ? null : shoe.id))}
+                onCloseMenu={() => setMenuOpenId(null)}
                 onConfirm={setConfirm}
                 onEdit={() => setModal({ mode: "edit", shoe })}
                 onAction={(kind) => void runAction(kind, shoe)}
@@ -288,23 +299,26 @@ export function ShoeCloset({
             ))}
           </ul>
           {activeShoes.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-4 text-center text-[11.5px] text-slate-500">
+            <p className="rounded-xl border border-dashed border-sky-200 bg-white/70 px-3 py-3.5 text-center text-[11.5px] text-slate-500">
               사용 중인 신발이 없어요. 은퇴한 신발을 복귀하거나 새 신발을 추가해 주세요.
             </p>
           ) : null}
 
           {retiredShoes.length > 0 ? (
-            <div className="pt-1" data-testid="shoe-retired-group">
-              <p className="mb-1.5 text-[10.5px] font-extrabold text-slate-400">
+            <div className="border-t border-sky-100/80 pt-2" data-testid="shoe-retired-group">
+              <p className="mb-1 text-[10px] font-extrabold text-slate-400">
                 은퇴한 신발 {retiredShoes.length}켤레
               </p>
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {retiredShoes.map((shoe) => (
                   <ShoeCard
                     key={shoe.id}
                     shoe={shoe}
                     busyAction={busyAction}
                     confirm={confirm}
+                    menuOpen={menuOpenId === shoe.id}
+                    onToggleMenu={() => setMenuOpenId((cur) => (cur === shoe.id ? null : shoe.id))}
+                    onCloseMenu={() => setMenuOpenId(null)}
                     onConfirm={setConfirm}
                     onEdit={() => setModal({ mode: "edit", shoe })}
                     onAction={(kind) => void runAction(kind, shoe)}
@@ -318,7 +332,7 @@ export function ShoeCloset({
 
       <p
         data-testid="shoe-catalog-attribution"
-        className="relative mt-3 text-center text-[10px] leading-relaxed text-slate-400"
+        className="relative mt-2 text-center text-[9px] leading-relaxed text-slate-400"
       >
         스펙 데이터:{" "}
         <a
@@ -363,6 +377,9 @@ function ShoeCard({
   shoe,
   busyAction,
   confirm,
+  menuOpen,
+  onToggleMenu,
+  onCloseMenu,
   onConfirm,
   onEdit,
   onAction,
@@ -370,6 +387,9 @@ function ShoeCard({
   shoe: MemberShoeView;
   busyAction: string | null;
   confirm: { id: string; kind: "retire" | "delete" } | null;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onCloseMenu: () => void;
   onConfirm: (next: { id: string; kind: "retire" | "delete" } | null) => void;
   onEdit: () => void;
   onAction: (kind: "default" | "retire" | "restore" | "delete") => void;
@@ -380,6 +400,11 @@ function ShoeCard({
   const confirming = confirm && confirm.id === shoe.id ? confirm.kind : null;
   const busy = Boolean(busyAction && busyAction.endsWith(shoe.id));
   const categoryLabel = isShoeCategory(shoe.category) ? SHOE_CATEGORY_LABELS[shoe.category] : null;
+  const menuOpenNow = menuOpen && !confirming && !busy;
+
+  const inlineSpecs: string[] = [];
+  if (shoe.nickname && shoe.fullName) inlineSpecs.push(shoe.fullName);
+  if (categoryLabel) inlineSpecs.push(categoryLabel);
 
   return (
     <li
@@ -388,200 +413,246 @@ function ShoeCard({
       data-wear-class={wear}
       data-default={shoe.isDefault ? "true" : "false"}
       data-status={shoe.status}
-      className={`rounded-2xl border p-3 transition-colors ${
+      className={`relative rounded-xl border px-2 py-2 transition-colors sm:px-3 ${
         retired
-          ? "border-slate-200 bg-slate-50/70 opacity-90"
+          ? "border-slate-200/80 bg-slate-50/70 opacity-90"
           : shoe.isDefault
-            ? "border-blue-300 bg-blue-50/40"
-            : "border-sky-100 bg-white hover:border-sky-200"
+            ? "border-blue-200/90 bg-blue-50/70 shadow-[inset_3px_0_0_0_rgba(96,165,250,0.65)]"
+            : "border-sky-100 bg-white/85 hover:border-sky-200"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {shoe.isDefault && !retired ? (
-              <span
-                data-testid={`shoe-default-badge-${shoe.id}`}
-                className="inline-flex shrink-0 items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
-              >
-                기본
-              </span>
-            ) : !retired ? (
-              <button
-                type="button"
-                data-testid={`shoe-set-default-${shoe.id}`}
-                disabled={busy}
-                onClick={() => onAction("default")}
-                title="이 신발을 기본 신발로 지정"
-                className="inline-flex shrink-0 items-center rounded-full border border-sky-300 bg-white px-2 py-0.5 text-[10px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-60"
-              >
-                기본으로
-              </button>
-            ) : (
-              <span className="inline-flex shrink-0 items-center rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-600">
-                은퇴
-              </span>
-            )}
-            <span
-              data-testid={`shoe-name-${shoe.id}`}
-              className={`min-w-0 truncate text-[13.5px] font-extrabold ${retired ? "text-slate-600" : "text-slate-900"}`}
-            >
-              {shoe.displayName}
+      {/* ① [기본] 배지(또는 기본으로 버튼) · 모델명 · 우측 수명 */}
+      <div className="flex items-center gap-1">
+        {shoe.isDefault && !retired ? (
+          <span
+            data-testid={`shoe-default-badge-${shoe.id}`}
+            className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-blue-600 px-1.5 text-[9.5px] font-extrabold leading-none text-white"
+          >
+            기본
+          </span>
+        ) : !retired ? (
+          <button
+            type="button"
+            data-testid={`shoe-set-default-${shoe.id}`}
+            disabled={busy}
+            onClick={() => onAction("default")}
+            title="이 신발을 기본 신발로 지정"
+            className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-sky-300 bg-white px-1.5 text-[9.5px] font-extrabold leading-none text-blue-700 transition-colors hover:border-blue-400 hover:bg-blue-50 disabled:opacity-60"
+          >
+            기본으로
+          </button>
+        ) : (
+          <span className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-slate-200 px-1.5 text-[9.5px] font-extrabold leading-none text-slate-600">
+            은퇴
+          </span>
+        )}
+        <span
+          data-testid={`shoe-name-${shoe.id}`}
+          className={`min-w-0 flex-1 truncate text-[12.5px] font-extrabold leading-tight ${retired ? "text-slate-600" : "text-slate-900"}`}
+        >
+          {shoe.displayName}
+        </span>
+        <span
+          data-testid={`shoe-gauge-text-${shoe.id}`}
+          title={shoe.loggedKm > 0 ? `기록 누적 ${shoe.loggedKm.toFixed(1)}km` : undefined}
+          className="shrink-0 whitespace-nowrap text-[11px] font-extrabold leading-none tabular-nums text-slate-700"
+        >
+          {formatShoeKm(shoe.totalKm)} / {formatShoeTargetKm(shoe.targetKm)} km{" "}
+          <span className="text-[9px] font-semibold text-slate-400">({shoe.percent}%)</span>
+        </span>
+      </div>
+
+      {/* ② 스펙 인라인 한 줄(칩 테두리 없음) + 교체 알림 · 관리 ▾ */}
+      <div className="mt-0.5 flex items-center gap-1.5">
+        <div
+          data-testid={`shoe-spec-chips-${shoe.id}`}
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-[10.5px] font-semibold leading-tight text-slate-500"
+        >
+          {inlineSpecs.map((text, i) => (
+            <span key={`${text}-${i}`} className="contents">
+              {i > 0 ? (
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+              ) : null}
+              <span className="shrink-0">{text}</span>
             </span>
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1" data-testid={`shoe-spec-chips-${shoe.id}`}>
-            {shoe.nickname && shoe.fullName ? (
-              <span className="max-w-full truncate rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                {shoe.fullName}
-              </span>
-            ) : null}
-            {categoryLabel ? (
-              <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                {categoryLabel}
-              </span>
-            ) : null}
-            {shoe.specChips.map((chip, i) => (
-              <span
-                key={`${chip}-${i}`}
-                data-testid="shoe-spec-chip"
-                className="rounded-full bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 ring-1 ring-slate-100"
-              >
+          ))}
+          {inlineSpecs.length > 0 && shoe.specChips.length > 0 ? (
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+          ) : null}
+          {shoe.specChips.map((chip, i) => (
+            <span key={`${chip}-${i}`} className="contents">
+              {i > 0 ? (
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+              ) : null}
+              <span data-testid="shoe-spec-chip" className="shrink-0">
                 {chip}
               </span>
-            ))}
-          </div>
+            </span>
+          ))}
         </div>
         {!retired && shoe.wear !== "ok" ? (
           <span
             data-testid={`shoe-wear-badge-${shoe.id}`}
             data-wear={shoe.wear}
-            className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-extrabold ring-1 ${WEAR_BADGE_CLASS[shoe.wear]}`}
+            className={`shrink-0 whitespace-nowrap rounded-full px-1.5 text-[9.5px] font-extrabold leading-[16px] ring-1 ${WEAR_BADGE_CLASS[shoe.wear]}`}
           >
             {shoeWearLabel(shoe.wear)}
           </span>
         ) : null}
-      </div>
-
-      <div className="mt-2.5">
-        <div className="flex items-baseline justify-between gap-2 text-[11px]">
-          <span
-            data-testid={`shoe-gauge-text-${shoe.id}`}
-            className="min-w-0 truncate font-bold tabular-nums text-slate-700"
-          >
-            {formatShoeGauge(shoe.totalKm, shoe.targetKm)}
-          </span>
-          {shoe.loggedKm > 0 ? (
-            <span className="shrink-0 text-[10px] font-semibold text-slate-400">기록 누적 {shoe.loggedKm.toFixed(1)}km</span>
-          ) : null}
-        </div>
-        <div
-          role="progressbar"
-          aria-label={`${shoe.displayName} 수명 게이지`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={barWidth}
-          data-testid={`shoe-gauge-${shoe.id}`}
-          data-wear={shoe.wear}
-          data-wear-class={wear}
-          data-percent={shoe.percent}
-          className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-sky-50"
+        <button
+          type="button"
+          data-testid={`shoe-menu-toggle-${shoe.id}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpenNow}
+          aria-controls={`shoe-menu-${shoe.id}`}
+          disabled={busy}
+          onClick={onToggleMenu}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 text-[10px] font-bold leading-none text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-60"
         >
-          <div
-            data-testid={`shoe-gauge-fill-${shoe.id}`}
-            data-wear={shoe.wear}
-            className={`h-full rounded-full transition-[width] duration-500 ${WEAR_BAR_CLASS[wear]}`}
-            style={{ width: `${barWidth}%` }}
-          />
-        </div>
+          관리
+          <span
+            aria-hidden="true"
+            className={`inline-block text-[8px] transition-transform ${menuOpenNow ? "rotate-180" : ""}`}
+          >
+            ▾
+          </span>
+        </button>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        {confirming === "retire" ? (
-          <>
-            <span className="text-[11px] font-bold text-slate-600">이 신발을 은퇴할까요?</span>
+      {/* ③ 슬림 수명 게이지 — 0~79% 블루 / 80~99% 앰버 / 100%+ 레드 */}
+      <div
+        role="progressbar"
+        aria-label={`${shoe.displayName} 수명 게이지`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={barWidth}
+        data-testid={`shoe-gauge-${shoe.id}`}
+        data-wear={shoe.wear}
+        data-wear-class={wear}
+        data-percent={shoe.percent}
+        className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-sky-100/70"
+      >
+        <div
+          data-testid={`shoe-gauge-fill-${shoe.id}`}
+          data-wear={shoe.wear}
+          className={`h-full rounded-full transition-[width] duration-500 ${WEAR_BAR_CLASS[wear]}`}
+          style={{ width: `${barWidth}%` }}
+        />
+      </div>
+
+      {/* 관리 메뉴 펼침 / 은퇴·삭제 인라인 확인 */}
+      {confirming === "retire" ? (
+        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 rounded-lg border border-sky-100 bg-white/80 px-2 py-1">
+          <span className="mr-auto text-[10.5px] font-bold text-slate-600">이 신발을 은퇴할까요?</span>
+          <button
+            type="button"
+            data-testid={`shoe-confirm-retire-${shoe.id}`}
+            disabled={busy}
+            onClick={() => onAction("retire")}
+            className="rounded-md bg-slate-700 px-2 py-0.5 text-[10.5px] font-extrabold text-white disabled:opacity-60"
+          >
+            은퇴
+          </button>
+          <button
+            type="button"
+            data-testid={`shoe-confirm-cancel-${shoe.id}`}
+            onClick={() => onConfirm(null)}
+            className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-500"
+          >
+            취소
+          </button>
+        </div>
+      ) : confirming === "delete" ? (
+        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 rounded-lg border border-rose-100 bg-white/80 px-2 py-1">
+          <span className="mr-auto text-[10.5px] font-bold text-rose-600">삭제할까요? 연결된 기록은 미지정으로 돌아가요.</span>
+          <button
+            type="button"
+            data-testid={`shoe-confirm-delete-${shoe.id}`}
+            disabled={busy}
+            onClick={() => onAction("delete")}
+            className="rounded-md bg-rose-500 px-2 py-0.5 text-[10.5px] font-extrabold text-white disabled:opacity-60"
+          >
+            삭제
+          </button>
+          <button
+            type="button"
+            data-testid={`shoe-confirm-cancel-${shoe.id}`}
+            onClick={() => onConfirm(null)}
+            className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-500"
+          >
+            취소
+          </button>
+        </div>
+      ) : menuOpenNow ? (
+        <div
+          id={`shoe-menu-${shoe.id}`}
+          role="menu"
+          data-testid={`shoe-menu-${shoe.id}`}
+          className="mt-1.5 flex items-center gap-1 rounded-lg border border-sky-100 bg-white/90 px-1.5 py-1"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-testid={`shoe-edit-${shoe.id}`}
+            onClick={() => {
+              onCloseMenu();
+              onEdit();
+            }}
+            disabled={busy}
+            className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-60"
+          >
+            수정
+          </button>
+          {retired ? (
             <button
               type="button"
-              data-testid={`shoe-confirm-retire-${shoe.id}`}
+              role="menuitem"
+              data-testid={`shoe-restore-${shoe.id}`}
               disabled={busy}
-              onClick={() => onAction("retire")}
-              className="rounded-lg bg-slate-700 px-2.5 py-1 text-[11px] font-extrabold text-white disabled:opacity-60"
+              onClick={() => {
+                onCloseMenu();
+                onAction("restore");
+              }}
+              className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-60"
+            >
+              복귀
+            </button>
+          ) : (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`shoe-retire-${shoe.id}`}
+              disabled={busy}
+              onClick={() => {
+                onCloseMenu();
+                onConfirm({ id: shoe.id, kind: "retire" });
+              }}
+              className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-60"
             >
               은퇴
             </button>
-            <button
-              type="button"
-              data-testid={`shoe-confirm-cancel-${shoe.id}`}
-              onClick={() => onConfirm(null)}
-              className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-500"
-            >
-              취소
-            </button>
-          </>
-        ) : confirming === "delete" ? (
-          <>
-            <span className="text-[11px] font-bold text-rose-600">삭제할까요? 연결된 기록은 미지정으로 돌아가요.</span>
-            <button
-              type="button"
-              data-testid={`shoe-confirm-delete-${shoe.id}`}
-              disabled={busy}
-              onClick={() => onAction("delete")}
-              className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-extrabold text-white disabled:opacity-60"
-            >
-              삭제
-            </button>
-            <button
-              type="button"
-              data-testid={`shoe-confirm-cancel-${shoe.id}`}
-              onClick={() => onConfirm(null)}
-              className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-500"
-            >
-              취소
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              data-testid={`shoe-edit-${shoe.id}`}
-              onClick={onEdit}
-              disabled={busy}
-              className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-60"
-            >
-              수정
-            </button>
-            {retired ? (
-              <button
-                type="button"
-                data-testid={`shoe-restore-${shoe.id}`}
-                disabled={busy}
-                onClick={() => onAction("restore")}
-                className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60"
-              >
-                복귀
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid={`shoe-retire-${shoe.id}`}
-                disabled={busy}
-                onClick={() => onConfirm({ id: shoe.id, kind: "retire" })}
-                className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-800 disabled:opacity-60"
-              >
-                은퇴
-              </button>
-            )}
-            <button
-              type="button"
-              data-testid={`shoe-delete-${shoe.id}`}
-              disabled={busy}
-              onClick={() => onConfirm({ id: shoe.id, kind: "delete" })}
-              className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"
-            >
-              삭제
-            </button>
-          </>
-        )}
-      </div>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid={`shoe-delete-${shoe.id}`}
+            disabled={busy}
+            onClick={() => {
+              onCloseMenu();
+              onConfirm({ id: shoe.id, kind: "delete" });
+            }}
+            className="ml-auto rounded-md px-2 py-0.5 text-[10.5px] font-bold text-rose-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"
+          >
+            삭제
+          </button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -759,6 +830,24 @@ function ShoeFormModal({
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={submit} data-testid="shoe-form" className="space-y-3" noValidate>
+        {mode === "edit" && shoe ? (
+          <div
+            data-testid="shoe-edit-stats"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-1.5 text-[11px] font-semibold text-slate-600"
+          >
+            <span>
+              기록 누적{" "}
+              <b className="font-extrabold tabular-nums text-slate-800">{shoe.loggedKm.toFixed(1)}km</b>
+            </span>
+            <span>
+              총 누적{" "}
+              <b className="font-extrabold tabular-nums text-blue-700">
+                {formatShoeKm(shoe.totalKm)} / {formatShoeTargetKm(shoe.targetKm)}km
+              </b>{" "}
+              ({shoe.percent}%)
+            </span>
+          </div>
+        ) : null}
         {mode === "add" ? (
           <div data-testid="shoe-search-block">
             <label htmlFor="shoe-search-input" className="mb-1 block text-[12px] font-bold text-slate-700">
