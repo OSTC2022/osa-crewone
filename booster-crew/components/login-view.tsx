@@ -490,37 +490,43 @@ export function LoginView({
         </div>
       )}
 
-      {/* 소셜 로그인 — 카카오(#FEE500) · 구글(화이트+보더) — 기존 아이디/비밀번호 폼과 '또는' 구분선으로 나눈다 */}
+      {/* 소셜 로그인 — 카카오(#FEE500) · 구글(화이트+보더) — CrewOne ∞ 심볼처럼 가로로 나란한 원형 아이콘 버튼 */}
       <div className="relative mt-5" data-testid="oauth-buttons">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            id="oauth-kakao"
-            data-testid="oauth-kakao"
-            data-oauth-configured={oauthProviders.kakao ? "true" : "false"}
-            onClick={() => startOAuth("kakao")}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FEE500] px-4 text-[13.5px] font-extrabold text-[#191919] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors hover:bg-[#F9DB00] active:bg-[#F2D400]"
-          >
-            <KakaoIcon />
-            <span>카카오로 시작하기</span>
-            {!oauthProviders.kakao ? (
-              <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold text-[#191919]/70">준비 중</span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            id="oauth-google"
-            data-testid="oauth-google"
-            data-oauth-configured={oauthProviders.google ? "true" : "false"}
-            onClick={() => startOAuth("google")}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[13.5px] font-extrabold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 hover:bg-slate-50 active:bg-slate-100"
-          >
-            <GoogleIcon />
-            <span>구글로 시작하기</span>
-            {!oauthProviders.google ? (
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-500">준비 중</span>
-            ) : null}
-          </button>
+        <div className="flex items-start justify-center gap-5 sm:gap-6" data-testid="oauth-circle-row">
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              id="oauth-kakao"
+              data-testid="oauth-kakao"
+              data-oauth-configured={oauthProviders.kakao ? "true" : "false"}
+              aria-label="카카오로 시작하기"
+              title="카카오로 시작하기"
+              onClick={() => startOAuth("kakao")}
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FEE500] text-[#191919] shadow-sm ring-1 ring-black/5 transition-all duration-150 hover:scale-105 hover:bg-[#F9DB00] hover:shadow-md active:scale-95 active:bg-[#F2D400] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+            >
+              <KakaoIcon />
+            </button>
+            <span className="text-[11px] font-medium text-slate-500" aria-hidden="true">
+              {oauthProviders.kakao ? "카카오" : "카카오 · 준비 중"}
+            </span>
+          </div>
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              id="oauth-google"
+              data-testid="oauth-google"
+              data-oauth-configured={oauthProviders.google ? "true" : "false"}
+              aria-label="구글로 시작하기"
+              title="구글로 시작하기"
+              onClick={() => startOAuth("google")}
+              className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-200/90 bg-white shadow-sm transition-all duration-150 hover:scale-105 hover:border-slate-300 hover:shadow-md active:scale-95 active:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+            >
+              <GoogleIcon />
+            </button>
+            <span className="text-[11px] font-medium text-slate-500" aria-hidden="true">
+              {oauthProviders.google ? "구글" : "구글 · 준비 중"}
+            </span>
+          </div>
         </div>
         {oauthNotice ? (
           <div
@@ -1238,7 +1244,7 @@ export function LoginView({
 /** 카카오 로고 말풍선 아이콘 (노란 버튼 #FEE500 위 다크 톤) */
 function KakaoIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-[22px] w-[22px] shrink-0" fill="currentColor" aria-hidden="true">
       <path d="M12 3.2C6.86 3.2 2.7 6.42 2.7 10.4c0 2.55 1.68 4.78 4.22 6.06-.18.66-.67 2.42-.77 2.8-.12.47.17.46.35.34.14-.1 2.26-1.53 3.18-2.16.75.11 1.52.17 2.32.17 5.14 0 9.3-3.22 9.3-7.21S17.14 3.2 12 3.2z" />
     </svg>
   );
@@ -1247,7 +1253,7 @@ function KakaoIcon() {
 /** 구글 'G' 4색 아이콘 (화이트 버튼) */
 function GoogleIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
