@@ -609,6 +609,12 @@ export function MemberSettingsGear({
                   </a>
                 )}
               </div>
+              <p
+                data-testid={`${testIdPrefix}-garmin-policy-note`}
+                className="-mt-0.5 text-[10px] leading-snug font-medium text-slate-400"
+              >
+                연동 이후 새로 뛴 러닝부터 자동 반영됩니다. (연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요)
+              </p>
 
               {/* 순토 */}
               <div

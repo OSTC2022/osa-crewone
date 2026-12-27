@@ -13,6 +13,7 @@ import { resolveReturnTo } from "@/lib/return-to";
 import { extractAvgHrFromRaw, extractLapsFromRaw, extractMaxHrFromRaw, type ShareLap } from "@/lib/share-card";
 import { extractRoutePointsFromRaw, extractStickerMetricsFromRaw } from "@/lib/run-sticker";
 import { buildMemberStats } from "@/lib/stats";
+import { buildMonthlyMemberStats, monthlyRankOf, type MonthlyLogLike } from "@/lib/me-monthly";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { getSuuntoConfig } from "@/lib/suunto";
 import { getCorosConfig } from "@/lib/coros";
@@ -128,6 +129,7 @@ export default async function MePage({
         recordsPublic={member.records_public !== false}
         badges={[]}
         monthKm={0}
+        monthlySummary={null}
         banner={null}
         vdot={vdot}
         marathons={[]}
@@ -221,7 +223,9 @@ export default async function MePage({
   const eventIds = Array.from(new Set(signups.map((s) => s.event_id).filter(Boolean)));
 
   // 2차 — 시즌 기록 · 가민 백필 상태 · 대회 일정 · 가민 랩타임 소스(garmin_activities.raw_payload)를 한 번에 병렬 조회
-  const [seasonLogs, bfResult, eventResult, garminActivitiesRes] = await Promise.all([
+  //  · 진행 중인 시즌이 없을 때 /me 상단 3칸에 보여 줄 '이번 달' 지표용 크루 이번 달 기록도 함께 읽는다.
+  const monthKey = today.slice(0, 7);
+  const [seasonLogs, bfResult, eventResult, garminActivitiesRes, monthlyLogsRes] = await Promise.all([
     season ? getSeasonLogs(season, crew.id) : Promise.resolve([] as CrewMileageLogRow[]),
     conn?.garmin_user_id
       ? db
@@ -249,6 +253,13 @@ export default async function MePage({
           .order("start_time_utc", { ascending: false })
           .limit(300)
       : Promise.resolve({ data: null, error: null }),
+    !season
+      ? db
+          .from("crew_mileage_logs")
+          .select("member_id, activity_date, distance_km, credited_km")
+          .eq("crew_id", crew.id)
+          .gte("activity_date", `${monthKey}-01`)
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   // 과거 가민 기록 불러오기(백필) 최근 요청 상태 — garmin_backfill_log 의 최신 행
@@ -270,6 +281,22 @@ export default async function MePage({
   const myRank = memberStats.findIndex((s) => s.member.id === member.id) + 1;
   const rules = season ? resolveRules(season, entry) : null;
   const vdot = computeVdotTrainingSummary({ garminLogs: vdotSource.logs, today });
+
+  // 진행 중인 시즌이 없을 때 — 시즌(0) 대신 이번 달 실제 기록(crew_mileage_logs)으로 상단 3칸을 채운다
+  const monthlySummary = season
+    ? null
+    : (() => {
+        const monthlyLogs = ((monthlyLogsRes as { data?: MonthlyLogLike[] | null }).data ?? []) as MonthlyLogLike[];
+        const stats = buildMonthlyMemberStats({ members, logs: monthlyLogs, monthKey });
+        const mine = stats.find((s) => s.memberId === member.id);
+        return {
+          monthKey,
+          km: mine?.km ?? 0,
+          runCount: mine?.runCount ?? 0,
+          rank: monthlyRankOf(stats, member.id),
+          memberCount: members.length,
+        };
+      })();
 
   // 크루원 50종 뱃지 — 공식 인증 기록 · 가민 연동 · 러닝 로그 · 커뮤니티 실데이터로 즉시 판정
   const { badges, summary: badgeSummary } = badgeTask;
@@ -385,6 +412,7 @@ export default async function MePage({
         rank: myStat && myStat.totalKm > 0 ? myRank : null,
         memberCount: memberStats.length,
       }}
+      monthlySummary={monthlySummary}
       records={myRecords}
       recordsPublic={member.records_public !== false}
       badges={badges}

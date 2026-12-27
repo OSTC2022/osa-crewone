@@ -750,6 +750,9 @@ export function VdotDetailView({
           className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[12px] font-bold text-emerald-700"
         >
           가민 연동이 완료됐어요.
+          <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-emerald-700/80" data-testid="garmin-policy-note">
+            연동 이후 새로 뛴 러닝부터 자동 반영됩니다. (연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요)
+          </span>
         </p>
       ) : garminResult === "error" ? (
         <p
@@ -818,6 +821,9 @@ export function VdotDetailView({
               </span>
               <p className="min-w-0 text-[11.5px] leading-snug font-bold text-emerald-800">
                 가민 연동 완료 · 연동 이후 새로 뛴 러닝부터 자동으로 올라와요.
+                <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-emerald-700/80" data-testid="garmin-policy-note">
+                  연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요.
+                </span>
               </p>
             </div>
           ) : null}
@@ -829,6 +835,9 @@ export function VdotDetailView({
             >
               <p className="min-w-0 text-[11.5px] leading-snug font-semibold text-slate-600">
                 가민을 연동하면 최근 러닝 기록으로 VDOT·훈련 페이스를 자동으로 계산해.
+                <span className="mt-0.5 block text-[10.5px] font-semibold text-slate-400">
+                  연동 이후 새로 뛴 러닝부터 반영 · 연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요.
+                </span>
               </p>
               <a
                 href="/api/me/garmin/start?next=%2Fpace"

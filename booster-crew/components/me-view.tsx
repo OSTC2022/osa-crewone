@@ -15,6 +15,7 @@ import type { MemberBadgeResult } from "@/lib/badges";
 import { EMPTY_SHOE_BOARD, type ShoeBoard } from "@/lib/member-shoes";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import { formatKstDateTime, formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
+import { monthLabelKo } from "@/lib/me-monthly";
 import { FEATURED_PB_OPTIONS, featuredPbLabel, featuredPbValue, normalizeFeaturedPb } from "@/lib/pb";
 import {
   ACTIVITY_CATEGORIES,
@@ -113,6 +114,11 @@ type Props = {
     };
   } | null;
   summary: { totalKm: number; runCount: number; rank: number | null; memberCount: number };
+  /**
+   * 진행 중인 시즌(crew_seasons)이 없을 때 상단 3칸에 쓸 '이번 달' 지표 — crew_mileage_logs · monthKm 기준.
+   *  · null/없음이면 기존처럼 시즌 기준 summary 를 보여 준다.
+   */
+  monthlySummary?: { monthKey: string; km: number; runCount: number; rank: number | null; memberCount: number } | null;
   records: MyRecord[];
   /** 내 러닝 기록 공개 여부 — true 공개(기본) / false 비공개(다른 크루원 프로필 카드에서 최근 러닝 기록 숨김) */
   recordsPublic?: boolean;
@@ -156,6 +162,10 @@ type Props = {
 /** 내 훈련 러닝 기록 — 한 번에 펼쳐 보여 주는 개수 (이후 10개씩 '더 보기') */
 const RECORDS_PAGE_SIZE = 10;
 
+/** 가민 연동 안내 — 연동 전 기록은 Garmin 정책상 불러올 수 없다는 한 줄 (연동 설정 · 연동 완료 화면 공통) */
+const GARMIN_SYNC_NOTE =
+  "연동 이후 새로 뛴 러닝부터 자동 반영됩니다. (연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요)";
+
 /**
  * /me — 순수 '내 기록' 화면
  * · 가민 연동 · VDOT 자동 산출 & 훈련 페이스 기준표 · 내 훈련 러닝 기록
@@ -174,6 +184,7 @@ export function MeView({
   corosBanner = null,
   season,
   summary,
+  monthlySummary = null,
   records: allRecords,
   recordsPublic: initialRecordsPublic = true,
   badges = [],
@@ -202,6 +213,8 @@ export function MeView({
         : "vdot"
     : null;
   const [watchOpen, setWatchOpen] = useState(false);
+  // 진행 중인 시즌이 없으면 — 시즌(0) 대신 이번 달 실제 기록(crew_mileage_logs)을 상단 3칸에 보여 준다
+  const monthScope = !season && monthlySummary ? monthlySummary : null;
   function onTabChange(next: 0 | 1) {
     setActiveTab(next);
     // 탭 전환을 URL 에도 반영(?tab=logs)해 새로고침해도 같은 탭이 열리게 한다
@@ -781,6 +794,9 @@ export function MeView({
               <p className="mt-1 whitespace-nowrap text-[11px] leading-snug text-slate-500">
                 연결 {garmin.connectedAt ? formatKoreanDate(isoToKstDateKey(garmin.connectedAt)) : "-"} · 러닝 자동 반영 중
               </p>
+              <p className="mt-0.5 text-[10.5px] leading-snug text-slate-400" data-testid="garmin-policy-note">
+                {GARMIN_SYNC_NOTE}
+              </p>
             </section>
           ) : (
           <section className="panel p-5" data-testid="garmin-section">
@@ -826,6 +842,15 @@ export function MeView({
                 </a>
               )}
             </div>
+
+            <p className="mt-2 text-[10.5px] leading-snug text-slate-400" data-testid="garmin-policy-note">
+              {GARMIN_SYNC_NOTE}
+            </p>
+            {!garmin.connected && (
+              <p className="mt-0.5 text-[10.5px] leading-snug text-slate-400">
+                💡 원스텝에서 이미 가민을 연동했더라도 크루원에서는 별도로 한 번 더 연동해 주세요.
+              </p>
+            )}
 
             {garmin.connected && garminBackfillEnabled && (
               <>
@@ -1177,13 +1202,20 @@ export function MeView({
                 : "border-red-200 bg-red-50 text-red-600"
           }`}
         >
-          {banner.status === "connected"
-            ? garminBackfillEnabled && banner.bf && banner.bf !== "accepted"
-              ? `⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다. 최근 90일 과거 기록 불러오기: ${garminBackfillStatusInfo(banner.bf)?.title ?? banner.bf}`
-              : "⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다."
-            : banner.status === "disconnected"
-              ? "가민 자동 연동을 해제했습니다."
-              : `가민 연동에 문제가 있었습니다${banner.reason ? ` (${banner.reason})` : ""}. 다시 시도해 주세요.`}
+          {banner.status === "connected" ? (
+            <>
+              {garminBackfillEnabled && banner.bf && banner.bf !== "accepted"
+                ? `⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다. 최근 90일 과거 기록 불러오기: ${garminBackfillStatusInfo(banner.bf)?.title ?? banner.bf}`
+                : "⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다."}
+              <span className="mt-0.5 block text-[11px] font-medium text-emerald-600/80" data-testid="garmin-policy-note">
+                {GARMIN_SYNC_NOTE}
+              </span>
+            </>
+          ) : banner.status === "disconnected" ? (
+            "가민 자동 연동을 해제했습니다."
+          ) : (
+            `가민 연동에 문제가 있었습니다${banner.reason ? ` (${banner.reason})` : ""}. 다시 시도해 주세요.`
+          )}
         </div>
       )}
 
@@ -1255,8 +1287,12 @@ export function MeView({
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
               {member.name}
             </h1>
-            <p className="mt-1 text-[12px] text-slate-500">
-              {season ? season.name : "진행 중인 시즌 없음"}
+            <p className="mt-1 text-[12px] text-slate-500" data-testid="me-summary-scope">
+              {season
+                ? season.name
+                : monthScope
+                  ? `진행 중인 시즌 없음 · ${monthLabelKo(monthScope.monthKey)} 기록 기준`
+                  : "진행 중인 시즌 없음"}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Link href="/account" className="inline-flex text-[11.5px] font-bold text-blue-600 hover:underline">
@@ -1275,23 +1311,33 @@ export function MeView({
               )}
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid={monthScope ? "me-summary-monthly" : "me-summary-season"}>
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">이번 시즌</div>
-              <div className="mt-0.5 text-xl font-extrabold text-blue-600">{formatKm(summary.totalKm)}</div>
-              <div className="text-[10px] text-slate-500">km</div>
+              <div className="text-[10px] font-semibold text-slate-500">{monthScope ? "이번 달 마일리지" : "이번 시즌"}</div>
+              <div className="mt-0.5 text-xl font-extrabold text-blue-600">
+                {formatKm(monthScope ? monthScope.km : summary.totalKm)}
+              </div>
+              <div className="text-[10px] text-slate-500">{monthScope ? `km · ${monthLabelKo(monthScope.monthKey)}` : "km"}</div>
             </div>
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">기록</div>
-              <div className="mt-0.5 text-xl font-extrabold text-slate-900">{summary.runCount}</div>
+              <div className="text-[10px] font-semibold text-slate-500">{monthScope ? "이번 달 기록" : "기록"}</div>
+              <div className="mt-0.5 text-xl font-extrabold text-slate-900">
+                {monthScope ? monthScope.runCount : summary.runCount}
+              </div>
               <div className="text-[10px] text-slate-500">회</div>
             </div>
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">크루 내 순위</div>
+              <div className="text-[10px] font-semibold text-slate-500">{monthScope ? "크루 월간 순위" : "크루 내 순위"}</div>
               <div className="mt-0.5 text-xl font-extrabold text-slate-900">
-                {summary.rank ? `${summary.rank}위` : "-"}
+                {monthScope
+                  ? monthScope.rank
+                    ? `${monthScope.rank}위`
+                    : "-"
+                  : summary.rank
+                    ? `${summary.rank}위`
+                    : "-"}
               </div>
-              <div className="text-[10px] text-slate-500">/{summary.memberCount}명</div>
+              <div className="text-[10px] text-slate-500">/{monthScope ? monthScope.memberCount : summary.memberCount}명</div>
             </div>
           </div>
         </div>
