@@ -5,15 +5,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { CrewAvatar } from "@/components/crew-avatar";
+import { CrewCardFace, resolveCrewCardFace, type CrewCardFaceExtras } from "@/components/crew-card-face";
 import { MemberBadgeMiniRow } from "@/components/badge-collection";
 import { FlipPhotoBack } from "@/components/flip-photo-back";
 import { MemberAvatar } from "@/components/member-avatar";
 import { PbFlipCard } from "@/components/pb-flip-card";
 import type { MemberBadgeResult } from "@/lib/badges";
 import { cardFrameClass, getTopColor, parseCardCustomization } from "@/lib/card-custom";
+import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 import {
   MEMBER_CARD_SLIDE_LABELS,
+  buildCrewSlideInfoRows,
   clampMemberCardSlide,
   memberCardDragOffset,
   memberCardSlideCount,
@@ -21,6 +23,7 @@ import {
   stepMemberCardSlide,
   type MemberCardSlide,
 } from "@/lib/member-card-slides";
+import { regionLabel } from "@/lib/regions";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import {
   FEATURED_PB_OPTIONS,
@@ -161,6 +164,13 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   );
   const slideSuppressClick = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // 크루 카드 슬라이드 — 정식 크루 카드(광장 CrewIntroModal 과 똑같은 비주얼) 데이터
+  //  · /api/crews/:id/card (디렉토리 항목 + 크루장 이름) + /api/crews/:id/badges (뱃지·최신 인원/아바타·순위)
+  const [crewCard, setCrewCard] = useState<{ entry: CrewDirectoryEntry; ownerName: string | null } | null>(null);
+  const [crewExtras, setCrewExtras] = useState<CrewCardFaceExtras | null>(null);
+  const [crewCardLoading, setCrewCardLoading] = useState(false);
+  const [crewCardError, setCrewCardError] = useState<string | null>(null);
+  const [crewCardReloadKey, setCrewCardReloadKey] = useState(0);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -300,6 +310,9 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
           setSlideDragX(0);
           setSlideDragging(false);
           slideDrag.current = null;
+          setCrewCard(null);
+          setCrewExtras(null);
+          setCrewCardError(null);
         }
       })
       .catch((err) => {
@@ -318,6 +331,52 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       document.removeEventListener("keydown", onKey, true);
     };
   }, [memberId, close]);
+
+  // 소속 크루가 있으면 정식 크루 카드 데이터를 미리 불러온다 — 크루 카드 탭을 누르면 바로 같은 비주얼이 뜬다
+  const profileCrewId = profile?.crew?.id ?? null;
+  useEffect(() => {
+    if (!profileCrewId) return;
+    let cancelled = false;
+    (async () => {
+      setCrewCardLoading(true);
+      setCrewCardError(null);
+      try {
+        const [cardRes, badgesRes] = await Promise.all([
+          fetch(`/api/crews/${encodeURIComponent(profileCrewId)}/card`, { cache: "no-store" }),
+          fetch(`/api/crews/${encodeURIComponent(profileCrewId)}/badges`, { cache: "no-store" }).catch(() => null),
+        ]);
+        const cardData = (await cardRes.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!cardRes.ok || cardData.ok !== true || !cardData.entry) {
+          throw new Error(
+            typeof cardData.error === "string" ? cardData.error : "크루 카드를 불러오지 못했습니다.",
+          );
+        }
+        let extras: CrewCardFaceExtras | null = null;
+        if (badgesRes && badgesRes.ok) {
+          const badgesData = (await badgesRes.json().catch(() => null)) as
+            | (CrewCardFaceExtras & { ok?: boolean })
+            | null;
+          if (badgesData && badgesData.ok !== false && Array.isArray(badgesData.badges)) extras = badgesData;
+        }
+        if (cancelled) return;
+        setCrewCard({
+          entry: cardData.entry as CrewDirectoryEntry,
+          ownerName: typeof cardData.ownerName === "string" ? cardData.ownerName : null,
+        });
+        setCrewExtras(extras);
+      } catch (err) {
+        if (!cancelled) {
+          setCrewCard(null);
+          setCrewCardError(err instanceof Error ? err.message : "크루 카드를 불러오지 못했습니다.");
+        }
+      } finally {
+        if (!cancelled) setCrewCardLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profileCrewId, memberId, crewCardReloadKey]);
 
   const featuredKey = profile ? normalizeFeaturedPb(profile.featuredPb) : "full";
   const featuredVal = profile ? featuredPbValue(featuredKey, profile.pbs) : null;
@@ -347,19 +406,73 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   const crewAvailable = slideCount > 1;
   const activeSlide = clampMemberCardSlide(cardSlide, crewAvailable);
   const activeSlideId = activeSlide === 0 ? "personal" : "crew";
-  // 크루 카드 슬라이드의 크루 정보 — 이 회원의 크루 내 역할 · 활동 지역 · 활동 장소
-  const crewInfoRows: { label: string; value: string }[] = [];
-  if (profile?.crew) {
-    crewInfoRows.push({ label: "크루 내 역할", value: ROLE_LABEL[profile.crewRole] ?? "크루원" });
+  // 크루 카드 슬라이드 — 정식 크루 카드(광장 CrewIntroModal 과 같은 CrewCardFace 비주얼) + 하단 부수 정보
+  const crewFace = crewCard ? resolveCrewCardFace({ entry: crewCard.entry, extras: crewExtras }) : null;
+  const crewCoverSrc = crewCard?.entry.coverImageUrl ?? profile?.crew?.coverUrl ?? null;
+  const flipCrewCardPhoto = () => {
+    if (!crewCoverSrc) return;
+    setPhotoFlip({ memberId, target: "crew", src: crewCoverSrc, flipped: true });
+  };
+  const crewSlideInfoRows = (() => {
+    if (!profile?.crew) return [];
+    const crewRoleLabel = ROLE_LABEL[profile.crewRole] ?? "크루원";
+    if (crewCard && crewFace) {
+      const source = crewCard.entry;
+      const allRegions = [
+        { region: source.region, regionCity: source.regionCity ?? null, mainSpot: source.mainSpot ?? null },
+        ...(source.extraRegions ?? []),
+      ];
+      const regionText = allRegions
+        .map((r) => regionLabel(r.region, r.regionCity))
+        .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i)
+        .join(" / ");
+      const spotText = allRegions
+        .map((r) => (r.mainSpot ?? "").trim())
+        .filter((s, i, arr) => Boolean(s) && arr.indexOf(s) === i)
+        .join(" / ");
+      const aboutText = (source.description ?? "").trim() || (source.tagline ?? "").trim();
+      return buildCrewSlideInfoRows({
+        ownerName: crewCard.ownerName,
+        crewRoleLabel,
+        memberCount: crewFace.showMemberCount ? crewFace.memberCountEff : null,
+        regionText: crewFace.showRegion ? regionText : null,
+        spotText: crewFace.showPlace ? spotText : null,
+        regularRunInfo: crewFace.showRegularRun ? source.regularRunInfo : null,
+        aboutText: crewFace.showAbout ? aboutText : null,
+      });
+    }
+    // 크루 카드 데이터를 아직/못 불러왔을 때에도 프로필 응답의 역할·지역은 바로 보여 준다
     const regionParts = [
       profile.crew.regionCity
         ? `${profile.crew.region ?? ""} ${profile.crew.regionCity}`.trim()
         : (profile.crew.region ?? ""),
       ...(profile.crew.extraRegions ?? []).map((r) => (r.regionCity ? `${r.region} ${r.regionCity}`.trim() : r.region)),
     ].filter(Boolean);
-    if (regionParts.length > 0) crewInfoRows.push({ label: "활동 지역", value: regionParts.join(" / ") });
-    const mainSpot = (profile.crew.mainSpot ?? "").trim();
-    if (mainSpot) crewInfoRows.push({ label: "활동 장소", value: mainSpot });
+    return buildCrewSlideInfoRows({
+      crewRoleLabel,
+      regionText: regionParts.join(" / "),
+      spotText: profile.crew.mainSpot ?? null,
+    });
+  })();
+
+  function crewInfoList(className: string) {
+    if (crewSlideInfoRows.length === 0) return null;
+    return (
+      <div data-testid="member-profile-crew-info" className={className}>
+        {crewSlideInfoRows.map((row) => (
+          <div
+            key={row.key}
+            data-testid={`member-profile-crew-info-${row.key}`}
+            className="flex items-start justify-between gap-3 py-2.5 text-[12px]"
+          >
+            <span className="shrink-0 font-bold text-slate-500">{row.label}</span>
+            <span className="min-w-0 text-right font-extrabold break-words whitespace-pre-line text-slate-900">
+              {row.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
   }
 
   function goSlide(target: number) {
@@ -986,97 +1099,60 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                 </p>
               </div>
                       ) : (
-                        /* 크루 카드 슬라이드 — 소속 크루 미니 카드 + 크루 정보(역할·활동 지역·활동 장소) + 크루방/크루 페이지 이동 링크 */
+                        /* 크루 카드 슬라이드 — 정식 크루 카드(광장 CrewIntroModal 과 똑같은 CrewCardFace 비주얼)
+                           + 하단 부수 정보(크루장·역할·멤버 수·활동 지역·활동 장소·정기런·소개) + 크루방/크루 페이지 이동 */
                         <div className="space-y-4" data-testid="member-profile-crew-slide">
                           {profile.crew ? (
                             <>
-                              <div
-                                data-testid="member-profile-crew-card"
-                                data-crew-has-cover={profile.crew.coverUrl ? "true" : "false"}
-                                className="relative overflow-hidden rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5"
-                              >
-                                <span
-                                  className="absolute inset-x-0 top-0 h-1"
-                                  style={{ background: `linear-gradient(90deg, ${profile.crew.color}, #38bdf8)` }}
-                                />
-                                <div className={`flex items-center gap-3 ${profile.crew.coverUrl ? "pr-6" : ""}`}>
-                                  <CrewAvatar
-                                    name={profile.crew.name}
-                                    color={profile.crew.color}
-                                    avatarUrl={profile.crew.avatarUrl ?? null}
-                                    size={52}
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="text-[15px] font-extrabold text-slate-900">{profile.crew.name}</span>
-                                      <span
-                                        className="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold"
-                                        style={{ background: `${profile.crew.color}22`, color: profile.crew.color }}
-                                      >
-                                        소속 크루
-                                      </span>
-                                    </div>
-                                    <p className="mt-0.5 truncate text-[12px] text-slate-600">
-                                      {profile.crew.tagline ?? "같이 달리는 사람들"}
-                                    </p>
-                                    {profile.crew.region ? (
-                                      <p className="mt-0.5 text-[10.5px] font-bold text-slate-400">
-                                        📍 {profile.crew.regionCity ? `${profile.crew.region} ${profile.crew.regionCity}` : profile.crew.region}
-                                        {(profile.crew.extraRegions ?? []).length > 0
-                                          ? ` 외 ${(profile.crew.extraRegions ?? []).length}곳`
-                                          : ""}
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                </div>
-                                {profile.crew.coverUrl ? (
-                                  <button
-                                    type="button"
-                                    data-testid="member-profile-crew-flip-button"
-                                    aria-label="크루 커버 사진 뒤집기"
-                                    title="뒤집어서 크루 커버 사진 크게 보기"
-                                    onClick={() =>
-                                      setPhotoFlip({
-                                        memberId,
-                                        target: "crew",
-                                        src: profile.crew?.coverUrl ?? null,
-                                        flipped: true,
-                                      })
-                                    }
-                                    className="absolute top-1.5 right-1.5 z-20 inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/80 bg-white/85 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] backdrop-blur-sm transition hover:border-blue-300 hover:bg-white hover:text-blue-700 active:scale-95"
-                                  >
-                                    <svg
-                                      viewBox="0 0 24 24"
-                                      className="h-4 w-4"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth={2.4}
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      aria-hidden="true"
-                                    >
-                                      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                                      <path d="M21 3v6h-6" />
-                                    </svg>
-                                  </button>
-                                ) : null}
-                              </div>
-
-                              {crewInfoRows.length > 0 ? (
+                              {crewCard && crewFace ? (
                                 <div
-                                  data-testid="member-profile-crew-info"
-                                  className="divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5"
+                                  data-testid="member-profile-crew-card"
+                                  data-crew-has-cover={crewCard.entry.coverImageUrl ? "true" : "false"}
+                                  className="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-[0_18px_44px_-30px_rgba(37,99,235,0.55)]"
                                 >
-                                  {crewInfoRows.map((row) => (
-                                    <div key={row.label} className="flex items-start justify-between gap-3 py-2.5 text-[12px]">
-                                      <span className="shrink-0 font-bold text-slate-500">{row.label}</span>
-                                      <span className="min-w-0 text-right font-extrabold break-words text-slate-900">
-                                        {row.value}
-                                      </span>
-                                    </div>
-                                  ))}
+                                  <CrewCardFace
+                                    entry={crewCard.entry}
+                                    extras={crewExtras}
+                                    model={crewFace}
+                                    titleId="member-profile-crew-card-title"
+                                    testIdPrefix="member-profile-crew"
+                                    onFlip={crewCoverSrc ? flipCrewCardPhoto : undefined}
+                                    onCardClick={crewCoverSrc ? flipCrewCardPhoto : undefined}
+                                  />
+                                  {crewInfoList("divide-y divide-sky-100 bg-white px-4")}
                                 </div>
-                              ) : null}
+                              ) : crewCardLoading ? (
+                                <div
+                                  data-testid="member-profile-crew-card-loading"
+                                  className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-200 bg-sky-50/50 px-4 py-10 text-center text-[12.5px] font-bold text-slate-500"
+                                >
+                                  <span
+                                    className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
+                                    aria-hidden="true"
+                                  />
+                                  크루 카드 불러오는 중…
+                                </div>
+                              ) : (
+                                <>
+                                  <div
+                                    data-testid="member-profile-crew-card-error"
+                                    className="rounded-2xl border border-sky-100 bg-sky-50/60 px-4 py-5 text-center"
+                                  >
+                                    <p className="text-[12.5px] font-bold text-slate-600">
+                                      {crewCardError ?? "크루 카드를 불러오지 못했습니다."}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      data-testid="member-profile-crew-card-retry"
+                                      onClick={() => setCrewCardReloadKey((k) => k + 1)}
+                                      className="btn-ghost mt-2.5 !py-1.5 !text-[12px]"
+                                    >
+                                      다시 시도
+                                    </button>
+                                  </div>
+                                  {crewInfoList("divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5")}
+                                </>
+                              )}
 
                               <div className="flex gap-2">
                                 <Link

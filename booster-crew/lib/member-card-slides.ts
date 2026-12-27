@@ -59,3 +59,49 @@ export function resolveMemberCardSwipe(
   if (dx >= threshold && active === 1) return { next: 0, dir: -1 };
   return null;
 }
+
+/** 크루 카드 슬라이드 — 정식 크루 카드 아래에 붙는 부수 정보 한 줄 */
+export type CrewSlideInfoRow = {
+  key: "owner" | "role" | "members" | "region" | "place" | "regularRun" | "about";
+  label: string;
+  value: string;
+};
+
+export type CrewSlideInfoInput = {
+  /** 크루장 이름 */
+  ownerName?: string | null;
+  /** 이 회원의 크루 내 역할 라벨 (크루장/운영진/크루원) */
+  crewRoleLabel?: string | null;
+  /** 현재 크루원 수 — null/undefined 이면 숨김 (크루원 정보 비공개) */
+  memberCount?: number | null;
+  /** 활동 지역 (대표 + 추가 지역) */
+  regionText?: string | null;
+  /** 활동 장소 (대표 + 추가 지역 메인 스팟) */
+  spotText?: string | null;
+  /** 정기런 안내 */
+  regularRunInfo?: string | null;
+  /** 크루 소개 / 한 줄 설명 */
+  aboutText?: string | null;
+};
+
+/** 크루 카드 하단 부수 정보 줄 — 값이 있는 항목만 순서대로: 크루장 · 크루 내 역할 · 멤버 수 · 활동 지역 · 활동 장소 · 정기런 · 크루 소개 */
+export function buildCrewSlideInfoRows(input: CrewSlideInfoInput): CrewSlideInfoRow[] {
+  const rows: CrewSlideInfoRow[] = [];
+  const clean = (v: string | null | undefined) => String(v ?? "").trim();
+  const ownerName = clean(input.ownerName);
+  if (ownerName) rows.push({ key: "owner", label: "크루장", value: ownerName });
+  const crewRoleLabel = clean(input.crewRoleLabel);
+  if (crewRoleLabel) rows.push({ key: "role", label: "크루 내 역할", value: crewRoleLabel });
+  if (typeof input.memberCount === "number" && Number.isFinite(input.memberCount) && input.memberCount >= 0) {
+    rows.push({ key: "members", label: "멤버 수", value: `${input.memberCount}명` });
+  }
+  const regionText = clean(input.regionText);
+  if (regionText) rows.push({ key: "region", label: "활동 지역", value: regionText });
+  const spotText = clean(input.spotText);
+  if (spotText) rows.push({ key: "place", label: "활동 장소", value: spotText });
+  const regularRunInfo = clean(input.regularRunInfo);
+  if (regularRunInfo) rows.push({ key: "regularRun", label: "정기런 안내", value: regularRunInfo });
+  const aboutText = clean(input.aboutText);
+  if (aboutText) rows.push({ key: "about", label: "크루 소개", value: aboutText });
+  return rows;
+}
