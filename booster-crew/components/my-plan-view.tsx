@@ -233,13 +233,11 @@ export function MyPlanView({
           </div>
         </div>
         <div className="mt-3">
-          <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
             <span data-testid="my-plan-progress-text">
               진행 {progress.done}/{progress.total}일 · {progress.percent}%
             </span>
-            <span className="tabular-nums">
-              {formatPlanDateLabel(plan.startDate)} ~ {formatPlanDateLabel(plan.raceDate)}
-            </span>
+            <span className="shrink-0 tabular-nums">대회일 {formatPlanDateLabel(plan.raceDate)}</span>
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sky-100">
             <div
@@ -457,7 +455,7 @@ export function MyPlanView({
                     {week.index}주차 · {week.theme}
                   </p>
                   <p className="truncate text-[10.5px] font-semibold text-slate-500 tabular-nums">
-                    {formatPlanDateLabel(week.startDate)} ~ {formatPlanDateLabel(week.endDate)} · {week.phaseName} {week.phaseWeek}/{week.phaseWeeks}
+                    {compactDate(week.startDate)}~{compactDate(week.endDate)} · {week.phaseName} {week.phaseWeek}/{week.phaseWeeks}
                     {week.isDeload ? " · 디로딩" : ""} · {formatPlanKm(week.totalKm)}
                   </p>
                 </div>
