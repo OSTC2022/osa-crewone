@@ -16,6 +16,7 @@ import {
   adminMemberSortDefaultDir,
   adminMemberSortSummaryLabel,
   buildQuickCrewCardOptions,
+  buildQuickSignupMethods,
   buildQuickSummary,
   calcQuickAge,
   compareAdminMembers,
@@ -23,17 +24,20 @@ import {
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPhone,
+  formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickPhone,
   normalizeQuickSearchQuery,
+  oauthProviderFromPlaceholderPhone,
   quickActivityLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
   quickJoinStatusLabel,
   quickSortDefaultDir,
   quickSortSummaryLabel,
+  quickSocialProviderLabel,
   quickSourceLabel,
   validateQuickMemberDelete,
   validateQuickMemberUpdate,
@@ -413,4 +417,81 @@ test("크루 카드 전환 칩 — 주 크루를 맨 앞으로 · 같은 크루 
   ]);
   // 소속 크루 없음 → 빈 목록
   assert.deepEqual(buildQuickCrewCardOptions([]), []);
+});
+
+/* ── 가입 수단(로그인 방식) ───────────────────────────────────────────── */
+
+test("가입 수단 — 소셜 자리값(oauth:<provider>:…)만 있으면 그 소셜 하나만", () => {
+  assert.equal(oauthProviderFromPlaceholderPhone("oauth:kakao:5294116676"), "kakao");
+  assert.equal(oauthProviderFromPlaceholderPhone("oauth:google:113587750585415091888"), "google");
+  assert.equal(oauthProviderFromPlaceholderPhone("oauth:naver:abc123"), "naver");
+  assert.equal(oauthProviderFromPlaceholderPhone("01012345678"), null);
+  assert.equal(oauthProviderFromPlaceholderPhone(null), null);
+
+  const kakao = buildQuickSignupMethods({ phone: "oauth:kakao:5294116676", username: null, passwordHash: null });
+  assert.deepEqual(kakao, [{ key: "kakao", badge: "카카오", label: "카카오", kind: "signup" }]);
+  assert.equal(formatQuickSignupMethods(kakao), "카카오");
+
+  // oauth 연결 행이 지워졌어도 자리값만으로 카카오가 나와야 한다
+  const google = buildQuickSignupMethods({
+    phone: "oauth:google:113587750585415091888",
+    email: "allakj22@gmail.com",
+    oauthProviders: [],
+  });
+  assert.deepEqual(google, [{ key: "google", badge: "구글", label: "구글", kind: "signup" }]);
+  assert.equal(formatQuickSignupMethods(google), "구글");
+});
+
+test("가입 수단 — 일반 계정(아이디·이메일) · 레거시(전화번호) · 복수 연결", () => {
+  const general = buildQuickSignupMethods({
+    phone: "01012345678",
+    username: "runner01",
+    passwordHash: "scrypt$abc",
+    email: "runner@example.com",
+  });
+  assert.deepEqual(general, [{ key: "general", badge: "일반", label: "일반(아이디·이메일)", kind: "general" }]);
+  assert.equal(formatQuickSignupMethods(general), "일반(아이디·이메일)");
+
+  // 아이디·비밀번호 없이 연락처로만 만든 레거시 계정
+  const legacy = buildQuickSignupMethods({ phone: "01012345678", username: null, passwordHash: null });
+  assert.deepEqual(legacy, [{ key: "general", badge: "일반", label: "일반(전화번호)", kind: "general" }]);
+
+  // 일반 계정 + 카카오 연결 → 카카오 · 일반
+  const linkedGeneral = buildQuickSignupMethods({
+    phone: "01012345678",
+    username: "runner01",
+    passwordHash: "scrypt$abc",
+    oauthProviders: ["kakao"],
+  });
+  assert.deepEqual(linkedGeneral, [
+    { key: "kakao", badge: "카카오", label: "카카오", kind: "linked" },
+    { key: "general", badge: "일반", label: "일반(아이디·이메일)", kind: "general" },
+  ]);
+  assert.equal(formatQuickSignupMethods(linkedGeneral), "카카오 · 일반(아이디·이메일)");
+
+  // 소셜 가입 회원이 나중에 아이디·비밀번호를 등록 → 카카오 · 일반
+  const socialPlusGeneral = buildQuickSignupMethods({
+    phone: "oauth:kakao:5294116676",
+    username: "runner01",
+    passwordHash: "scrypt$abc",
+    oauthProviders: ["kakao", "google"],
+  });
+  assert.deepEqual(socialPlusGeneral.map((m) => m.badge), ["카카오", "구글", "일반"]);
+  // 같은 소셜 중복은 한 번만 · 가입한 소셜(자리값)이 맨 앞
+  assert.equal(socialPlusGeneral[0].kind, "signup");
+  assert.equal(socialPlusGeneral[1].kind, "linked");
+});
+
+test("가입 수단 — 네이버·모르는 provider·빈 값", () => {
+  assert.equal(quickSocialProviderLabel("naver"), "네이버");
+  assert.equal(quickSocialProviderLabel("KAKAO"), "카카오");
+  assert.equal(quickSocialProviderLabel("apple"), "APPLE");
+  assert.equal(quickSocialProviderLabel(null), "");
+
+  const naver = buildQuickSignupMethods({ phone: "oauth:naver:xyz987", oauthProviders: ["naver"] });
+  assert.deepEqual(naver, [{ key: "naver", badge: "네이버", label: "네이버", kind: "signup" }]);
+
+  assert.deepEqual(buildQuickSignupMethods({ phone: null }), []);
+  assert.equal(formatQuickSignupMethods([]), "-");
+  assert.equal(formatQuickSignupMethods(null), "-");
 });

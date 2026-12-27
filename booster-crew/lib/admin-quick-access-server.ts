@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  buildQuickSignupMethods,
   buildQuickSummary,
   calcQuickAge,
   compareQuickMembers,
@@ -22,6 +23,7 @@ import {
   type QuickPendingCrew,
   type QuickPendingPayload,
   type QuickPendingPerson,
+  type QuickSignupMethod,
   type QuickSortDir,
   type QuickSummary,
 } from "@/lib/admin-quick-access";
@@ -38,10 +40,10 @@ import { notifyCrewApproved, notifyCrewJoinDecision } from "@/lib/social";
 type CrewDir = { id: string; name: string; color: string };
 
 const MEMBER_LIST_COLUMNS =
-  "id, name, username, email, phone, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at";
+  "id, name, username, email, phone, password_hash, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at";
 
 const MEMBER_DETAIL_COLUMNS =
-  "id, crew_id, name, username, email, phone, birth_date6, gender_digit, address, bio, instagram_handle, crew_role, join_status, platform_role, pb_5k, pb_10k, pb_half, pb_full, featured_pb, avatar_url, records_public, created_at, updated_at, last_active_at";
+  "id, crew_id, name, username, email, phone, password_hash, birth_date6, gender_digit, address, bio, instagram_handle, crew_role, join_status, platform_role, pb_5k, pb_10k, pb_half, pb_full, featured_pb, avatar_url, records_public, created_at, updated_at, last_active_at";
 
 async function loadCrewDirectory(db: SupabaseClient): Promise<CrewDir[]> {
   const { data, error } = await db.from("crews").select("id, name, color").order("created_at", { ascending: true });
@@ -244,6 +246,7 @@ type MemberListRow = {
   username: string | null;
   email: string | null;
   phone: string | null;
+  password_hash?: string | null;
   crew_id: string | null;
   crew_role: string | null;
   join_status: string | null;
@@ -254,7 +257,41 @@ type MemberListRow = {
   last_active_at: string | null;
 };
 
-function toQuickMemberOption(row: MemberListRow, crewById: Map<string, CrewDir>): QuickMemberOption {
+/** 회원별 연결된 소셜 provider 목록(crew_member_oauth) — 테이블이 없거나 실패해도 빈 맵으로 안전하게 넘어간다 */
+async function loadOauthProvidersByMember(
+  db: SupabaseClient,
+  memberIds: string[],
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  const ids = [...new Set(memberIds.filter(Boolean))];
+  if (ids.length === 0) return map;
+  try {
+    const { data, error } = await db
+      .from("crew_member_oauth")
+      .select("member_id, provider")
+      .in("member_id", ids);
+    if (error) {
+      if (!/does not exist|schema cache|Could not find the table/i.test(error.message)) {
+        console.error("[admin-quick-access] oauth providers", error.message);
+      }
+      return map;
+    }
+    for (const row of (data as Array<{ member_id: string; provider: string | null }> | null) ?? []) {
+      const list = map.get(row.member_id) ?? [];
+      if (row.provider) list.push(row.provider);
+      map.set(row.member_id, list);
+    }
+  } catch (error) {
+    console.error("[admin-quick-access] oauth providers", error instanceof Error ? error.message : error);
+  }
+  return map;
+}
+
+function toQuickMemberOption(
+  row: MemberListRow,
+  crewById: Map<string, CrewDir>,
+  oauthByMember: Map<string, string[]>,
+): QuickMemberOption {
   const crew = row.crew_id ? crewById.get(row.crew_id) : undefined;
   return {
     id: row.id,
@@ -262,6 +299,13 @@ function toQuickMemberOption(row: MemberListRow, crewById: Map<string, CrewDir>)
     username: row.username ?? null,
     email: row.email ?? null,
     phone: row.phone ?? null,
+    signupMethods: buildQuickSignupMethods({
+      phone: row.phone,
+      username: row.username,
+      passwordHash: row.password_hash,
+      email: row.email,
+      oauthProviders: oauthByMember.get(row.id) ?? [],
+    }),
     crewId: row.crew_id ?? null,
     crewName: crew?.name ?? "무소속",
     crewColor: crew?.color ?? "#64748b",
@@ -368,7 +412,11 @@ export async function searchQuickMembers(
     if (totalRes.error) console.error("[admin-quick-access] search total", totalRes.error.message);
     if (page.error) console.error("[admin-quick-access] search recent", page.error);
     const totalMembers = totalRes.count ?? page.count;
-    const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById));
+    const oauthByMember = await loadOauthProvidersByMember(
+      db,
+      page.rows.map((r) => r.id),
+    );
+    const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember));
     return {
       members,
       count: members.length,
@@ -399,7 +447,11 @@ export async function searchQuickMembers(
 
   const page = await queryMemberPage(db, filters.join(","), sort, dir, offset, limit);
   if (page.error) console.error("[admin-quick-access] search direct", page.error);
-  const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById));
+  const oauthByMember = await loadOauthProvidersByMember(
+    db,
+    page.error ? [] : page.rows.map((r) => r.id),
+  );
+  const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember));
   const matchedTotal = page.error ? 0 : page.count;
   const totalMembers = totalRes.count ?? matchedTotal;
   return {
@@ -422,6 +474,7 @@ type MemberDetailRow = {
   username: string | null;
   email: string | null;
   phone: string | null;
+  password_hash?: string | null;
   birth_date6: string | null;
   gender_digit: string | null;
   address: string | null;
@@ -466,7 +519,7 @@ export async function loadQuickMemberDetail(
   db: SupabaseClient,
   memberId: string,
 ): Promise<QuickMemberDetail | null> {
-  const [memberRes, membershipsRes, garminRes, logsRes, totalsRes, dir] = await Promise.all([
+  const [memberRes, membershipsRes, garminRes, logsRes, totalsRes, dir, oauthRes] = await Promise.all([
     db.from("crew_members").select(MEMBER_DETAIL_COLUMNS).eq("id", memberId).maybeSingle(),
     db
       .from("crew_memberships")
@@ -483,6 +536,7 @@ export async function loadQuickMemberDetail(
       .limit(6),
     db.from("crew_mileage_logs").select("distance_km, activity_date").eq("member_id", memberId).limit(5000),
     loadCrewDirectory(db),
+    db.from("crew_member_oauth").select("provider").eq("member_id", memberId),
   ]);
 
   // 060 — 판매자(셀러) 지정 정보 (테이블 없으면 에러 → null)
@@ -595,10 +649,25 @@ export async function loadQuickMemberDetail(
     durationSeconds: log.duration_seconds == null ? null : Number(log.duration_seconds),
   }));
 
+  const oauthProviders = ((oauthRes?.data as Array<{ provider: string | null }> | null) ?? [])
+    .map((row) => row.provider)
+    .filter((p): p is string => Boolean(p));
+  if (oauthRes?.error && !/does not exist|schema cache|Could not find the table/i.test(oauthRes.error.message)) {
+    console.error("[admin-quick-access] detail oauth", oauthRes.error.message);
+  }
+  const signupMethods: QuickSignupMethod[] = buildQuickSignupMethods({
+    phone: row.phone,
+    username: row.username,
+    passwordHash: row.password_hash,
+    email: row.email,
+    oauthProviders,
+  });
+
   return {
     member,
     age: calcQuickAge(member.birthDate6, member.genderDigit, todayKey),
     genderLabel: quickGenderLabel(member.genderDigit),
+    signupMethods,
     memberships,
     garmin: {
       connected: Boolean(garminRes.data),
@@ -736,26 +805,26 @@ export type QuickMemberDeleteOutcome =
   | { ok: false; error: string; status: number };
 
 /**
- * 계정 삭제 전에 명시적으로 정리할 자식 테이블(자식 → 부모 순).
- *  · 실제 DB 는 crew_members(id) 를 참조하는 FK 대부분이 ON DELETE CASCADE/SET NULL 이라
- *    crew_members 행 삭제만으로 정리되지만, cascade 가 빠진 테이블이 있어도 안전하도록 먼저 지운다.
- *  · 테이블이 아직 없으면(마이그레이션 전) 조용히 넘어간다.
- *  · 작성 글·댓글(author_id)·초대 이벤트·주문(buyer_member_id)·크루장(owner_member_id) 등은
- *    DB 의 SET NULL 규칙을 그대로 둔다(콘텐츠 보존).
+ * 계정 삭제 전에 먼저 정리할 자식 테이블(제약 충돌 방지 전용).
+ *  · crew_invite_events.member_id — FK 는 ON DELETE SET NULL 인데
+ *    `crew_invite_events_signup_member_check` (event_type <> 'signup' OR member_id IS NOT NULL) 이 걸려 있어
+ *    signup 행에 SET NULL 이 들어오면 CHECK 위반으로 crew_members 삭제 자체가 실패한다(2026-12-27 「계정 삭제가 안 돼」).
+ *  · 그래서 회원의 초대 이벤트 행을 먼저 지운다(그 회원 가입으로 잡힌 signups 집계도 함께 줄어든다 — 삭제된 회원이므로 맞다).
+ *  · 나머지 crew_members 참조 FK 는 전수 점검 결과 전부 ON DELETE CASCADE(자식 데이터) 또는 CHECK 없는 SET NULL
+ *    (작성 글·크루장 자리·주문자 등) 이라 crew_members 한 번의 DELETE 로 DB 가 함께 정리한다.
+ *  · 자식 테이블을 코드에서 미리 지우지 않는다 — 뒤의 회원 삭제가 실패하면 그 자식 행만 먼저 사라져 버려(wiped oauth link)
+ *    「실패했는데 데이터가 깨지는」 부분 삭제가 생기기 때문이다.
  */
-const QUICK_DELETE_CHILD_TABLES = [
-  "crew_sessions",
-  "crew_member_oauth",
-  "crew_memberships",
-  "crew_member_shoes",
-  "crew_sellers",
-  "crew_mileage_logs",
-] as const;
+const QUICK_DELETE_PRE_CLEAN_TABLES = ["crew_invite_events"] as const;
+
+function isMissingTableError(message: string): boolean {
+  return /does not exist|schema cache|Could not find the table/i.test(message);
+}
 
 /**
  * 회원 계정 영구 삭제 — 플랫폼 총관리자 전용 route 가 호출.
  *  · 본인 계정·platform_admin 계정은 validateQuickMemberDelete 로 거부(실수·권한 상실 방지)
- *  · 자식 테이블(세션·소셜 연동·소속·신발장·판매자·마일리지)을 먼저 정리한 뒤 crew_members 행을 삭제
+ *  · 제약 충돌 자식(crew_invite_events signup 행)을 먼저 정리한 뒤 crew_members 행을 삭제
  *    (나머지 crew_* 자식 행은 DB ON DELETE CASCADE 가 함께 정리)
  */
 export async function deleteQuickMember(
@@ -781,13 +850,16 @@ export async function deleteQuickMember(
   );
   if (!guard.ok) return guard;
 
-  for (const table of QUICK_DELETE_CHILD_TABLES) {
+  // 1) 제약 충돌 자식 행 먼저 정리 — 실패하면 회원 삭제로 넘어가지 않는다(부분 삭제 방지)
+  for (const table of QUICK_DELETE_PRE_CLEAN_TABLES) {
     const { error } = await db.from(table).delete().eq("member_id", memberId);
-    if (error && !/does not exist|schema cache|Could not find the table/i.test(error.message)) {
+    if (error && !isMissingTableError(error.message)) {
       console.error(`[admin-quick-access] delete ${table}`, error.message);
+      return { ok: false, error: `계정을 삭제하지 못했습니다: ${error.message}`, status: 500 };
     }
   }
 
+  // 2) crew_members 행 삭제 — CASCADE 자식·SET NULL 참조는 DB 가 함께 정리
   const { data: deletedRows, error: deleteError } = await db
     .from("crew_members")
     .delete()

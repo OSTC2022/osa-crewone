@@ -84,7 +84,8 @@ export async function PATCH(
 /**
  * 회원 계정 영구 삭제 — 플랫폼 관리자 전용.
  *  · 본인 계정 · platform_admin 계정은 거부(validateQuickMemberDelete)
- *  · 세션·소셜 연동·소속·신발장·판매자·마일리지 정리 후 crew_members 행 삭제(나머지는 DB CASCADE)
+ *  · 제약 충돌 자식(crew_invite_events signup 행)만 먼저 정리한 뒤 crew_members 행 삭제
+ *    (나머지 자식·참조는 DB ON DELETE CASCADE / SET NULL 이 함께 정리)
  */
 export async function DELETE(
   _request: Request,

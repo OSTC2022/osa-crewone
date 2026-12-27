@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AdminConsole } from "@/components/admin-console";
+import { buildQuickSignupMethods } from "@/lib/admin-quick-access";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { parseCardCustomization } from "@/lib/card-custom";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
@@ -44,6 +45,7 @@ type AdminMemberRow = Pick<
   | "username"
   | "email"
   | "phone"
+  | "password_hash"
   | "birth_date6"
   | "gender_digit"
   | "address"
@@ -98,13 +100,13 @@ export default async function AdminPage() {
   const recentCutoffIso = new Date(now.getTime() - 28 * 86_400_000).toISOString();
 
   // 현재 시즌·베타 스위치도 같은 병렬 단계로 (기존: 순차 await 2회)
-  const [current, crewsRes, membersRes, seasonsRes, eventsRes, resetRes, garminRes, logsRes, betaInstantCrewApproval, membershipRows, allMembershipsRes, inviteLinks] = await Promise.all([
+  const [current, crewsRes, membersRes, seasonsRes, eventsRes, resetRes, garminRes, logsRes, betaInstantCrewApproval, membershipRows, allMembershipsRes, inviteLinks, oauthRes] = await Promise.all([
     getCurrentSeason(),
     db.from("crews").select("*").order("created_at", { ascending: true }),
     db
       .from("crew_members")
       .select(
-        "id, crew_id, name, username, email, phone, birth_date6, gender_digit, address, pb_5k, pb_10k, pb_half, pb_full, crew_role, platform_role, created_at, last_active_at, card_customization",
+        "id, crew_id, name, username, email, phone, password_hash, birth_date6, gender_digit, address, pb_5k, pb_10k, pb_half, pb_full, crew_role, platform_role, created_at, last_active_at, card_customization",
       )
       .order("created_at", { ascending: true }),
     db.from("crew_seasons").select("*").order("start_date", { ascending: false }),
@@ -130,6 +132,8 @@ export default async function AdminPage() {
       .order("is_primary", { ascending: false }),
     // 초대 링크(?from=) 유입 집계 — 슬러그별 방문수·가입수·전환율·최근 방문 시각 (실패해도 [] 로 안전)
     getInviteLinkStats(db),
+    // 가입 수단(카카오·구글·네이버) 배지용 — 회원별 연결된 소셜 provider (테이블 없으면 빈 목록)
+    db.from("crew_member_oauth").select("member_id, provider"),
   ]);
   const season = current?.season ?? null;
   const crews = (crewsRes.data as CrewRow[]) ?? [];
@@ -146,6 +150,13 @@ export default async function AdminPage() {
   const entries: CrewSeasonEntryRow[] = current?.entries ?? [];
   const crewById = new Map(crews.map((c) => [c.id, c]));
   const memberById = new Map(members.map((m) => [m.id, m]));
+  const oauthProvidersByMember = new Map<string, string[]>();
+  for (const row of (oauthRes?.data as Array<{ member_id: string; provider: string | null }> | null) ?? []) {
+    if (!row.member_id || !row.provider) continue;
+    const list = oauthProvidersByMember.get(row.member_id) ?? [];
+    list.push(row.provider);
+    oauthProvidersByMember.set(row.member_id, list);
+  }
 
   // 회원별 총 마일리지 (전체 기간) — 단순 크루 최근 28일 통계는 기록의 member_id 가 승인된 크루 전부에 반영
   const memberCrews = buildMemberCrewsMap(membershipRows);
@@ -237,6 +248,13 @@ export default async function AdminPage() {
       username: m.username ?? "",
       email: m.email ?? "",
       phone: m.phone,
+      signupMethods: buildQuickSignupMethods({
+        phone: m.phone,
+        username: m.username,
+        passwordHash: m.password_hash,
+        email: m.email,
+        oauthProviders: oauthProvidersByMember.get(m.id) ?? [],
+      }),
       crewId: m.crew_id,
       crewName: crew?.name ?? "-",
       crewColor: crew?.color ?? "#2563eb",

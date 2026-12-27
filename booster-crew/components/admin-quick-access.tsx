@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import { IconShield, IconX } from "@/components/crewone-icons";
 import { CrewIntroModal } from "@/components/crew-directory";
 import { MemberProfileModal } from "@/components/member-profile-modal";
+import { SignupMethodBadges } from "@/components/signup-method-badge";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 import {
   EMPTY_QUICK_SUMMARY,
@@ -31,6 +32,7 @@ import {
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPhone,
+  formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
   quickActivityLabel,
   quickCrewRoleLabel,
@@ -1383,6 +1385,7 @@ export function AdminQuickAccessPanel({
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[13.5px] font-extrabold text-slate-900">{m.name}</span>
+                            <SignupMethodBadges methods={m.signupMethods} />
                             <span
                               className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: `${m.crewColor}1f`, color: m.crewColor }}
@@ -2230,6 +2233,11 @@ function MemberDetailPanel({
             <InfoItem label="성별" value={detail.genderLabel || "-"} />
             <InfoItem label="주소" value={m.address || "-"} />
             <InfoItem label="인스타그램" value={m.instagramHandle ? `@${m.instagramHandle}` : "-"} />
+            <InfoItem
+              label="가입 수단"
+              value={formatQuickSignupMethods(detail.signupMethods)}
+              testId="admin-quick-detail-signup-method"
+            />
             <InfoItem label="가입일" value={formatKstDateTime(m.createdAt)} tabular />
             <InfoItem
               label="마지막 접속"
@@ -2585,11 +2593,26 @@ function MemberSellerSection({
   );
 }
 
-function InfoItem({ label, value, tabular = false }: { label: string; value: string; tabular?: boolean }) {
+function InfoItem({
+  label,
+  value,
+  tabular = false,
+  testId,
+}: {
+  label: string;
+  value: string;
+  tabular?: boolean;
+  testId?: string;
+}) {
   return (
     <div className="min-w-0 space-y-0.5">
       <dt className="text-[10.5px] font-bold text-slate-500">{label}</dt>
-      <dd className={`text-[12.5px] font-semibold break-all text-slate-800 ${tabular ? "tabular-nums" : ""}`}>{value}</dd>
+      <dd
+        data-testid={testId}
+        className={`text-[12.5px] font-semibold break-all text-slate-800 ${tabular ? "tabular-nums" : ""}`}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

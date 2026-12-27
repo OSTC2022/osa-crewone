@@ -91,6 +91,8 @@ export type QuickMemberOption = {
   username: string | null;
   email: string | null;
   phone: string | null;
+  /** 가입·로그인 수단(카카오·구글·네이버·일반) — 목록 행 배지 */
+  signupMethods: QuickSignupMethod[];
   crewId: string | null;
   crewName: string;
   crewColor: string;
@@ -366,6 +368,8 @@ export type QuickMemberDetail = {
   member: QuickMemberDetailMember;
   age: number | null;
   genderLabel: string;
+  /** 가입·로그인 수단(카카오·구글·네이버·일반) — 상세 카드 「가입 수단」 */
+  signupMethods: QuickSignupMethod[];
   memberships: QuickMembership[];
   garmin: { connected: boolean; connectedAt: string | null };
   totalKm: number;
@@ -573,6 +577,87 @@ export function normalizeQuickSearchQuery(raw: unknown): string {
  */
 export function isOAuthPlaceholderPhone(phone: string | null | undefined): boolean {
   return /^oauth:/i.test(String(phone ?? "").trim());
+}
+
+/* ── 가입 수단(로그인 방식) ─────────────────────────────────────────────── */
+
+export type QuickSignupMethod = {
+  /** 중복 제거·배지 색 키 — 소셜은 provider(kakao·google·naver), 일반 계정은 general */
+  key: string;
+  /** 짧은 배지 라벨 — 카카오 · 구글 · 네이버 · 일반 */
+  badge: string;
+  /** 상세 라벨 — 카카오 · 구글 · 네이버 · 일반(아이디·이메일) · 일반(전화번호) */
+  label: string;
+  /** signup = phone 자리값(oauth:<provider>:…)으로 가입 · linked = crew_member_oauth 연결 · general = 일반 계정 */
+  kind: "signup" | "linked" | "general";
+};
+
+const QUICK_SOCIAL_PROVIDER_LABEL: Record<string, string> = {
+  kakao: "카카오",
+  google: "구글",
+  naver: "네이버",
+};
+
+/** 소셜 provider → 한글 라벨(모르는 provider 는 대문자로) */
+export function quickSocialProviderLabel(provider: string | null | undefined): string {
+  const p = String(provider ?? "").trim().toLowerCase();
+  if (!p) return "";
+  return QUICK_SOCIAL_PROVIDER_LABEL[p] ?? p.toUpperCase();
+}
+
+/** `oauth:<provider>:<id>` 자리값에서 provider 추출 — 자리값이 아니면 null */
+export function oauthProviderFromPlaceholderPhone(phone: string | null | undefined): string | null {
+  const m = /^oauth:([a-z0-9_-]+):/i.exec(String(phone ?? "").trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+export type QuickSignupMethodInput = {
+  phone?: string | null;
+  username?: string | null;
+  passwordHash?: string | null;
+  email?: string | null;
+  /** crew_member_oauth.provider 목록 */
+  oauthProviders?: Array<string | null | undefined> | null;
+};
+
+/**
+ * 회원의 가입·로그인 수단 목록 계산 (운영자 콘솔·/admin 공용).
+ *  · phone 이 `oauth:<provider>:<id>` 자리값이면 그 소셜로 가입한 회원 — 자리값 provider(+연결이 남아 있으면 그 행)를 배지로
+ *  · 일반 계정(아이디·비밀번호)이면 「일반(아이디·이메일)」, 아이디 없이 연락처로만 만든 레거시 계정은 「일반(전화번호)」
+ *  · 소셜 회원이 나중에 아이디·비밀번호를 등록했거나 일반 회원이 소셜을 연결했으면 둘 다 표시(예: 카카오 · 일반)
+ *  · 순서: 가입한 소셜(자리값 provider) → 연결된 다른 소셜 → 일반 계정. 같은 소셜은 한 번만.
+ */
+export function buildQuickSignupMethods(input: QuickSignupMethodInput): QuickSignupMethod[] {
+  const out: QuickSignupMethod[] = [];
+  const seen = new Set<string>();
+  const addSocial = (rawProvider: string | null | undefined, kind: "signup" | "linked") => {
+    const p = String(rawProvider ?? "").trim().toLowerCase();
+    if (!p || seen.has(p)) return;
+    seen.add(p);
+    const label = quickSocialProviderLabel(p);
+    out.push({ key: p, badge: label, label, kind });
+  };
+
+  const signupProvider = oauthProviderFromPlaceholderPhone(input.phone);
+  if (signupProvider) addSocial(signupProvider, "signup");
+  for (const provider of input.oauthProviders ?? []) addSocial(provider, "linked");
+
+  const hasPassword = Boolean(String(input.passwordHash ?? "").trim());
+  const hasUsername = Boolean(String(input.username ?? "").trim());
+  const hasPhone = Boolean(String(input.phone ?? "").trim());
+  // 소셜 자리값만 있는 계정(아이디·비밀번호 없음)은 일반 계정 수단을 붙이지 않는다
+  const isGeneral = hasPassword || hasUsername || (hasPhone && !signupProvider);
+  if (isGeneral) {
+    const label = hasUsername || hasPassword ? "일반(아이디·이메일)" : "일반(전화번호)";
+    out.push({ key: "general", badge: "일반", label, kind: "general" });
+  }
+  return out;
+}
+
+/** 가입 수단 상세 라벨 — 예: `카카오` · `카카오 · 일반(아이디·이메일)` · 수단 없음이면 `-` */
+export function formatQuickSignupMethods(methods: QuickSignupMethod[] | null | undefined): string {
+  const labels = (methods ?? []).map((m) => m.label).filter(Boolean);
+  return labels.length > 0 ? labels.join(" · ") : "-";
 }
 
 /** "01012345678" → "010-1234-5678" (02 지역번호는 자릿수에 맞게) · 소셜 자리값(oauth:...)은 "" */

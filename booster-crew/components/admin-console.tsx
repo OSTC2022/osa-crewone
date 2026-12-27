@@ -12,11 +12,13 @@ import {
   adminMemberSortSummaryLabel,
   compareAdminMembers,
   type AdminMemberSort,
+  type QuickSignupMethod,
   type QuickSortDir,
 } from "@/lib/admin-quick-access";
 import { CopyButton } from "@/components/copy-button";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { MemberProfileModal } from "@/components/member-profile-modal";
+import { SignupMethodBadges } from "@/components/signup-method-badge";
 import { formatBirthGender, genderDigitLabel } from "@/lib/account";
 import { formatKm, formatPhone } from "@/lib/format";
 import { formatInviteConversionRate, inviteLinkUrl, type InviteLinkStat } from "@/lib/invite-links";
@@ -74,6 +76,8 @@ type MemberRowView = {
   username: string;
   email: string;
   phone: string;
+  /** 가입·로그인 수단(카카오·구글·네이버·일반) — 통합 조회 배지·관리 모달 */
+  signupMethods: QuickSignupMethod[];
   crewId: string;
   crewName: string;
   crewColor: string;
@@ -904,6 +908,23 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                     {m.name}
                   </span>
                   <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                    {m.signupMethods?.[0] ? (
+                      <span
+                        data-field="signup-method-mobile"
+                        className={`inline-block shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9.5px] leading-4 font-bold ${
+                          m.signupMethods[0].key === "kakao"
+                            ? "bg-amber-50 text-amber-800"
+                            : m.signupMethods[0].key === "google"
+                              ? "bg-blue-50 text-blue-700"
+                              : m.signupMethods[0].key === "naver"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-slate-100 text-slate-600"
+                        }`}
+                        title={`가입 수단: ${m.signupMethods.map((x) => x.label).join(" · ")}`}
+                      >
+                        {m.signupMethods[0].badge}
+                      </span>
+                    ) : null}
                     {crews.map((c) => (
                       <span
                         key={c.crewId}
@@ -949,7 +970,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
 
         {/* 데스크톱(md+) — 전체 컬럼 표. 이름·역할·소속 크루 배지는 whitespace-nowrap 로 한 줄 고정 */}
         <div className="mt-3 hidden overflow-x-auto md:block" data-testid="admin-member-table-wrap">
-          <table className="w-full min-w-[1360px] text-left text-[12px]">
+          <table className="w-full min-w-[1440px] text-left text-[12px]">
             <thead className="text-[11px] text-slate-500">
               <tr className="border-b border-sky-100">
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">이름</th>
@@ -957,6 +978,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">아이디</th>
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">소속 크루</th>
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">역할</th>
+                <th className="whitespace-nowrap py-2 pr-3 font-bold">가입 수단</th>
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">연락처</th>
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">생년월일 · 성별</th>
                 <th className="whitespace-nowrap py-2 pr-3 font-bold">주소</th>
@@ -970,7 +992,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
             <tbody>
               {filteredMembers.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-6 text-center text-slate-500">
+                  <td colSpan={14} className="py-6 text-center text-slate-500">
                     검색 결과가 없습니다.
                   </td>
                 </tr>
@@ -1024,6 +1046,9 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                       <span data-field="role" className="whitespace-nowrap">
                         {roleLabel(m.crewRole)}
                       </span>
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pr-3" data-field="signup-method">
+                      <SignupMethodBadges methods={m.signupMethods} />
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-[11px] text-slate-700">
                       {formatPhone(m.phone) || "-"}
@@ -1902,6 +1927,19 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                     <dt className="font-bold text-slate-500">마일리지</dt>
                     <dd className="whitespace-nowrap font-mono text-slate-800">
                       이번 달 {formatKm(manageMember.monthKm)}km · 누적 {formatKm(manageMember.totalKm)}km
+                    </dd>
+                    <dt className="font-bold text-slate-500">가입 수단</dt>
+                    <dd className="text-slate-800" data-testid={`admin-member-signup-method-${manageMember.id}`}>
+                      {manageMember.signupMethods?.length ? (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <SignupMethodBadges methods={manageMember.signupMethods} />
+                          <span className="text-[10.5px] font-semibold text-slate-500">
+                            {manageMember.signupMethods.map((x) => x.label).join(" · ")}
+                          </span>
+                        </span>
+                      ) : (
+                        "-"
+                      )}
                     </dd>
                     <dt className="font-bold text-slate-500">가입일</dt>
                     <dd className="text-slate-800">{formatKoreanDate(manageMember.createdAt.slice(0, 10))}</dd>
