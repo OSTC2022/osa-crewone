@@ -18,6 +18,8 @@ import {
   buildWeekCopyText,
 } from '@/lib/training-planner-export'
 import { buildPlanXlsxBuffer, buildPlanXlsxFileName, XLSX_MIME_TYPE } from '@/lib/training-planner-xlsx'
+import { AssignedPlansAdmin } from './assigned-plans-admin'
+import { PlannerAssignModal } from './planner-assign-modal'
 import { PlannerForm, type SavedPreset } from './planner-form'
 import { PlannerOverview } from './planner-overview'
 import { PlannerPrintBlock } from './planner-print'
@@ -104,6 +106,9 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   const [presets, setPresets] = useState<SavedPreset[]>([])
   const [presetName, setPresetName] = useState('')
   const [presetLoaded, setPresetLoaded] = useState(false)
+  const [assignOpen, setAssignOpen] = useState(false)
+  const [assignRefresh, setAssignRefresh] = useState(0)
+  const [assignToast, setAssignToast] = useState<string | null>(null)
 
   useEffect(() => {
     try {
@@ -286,10 +291,13 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           </h1>
           <p className="mt-1 max-w-3xl break-keep text-[12px] leading-relaxed text-slate-500">
             엑셀 62개(원스텝 썸머 · 넥스트스탭 · 넥스트 선수반 1기) 패턴과 CrewOne 트레이닝 랩 페이스로 1~6개월의{' '}
-            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 관리자 계정에만 노출되며, DB에는 아무것도 저장하지
-            않습니다(프리셋은 이 브라우저에만 저장).
+            <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 관리자 계정에만 노출됩니다. 생성한
+            스케줄은 <b className="text-blue-700">「회원에게 배정」</b>으로 선택한 회원에게 바로 배정할 수 있어요(프리셋은 이
+            브라우저에만 저장).
           </p>
         </header>
+
+        <AssignedPlansAdmin todayKst={todayKst} refreshKey={assignRefresh} />
 
         <Card className="p-3 sm:p-4">
           <PlannerForm
@@ -316,6 +324,14 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
                 {plan.goal.label} {plan.goal.timeLabel} · {plan.weeksCount}주 스케줄
               </h2>
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="assign-plan-button"
+                  onClick={() => setAssignOpen(true)}
+                  className="h-9 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700"
+                >
+                  👥 회원에게 배정
+                </button>
                 <button
                   type="button"
                   data-testid="download-xlsx"
@@ -393,6 +409,38 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
       </div>
 
       {plan ? <PlannerPrintBlock plan={plan} /> : null}
+
+      {plan && assignOpen ? (
+        <PlannerAssignModal
+          open
+          plan={plan}
+          onClose={() => setAssignOpen(false)}
+          onAssigned={({ createdCount, replacedCount }) => {
+            setAssignOpen(false)
+            setAssignRefresh((n) => n + 1)
+            const msg =
+              replacedCount > 0
+                ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 종료(보관)`
+                : `✅ ${createdCount}명에게 배정 완료`
+            setAssignToast(msg)
+            window.setTimeout(() => {
+              setAssignToast((cur) => (cur === msg ? null : cur))
+            }, 4500)
+          }}
+        />
+      ) : null}
+
+      {assignToast ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[160] flex justify-center px-4">
+          <span
+            role="status"
+            data-testid="assign-toast"
+            className="rounded-full bg-slate-900 px-4 py-2.5 text-[12.5px] font-bold text-white shadow-xl"
+          >
+            {assignToast}
+          </span>
+        </div>
+      ) : null}
     </div>
   )
 }

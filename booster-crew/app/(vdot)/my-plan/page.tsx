@@ -1,0 +1,60 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { MyPlanView } from "@/components/my-plan-view";
+import { loadMemberAssignedPlan } from "@/lib/assigned-training-plans-server";
+import { getSession } from "@/lib/auth";
+import { todayKstDateKey } from "@/lib/kst";
+import { getDb } from "@/lib/supabase";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "나의 맞춤 훈련 · CrewOne",
+  description: "코치가 배정한 맞춤 훈련 스케줄 — 오늘의 훈련과 완료 체크",
+  // 로그인 회원 전용(배정된 본인만) — 검색엔진 수집 금지
+  robots: { index: false, follow: false },
+};
+
+/**
+ * /my-plan — 회원 배정 맞춤 훈련 전용 화면
+ *  · 비로그인 → /login?next=/my-plan (vdot 레이아웃이라 실제 307 리다이렉트)
+ *  · 활성 + 비만료(race_date >= 오늘 KST) 플랜이 없으면 안내만 표시 — 만료·중지·타인 플랜은 절대 노출하지 않는다.
+ */
+export default async function MyPlanPage() {
+  const session = await getSession();
+  if (!session) redirect("/login?next=/my-plan");
+
+  const today = todayKstDateKey();
+  const plan = await loadMemberAssignedPlan(getDb(), session.member.id, today);
+
+  if (!plan) {
+    return (
+      <div
+        className="panel mx-auto max-w-lg px-6 py-12 text-center sm:py-16"
+        data-testid="my-plan-empty"
+      >
+        <span className="text-[42px]" aria-hidden="true">
+          🏁
+        </span>
+        <h1 className="mt-2 text-[18px] leading-snug font-extrabold text-slate-900">
+          현재 배정된 맞춤 훈련이 없습니다
+        </h1>
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">
+          코치가 맞춤 훈련을 배정하면 이곳에서 오늘의 훈련과 전체 스케줄을 바로 확인할 수 있어요.
+        </p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <Link href="/home" className="btn-primary !px-5 !py-2.5 !text-[13px]">
+            홈으로
+          </Link>
+          <Link href="/pace" className="btn-ghost !px-5 !py-2.5 !text-[13px]">
+            트레이닝 랩
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return <MyPlanView plan={plan} today={today} memberName={session.member.name} />;
+}

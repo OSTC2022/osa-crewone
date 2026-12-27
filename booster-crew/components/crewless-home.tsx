@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { AssignedPlanTodayCard } from "@/components/assigned-plan-today-card";
 import { CreateCrewForm } from "@/components/create-crew-form";
 import { CrewDirectory } from "@/components/crew-directory";
 import { MyJoinApplications } from "@/components/my-join-applications";
+import type { TodayPlanCardModel } from "@/lib/assigned-training-plans";
 import type { CrewDirectoryData } from "@/lib/crew-directory";
 import type { MyJoinApplicationItem } from "@/lib/join-requests";
 
@@ -15,18 +17,23 @@ export function CrewlessHome({
   pendingCrewName,
   applications,
   directory,
+  todayPlanCard = null,
 }: {
   memberName: string;
   memberStatus: "pending" | "approved" | "rejected";
   pendingCrewName: string | null;
   applications: MyJoinApplicationItem[];
   directory: CrewDirectoryData;
+  /** 회원 배정 맞춤 훈련 — 활성 · 비만료 플랜이 있을 때만 전달(없으면 DOM 0 노출) */
+  todayPlanCard?: TodayPlanCardModel | null;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const hasCrewPending = memberStatus !== "approved";
 
   return (
     <div className="space-y-5">
+      {todayPlanCard ? <AssignedPlanTodayCard model={todayPlanCard} variant="home" /> : null}
+
       {/* 무소속 / 승인 대기 상단 카드 */}
       <section
         data-testid="crewless-home-card"

@@ -207,6 +207,9 @@ export const RATE_LIMIT_POLICIES = {
   "public:rsvp": { limit: 20, windowMs: 60_000 },
   // 초대 링크(?from=) 방문 기록 — InviteTracker 가 방문당 1회만 보낸다
   "invite:track": { limit: 30, windowMs: 60_000 },
+  // 회원 배정 맞춤 훈련 — 회원 완료 체크 토글 · 관리자 배정/중지/삭제
+  "training-plan:check": { limit: 30, windowMs: 60_000 },
+  "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucket = keyof typeof RATE_LIMIT_POLICIES;

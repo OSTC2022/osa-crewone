@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AssignedPlanTodayCard } from "@/components/assigned-plan-today-card";
 import { BadgeCollection } from "@/components/badge-collection";
 import { BackButton } from "@/components/back-button";
 import { CrewModal } from "@/components/crew-modal";
@@ -11,6 +12,7 @@ import { MeCardSlider } from "@/components/me-card-slider";
 import { RunStickerModal } from "@/components/run-sticker-modal";
 import { ShareCardStudio } from "@/components/share-card-studio";
 import { ShoeCloset } from "@/components/shoe-closet";
+import type { TodayPlanCardModel } from "@/lib/assigned-training-plans";
 import type { MemberBadgeResult } from "@/lib/badges";
 import { EMPTY_SHOE_BOARD, type ShoeBoard } from "@/lib/member-shoes";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
@@ -157,6 +159,8 @@ type Props = {
   returnTo?: string | null;
   /** 👟 내 신발장 초기 데이터(SSR) — 신발 목록 · 누적 거리 · 수명 게이지 */
   initialShoeBoard?: ShoeBoard;
+  /** 회원 배정 맞춤 훈련 — 활성 · 비만료 플랜이 있을 때만 전달(없으면 null → DOM 0 노출) */
+  todayPlanCard?: TodayPlanCardModel | null;
 };
 
 /** 내 훈련 러닝 기록 — 한 번에 펼쳐 보여 주는 개수 (이후 10개씩 '더 보기') */
@@ -200,6 +204,7 @@ export function MeView({
   focusMode = false,
   returnTo = null,
   initialShoeBoard = EMPTY_SHOE_BOARD,
+  todayPlanCard = null,
 }: Props) {
   const router = useRouter();
   // 2장 전환 카드(페이스표·VDOT 0 ↔ 러닝 기록 1) — /me?tab=logs#my-run-logs 로 들어오면 러닝 기록으로 바로 연다
@@ -1260,6 +1265,11 @@ export function MeView({
                 : `코로스 연동에 문제가 있었습니다${corosBanner.reason ? ` (${corosBanner.reason})` : ""}. 다시 시도해 주세요.`}
         </div>
       )}
+
+      {/* 회원 배정 맞춤 훈련 — 활성 · 비만료 플랜이 있는 회원에게만 렌더(없으면 DOM 0 노출) */}
+      {focusSection === null && todayPlanCard ? (
+        <AssignedPlanTodayCard model={todayPlanCard} variant="me" />
+      ) : null}
 
       {/* 내 기록 요약 — 포커스 모드에서는 숨김 */}
       {focusSection === null ? (

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { MeView, type MyMarathonItem, type MyRecord } from "@/components/me-view";
 import { getSession, isApprovedMember, isPendingCrewMember, isPlatformAdmin } from "@/lib/auth";
+import { loadTodayPlanCardForMember } from "@/lib/assigned-training-plans-server";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { getCurrentSeason, getSeasonLogs, getTeamsByCrew } from "@/lib/data";
@@ -111,6 +112,7 @@ export default async function MePage({
       color: crew?.color ?? "#2563eb",
     };
     const vdot = computeVdotTrainingSummary({ garminLogs: [], today });
+    const crewlessTodayCard = await loadTodayPlanCardForMember(getDb(), member.id, today);
     return (
       <MeView
         today={today}
@@ -136,6 +138,7 @@ export default async function MePage({
         initialTab={initialTab}
         focusMode={focusMode}
         returnTo={returnTo}
+        todayPlanCard={crewlessTodayCard}
         pb={{
           featuredPb: member.featured_pb ?? "full",
           pb5k: pbInput.pb5k,
@@ -151,7 +154,7 @@ export default async function MePage({
   const garminBackfillEnabled = process.env.CREWHUB_GARMIN_BACKFILL_UI === "1";
   const db = getDb();
   // 현재 시즌을 포함해 서로 독립인 조회를 1차 병렬로 시작 (기존: getCurrentSeason() 순차 대기)
-  const [current, teams, membersRes, connRes, suuntoRes, corosRes, myLogsRes, signupsRes, vdotSource, badgeTask, shoeBoardTask] = await Promise.all([
+  const [current, teams, membersRes, connRes, suuntoRes, corosRes, myLogsRes, signupsRes, vdotSource, badgeTask, shoeBoardTask, todayPlanCard] = await Promise.all([
     getCurrentSeason(),
     getTeamsByCrew(crew.id),
     // 랭킹 계산에 필요한 최소 컬럼만 — 아바타 URL 등 무거운 필드 제외
@@ -197,6 +200,8 @@ export default async function MePage({
     loadMemberBadges(db, { id: member.id, crew_id: crew.id, team_id: member.team_id }, today),
     // 👟 내 신발장 — 신발 목록 + 연결된 기록 distance_km 합계(원거리 100%) → 수명 게이지
     loadShoeBoard(db, member.id),
+    // 회원 배정 맞춤 훈련 — 활성 · 비만료 플랜이 있을 때만 「오늘의 훈련」 카드 모델(없으면 null → DOM 0 노출)
+    loadTodayPlanCardForMember(db, member.id, today),
   ]);
   const season = current?.season ?? null;
   const seasonPhase = current?.phase ?? null;
@@ -430,6 +435,7 @@ export default async function MePage({
       focusMode={focusMode}
       returnTo={returnTo}
       initialShoeBoard={shoeBoardTask}
+      todayPlanCard={todayPlanCard}
       pb={{
         featuredPb: member.featured_pb ?? "full",
         pb5k: pbInput.pb5k,

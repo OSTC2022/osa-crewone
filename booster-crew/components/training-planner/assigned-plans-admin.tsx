@@ -1,0 +1,344 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { Card } from "@/components/training-planner/planner-ui";
+import {
+  formatPlanDateLabel,
+  type AssignedPlanAdminBadgeKey,
+  type AdminAssignedPlanSummary,
+} from "@/lib/assigned-training-plans";
+
+type FilterKey = "all" | "ongoing" | "upcoming" | "expired" | "stopped";
+
+const FILTERS: { key: FilterKey; label: string }[] = [
+  { key: "all", label: "전체" },
+  { key: "ongoing", label: "진행 중" },
+  { key: "upcoming", label: "예정" },
+  { key: "expired", label: "종료됨(만료)" },
+  { key: "stopped", label: "중지·보관" },
+];
+
+const BADGE_STYLES: Record<AssignedPlanAdminBadgeKey, string> = {
+  ongoing: "border-blue-200 bg-blue-50 text-blue-700",
+  upcoming: "border-sky-200 bg-sky-50 text-sky-700",
+  expired: "border-slate-200 bg-slate-100 text-slate-500",
+  paused: "border-amber-200 bg-amber-50 text-amber-700",
+  archived: "border-slate-200 bg-slate-100 text-slate-500",
+};
+
+function matchesFilter(plan: AdminAssignedPlanSummary, filter: FilterKey): boolean {
+  if (filter === "all") return true;
+  if (filter === "stopped") return plan.badge.key === "paused" || plan.badge.key === "archived";
+  return plan.badge.key === filter;
+}
+
+/**
+ * 관리자 /pace/planner — 「배정된 회원 관리」 아코디언 섹션
+ *  · 회원명 · 소속 크루 · 훈련명 · 기간 · 진행률(N/총일) · 상태 배지(진행 중/예정/종료됨(만료)/중지됨/보관됨)
+ *  · 중지(PATCH pause) / 재개(PATCH resume) / 삭제(DELETE, 2단계 인라인 확인)
+ *  · refreshKey 가 바뀌면(새 배정 완료) 자동으로 펼치고 목록을 새로 읽는다.
+ */
+export function AssignedPlansAdmin({
+  todayKst,
+  refreshKey = 0,
+}: {
+  todayKst: string;
+  refreshKey?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [plans, setPlans] = useState<AdminAssignedPlanSummary[]>([]);
+  const [tableReady, setTableReady] = useState(true);
+  const [today, setToday] = useState(todayKst);
+  const [loading, setLoading] = useState(false);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [seenRefreshKey, setSeenRefreshKey] = useState(refreshKey);
+
+  // 새 배정 완료(refreshKey 변경) — 렌더 중 상태 조정으로 아코디언을 펼치고 필터를 초기화한다
+  if (refreshKey !== seenRefreshKey) {
+    setSeenRefreshKey(refreshKey);
+    if (refreshKey > 0) {
+      setOpen(true);
+      setFilter("all");
+    }
+  }
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/training-plans", { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        tableReady?: boolean;
+        today?: string;
+        plans?: AdminAssignedPlanSummary[];
+      };
+      if (!res.ok || data.ok !== true) throw new Error(data.error || "배정 목록을 불러오지 못했습니다.");
+      setTableReady(data.tableReady !== false);
+      setPlans(Array.isArray(data.plans) ? data.plans : []);
+      if (data.today) setToday(data.today);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "배정 목록을 불러오지 못했습니다.");
+    } finally {
+      setLoading(false);
+      setLoadedOnce(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    // 마운트 · 새 배정(refreshKey 변경) 시 목록을 다시 읽는다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load, refreshKey]);
+
+  const counts = useMemo(() => {
+    const base: Record<FilterKey, number> = { all: plans.length, ongoing: 0, upcoming: 0, expired: 0, stopped: 0 };
+    for (const p of plans) {
+      if (p.badge.key === "ongoing") base.ongoing += 1;
+      else if (p.badge.key === "upcoming") base.upcoming += 1;
+      else if (p.badge.key === "expired") base.expired += 1;
+      else if (p.badge.key === "paused" || p.badge.key === "archived") base.stopped += 1;
+    }
+    return base;
+  }, [plans]);
+
+  const visiblePlans = useMemo(() => plans.filter((p) => matchesFilter(p, filter)), [plans, filter]);
+
+  async function patchStatus(id: string, action: "pause" | "resume") {
+    if (busyId) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/training-plans", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || data.ok !== true) throw new Error(data.error || "상태를 변경하지 못했습니다.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "상태를 변경하지 못했습니다.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removePlan(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/training-plans?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || data.ok !== true) throw new Error(data.error || "배정 훈련을 삭제하지 못했습니다.");
+      setConfirmDeleteId(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "배정 훈련을 삭제하지 못했습니다.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Card className="p-3 sm:p-4" dataTestId="assigned-plans-admin">
+      <button
+        type="button"
+        data-testid="assigned-admin-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-start justify-between gap-2 text-left"
+      >
+        <div className="min-w-0">
+          <h3 className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-extrabold text-slate-900 sm:text-sm">
+            <span>👥 배정된 회원 관리</span>
+            {loadedOnce ? (
+              <span
+                data-testid="assigned-admin-count"
+                className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-blue-700"
+              >
+                진행 중 {counts.ongoing + counts.upcoming} · 전체 {plans.length}건
+              </span>
+            ) : null}
+          </h3>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
+            회원에게 배정한 맞춤 훈련 현황 · 대회 다음 날(대회일 &lt; 오늘 KST)부터 회원 화면에서는 자동 숨김
+          </p>
+        </div>
+        <span className="shrink-0 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-bold text-sky-700">
+          {open ? "접기 ▲" : "펼치기 ▼"}
+        </span>
+      </button>
+
+      {open ? (
+        <div className="mt-3 space-y-2.5" data-testid="assigned-admin-body">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                data-testid={`assigned-filter-${f.key}`}
+                aria-pressed={filter === f.key}
+                onClick={() => setFilter(f.key)}
+                className={
+                  "rounded-full border px-2.5 py-1 text-[11px] font-bold transition " +
+                  (filter === f.key
+                    ? "border-sky-500 bg-sky-500 text-white"
+                    : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                }
+              >
+                {f.label} {counts[f.key]}
+              </button>
+            ))}
+            <button
+              type="button"
+              data-testid="assigned-refresh"
+              disabled={loading}
+              onClick={() => void load()}
+              className="ml-auto h-7 rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
+            >
+              {loading ? "불러오는 중…" : "새로고침"}
+            </button>
+          </div>
+
+          {error ? (
+            <p data-testid="assigned-admin-error" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] font-semibold text-rose-700">
+              {error}
+            </p>
+          ) : null}
+
+          {!tableReady ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-800">
+              맞춤 훈련 DB(062_assigned_training_plans.sql)가 아직 적용되지 않았습니다.
+            </p>
+          ) : null}
+
+          {!loadedOnce && loading ? (
+            <p className="py-4 text-center text-[12px] font-semibold text-slate-400">배정 목록을 불러오는 중…</p>
+          ) : plans.length === 0 ? (
+            <p className="rounded-xl bg-sky-50/60 px-3 py-4 text-center text-[12px] font-semibold text-slate-500" data-testid="assigned-admin-empty">
+              아직 배정된 회원이 없습니다. 스케줄을 생성한 뒤 「회원에게 배정」을 눌러 보세요.
+            </p>
+          ) : visiblePlans.length === 0 ? (
+            <p className="rounded-xl bg-sky-50/60 px-3 py-4 text-center text-[12px] font-semibold text-slate-500">
+              이 상태의 배정 훈련이 없습니다.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {visiblePlans.map((plan) => (
+                <li
+                  key={plan.id}
+                  data-testid={`assigned-plan-row-${plan.id}`}
+                  className="rounded-xl border border-sky-100 bg-sky-50/30 p-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13px] font-extrabold text-slate-900">{plan.memberName}</span>
+                        {plan.memberCrews.length > 0 ? (
+                          plan.memberCrews.map((c) => (
+                            <span key={c} className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                              {c}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] leading-none font-bold text-slate-500">
+                            무소속
+                          </span>
+                        )}
+                        <span
+                          data-testid={`assigned-status-badge-${plan.id}`}
+                          className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] leading-none font-bold ${BADGE_STYLES[plan.badge.key]}`}
+                        >
+                          {plan.badge.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12.5px] leading-snug font-bold text-slate-800">{plan.title}</p>
+                      <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
+                        {formatPlanDateLabel(plan.startDate)} ~ {formatPlanDateLabel(plan.raceDate)}
+                        {plan.weeks ? ` · ${plan.weeks}주` : ""}
+                        {plan.assignedByName ? ` · 배정 ${plan.assignedByName}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      {plan.status === "active" ? (
+                        <button
+                          type="button"
+                          data-testid={`assigned-pause-${plan.id}`}
+                          disabled={busyId === plan.id}
+                          onClick={() => void patchStatus(plan.id, "pause")}
+                          className="h-8 rounded-lg border border-amber-200 bg-white px-2.5 text-[11.5px] font-bold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                        >
+                          중지
+                        </button>
+                      ) : null}
+                      {plan.status === "paused" ? (
+                        <button
+                          type="button"
+                          data-testid={`assigned-resume-${plan.id}`}
+                          disabled={busyId === plan.id}
+                          onClick={() => void patchStatus(plan.id, "resume")}
+                          className="h-8 rounded-lg border border-emerald-200 bg-white px-2.5 text-[11.5px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          재개
+                        </button>
+                      ) : null}
+                      {confirmDeleteId === plan.id ? (
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`assigned-delete-confirm-${plan.id}`}
+                            disabled={busyId === plan.id}
+                            onClick={() => void removePlan(plan.id)}
+                            className="h-8 rounded-lg bg-rose-600 px-2.5 text-[11.5px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-50"
+                          >
+                            {busyId === plan.id ? "삭제 중…" : "정말 삭제?"}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`assigned-delete-cancel-${plan.id}`}
+                            disabled={busyId === plan.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-500"
+                          >
+                            취소
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`assigned-delete-${plan.id}`}
+                          disabled={busyId === plan.id}
+                          onClick={() => setConfirmDeleteId(plan.id)}
+                          className="h-8 rounded-lg border border-rose-200 bg-white px-2.5 text-[11.5px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          삭제
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-sky-100">
+                      <div className="h-full rounded-full bg-blue-500" style={{ width: `${plan.progress.percent}%` }} />
+                    </div>
+                    <span className="shrink-0 text-[10.5px] font-bold text-slate-500 tabular-nums">
+                      {plan.progress.done}/{plan.progress.total}일 · {plan.progress.percent}%
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="px-1 text-[10.5px] text-slate-400">기준일 {formatPlanDateLabel(today)} (KST) · 종료됨(만료) 기록은 여기서 확인·삭제할 수 있어요.</p>
+        </div>
+      ) : null}
+    </Card>
+  );
+}

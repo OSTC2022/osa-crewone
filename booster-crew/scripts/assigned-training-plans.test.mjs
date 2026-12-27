@@ -1,0 +1,326 @@
+/**
+ * 크루원 「회원 배정 맞춤 훈련」 단위 테스트 (062_assigned_training_plans)
+ *   실행: node --test scripts/assigned-training-plans.test.mjs   (booster-crew 폴더에서)
+ *
+ *  · 자동 만료 로직 KST 경계값 — race_date === today 노출 / race_date === yesterday 자동 숨김
+ *    (대회 당일은 마지막 날이라 노출, 대회 다음 날부터 100% 숨김 · paused/archived 도 숨김)
+ *  · 오늘의 훈련 카드 · /my-plan 모델 빌더 (노출 자격 없으면 null → DOM 0 노출)
+ *  · 완료 체크 토글 (기간 내 날짜만, 중복·범위 밖 정규화, 진행률 N/총일)
+ *  · 관리자 배지(진행 중 / 예정 / 종료됨(만료) / 중지됨 / 보관됨) · 배정 페이로드 정규화 · 상태 전이 해석
+ *  · 월간 달력 그리드(월요일 시작) · 플랜 기간 월 목록 · 표기 헬퍼
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@/")) {
+      const base = path.join(root, specifier.slice(2));
+      for (const ext of ["", ".ts", ".tsx", "/index.ts"]) {
+        if (existsSync(base + ext)) return { url: pathToFileURL(base + ext).href, shortCircuit: true };
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const ap = await import("../lib/assigned-training-plans.ts");
+const tp = await import("../lib/training-planner.ts");
+
+function makePlan(startDate = "2026-12-28", duration = "1m") {
+  return tp.buildTrainingPlan({
+    athleteName: "테스트회원",
+    goalDistance: "full",
+    goalSeconds: 3 * 3600 + 30 * 60,
+    currentDistance: null,
+    currentSeconds: null,
+    weeklyKm: null,
+    daysPerWeek: 5,
+    pointDays: ["목", "일"],
+    gender: "male",
+    heightCm: 175,
+    weightKg: 72,
+    strengthLevel: 3,
+    muscleCondition: "good",
+    age: null,
+    bodyFatPct: null,
+    maxHr: null,
+    duration,
+    startDate,
+  });
+}
+
+function makeRow({ plan = makePlan(), ...overrides } = {}) {
+  const start = plan.weeks[0].startDate;
+  const race = plan.weeks[plan.weeks.length - 1].days.slice(-1)[0].date;
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    member_id: "11111111-1111-4111-8111-111111111111",
+    assigned_by: null,
+    title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
+    goal_event: plan.goal.distance,
+    goal_time_sec: Math.round(plan.goal.seconds),
+    weeks: plan.weeksCount,
+    start_date: start,
+    race_date: race,
+    plan_json: plan,
+    completed_dates: [],
+    status: "active",
+    created_at: "2026-12-27T00:00:00.000Z",
+    updated_at: "2026-12-27T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+test("자동 만료 KST 경계 — race_date === today(대회 당일) 는 노출, race_date === yesterday(대회 다음 날) 는 자동 숨김", () => {
+  const today = "2026-12-27";
+  const sameDay = makeRow({ start_date: "2026-11-30", race_date: "2026-12-27" });
+  assert.equal(ap.isAssignedPlanExpired(sameDay, today), false);
+  assert.equal(ap.isAssignedPlanVisibleToMember(sameDay, today), true);
+  assert.equal(ap.assignedPlanDday(sameDay.race_date, today), "D-DAY");
+
+  const yesterday = makeRow({ start_date: "2026-11-29", race_date: "2026-12-26" });
+  assert.equal(ap.isAssignedPlanExpired(yesterday, today), true);
+  assert.equal(ap.isAssignedPlanVisibleToMember(yesterday, today), false);
+  assert.equal(ap.assignedPlanDday(yesterday.race_date, today), null);
+
+  const tomorrow = makeRow({ start_date: "2026-11-30", race_date: "2026-12-28" });
+  assert.equal(ap.isAssignedPlanVisibleToMember(tomorrow, today), true);
+  assert.equal(ap.assignedPlanDday(tomorrow.race_date, today), "D-1");
+});
+
+test("자동 만료 — paused · archived 는 대회일이 남아도 회원에게 숨김", () => {
+  const today = "2026-12-27";
+  const paused = makeRow({ start_date: "2026-12-01", race_date: "2027-01-30", status: "paused" });
+  const archived = makeRow({ start_date: "2026-12-01", race_date: "2027-01-30", status: "archived" });
+  assert.equal(ap.isAssignedPlanExpired(paused, today), false);
+  assert.equal(ap.isAssignedPlanVisibleToMember(paused, today), false);
+  assert.equal(ap.isAssignedPlanVisibleToMember(archived, today), false);
+  assert.equal(ap.buildTodayPlanCardModel(paused, today), null);
+  assert.equal(ap.buildMemberAssignedPlan(archived, today), null);
+});
+
+test("관리자 단계·배지 — 진행 중 / 예정 / 종료됨(만료) / 중지됨 / 보관됨", () => {
+  const today = "2026-12-27";
+  const ongoing = { status: "active", start_date: "2026-12-20", race_date: "2027-02-01" };
+  const upcoming = { status: "active", start_date: "2027-01-04", race_date: "2027-06-30" };
+  const expired = { status: "active", start_date: "2026-01-01", race_date: "2026-12-26" };
+  const onRaceDay = { status: "active", start_date: "2026-01-01", race_date: "2026-12-27" };
+  const paused = { status: "paused", start_date: "2026-12-20", race_date: "2027-02-01" };
+  const archived = { status: "archived", start_date: "2026-12-20", race_date: "2027-02-01" };
+
+  assert.equal(ap.assignedPlanPhase(ongoing, today), "ongoing");
+  assert.equal(ap.assignedPlanPhase(upcoming, today), "upcoming");
+  assert.equal(ap.assignedPlanPhase(expired, today), "expired");
+  assert.equal(ap.assignedPlanPhase(onRaceDay, today), "ongoing");
+
+  assert.deepEqual(ap.assignedPlanAdminBadge(ongoing, today), { key: "ongoing", label: "진행 중" });
+  assert.deepEqual(ap.assignedPlanAdminBadge(upcoming, today), { key: "upcoming", label: "예정" });
+  assert.deepEqual(ap.assignedPlanAdminBadge(expired, today), { key: "expired", label: "종료됨(만료)" });
+  assert.deepEqual(ap.assignedPlanAdminBadge(paused, today), { key: "paused", label: "중지됨" });
+  assert.deepEqual(ap.assignedPlanAdminBadge(archived, today), { key: "archived", label: "보관됨" });
+});
+
+test("시작 전(upcoming) — 활성 플랜은 노출되지만 todayDay 는 null 이고 시작 D-N 표시", () => {
+  const plan = makePlan("2026-12-30", "1m");
+  const row = makeRow({ plan });
+  const today = "2026-12-27";
+  assert.equal(ap.isAssignedPlanVisibleToMember(row, today), true);
+  const card = ap.buildTodayPlanCardModel(row, today);
+  assert.ok(card);
+  assert.equal(card.phase, "upcoming");
+  assert.equal(card.todayDay, null);
+  assert.equal(card.startDdayLabel, "D-3");
+  assert.equal(card.ddayLabel, ap.assignedPlanDday(row.race_date, today));
+  const member = ap.buildMemberAssignedPlan(row, today);
+  assert.ok(member);
+  assert.equal(member.phase, "upcoming");
+  assert.equal(member.ddayLabel, card.ddayLabel);
+});
+
+test("오늘의 훈련 카드 모델 — 플랜 시작일이 오늘이면 todayDay 존재 · 진행률 총일 계산", () => {
+  const plan = makePlan("2026-12-27", "1m");
+  const row = makeRow({ plan });
+  const today = "2026-12-27";
+  const card = ap.buildTodayPlanCardModel(row, today);
+  assert.ok(card);
+  assert.equal(card.phase, "ongoing");
+  assert.equal(card.todayDay.date, today);
+  assert.equal(card.completedToday, false);
+  assert.equal(card.progress.done, 0);
+  assert.equal(card.progress.total, ap.countPlanDays(row.start_date, row.race_date));
+  assert.equal(card.progress.total, 28); // 4주 × 7일
+  assert.equal(card.title, "풀 마라톤 3:30:00 (4주)");
+});
+
+test("오늘의 훈련 카드 모델 — 만료된 플랜은 null (홈·/me DOM 0 노출)", () => {
+  const plan = makePlan("2026-11-30", "1m");
+  const row = makeRow({ plan });
+  const dayAfterRace = "2026-12-28"; // 2026-11-30 + 27일 = 2026-12-27 이 대회일
+  assert.equal(row.race_date, "2026-12-27");
+  assert.equal(ap.buildTodayPlanCardModel(row, "2026-12-27") !== null, true);
+  assert.equal(ap.buildTodayPlanCardModel(row, dayAfterRace), null);
+  assert.equal(ap.buildMemberAssignedPlan(row, dayAfterRace), null);
+});
+
+test("plan_json 이 손상/형식 오류면 렌더하지 않는다(null)", () => {
+  const row = makeRow({ plan_json: { weeks: [] } });
+  assert.equal(ap.parseAssignedPlanJson(row.plan_json), null);
+  assert.equal(ap.buildTodayPlanCardModel(row, "2026-12-27"), null);
+  assert.equal(ap.buildMemberAssignedPlan(row, "2026-12-27"), null);
+  // 문자열로 저장된 JSON 도 허용
+  assert.ok(ap.parseAssignedPlanJson(JSON.stringify(makePlan())));
+});
+
+test("완료 체크 토글 — 추가/해제 · 기간 밖 400 성격 오류 · 날짜 형식 오류", () => {
+  const plan = makePlan("2026-12-27", "1m");
+  const row = makeRow({ plan });
+  const first = ap.applyCompletedDateToggle(row, [], "2026-12-27");
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.completedDates, ["2026-12-27"]);
+  assert.equal(first.completed, true);
+  assert.equal(first.progress.done, 1);
+
+  const off = ap.applyCompletedDateToggle(row, first.completedDates, "2026-12-27");
+  assert.equal(off.ok, true);
+  assert.deepEqual(off.completedDates, []);
+  assert.equal(off.completed, false);
+  assert.equal(off.progress.done, 0);
+
+  const beforeStart = ap.applyCompletedDateToggle(row, [], "2026-12-26");
+  assert.equal(beforeStart.ok, false);
+  const afterRace = ap.applyCompletedDateToggle(row, [], "2027-01-25");
+  assert.equal(afterRace.ok, false);
+  const badDate = ap.applyCompletedDateToggle(row, [], "2026/12/27");
+  assert.equal(badDate.ok, false);
+  const raceDay = ap.applyCompletedDateToggle(row, [], row.race_date);
+  assert.equal(raceDay.ok, true);
+});
+
+test("completed_dates 정규화 — 중복 제거 · 범위 밖/잘못된 값 무시 · 오름차순", () => {
+  const raw = ["2027-01-05", "2026-12-27", "2027-01-05", "2026-12-26", "2027-02-01", "bad", 123, null];
+  assert.deepEqual(ap.normalizeCompletedDates(raw, "2026-12-27", "2027-01-23"), ["2026-12-27", "2027-01-05"]);
+  assert.deepEqual(ap.normalizeCompletedDates("not json", "2026-12-27", "2027-01-23"), []);
+  assert.deepEqual(ap.normalizeCompletedDates('["2027-01-01","2026-12-28"]', "2026-12-27", "2027-01-23"), [
+    "2026-12-28",
+    "2027-01-01",
+  ]);
+  assert.deepEqual(ap.computePlanProgress({ start_date: "2026-12-27", race_date: "2027-01-02" }, ["2026-12-27", "2026-12-28"]), {
+    done: 2,
+    total: 7,
+    percent: 29,
+  });
+});
+
+test("manage 페이로드 정규화 — plan_json 에서 시작일·대회일(마지막 날)·주수·기록 추출 + 자동 제목", () => {
+  const plan = makePlan("2026-12-28", "1m");
+  const res = ap.normalizeAssignPlanPayload({ planJson: plan });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.startDate, "2026-12-28");
+  assert.equal(res.value.raceDate, plan.weeks[3].days[6].date);
+  assert.equal(res.value.weeks, 4);
+  assert.equal(res.value.goalEvent, "full");
+  assert.equal(res.value.goalTimeSec, 12600);
+  assert.equal(res.value.title, "풀 마라톤 3:30:00 (4주)");
+
+  const custom = ap.normalizeAssignPlanPayload({ title: "  동백 크루 시즌 준비  ", planJson: plan });
+  assert.equal(custom.ok, true);
+  assert.equal(custom.value.title, "동백 크루 시즌 준비");
+
+  const bad = ap.normalizeAssignPlanPayload({ planJson: { hello: "world" } });
+  assert.equal(bad.ok, false);
+  assert.equal(ap.normalizeAssignPlanPayload(null).ok, false);
+});
+
+test("회원 ID 정규화 · 관리자 상태 전이 해석", () => {
+  const id1 = "11111111-1111-4111-8111-111111111111";
+  const id2 = "22222222-2222-4222-8222-222222222222";
+  assert.deepEqual(ap.normalizeMemberIds([id1, id2, id1, "not-a-uuid", "", null]), [id1, id2]);
+  assert.deepEqual(ap.normalizeMemberIds("nope"), []);
+
+  assert.equal(ap.resolveNextAssignedPlanStatus({ action: "pause" }), "paused");
+  assert.equal(ap.resolveNextAssignedPlanStatus({ action: "resume" }), "active");
+  assert.equal(ap.resolveNextAssignedPlanStatus({ action: "archive" }), "archived");
+  assert.equal(ap.resolveNextAssignedPlanStatus({ status: "paused" }), "paused");
+  assert.equal(ap.resolveNextAssignedPlanStatus({ status: "deleted" }), null);
+  assert.equal(ap.resolveNextAssignedPlanStatus({}), null);
+});
+
+test("관리자 목록 요약 — 진행률 N/총일 · 배지 · 회원명/크루/배정자", () => {
+  const plan = makePlan("2026-12-27", "1m");
+  const { plan_json: _omit, ...rowNoPlan } = makeRow({
+    plan,
+    completed_dates: ["2026-12-27", "2026-12-28"],
+    created_at: "2026-12-27T01:00:00.000Z",
+    updated_at: "2026-12-27T01:00:00.000Z",
+  });
+  const summary = ap.buildAdminAssignedPlanSummary(
+    rowNoPlan,
+    { memberName: "홍길동", memberCrews: ["동백"], assignedByName: "이교직" },
+    "2026-12-27",
+  );
+  assert.equal(summary.memberName, "홍길동");
+  assert.deepEqual(summary.memberCrews, ["동백"]);
+  assert.equal(summary.assignedByName, "이교직");
+  assert.equal(summary.badge.label, "진행 중");
+  assert.equal(summary.progress.done, 2);
+  assert.equal(summary.progress.total, 28);
+  assert.equal(summary.progress.percent, 7);
+  assert.equal(summary.startDate, "2026-12-27");
+  assert.equal(summary.raceDate, "2027-01-23");
+});
+
+test("달력 유틸 — 플랜 기간 월 목록 · 월간 그리드(월요일 시작) · 플랜 밖 날짜/다음 달 표시", () => {
+  assert.deepEqual(ap.planMonthKeys("2026-12-28", "2027-02-14"), ["2026-12", "2027-01", "2027-02"]);
+  assert.deepEqual(ap.planMonthKeys("2026-12-28", "2027-01-24"), ["2026-12", "2027-01"]);
+  assert.deepEqual(ap.planMonthKeys("bad", "2027-01-24"), []);
+
+  const plan = makePlan("2026-12-28", "1m");
+  const dayMap = new Map(ap.listPlanDays(plan).map((d) => [d.date, d]));
+  const grid = ap.buildMonthCalendar("2026-12", dayMap, "2026-12-28", "2027-01-24");
+  assert.equal(grid.length, 5); // 2026-12-01(화) → 2026-12-28~2027-01-03 주까지 5주
+  assert.equal(grid[0].length, 7);
+  assert.equal(grid[0][0].dateKey, "2026-11-30"); // 월요일 시작
+  assert.equal(grid[0][0].inMonth, false);
+  assert.equal(grid[0][1].dateKey, "2026-12-01");
+  assert.equal(grid[0][1].inMonth, true);
+  assert.equal(grid[0][1].inPlan, false);
+  assert.equal(grid[0][1].day, null);
+  const startCell = grid.flat().find((c) => c.dateKey === "2026-12-28");
+  assert.ok(startCell);
+  assert.equal(startCell.inPlan, true);
+  assert.ok(startCell.day);
+  assert.equal(startCell.day.date, "2026-12-28");
+
+  const jan = ap.buildMonthCalendar("2027-01", dayMap, "2026-12-28", "2027-01-24");
+  const raceCell = jan.flat().find((c) => c.dateKey === "2027-01-24");
+  assert.equal(raceCell.inPlan, true);
+  assert.equal(raceCell.day.isRace, true);
+  const afterRace = jan.flat().find((c) => c.dateKey === "2027-01-25");
+  assert.equal(afterRace.inMonth, true);
+  assert.equal(afterRace.inPlan, false);
+  assert.equal(afterRace.day, null);
+});
+
+test("표기 헬퍼 · findPlanDay/findPlanWeek", () => {
+  assert.equal(ap.formatPlanKm(11), "11km");
+  assert.equal(ap.formatPlanKm(10.5), "10.5km");
+  assert.equal(ap.formatPlanDurationLabel(65), "1시간 5분");
+  assert.equal(ap.formatPlanDurationLabel(45), "45분");
+  assert.equal(ap.formatPlanDateLabel("2026-12-28"), "2026.12.28 (월)");
+  assert.equal(ap.formatPlanDateLong("2026-12-28"), "2026년 12월 28일 (월)");
+
+  const plan = makePlan("2026-12-28", "1m");
+  const day = ap.findPlanDay(plan, "2027-01-24");
+  assert.ok(day);
+  assert.equal(day.isRace, true);
+  const week = ap.findPlanWeek(plan, "2027-01-24");
+  assert.equal(week.index, 4);
+  assert.equal(ap.findPlanDay(plan, "2030-01-01"), null);
+  assert.equal(ap.findPlanWeek(plan, "2030-01-01"), null);
+});

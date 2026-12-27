@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AssignedPlanTodayCard } from "@/components/assigned-plan-today-card";
 import { CrewCodeReveal } from "@/components/crew-code-reveal";
 import { CrewlessHome } from "@/components/crewless-home";
 import { HomeCrewCard } from "@/components/home-crew-card";
@@ -9,6 +10,7 @@ import { HomeDualCarousel } from "@/components/home-dual-carousel";
 import { HomeRaceList } from "@/components/home-race-list";
 import { MemberCard } from "@/components/member-card";
 import { OfficialPbCard, type OfficialPbItem } from "@/components/official-pb-card";
+import { loadTodayPlanCardForMember } from "@/lib/assigned-training-plans-server";
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
@@ -66,10 +68,12 @@ export default async function HomePage({
   const approvedList = approvedMemberships(session);
 
   if (!crew || !isApprovedMember(member) || approvedList.length === 0) {
-    // 가입 신청 현황과 크루 디렉터리를 병렬 조회 (승인된 크루원은 이 조회를 아예 하지 않는다)
-    const [myJoin, directory] = await Promise.all([
+    const crewlessToday = todayKstDateKey();
+    // 가입 신청 현황 · 크루 디렉터리 · 배정 맞춤 훈련 「오늘의 훈련」 카드(활성 플랜 있을 때만)를 병렬 조회
+    const [myJoin, directory, todayPlanCard] = await Promise.all([
       getMyJoinApplications(member, crew),
       getCrewDirectory(),
+      loadTodayPlanCardForMember(getDb(), member.id, crewlessToday),
     ]);
     return (
       <CrewlessHome
@@ -78,6 +82,7 @@ export default async function HomePage({
         pendingCrewName={crew?.name ?? null}
         applications={myJoin.applications}
         directory={directory}
+        todayPlanCard={todayPlanCard}
       />
     );
   }
@@ -94,7 +99,7 @@ export default async function HomePage({
     pbFull: member.pb_full,
   });
 
-  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount] = await Promise.all([
+  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, assignedToday] = await Promise.all([
     getCurrentSeason(),
     getTeamsByCrew(crew.id),
     getCrewDirectory(),
@@ -150,6 +155,8 @@ export default async function HomePage({
     loadMemberBadges(db, { id: member.id, crew_id: crew.id, team_id: member.team_id }, today),
     // 새 크루 개설 가능 여부(최대 2개) — /api/crew/create 와 같은 기준
     countMemberCrews(member.id).catch(() => session.memberships.length),
+    // 회원 배정 맞춤 훈련 — 활성 · 비만료(race_date >= 오늘 KST) 플랜이 있을 때만 「오늘의 훈련」 카드 모델 생성
+    loadTodayPlanCardForMember(db, member.id, today),
   ]);
   const canCreateCrew = canCreateCrewNow(session, crewCount);
 
@@ -408,6 +415,9 @@ export default async function HomePage({
           </p>
         </section>
       )}
+
+      {/* 회원 배정 맞춤 훈련 — 활성 · 비만료 플랜이 있는 회원에게만 렌더(없으면 DOM 0 노출) */}
+      {assignedToday ? <AssignedPlanTodayCard model={assignedToday} variant="home" /> : null}
 
       {/* 상단 — 듀얼 카드: 데스크톱 왼쪽 MY CARD · 오른쪽 MY CREW / 모바일 좌우 스와이프 캐러셀(첫 카드 = MY CARD) */}
       <HomeDualCarousel

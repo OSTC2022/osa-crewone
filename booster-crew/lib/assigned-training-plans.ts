@@ -1,0 +1,596 @@
+/**
+ * 크루원 「회원 배정 맞춤 훈련」 — 순수 도메인 로직 (서버·클라이언트·단위 테스트 공용)
+ *
+ *  · 자동 만료 규칙 (핵심): KST 오늘 기준 race_date < 오늘 이면 100% 숨김.
+ *      - race_date === 오늘  → 대회 당일 = 마지막 날 → 노출
+ *      - race_date === 어제  → 대회 다음 날 → 자동 숨김
+ *  · status !== 'active'(paused · archived) 도 회원 화면·회원 API 에서 숨김.
+ *  · 관리자 목록은 진행 중 / 예정 / 종료됨(만료) / 중지됨 / 보관됨 배지로 기록 확인.
+ *  · 완료 체크(completed_dates) 토글 · 진행률(N/총일) · 달력 그리드 유틸.
+ */
+import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
+import type { PlannerDay, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+
+/* ------------------------------------------------------------------ */
+/*  타입                                                                */
+/* ------------------------------------------------------------------ */
+
+export const ASSIGNED_PLAN_STATUSES = ["active", "paused", "archived"] as const;
+export type AssignedPlanStatus = (typeof ASSIGNED_PLAN_STATUSES)[number];
+
+export type AssignedPlanRow = {
+  id: string;
+  member_id: string;
+  assigned_by: string | null;
+  title: string;
+  goal_event: string | null;
+  goal_time_sec: number | null;
+  weeks: number | null;
+  /** YYYY-MM-DD (KST) */
+  start_date: string;
+  /** YYYY-MM-DD (KST) — 플랜 마지막 날(대회일) */
+  race_date: string;
+  plan_json: unknown;
+  completed_dates: unknown;
+  status: AssignedPlanStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssignedPlanPhase = "upcoming" | "ongoing" | "expired";
+
+export const ASSIGNED_PLAN_PHASE_LABELS: Record<AssignedPlanPhase, string> = {
+  ongoing: "진행 중",
+  upcoming: "예정",
+  expired: "종료됨(만료)",
+};
+
+export type AssignedPlanAdminBadgeKey = AssignedPlanPhase | "paused" | "archived";
+
+export const ASSIGNED_PLAN_ADMIN_BADGE_LABELS: Record<AssignedPlanAdminBadgeKey, string> = {
+  ongoing: "진행 중",
+  upcoming: "예정",
+  expired: "종료됨(만료)",
+  paused: "중지됨",
+  archived: "보관됨",
+};
+
+export type PlanProgress = { done: number; total: number; percent: number };
+
+/** 홈·/me 「오늘의 훈련」 컴팩트 카드 모델 */
+export type TodayPlanCardModel = {
+  planId: string;
+  title: string;
+  goalEvent: string | null;
+  goalTimeSec: number | null;
+  weeks: number;
+  startDate: string;
+  raceDate: string;
+  today: string;
+  phase: "upcoming" | "ongoing";
+  /** 대회까지 D-N · 당일 D-DAY (만료면 null) */
+  ddayLabel: string | null;
+  /** 시작 전이면 시작까지 D-N */
+  startDdayLabel: string | null;
+  todayDay: PlannerDay | null;
+  week: { index: number; phaseName: string; theme: string; focus: string } | null;
+  completedToday: boolean;
+  progress: PlanProgress;
+};
+
+/** /my-plan 화면 전체 모델 (본인 활성 플랜만) */
+export type MemberAssignedPlan = {
+  id: string;
+  title: string;
+  goalEvent: string | null;
+  goalTimeSec: number | null;
+  weeks: number;
+  startDate: string;
+  raceDate: string;
+  completedDates: string[];
+  progress: PlanProgress;
+  today: string;
+  phase: "upcoming" | "ongoing";
+  ddayLabel: string | null;
+  startDdayLabel: string | null;
+  assignedAt: string;
+  updatedAt: string;
+  plan: TrainingPlan;
+};
+
+export type AdminAssignedPlanMeta = {
+  memberName: string;
+  memberCrews: string[];
+  assignedByName?: string | null;
+};
+
+export type AdminAssignedPlanSummary = {
+  id: string;
+  memberId: string;
+  memberName: string;
+  memberCrews: string[];
+  assignedBy: string | null;
+  assignedByName: string | null;
+  title: string;
+  goalEvent: string | null;
+  goalTimeSec: number | null;
+  weeks: number | null;
+  startDate: string;
+  raceDate: string;
+  status: AssignedPlanStatus;
+  badge: { key: AssignedPlanAdminBadgeKey; label: string };
+  progress: PlanProgress;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/* ------------------------------------------------------------------ */
+/*  자동 만료 · 단계                                                     */
+/* ------------------------------------------------------------------ */
+
+/** KST 기준 대회일이 지났는가 (race_date < today) — 대회 다음 날부터 true */
+export function isAssignedPlanExpired(
+  plan: Pick<AssignedPlanRow, "race_date">,
+  todayKst: string,
+): boolean {
+  return String(plan.race_date).slice(0, 10) < todayKst;
+}
+
+/**
+ * 회원 화면·회원 API 노출 여부 — 100% 서버 판정.
+ *  · status === 'active' 이고 race_date >= 오늘(KST) 일 때만 노출.
+ *  · race_date === today(대회 당일) 는 노출, race_date === yesterday 는 숨김.
+ */
+export function isAssignedPlanVisibleToMember(
+  plan: Pick<AssignedPlanRow, "status" | "race_date">,
+  todayKst: string,
+): boolean {
+  return plan.status === "active" && !isAssignedPlanExpired(plan, todayKst);
+}
+
+/** 관리자 목록 단계 — 종료됨(만료) / 예정 / 진행 중 */
+export function assignedPlanPhase(
+  plan: Pick<AssignedPlanRow, "start_date" | "race_date">,
+  todayKst: string,
+): AssignedPlanPhase {
+  if (String(plan.race_date).slice(0, 10) < todayKst) return "expired";
+  if (todayKst < String(plan.start_date).slice(0, 10)) return "upcoming";
+  return "ongoing";
+}
+
+/** 관리자 배지 — 중지됨·보관됨 우선, 그 외 진행 중 / 예정 / 종료됨(만료) */
+export function assignedPlanAdminBadge(
+  plan: Pick<AssignedPlanRow, "status" | "start_date" | "race_date">,
+  todayKst: string,
+): { key: AssignedPlanAdminBadgeKey; label: string } {
+  if (plan.status === "paused") return { key: "paused", label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS.paused };
+  if (plan.status === "archived") return { key: "archived", label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS.archived };
+  const phase = assignedPlanPhase(plan, todayKst);
+  return { key: phase, label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS[phase] };
+}
+
+/** 대회까지 D-day — race_date < 오늘이면 null, 당일 D-DAY, 이후 D-N */
+export function assignedPlanDday(raceDate: string, todayKst: string): string | null {
+  const race = String(raceDate ?? "").slice(0, 10);
+  if (!isDateKey(race) || !isDateKey(todayKst)) return null;
+  if (race < todayKst) return null;
+  const left = diffDateKeys(todayKst, race);
+  return left === 0 ? "D-DAY" : `D-${left}`;
+}
+
+/** 시작까지 D-day — 오늘이 시작일 이후면 null */
+export function assignedPlanStartDday(startDate: string, todayKst: string): string | null {
+  const start = String(startDate ?? "").slice(0, 10);
+  if (!isDateKey(start) || !isDateKey(todayKst)) return null;
+  if (todayKst >= start) return null;
+  return `D-${diffDateKeys(todayKst, start)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/*  진행률 · 완료 체크                                                   */
+/* ------------------------------------------------------------------ */
+
+/** 플랜 총일 수 = start_date ~ race_date 양끝 포함 */
+export function countPlanDays(startDate: string, raceDate: string): number {
+  if (!isDateKey(startDate) || !isDateKey(raceDate) || raceDate < startDate) return 0;
+  return diffDateKeys(startDate, raceDate) + 1;
+}
+
+/** completed_dates 정규화 — 유효한 날짜만, 중복 제거, 플랜 기간 밖 제외, 오름차순 */
+export function normalizeCompletedDates(
+  raw: unknown,
+  startDate?: string | null,
+  raceDate?: string | null,
+): string[] {
+  let source: unknown = raw;
+  if (typeof source === "string") {
+    try {
+      source = JSON.parse(source);
+    } catch {
+      source = [];
+    }
+  }
+  if (!Array.isArray(source)) return [];
+  const start = startDate && isDateKey(startDate) ? startDate : null;
+  const race = raceDate && isDateKey(raceDate) ? raceDate : null;
+  const out = new Set<string>();
+  for (const item of source) {
+    if (typeof item !== "string") continue;
+    const key = item.trim().slice(0, 10);
+    if (!isDateKey(key)) continue;
+    if (start && key < start) continue;
+    if (race && key > race) continue;
+    out.add(key);
+  }
+  return Array.from(out).sort();
+}
+
+export function toggleCompletedDate(dates: string[], dateKey: string): string[] {
+  const set = new Set(dates);
+  if (set.has(dateKey)) set.delete(dateKey);
+  else set.add(dateKey);
+  return Array.from(set).sort();
+}
+
+export function isDateWithinPlan(plan: { start_date: string; race_date: string }, dateKey: string): boolean {
+  if (!isDateKey(dateKey)) return false;
+  const start = String(plan.start_date).slice(0, 10);
+  const race = String(plan.race_date).slice(0, 10);
+  return dateKey >= start && dateKey <= race;
+}
+
+export function computePlanProgress(
+  plan: { start_date: string; race_date: string },
+  completedDates: unknown,
+): PlanProgress {
+  const total = countPlanDays(plan.start_date, plan.race_date);
+  const done = normalizeCompletedDates(completedDates, plan.start_date, plan.race_date).length;
+  const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  return { done, total, percent };
+}
+
+export type ToggleCompletedResult =
+  | { ok: true; completedDates: string[]; completed: boolean; progress: PlanProgress }
+  | { ok: false; error: string };
+
+/** 완료 체크 토글 — 날짜 형식·플랜 기간(start_date ~ race_date) 검증 포함 */
+export function applyCompletedDateToggle(
+  plan: { start_date: string; race_date: string },
+  completedDates: unknown,
+  dateKey: string,
+): ToggleCompletedResult {
+  const key = String(dateKey ?? "").trim();
+  if (!isDateKey(key)) return { ok: false, error: "날짜 형식이 올바르지 않습니다." };
+  if (!isDateWithinPlan(plan, key)) return { ok: false, error: "이 훈련 기간의 날짜가 아닙니다." };
+  const current = normalizeCompletedDates(completedDates, plan.start_date, plan.race_date);
+  const next = toggleCompletedDate(current, key);
+  return {
+    ok: true,
+    completedDates: next,
+    completed: next.includes(key),
+    progress: computePlanProgress(plan, next),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  plan_json 검증 · 조회                                                */
+/* ------------------------------------------------------------------ */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** 저장된 plan_json 이 TrainingPlan 으로 렌더링 가능한지 최소 검증 */
+export function isTrainingPlanShape(raw: unknown): raw is TrainingPlan {
+  if (!isRecord(raw)) return false;
+  if (!Array.isArray(raw.weeks) || raw.weeks.length === 0) return false;
+  for (const w of raw.weeks) {
+    if (!isRecord(w) || !Array.isArray(w.days) || w.days.length === 0) return false;
+  }
+  if (!isRecord(raw.goal) || typeof raw.goal.label !== "string" || typeof raw.goal.timeLabel !== "string") return false;
+  if (!isRecord(raw.vdot) || !isRecord(raw.vdot.goalResult)) return false;
+  if (!isRecord(raw.hr) || !Array.isArray(raw.hr.zones)) return false;
+  if (!Array.isArray(raw.phases) || !Array.isArray(raw.months)) return false;
+  if (!isRecord(raw.weight)) return false;
+  if (!Array.isArray(raw.principles) || !Array.isArray(raw.sources) || !isRecord(raw.sourceTotals)) return false;
+  if (!isRecord(raw.input) || typeof raw.input.startDate !== "string") return false;
+  if (typeof raw.weeksCount !== "number") return false;
+  return true;
+}
+
+export function parseAssignedPlanJson(raw: unknown): TrainingPlan | null {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return isTrainingPlanShape(value) ? value : null;
+}
+
+export function listPlanDays(plan: TrainingPlan): PlannerDay[] {
+  return plan.weeks.flatMap((w) => w.days);
+}
+
+export function findPlanDay(plan: TrainingPlan, dateKey: string): PlannerDay | null {
+  for (const week of plan.weeks) {
+    for (const day of week.days) {
+      if (day.date === dateKey) return day;
+    }
+  }
+  return null;
+}
+
+export function findPlanWeek(plan: TrainingPlan, dateKey: string): PlannerWeek | null {
+  return plan.weeks.find((w) => dateKey >= w.startDate && dateKey <= w.endDate) ?? null;
+}
+
+/** 플랜 시작일 ~ 대회일이 걸친 월 키(YYYY-MM) 목록 (중복 제거, 오름차순) */
+export function planMonthKeys(startDate: string, raceDate: string): string[] {
+  if (!isDateKey(startDate) || !isDateKey(raceDate) || raceDate < startDate) return [];
+  const out: string[] = [];
+  let y = Number(startDate.slice(0, 4));
+  let m = Number(startDate.slice(5, 7));
+  const endKey = raceDate.slice(0, 7);
+  for (let guard = 0; guard < 240; guard += 1) {
+    const key = `${y}-${String(m).padStart(2, "0")}`;
+    out.push(key);
+    if (key >= endKey) break;
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return out;
+}
+
+export type CalendarCell = {
+  dateKey: string;
+  dayOfMonth: number;
+  inMonth: boolean;
+  inPlan: boolean;
+  day: PlannerDay | null;
+};
+
+/** 월간 달력 그리드(월요일 시작, 7열 × 주 단위) — 해당 월 1일이 포함된 주부터 마지막 날이 포함된 주까지 */
+export function buildMonthCalendar(
+  monthKey: string,
+  dayMap: Map<string, PlannerDay>,
+  startDate: string,
+  raceDate: string,
+): CalendarCell[][] {
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) return [];
+  const [y, m] = monthKey.split("-").map(Number);
+  const firstKey = `${monthKey}-01`;
+  const firstWd = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // 0=일
+  const mondayOffset = (firstWd + 6) % 7;
+  const gridStart = addDaysToDateKey(firstKey, -mondayOffset);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const weeks: CalendarCell[][] = [];
+  const totalCells = Math.ceil((mondayOffset + daysInMonth) / 7) * 7;
+  for (let i = 0; i < totalCells; i += 7) {
+    const row: CalendarCell[] = [];
+    for (let j = 0; j < 7; j += 1) {
+      const dateKey = addDaysToDateKey(gridStart, i + j);
+      const inMonth = dateKey.slice(0, 7) === monthKey;
+      row.push({
+        dateKey,
+        dayOfMonth: Number(dateKey.slice(8, 10)),
+        inMonth,
+        inPlan: inMonth && dateKey >= startDate && dateKey <= raceDate,
+        day: inMonth ? (dayMap.get(dateKey) ?? null) : null,
+      });
+    }
+    weeks.push(row);
+  }
+  return weeks;
+}
+
+/* ------------------------------------------------------------------ */
+/*  화면 모델 빌더                                                       */
+/* ------------------------------------------------------------------ */
+
+function rowStart(row: Pick<AssignedPlanRow, "start_date" | "race_date">): string {
+  return String(row.start_date).slice(0, 10);
+}
+function rowRace(row: Pick<AssignedPlanRow, "start_date" | "race_date">): string {
+  return String(row.race_date).slice(0, 10);
+}
+
+/** 홈·/me 「오늘의 훈련」 컴팩트 카드 모델 — 노출 자격 없으면 null (DOM 0 노출용) */
+export function buildTodayPlanCardModel(row: AssignedPlanRow, todayKst: string): TodayPlanCardModel | null {
+  if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
+  const plan = parseAssignedPlanJson(row.plan_json);
+  if (!plan) return null;
+  const start = rowStart(row);
+  const race = rowRace(row);
+  const completed = normalizeCompletedDates(row.completed_dates, start, race);
+  const progress = computePlanProgress({ start_date: start, race_date: race }, completed);
+  const phase: "upcoming" | "ongoing" = todayKst < start ? "upcoming" : "ongoing";
+  const todayDay = findPlanDay(plan, todayKst);
+  const week = findPlanWeek(plan, todayKst);
+  return {
+    planId: row.id,
+    title: row.title,
+    goalEvent: row.goal_event ?? plan.goal.distance ?? null,
+    goalTimeSec: row.goal_time_sec ?? (Number.isFinite(plan.goal.seconds) ? plan.goal.seconds : null),
+    weeks: row.weeks ?? plan.weeksCount,
+    startDate: start,
+    raceDate: race,
+    today: todayKst,
+    phase,
+    ddayLabel: assignedPlanDday(race, todayKst),
+    startDdayLabel: phase === "upcoming" ? assignedPlanStartDday(start, todayKst) : null,
+    todayDay,
+    week: week
+      ? { index: week.index, phaseName: week.phaseName, theme: week.theme, focus: week.focus }
+      : null,
+    completedToday: completed.includes(todayKst),
+    progress,
+  };
+}
+
+/** /my-plan 화면 전체 모델 — 노출 자격 없으면 null */
+export function buildMemberAssignedPlan(row: AssignedPlanRow, todayKst: string): MemberAssignedPlan | null {
+  if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
+  const plan = parseAssignedPlanJson(row.plan_json);
+  if (!plan) return null;
+  const start = rowStart(row);
+  const race = rowRace(row);
+  const completedDates = normalizeCompletedDates(row.completed_dates, start, race);
+  const progress = computePlanProgress({ start_date: start, race_date: race }, completedDates);
+  const phase: "upcoming" | "ongoing" = todayKst < start ? "upcoming" : "ongoing";
+  return {
+    id: row.id,
+    title: row.title,
+    goalEvent: row.goal_event ?? plan.goal.distance ?? null,
+    goalTimeSec: row.goal_time_sec ?? (Number.isFinite(plan.goal.seconds) ? plan.goal.seconds : null),
+    weeks: row.weeks ?? plan.weeksCount,
+    startDate: start,
+    raceDate: race,
+    completedDates,
+    progress,
+    today: todayKst,
+    phase,
+    ddayLabel: assignedPlanDday(race, todayKst),
+    startDdayLabel: phase === "upcoming" ? assignedPlanStartDday(start, todayKst) : null,
+    assignedAt: row.created_at,
+    updatedAt: row.updated_at,
+    plan,
+  };
+}
+
+/** 관리자 목록 요약 행 */
+export function buildAdminAssignedPlanSummary(
+  row: Omit<AssignedPlanRow, "plan_json">,
+  meta: AdminAssignedPlanMeta,
+  todayKst: string,
+): AdminAssignedPlanSummary {
+  const progress = computePlanProgress(row, row.completed_dates);
+  return {
+    id: row.id,
+    memberId: row.member_id,
+    memberName: meta.memberName,
+    memberCrews: meta.memberCrews,
+    assignedBy: row.assigned_by,
+    assignedByName: meta.assignedByName ?? null,
+    title: row.title,
+    goalEvent: row.goal_event,
+    goalTimeSec: row.goal_time_sec,
+    weeks: row.weeks,
+    startDate: rowStart(row),
+    raceDate: rowRace(row),
+    status: row.status,
+    badge: assignedPlanAdminBadge(row, todayKst),
+    progress,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  입력 정규화 (관리자 API)                                             */
+/* ------------------------------------------------------------------ */
+
+export function normalizeMemberIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) out.add(id);
+  }
+  return Array.from(out);
+}
+
+export type NormalizedAssignPlan = {
+  title: string;
+  goalEvent: string | null;
+  goalTimeSec: number | null;
+  weeks: number;
+  startDate: string;
+  raceDate: string;
+  planJson: TrainingPlan;
+};
+
+/**
+ * 관리자 배정 요청의 플랜 페이로드 검증·정규화.
+ *  · start_date = plan.weeks[0].startDate, race_date = plan.weeks 마지막 날의 마지막 day 날짜(플랜 마지막 날)
+ *  · title 미지정이면 "풀 마라톤 3:30:00 (26주)" 자동 생성
+ */
+export function normalizeAssignPlanPayload(
+  raw: unknown,
+): { ok: true; value: NormalizedAssignPlan } | { ok: false; error: string } {
+  if (!isRecord(raw)) return { ok: false, error: "훈련 스케줄 데이터가 없습니다." };
+  const plan = parseAssignedPlanJson(raw.planJson ?? raw.plan_json);
+  if (!plan) return { ok: false, error: "훈련 스케줄 데이터 형식이 올바르지 않습니다." };
+
+  const firstWeek = plan.weeks[0];
+  const lastWeek = plan.weeks[plan.weeks.length - 1];
+  const startDate = String(firstWeek.startDate ?? "").slice(0, 10);
+  const lastDay = lastWeek.days[lastWeek.days.length - 1];
+  const raceDate = String(lastDay?.date ?? lastWeek.endDate ?? "").slice(0, 10);
+  if (!isDateKey(startDate) || !isDateKey(raceDate) || raceDate < startDate) {
+    return { ok: false, error: "훈련 기간(시작일·대회일)이 올바르지 않습니다." };
+  }
+
+  const weeks = Number.isInteger(plan.weeksCount) && plan.weeksCount > 0 ? plan.weeksCount : plan.weeks.length;
+  const goalEvent = typeof plan.goal.distance === "string" ? plan.goal.distance : null;
+  const goalTimeSec = Number.isFinite(plan.goal.seconds) ? Math.round(plan.goal.seconds) : null;
+  const requestedTitle = typeof raw.title === "string" ? raw.title.trim() : "";
+  const autoTitle = `${plan.goal.label} ${plan.goal.timeLabel} (${weeks}주)`;
+  const title = (requestedTitle || autoTitle).slice(0, 120).trim();
+  if (!title) return { ok: false, error: "훈련 이름을 입력해 주세요." };
+
+  return {
+    ok: true,
+    value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, planJson: plan },
+  };
+}
+
+/** 관리자 상태 변경 값 해석 — action(pause|resume|archive) 또는 status */
+/** "11km" · "10.5km" — training-planner.formatKm 과 같은 표기 (클라이언트 번들 경량화용 로컬 헬퍼) */
+export function formatPlanKm(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "-";
+  return `${Number.isInteger(v) ? v : v.toFixed(1)}km`;
+}
+
+/** minutes → "1시간 20분" */
+export function formatPlanDurationLabel(minutes: number | null | undefined): string {
+  if (minutes == null || minutes <= 0) return "-";
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
+}
+
+/** "2026-12-28" → "2026.12.28 (월)" */
+export function formatPlanDateLabel(dateKey: string | null | undefined): string {
+  const key = String(dateKey ?? "").slice(0, 10);
+  if (!isDateKey(key)) return "-";
+  const wd = ["일", "월", "화", "수", "목", "금", "토"][weekdayOfDateKey(key)];
+  return `${key.slice(0, 4)}.${key.slice(5, 7)}.${key.slice(8, 10)} (${wd})`;
+}
+
+/** "2026-12-28" → "2026년 12월 28일 (월)" */
+export function formatPlanDateLong(dateKey: string | null | undefined): string {
+  const key = String(dateKey ?? "").slice(0, 10);
+  if (!isDateKey(key)) return "-";
+  const wd = ["일", "월", "화", "수", "목", "금", "토"][weekdayOfDateKey(key)];
+  return `${Number(key.slice(0, 4))}년 ${Number(key.slice(5, 7))}월 ${Number(key.slice(8, 10))}일 (${wd})`;
+}
+
+export function resolveNextAssignedPlanStatus(body: {
+  action?: unknown;
+  status?: unknown;
+}): AssignedPlanStatus | null {
+  const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
+  if (action === "pause") return "paused";
+  if (action === "resume") return "active";
+  if (action === "archive") return "archived";
+  const status = typeof body.status === "string" ? body.status.trim() : "";
+  if ((ASSIGNED_PLAN_STATUSES as readonly string[]).includes(status)) return status as AssignedPlanStatus;
+  return null;
+}
