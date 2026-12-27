@@ -1171,7 +1171,7 @@ function buildLongSession(ctx: WeekCtx, targetKm: number): SessionDraft {
   const cap = ctx.isDeload ? capKm * 0.8 : capKm
   let km = roundTo(clampNum(targetKm, minKm, cap), 0.5)
   if (phase === 'taper') km = Math.min(km, cap)
-  km = Math.max(Math.min(minKm, cap), km)
+  km = round1(Math.max(Math.min(minKm, cap), km)) // 0.8 곱셈 부동소수점(9.600000000000001) 정리
 
   if (phase === 'specific') {
     // 특화 단계 거리주: 1주차 기준 → 2주차 최장 → 3주차 감량
@@ -1188,9 +1188,9 @@ function buildLongSession(ctx: WeekCtx, targetKm: number): SessionDraft {
     return {
       kind: 'long',
       isKey: true,
-      title: `거리주 ${km}km (후반 ${buildKm}km M 페이스)`,
+      title: `거리주 ${formatKm(km)} (후반 ${buildKm}km M 페이스)`,
       main: [
-        `1부: ${baseKm}km E~M 페이스 (${fmtPaceRange(eRange)})`,
+        `1부: ${formatKm(baseKm)} E~M 페이스 (${fmtPaceRange(eRange)})`,
         `2부: ${buildKm}km M 페이스 (${fmtPaceRange(mRange)} · ${lapRangeText(mRange, 1000)}/km) — 시합처럼 페이스 유지`,
         '카본화 착용 · 5km마다 에너지젤 1개 + 물 (대회 영양 리허설)',
       ],
@@ -1208,9 +1208,9 @@ function buildLongSession(ctx: WeekCtx, targetKm: number): SessionDraft {
   return {
     kind: 'long',
     isKey: true,
-    title: phase === 'taper' ? `테이퍼 LSD ${km}km` : `LSD ${km}km${buildUp ? ' (후반 빌드업)' : ''}`,
+    title: phase === 'taper' ? `테이퍼 LSD ${formatKm(km)}` : `LSD ${formatKm(km)}${buildUp ? ' (후반 빌드업)' : ''}`,
     main: [
-      `LSD ${km}km · E ${fmtPaceRange(eRange)} (대화 가능한 페이스)`,
+      `LSD ${formatKm(km)} · E ${fmtPaceRange(eRange)} (대화 가능한 페이스)`,
       ...(buildUp ? [`후반 2~3km: 10~15초/km 상승 (10바퀴(4km)마다 페이스 상승 감각)`] : []),
       '5km마다 물 · 필요 시 에너지젤 (다이어트 중이면 출발 전·후 체중 체크)',
     ],
@@ -1245,10 +1245,10 @@ function buildEasySession(
     isKey: false,
     title:
       variant === 'recovery'
-        ? `회복 조깅 ${km}km`
+        ? `회복 조깅 ${formatKm(km)}`
         : withStrides
-          ? `이지런 ${km}km + 스트라이드`
-          : `이지런 ${km}km`,
+          ? `이지런 ${formatKm(km)} + 스트라이드`
+          : `이지런 ${formatKm(km)}`,
     main: [`조깅 ${dur}분 · E ${fmtPaceRange(eRange)}`, ...strides],
     paceText: `E ${fmtPaceRange(eRange)}`,
     hrText: `${hrTextOf(ctx.hrZones, 'z1', 'z2')} (Z1~Z2)`,

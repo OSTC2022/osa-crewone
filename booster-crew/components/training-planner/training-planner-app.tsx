@@ -229,7 +229,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
     URL.revokeObjectURL(url)
   }
 
-  /** 스타일 엑셀(.xlsx) — 응답형(요약 · 주간 스케줄 표 · 일간 상세) 3시트, 전부 브라우저에서 생성 */
+  /** 스타일 엑셀(.xlsx) — 요약(A4 1페이지) · 주간 스케줄 표 · 일간 상세 · 코칭 가이드 4시트, 전부 브라우저에서 생성 */
   async function handleDownloadXlsx() {
     if (!plan || xlsxBusy) return
     setXlsxBusy(true)
