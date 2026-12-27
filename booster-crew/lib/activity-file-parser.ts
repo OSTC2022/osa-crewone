@@ -593,6 +593,7 @@ const FIT_SPORT_LABEL_KO: Record<number, string> = {
   27: "카약",
   28: "세일링",
   29: "아이스스케이팅",
+  37: "패들보드(SUP)",
 };
 
 function parseFit(bytes: Uint8Array, fileName: string): ActivityFileParseResult {
