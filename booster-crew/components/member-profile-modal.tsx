@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { CrewAvatar } from "@/components/crew-avatar";
@@ -12,6 +12,15 @@ import { MemberAvatar } from "@/components/member-avatar";
 import { PbFlipCard } from "@/components/pb-flip-card";
 import type { MemberBadgeResult } from "@/lib/badges";
 import { cardFrameClass, getTopColor, parseCardCustomization } from "@/lib/card-custom";
+import {
+  MEMBER_CARD_SLIDE_LABELS,
+  clampMemberCardSlide,
+  memberCardDragOffset,
+  memberCardSlideCount,
+  resolveMemberCardSwipe,
+  stepMemberCardSlide,
+  type MemberCardSlide,
+} from "@/lib/member-card-slides";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import {
   FEATURED_PB_OPTIONS,
@@ -141,6 +150,17 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   const photoFlipSrc = photoFlipActive ? photoFlip.src : null;
   const photoFlipTarget: "member" | "crew" | null = photoFlipActive ? photoFlip.target : null;
   const closePhotoFlip = () => setPhotoFlip((cur) => (cur ? { ...cur, flipped: false } : cur));
+  // 개인 카드(MY CARD) ↔ 크루 카드 슬라이드 — 초기 화면은 개인 카드(0) 단독, 소속 크루가 있을 때만 1(크루 카드)로 넘긴다
+  //  · 탭 클릭 · 인디케이터 dot · 좌우 터치/포인터 스와이프 모두 같은 전환 로직(lib/member-card-slides.ts)을 쓴다
+  const [cardSlide, setCardSlide] = useState<MemberCardSlide>(0);
+  const [slideDir, setSlideDir] = useState<1 | -1>(1);
+  const [slideDragX, setSlideDragX] = useState(0);
+  const [slideDragging, setSlideDragging] = useState(false);
+  const slideDrag = useRef<{ pointerId: number; x: number; y: number; locked: "x" | "y" | null; dx: number } | null>(
+    null,
+  );
+  const slideSuppressClick = useRef(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -274,6 +294,12 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
           setSubscribed(Boolean(p.social?.subscribedByMe));
           setSubscriberCount(Number(p.social?.subscriberCount ?? 0));
           setBlocked(Boolean(p.social?.blockedByMe));
+          // 다른 회원을 열면 슬라이드는 항상 개인 카드(0)부터
+          setCardSlide(0);
+          setSlideDir(1);
+          setSlideDragX(0);
+          setSlideDragging(false);
+          slideDrag.current = null;
         }
       })
       .catch((err) => {
@@ -316,6 +342,84 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       }))
     : [];
 
+  // 개인 카드 ↔ 크루 카드 슬라이드 — 소속 크루가 없으면 개인 카드 1장 단독 (빈 크루 슬라이드 없음)
+  const slideCount = memberCardSlideCount(Boolean(profile?.crew));
+  const crewAvailable = slideCount > 1;
+  const activeSlide = clampMemberCardSlide(cardSlide, crewAvailable);
+  const activeSlideId = activeSlide === 0 ? "personal" : "crew";
+  // 크루 카드 슬라이드의 크루 정보 — 이 회원의 크루 내 역할 · 활동 지역 · 활동 장소
+  const crewInfoRows: { label: string; value: string }[] = [];
+  if (profile?.crew) {
+    crewInfoRows.push({ label: "크루 내 역할", value: ROLE_LABEL[profile.crewRole] ?? "크루원" });
+    const regionParts = [
+      profile.crew.regionCity
+        ? `${profile.crew.region ?? ""} ${profile.crew.regionCity}`.trim()
+        : (profile.crew.region ?? ""),
+      ...(profile.crew.extraRegions ?? []).map((r) => (r.regionCity ? `${r.region} ${r.regionCity}`.trim() : r.region)),
+    ].filter(Boolean);
+    if (regionParts.length > 0) crewInfoRows.push({ label: "활동 지역", value: regionParts.join(" / ") });
+    const mainSpot = (profile.crew.mainSpot ?? "").trim();
+    if (mainSpot) crewInfoRows.push({ label: "활동 장소", value: mainSpot });
+  }
+
+  function goSlide(target: number) {
+    const moved = stepMemberCardSlide(activeSlide, target, crewAvailable);
+    if (!moved) return;
+    setSlideDir(moved.dir);
+    setCardSlide(moved.next);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }
+
+  function onSlidePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!crewAvailable) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    slideDrag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, locked: null, dx: 0 };
+  }
+
+  function onSlidePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = slideDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      d.locked = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+      if (d.locked === "x") {
+        setSlideDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* 포인터 캡처 미지원 환경 무시 */
+        }
+      }
+    }
+    if (d.locked !== "x") return;
+    const offset = memberCardDragOffset(activeSlide, dx, crewAvailable);
+    d.dx = offset;
+    setSlideDragX(offset);
+  }
+
+  function onSlidePointerEnd(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = slideDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    slideDrag.current = null;
+    setSlideDragging(false);
+    setSlideDragX(0);
+    if (d.locked !== "x") return;
+    if (Math.abs(d.dx) > 10) {
+      slideSuppressClick.current = true;
+      window.setTimeout(() => {
+        slideSuppressClick.current = false;
+      }, 80);
+    }
+    const moved = resolveMemberCardSwipe(activeSlide, d.dx, crewAvailable);
+    if (moved) {
+      setSlideDir(moved.dir);
+      setCardSlide(moved.next);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }
+  }
+
   // document.body 로 포털 렌더 — 탭 본문 전환 래퍼(.room-tab-content)처럼 transform/filter가 남아 있는
   // 조상 안에 있으면 fixed 가 뷰포트가 아닌 그 조상 기준으로 잡혀 모달이 잘리던 버그 방지
   if (typeof document === "undefined") return null;
@@ -343,38 +447,148 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
             photoFlipped ? "[transform:rotateY(180deg)]" : "[transform:rotateY(0deg)]"
           }`}
         >
-          {/* 앞면 — 기존 모달 패널 그대로 (내부 스크롤 · overscroll-contain 유지) */}
+          {/* 앞면 — 상단 고정 헤더(탭) + 안쪽 스크롤 슬라이드(개인 카드 ↔ 크루 카드) */}
           <div
             data-testid="member-profile-flip-front"
             inert={photoFlipped}
             aria-hidden={photoFlipped}
-            className={`panel max-h-[90dvh] overflow-y-auto overscroll-contain p-5 [-webkit-backface-visibility:hidden] [backface-visibility:hidden] ${
+            className={`panel flex max-h-[90dvh] flex-col overflow-hidden [-webkit-backface-visibility:hidden] [backface-visibility:hidden] ${
               photoFlipped ? "pointer-events-none" : ""
             }`}
           >
             {error ? (
-              <div className="py-6 text-center">
+              <div className="p-5 py-6 text-center">
                 <p className="text-[13px] text-red-600">{error}</p>
                 <button type="button" className="btn-ghost mt-3" onClick={close}>
                   닫기
                 </button>
               </div>
             ) : !profile ? (
-              <p className="py-10 text-center text-[13px] text-slate-500">프로필 불러오는 중…</p>
+              <p className="p-5 py-10 text-center text-[13px] text-slate-500">프로필 불러오는 중…</p>
             ) : (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-extrabold tracking-[0.2em] text-blue-600">MY CARD</span>
-                  <button
-                    type="button"
-                    data-testid="member-profile-close"
-                    className="rounded-lg px-2 py-1 text-[18px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
-                    onClick={close}
-                    aria-label="닫기"
-                  >
-                    ×
-                  </button>
+              <>
+                {/* 상단 고정 헤더 — 소속 크루가 있으면 [개인 카드 | 크루 카드] 슬라이드 탭 + 인디케이터 dot, 없으면 MY CARD 라벨 단독 */}
+                <div className="shrink-0 px-4 pt-4 pb-2.5 sm:px-5 sm:pt-5" data-testid="member-profile-header">
+                  <div className="flex items-center justify-between gap-2">
+                    {crewAvailable ? (
+                      <div
+                        role="tablist"
+                        aria-label="개인 카드와 크루 카드 전환"
+                        data-testid="member-profile-tabs"
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowRight") {
+                            e.preventDefault();
+                            goSlide(1);
+                            document.getElementById("member-profile-tab-crew")?.focus();
+                          } else if (e.key === "ArrowLeft") {
+                            e.preventDefault();
+                            goSlide(0);
+                            document.getElementById("member-profile-tab-personal")?.focus();
+                          }
+                        }}
+                        className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-2xl border border-sky-100 bg-sky-100/70 p-1"
+                      >
+                        {MEMBER_CARD_SLIDE_LABELS.map((label, index) => {
+                          const selected = activeSlide === index;
+                          const tabId = index === 0 ? "personal" : "crew";
+                          return (
+                            <button
+                              key={tabId}
+                              type="button"
+                              role="tab"
+                              id={`member-profile-tab-${tabId}`}
+                              aria-selected={selected}
+                              aria-controls={`member-profile-panel-${tabId}`}
+                              tabIndex={selected ? 0 : -1}
+                              data-testid={`member-profile-tab-${tabId}`}
+                              onClick={() => goSlide(index)}
+                              className={`min-w-0 truncate rounded-xl px-2 py-2 text-[12px] font-extrabold whitespace-nowrap transition-all ${
+                                selected
+                                  ? "bg-white text-blue-700 shadow-[0_6px_16px_-12px_rgba(37,99,235,0.65)]"
+                                  : "text-slate-500 hover:text-slate-700"
+                              }`}
+                            >
+                              {index === 0 ? "🪪 " : "🛡️ "}
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-[10.5px] font-extrabold tracking-[0.2em] text-blue-600">MY CARD</span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="member-profile-close"
+                      className="shrink-0 rounded-lg px-2 py-1 text-[18px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
+                      onClick={close}
+                      aria-label="닫기"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {crewAvailable ? (
+                    <div className="mt-2 flex items-center justify-center gap-1.5" data-testid="member-profile-dots">
+                      {MEMBER_CARD_SLIDE_LABELS.map((label, index) => {
+                        const selected = activeSlide === index;
+                        const dotId = index === 0 ? "personal" : "crew";
+                        return (
+                          <button
+                            key={dotId}
+                            type="button"
+                            aria-label={`${label} 보기`}
+                            aria-pressed={selected}
+                            data-testid={`member-profile-dot-${dotId}`}
+                            onClick={() => goSlide(index)}
+                            className={`h-1.5 rounded-full transition-all ${
+                              selected ? "w-5 bg-blue-600" : "w-1.5 bg-slate-300 hover:bg-slate-400"
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
+
+                {/* 슬라이드 영역 — 세로 스크롤은 이 영역만, 좌우 터치/포인터 스와이프로 개인 카드 ↔ 크루 카드 전환 */}
+                <div
+                  ref={scrollRef}
+                  data-testid="member-profile-scroll"
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 sm:px-5"
+                >
+                  <div
+                    data-testid="member-profile-viewport"
+                    className={`overflow-hidden ${slideDragging ? "cursor-grabbing select-none" : ""}`}
+                    style={{ touchAction: "pan-y" }}
+                    onPointerDown={onSlidePointerDown}
+                    onPointerMove={onSlidePointerMove}
+                    onPointerUp={onSlidePointerEnd}
+                    onPointerCancel={onSlidePointerEnd}
+                    onClickCapture={(e) => {
+                      if (slideSuppressClick.current) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
+                  >
+                    <div
+                      key={activeSlide}
+                      role={crewAvailable ? "tabpanel" : undefined}
+                      id={crewAvailable ? `member-profile-panel-${activeSlideId}` : undefined}
+                      aria-labelledby={crewAvailable ? `member-profile-tab-${activeSlideId}` : undefined}
+                      data-testid={`member-profile-slide-${activeSlideId}`}
+                      className="will-change-transform"
+                      style={{
+                        transform: slideDragX !== 0 ? `translateX(${slideDragX}px)` : undefined,
+                        transition: slideDragging ? "none" : "transform 0.2s ease-out",
+                        animation:
+                          slideDragX === 0 && !slideDragging
+                            ? `${slideDir === 1 ? "me-card-in-right" : "me-card-in-left"} 0.24s cubic-bezier(0.22, 1, 0.36, 1) both`
+                            : undefined,
+                      }}
+                    >
+                      {activeSlide === 0 ? (
+              <div className="space-y-4" data-testid="member-profile-personal">
 
                 {/* 회원 프로필 카드 — 카드 배경 사진(coverPhotoUrl)이 있을 때만 은은하게 깐 배경 + 우측 상단 `↻` 아이콘(기존 자리 그대로)
                     · 누르면 모달 카드 전체가 3D 플립하며 이 사진 1장만 크게 보인다
@@ -579,85 +793,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                   ) : null}
                 </div>
 
-                {/* 소속 크루 미니 카드 — 크루 커버 사진(coverUrl)이 있을 때만 우상단 ↻ 버튼(MY CARD 상단 ↻ 와 동일 크기·위치·스타일)
-                    · 누르면 이 회원 카드가 아니라 그 소속 크루 커버 사진 1장만 모달 전체 3D 플립 뒷면에 크게 보인다 */}
-                {profile.crew ? (
-                  <div
-                    data-testid="member-profile-crew-card"
-                    data-crew-has-cover={profile.crew.coverUrl ? "true" : "false"}
-                    className="relative overflow-hidden rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5"
-                  >
-                    <span
-                      className="absolute inset-x-0 top-0 h-1"
-                      style={{ background: `linear-gradient(90deg, ${profile.crew.color}, #38bdf8)` }}
-                    />
-                    <div className={`flex items-center gap-3 ${profile.crew.coverUrl ? "pr-6" : ""}`}>
-                      <CrewAvatar
-                        name={profile.crew.name}
-                        color={profile.crew.color}
-                        avatarUrl={profile.crew.avatarUrl ?? null}
-                        size={44}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[13.5px] font-extrabold text-slate-900">{profile.crew.name}</span>
-                          <span
-                            className="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold"
-                            style={{ background: `${profile.crew.color}22`, color: profile.crew.color }}
-                          >
-                            소속 크루
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-[11.5px] text-slate-500">
-                          {profile.crew.tagline ?? "같이 달리는 사람들"}
-                        </p>
-                        {profile.crew.region ? (
-                          <p className="mt-0.5 text-[10.5px] font-bold text-slate-400">
-                            📍 {profile.crew.regionCity ? `${profile.crew.region} ${profile.crew.regionCity}` : profile.crew.region}
-                            {(profile.crew.extraRegions ?? []).length > 0
-                              ? ` 외 ${(profile.crew.extraRegions ?? []).length}곳`
-                              : ""}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                    {profile.crew.coverUrl ? (
-                      <button
-                        type="button"
-                        data-testid="member-profile-crew-flip-button"
-                        aria-label="크루 커버 사진 뒤집기"
-                        title="뒤집어서 크루 커버 사진 크게 보기"
-                        onClick={() =>
-                          setPhotoFlip({
-                            memberId,
-                            target: "crew",
-                            src: profile.crew?.coverUrl ?? null,
-                            flipped: true,
-                          })
-                        }
-                        className="absolute top-1.5 right-1.5 z-20 inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/80 bg-white/85 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] backdrop-blur-sm transition hover:border-blue-300 hover:bg-white hover:text-blue-700 active:scale-95"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          className="h-4 w-4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2.4}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                          <path d="M21 3v6h-6" />
-                        </svg>
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 px-3.5 py-2.5 text-[12px] font-semibold text-slate-500">
-                    아직 소속 크루가 없는 회원입니다.
-                  </div>
-                )}
+                {/* (소속 크루 카드 — 개인 카드 중간에 끼어 있던 인라인 블록은 오른쪽 ‘크루 카드’ 슬라이드로 분리했다) */}
 
                 {profile.bio && (
                   <p className="rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">
@@ -849,6 +985,127 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                   프로필(한 줄 소개·PB·대회 정보·대표 PB)은 본인이 계정 설정(/account)에서 수정할 수 있습니다.
                 </p>
               </div>
+                      ) : (
+                        /* 크루 카드 슬라이드 — 소속 크루 미니 카드 + 크루 정보(역할·활동 지역·활동 장소) + 크루방/크루 페이지 이동 링크 */
+                        <div className="space-y-4" data-testid="member-profile-crew-slide">
+                          {profile.crew ? (
+                            <>
+                              <div
+                                data-testid="member-profile-crew-card"
+                                data-crew-has-cover={profile.crew.coverUrl ? "true" : "false"}
+                                className="relative overflow-hidden rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5"
+                              >
+                                <span
+                                  className="absolute inset-x-0 top-0 h-1"
+                                  style={{ background: `linear-gradient(90deg, ${profile.crew.color}, #38bdf8)` }}
+                                />
+                                <div className={`flex items-center gap-3 ${profile.crew.coverUrl ? "pr-6" : ""}`}>
+                                  <CrewAvatar
+                                    name={profile.crew.name}
+                                    color={profile.crew.color}
+                                    avatarUrl={profile.crew.avatarUrl ?? null}
+                                    size={52}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-[15px] font-extrabold text-slate-900">{profile.crew.name}</span>
+                                      <span
+                                        className="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold"
+                                        style={{ background: `${profile.crew.color}22`, color: profile.crew.color }}
+                                      >
+                                        소속 크루
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 truncate text-[12px] text-slate-600">
+                                      {profile.crew.tagline ?? "같이 달리는 사람들"}
+                                    </p>
+                                    {profile.crew.region ? (
+                                      <p className="mt-0.5 text-[10.5px] font-bold text-slate-400">
+                                        📍 {profile.crew.regionCity ? `${profile.crew.region} ${profile.crew.regionCity}` : profile.crew.region}
+                                        {(profile.crew.extraRegions ?? []).length > 0
+                                          ? ` 외 ${(profile.crew.extraRegions ?? []).length}곳`
+                                          : ""}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </div>
+                                {profile.crew.coverUrl ? (
+                                  <button
+                                    type="button"
+                                    data-testid="member-profile-crew-flip-button"
+                                    aria-label="크루 커버 사진 뒤집기"
+                                    title="뒤집어서 크루 커버 사진 크게 보기"
+                                    onClick={() =>
+                                      setPhotoFlip({
+                                        memberId,
+                                        target: "crew",
+                                        src: profile.crew?.coverUrl ?? null,
+                                        flipped: true,
+                                      })
+                                    }
+                                    className="absolute top-1.5 right-1.5 z-20 inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/80 bg-white/85 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] backdrop-blur-sm transition hover:border-blue-300 hover:bg-white hover:text-blue-700 active:scale-95"
+                                  >
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      className="h-4 w-4"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth={2.4}
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                                      <path d="M21 3v6h-6" />
+                                    </svg>
+                                  </button>
+                                ) : null}
+                              </div>
+
+                              {crewInfoRows.length > 0 ? (
+                                <div
+                                  data-testid="member-profile-crew-info"
+                                  className="divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5"
+                                >
+                                  {crewInfoRows.map((row) => (
+                                    <div key={row.label} className="flex items-start justify-between gap-3 py-2.5 text-[12px]">
+                                      <span className="shrink-0 font-bold text-slate-500">{row.label}</span>
+                                      <span className="min-w-0 text-right font-extrabold break-words text-slate-900">
+                                        {row.value}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+
+                              <div className="flex gap-2">
+                                <Link
+                                  href={`/crews/${profile.crew.id}/room`}
+                                  onClick={close}
+                                  prefetch={false}
+                                  data-testid="member-profile-crew-room-link"
+                                  className="btn-primary flex-1 !py-2.5 !text-[13px]"
+                                >
+                                  크루방 가기 →
+                                </Link>
+                                <Link
+                                  href={`/crews/${profile.crew.id}`}
+                                  onClick={close}
+                                  prefetch={false}
+                                  data-testid="member-profile-crew-page-link"
+                                  className="btn-ghost flex-1 !py-2.5 !text-[13px]"
+                                >
+                                  크루 페이지 보기 →
+                                </Link>
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
           </div>
 
