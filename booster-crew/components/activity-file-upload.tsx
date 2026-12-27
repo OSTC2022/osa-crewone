@@ -202,28 +202,30 @@ export function ActivityFileUpload({
         dragging ? "border-blue-400 bg-blue-50/70" : "border-sky-100 bg-gradient-to-br from-sky-50/70 via-white to-white"
       } ${compact ? "px-3.5 py-3" : "px-4 py-3.5"} ${className}`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-cyan-400 text-[15px] text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)]">
-            📁
-          </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-[13.5px] leading-tight font-extrabold tracking-tight text-slate-900">
-              파일로 기록 올리기 <span className="text-blue-600">(.FIT / .GPX)</span>
-            </h3>
-            {!compact ? (
-              <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500">
-                최대 10MB · 한 번에 {MAX_ACTIVITY_FILES_PER_UPLOAD}개까지
-              </p>
-            ) : null}
-          </div>
+      <div className="flex items-start gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-cyan-400 text-[16px] text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)]">
+          📁
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[14px] leading-tight font-extrabold tracking-tight text-slate-900">
+            파일로 기록 올리기 <span className="text-blue-600">(.FIT / .GPX)</span>
+          </h3>
+          <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500">
+            최대 10MB · 한 번에 {MAX_ACTIVITY_FILES_PER_UPLOAD}개까지 · 여러 개 동시 업로드
+          </p>
         </div>
+      </div>
+      <div className="mt-2.5 flex items-end justify-between gap-2.5">
+        <p className="min-w-0 flex-1 text-[11px] leading-relaxed font-medium text-slate-500">
+          가민·애플워치·코로스·스트라바에서 내려받은 <b className="font-extrabold text-slate-700">.fit / .gpx</b> 파일을 올리면
+          연동 전 과거 기록도 바로 반영됩니다.
+        </p>
         <button
           type="button"
           data-testid={`${testId}-button`}
           disabled={busy}
           onClick={() => inputRef.current?.click()}
-          className="btn-primary shrink-0 !px-3 !py-1.5 !text-[11.5px] disabled:opacity-60"
+          className="btn-primary shrink-0 !px-3.5 !py-2 !text-[12px] disabled:opacity-60"
         >
           {busy ? "올리는 중…" : "파일 선택"}
         </button>
@@ -237,10 +239,6 @@ export function ActivityFileUpload({
           onChange={onInputChange}
         />
       </div>
-      <p className="mt-2 text-[11px] leading-relaxed font-medium text-slate-500">
-        가민·애플워치·코로스·스트라바에서 내려받은 <b className="font-extrabold text-slate-700">.fit / .gpx</b> 파일을 올리면
-        연동 전 과거 기록도 바로 반영됩니다. (최대 10MB, 여러 개 동시 업로드 가능)
-      </p>
       {busy ? (
         <p data-testid={`${testId}-busy`} className="mt-2 text-[11.5px] font-bold text-blue-600">
           파일을 읽고 기록을 저장하는 중이에요…
