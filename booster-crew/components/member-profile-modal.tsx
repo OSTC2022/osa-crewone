@@ -1106,7 +1106,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                             <>
                               {crewCard && crewFace ? (
                                 <div
-                                  data-testid="member-profile-crew-card"
+                                  data-testid="member-profile-crew-card-wrap"
                                   data-crew-has-cover={crewCard.entry.coverImageUrl ? "true" : "false"}
                                   className="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-[0_18px_44px_-30px_rgba(37,99,235,0.55)]"
                                 >
