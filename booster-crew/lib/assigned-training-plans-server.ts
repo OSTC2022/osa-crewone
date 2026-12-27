@@ -1025,7 +1025,14 @@ export async function publishAdminWeeklyWeek(
     if (rawMode === undefined || rawMode === null || rawMode === "") {
       return { ok: false, status: 400, error: "발행할 주차를 선택해 주세요." };
     }
-    const nextReleased = nextMode === "full" ? totalWeeks : Math.min(totalWeeks, Math.max(1, currentRelease.releasedUntilWeek));
+    // 전체 공개 → 1주씩 공개로 되돌리면 오늘(KST)이 속한 주차까지만 공개 상태로 맞춘다
+    const todayWeek = weekNumberContainingDate(plan.weeks, todayKst) ?? 1;
+    const nextReleased =
+      nextMode === "full"
+        ? totalWeeks
+        : currentRelease.deliveryMode === "full"
+          ? Math.min(totalWeeks, Math.max(1, todayWeek))
+          : Math.min(totalWeeks, Math.max(1, currentRelease.releasedUntilWeek));
     const { error: upErr } = await db
       .from("assigned_training_plans")
       .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
