@@ -1047,7 +1047,7 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
                         {roleLabel(m.crewRole)}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-3" data-field="signup-method">
+                    <td className="whitespace-nowrap py-2.5 pr-3" data-field="signup-method-cell">
                       <SignupMethodBadges methods={m.signupMethods} />
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-[11px] text-slate-700">
