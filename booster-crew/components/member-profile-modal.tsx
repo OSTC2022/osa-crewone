@@ -667,7 +667,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                 <div
                   ref={scrollRef}
                   data-testid="member-profile-scroll"
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 sm:px-5"
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-5"
                 >
                   <div
                     data-testid="member-profile-viewport"
@@ -701,7 +701,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                       }}
                     >
                       {activeSlide === 0 ? (
-              <div className="space-y-4" data-testid="member-profile-personal">
+              <div className="space-y-4 px-4 sm:px-5" data-testid="member-profile-personal">
 
                 {/* 회원 프로필 카드 — 카드 배경 사진(coverPhotoUrl)이 있을 때만 은은하게 깐 배경 + 우측 상단 `↻` 아이콘(기존 자리 그대로)
                     · 누르면 모달 카드 전체가 3D 플립하며 이 사진 1장만 크게 보인다
@@ -1108,7 +1108,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                 <div
                                   data-testid="member-profile-crew-card-wrap"
                                   data-crew-has-cover={crewCard.entry.coverImageUrl ? "true" : "false"}
-                                  className="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-[0_18px_44px_-30px_rgba(37,99,235,0.55)]"
+                                  className="overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-[0_18px_44px_-30px_rgba(37,99,235,0.55)] sm:mx-auto sm:max-w-md"
                                 >
                                   <CrewCardFace
                                     entry={crewCard.entry}
@@ -1124,7 +1124,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                               ) : crewCardLoading ? (
                                 <div
                                   data-testid="member-profile-crew-card-loading"
-                                  className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-200 bg-sky-50/50 px-4 py-10 text-center text-[12.5px] font-bold text-slate-500"
+                                  className="mx-4 flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-200 bg-sky-50/50 px-4 py-10 text-center text-[12.5px] font-bold text-slate-500 sm:mx-auto sm:max-w-md"
                                 >
                                   <span
                                     className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
@@ -1136,7 +1136,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                 <>
                                   <div
                                     data-testid="member-profile-crew-card-error"
-                                    className="rounded-2xl border border-sky-100 bg-sky-50/60 px-4 py-5 text-center"
+                                    className="mx-4 rounded-2xl border border-sky-100 bg-sky-50/60 px-4 py-5 text-center sm:mx-auto sm:max-w-md"
                                   >
                                     <p className="text-[12.5px] font-bold text-slate-600">
                                       {crewCardError ?? "크루 카드를 불러오지 못했습니다."}
@@ -1150,11 +1150,11 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                       다시 시도
                                     </button>
                                   </div>
-                                  {crewInfoList("divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5")}
+                                  {crewInfoList("mx-4 divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5 sm:mx-auto sm:max-w-md")}
                                 </>
                               )}
 
-                              <div className="flex gap-2">
+                              <div className="flex gap-2 px-4 sm:mx-auto sm:max-w-md sm:px-0">
                                 <Link
                                   href={`/crews/${profile.crew.id}/room`}
                                   onClick={close}
