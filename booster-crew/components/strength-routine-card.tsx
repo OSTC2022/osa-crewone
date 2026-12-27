@@ -54,10 +54,11 @@ export function StrengthRoutineCard({
             💪
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12.5px] font-extrabold text-slate-900">
-              오늘의 근력·보강 · {routine.title}
+            <span className="block text-[10px] leading-none font-extrabold text-blue-600">오늘의 근력·보강</span>
+            <span className="mt-1 block truncate text-[12.5px] leading-snug font-extrabold text-slate-900">
+              {routine.title}
             </span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-500">
+            <span className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-500">
               <span className="rounded-full bg-sky-50 px-1.5 py-0.5 leading-none text-sky-700">약 {routine.totalMin}분</span>
               <span className="rounded-full bg-sky-50 px-1.5 py-0.5 leading-none text-sky-700">{routine.phaseLabel} 단계</span>
               {routine.bodyParts.slice(0, 3).map((part) => (
