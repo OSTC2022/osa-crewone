@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { VdotDetailView } from "@/components/vdot-detail-view";
-import { getSession } from "@/lib/auth";
+import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { loadVdotDetailData } from "@/lib/vdot-detail-data";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +45,7 @@ export default async function PacePage({
   return (
     <VdotDetailView
       memberId={session.member.id}
+      isPlatformAdmin={isPlatformAdmin(session.member)}
       runs={data.runs}
       vdot={data.vdot}
       vdotHint={data.vdotHint}

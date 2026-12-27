@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { VdotChecklistData, VdotDetailRun } from "@/lib/vdot-detail-data";
@@ -45,6 +46,8 @@ import { buildStickerRecord } from "@/lib/run-sticker";
 export type VdotDetailViewProps = {
   /** 로그인한 회원 id — localStorage 심박 설정을 계정별로 분리하는 데 쓴다 */
   memberId: string;
+  /** 플랫폼 관리자(platform_admin)일 때만 상단에 「맞춤 훈련 생성기」 버튼을 노출한다 */
+  isPlatformAdmin?: boolean;
   runs: VdotDetailRun[];
   vdot: number | null;
   vdotHint: string | null;
@@ -396,6 +399,7 @@ function LactateChartSvg({
 
 export function VdotDetailView({
   memberId,
+  isPlatformAdmin = false,
   runs,
   vdot,
   vdotHint,
@@ -697,12 +701,24 @@ export function VdotDetailView({
     <div className="mx-auto w-full max-w-[560px] space-y-6 pb-4" data-testid="vdot-detail">
       {/* ── 헤더 — CrewOne 트레이닝 랩 브랜딩 (핵심 강조가 VDOT보다 먼저) ── */}
       <header className="space-y-2" data-testid="vdot-header">
-        <span
-          className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 ring-1 ring-blue-100"
-          data-testid="vdot-coach-badge"
-        >
-          전 국가대표 · 현장 코칭 노하우 설계
-        </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 ring-1 ring-blue-100"
+            data-testid="vdot-coach-badge"
+          >
+            전 국가대표 · 현장 코칭 노하우 설계
+          </span>
+          {isPlatformAdmin ? (
+            <Link
+              href="/pace/planner"
+              data-testid="vdot-admin-planner-link"
+              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-600 px-3 py-1.5 text-[11.5px] font-extrabold leading-none text-white shadow-[var(--shadow-soft)] transition-colors hover:bg-blue-700"
+            >
+              <span aria-hidden="true">🔒</span>
+              관리자 · 맞춤 훈련 생성기
+            </Link>
+          ) : null}
+        </div>
         <div className="space-y-0.5">
           <h1 className="text-[24px] font-extrabold leading-tight tracking-tight text-slate-900" data-testid="vdot-title">
             CrewOne 트레이닝 랩
