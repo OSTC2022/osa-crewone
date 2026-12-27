@@ -23,6 +23,7 @@ export type AssignModalResult = {
   createdCount: number;
   replacedCount: number;
   title: string;
+  deliveryMode: "weekly" | "full";
 };
 
 /**
@@ -49,6 +50,7 @@ export function PlannerAssignModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [deliveryMode, setDeliveryMode] = useState<"weekly" | "full">("weekly");
 
   // 모달은 열릴 때마다 새로 마운트된다(초기 상태 = 검색어·선택 없음·loading). 마운트 시 회원 목록·기존 활성 플랜을 읽는다
   useEffect(() => {
@@ -135,6 +137,7 @@ export function PlannerAssignModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           memberIds: Array.from(selected),
+          deliveryMode,
           plan: {
             title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
             planJson: plan,
@@ -153,6 +156,7 @@ export function PlannerAssignModal({
         createdCount: Array.isArray(data.created) ? data.created.length : selected.size,
         replacedCount: Array.isArray(data.replaced) ? data.replaced.length : 0,
         title: data.planTitle ?? `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
+        deliveryMode,
       });
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "배정에 실패했습니다.");
@@ -203,6 +207,48 @@ export function PlannerAssignModal({
               {plan.goal.label} {plan.goal.timeLabel}
             </span>{" "}
             · {plan.weeksCount}주 · {plan.weeks[0]?.startDate} ~ {lastWeek?.endDate}
+          </div>
+          <div className="mt-2.5" data-testid="assign-delivery-mode">
+            <p className="text-[11px] font-extrabold text-slate-700">공개 방식</p>
+            <div className="mt-1.5 grid grid-cols-1 gap-1.5">
+              <button
+                type="button"
+                data-testid="assign-delivery-weekly"
+                aria-pressed={deliveryMode === "weekly"}
+                onClick={() => setDeliveryMode("weekly")}
+                className={
+                  "rounded-xl border px-3 py-2 text-left transition " +
+                  (deliveryMode === "weekly"
+                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                }
+              >
+                <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-extrabold text-slate-900">
+                  1주씩 공개
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white">추천</span>
+                </span>
+                <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
+                  1주차부터 시작해, 매주 회원 컨디션 피드백을 받아 코치가 다음 주를 다듬어 공개해요.
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="assign-delivery-full"
+                aria-pressed={deliveryMode === "full"}
+                onClick={() => setDeliveryMode("full")}
+                className={
+                  "rounded-xl border px-3 py-2 text-left transition " +
+                  (deliveryMode === "full"
+                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                }
+              >
+                <span className="block text-[12.5px] font-extrabold text-slate-900">전체 한 번에 공개</span>
+                <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
+                  전체 주차 스케줄을 회원에게 바로 보여줘요.
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 

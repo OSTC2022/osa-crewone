@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Card } from "@/components/training-planner/planner-ui";
+import { WeeklyReviewModal } from "@/components/training-planner/weekly-review-modal";
 import {
   formatPlanDateLabel,
   type AssignedPlanAdminBadgeKey,
@@ -57,6 +58,8 @@ export function AssignedPlansAdmin({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [seenRefreshKey, setSeenRefreshKey] = useState(refreshKey);
+  const [weeklyPlan, setWeeklyPlan] = useState<AdminAssignedPlanSummary | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   // 새 배정 완료(refreshKey 변경) — 렌더 중 상태 조정으로 아코디언을 펼치고 필터를 초기화한다
   if (refreshKey !== seenRefreshKey) {
@@ -266,8 +269,34 @@ export function AssignedPlansAdmin({
                         {plan.weeks ? ` · ${plan.weeks}주` : ""}
                         {plan.assignedByName ? ` · 배정 ${plan.assignedByName}` : ""}
                       </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-testid={`assigned-release-badge-${plan.id}`}
+                          className={
+                            "inline-flex rounded-full border px-2 py-0.5 text-[10px] leading-none font-bold " +
+                            (plan.deliveryMode === "weekly"
+                              ? "border-blue-200 bg-blue-50 text-blue-700"
+                              : "border-slate-200 bg-white text-slate-600")
+                          }
+                        >
+                          {plan.releaseBadgeLabel ?? `전체 공개 · 총 ${plan.totalWeeks}주차`}
+                        </span>
+                        {plan.nextLockedWeek ? (
+                          <span className="text-[10px] font-semibold text-slate-400">다음 공개: {plan.nextLockedWeek}주차</span>
+                        ) : null}
+                      </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      {plan.status !== "archived" ? (
+                        <button
+                          type="button"
+                          data-testid={`assigned-weekly-btn-${plan.id}`}
+                          onClick={() => setWeeklyPlan(plan)}
+                          className="h-8 rounded-lg bg-blue-600 px-2.5 text-[11.5px] font-extrabold text-white shadow-[0_8px_16px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700"
+                        >
+                          주간 피드백 · 다음 주 발행
+                        </button>
+                      ) : null}
                       {plan.status === "active" ? (
                         <button
                           type="button"
@@ -337,6 +366,27 @@ export function AssignedPlansAdmin({
             </ul>
           )}
           <p className="px-1 text-[10.5px] text-slate-400">기준일 {formatPlanDateLabel(today)} (KST) · 종료됨(만료) 기록은 여기서 확인·삭제할 수 있어요.</p>
+        </div>
+      ) : null}
+
+      {weeklyPlan ? (
+        <WeeklyReviewModal
+          planId={weeklyPlan.id}
+          onClose={() => setWeeklyPlan(null)}
+          onPublished={(message) => {
+            setWeeklyPlan(null);
+            setToast(message);
+            window.setTimeout(() => setToast((cur) => (cur === message ? null : cur)), 4500);
+            void load();
+          }}
+        />
+      ) : null}
+
+      {toast ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[180] flex justify-center px-4">
+          <span role="status" data-testid="weekly-toast" className="rounded-full bg-slate-900 px-4 py-2.5 text-[12.5px] font-bold text-white shadow-xl">
+            {toast}
+          </span>
         </div>
       ) : null}
     </Card>

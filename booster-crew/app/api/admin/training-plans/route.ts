@@ -8,7 +8,7 @@ import {
   deleteAssignedPlan,
   updateAssignedPlanStatus,
 } from "@/lib/assigned-training-plans-server";
-import { normalizeAssignPlanPayload, resolveNextAssignedPlanStatus } from "@/lib/assigned-training-plans";
+import { normalizeAssignPlanPayload, resolveAssignDelivery, resolveNextAssignedPlanStatus } from "@/lib/assigned-training-plans";
 import { isPlatformAdmin, type SessionContext } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -70,19 +70,25 @@ export async function POST(request: Request) {
   const normalized = normalizeAssignPlanPayload(planRaw);
   if (!normalized.ok) return jsonError(normalized.error, 400);
 
+  const planObj = planRaw as Record<string, unknown>;
+  const deliveryRaw = body.deliveryMode ?? body.delivery_mode ?? planObj.deliveryMode ?? planObj.delivery_mode;
   const result = await createAssignedPlans(
     getDb(),
     auth.session.member.id,
     body.memberIds ?? body.member_ids,
     normalized.value,
+    deliveryRaw,
   );
   if (!result.ok) return jsonError(result.error, result.status);
 
+  const delivery = resolveAssignDelivery(deliveryRaw, normalized.value.weeks);
   return jsonOk({
     today: todayKstDateKey(),
     created: result.created,
     replaced: result.replaced,
     planTitle: normalized.value.title,
+    deliveryMode: delivery.deliveryMode,
+    releasedUntilWeek: delivery.releasedUntilWeek,
   });
 }
 

@@ -1,0 +1,1410 @@
+/**
+ * 크루원 「근력·보강 라이브러리」 — 일반인 러너 눈높이 · 체계적 주기화 · 3컷 스톱모션 자세 가이드
+ *
+ *  · 모든 운동은 쉬운 한글 이름 · 부위 · 세트×횟수 · 휴식 · 장비 · 따라 하는 법 · 체크포인트 · 집 대체법을 갖는다.
+ *  · 헬스장 용어(RDL·RPE·중둔근·대퇴사두근 등)는 쓰지 않고 일반인이 바로 따라 할 수 있는 표현만 쓴다.
+ *  · 자세 가이드는 저작권 안전한 자체 제작 일러스트(public/images/exercises/*.webp) 2~3컷 스톱모션.
+ *    각 컷에 부하 근육 빨간 강조(이미지) + loadLevel(low|peak|hold) + 쉬운 targetMuscleLabel 배지를 함께 보여 준다.
+ *  · 단계(기반 base → 빌드 build → 피크 peak → 테이퍼 taper)에 따라 세트·횟수가 체계적으로 올라가고,
+ *    컨디션(pain / tired / 수행률<70% / 테이퍼)에 따라 자동 완화된다.
+ *  · 관리자 주간 발행 모달에서 운동을 추가·수정·제외한 결과는 그 주차 adjusted_days_json 의
+ *    day.strength_plan(PlannedStrengthItem[]) 에 저장되어 회원 /my-plan 에 그대로 반영된다.
+ *
+ *  순수 모듈(부수효과·DB·네트워크 없음) — 서버·클라이언트·단위 테스트 공용.
+ */
+import type { PlannerDay, PlannerWeek } from "@/lib/training-planner";
+
+/* ------------------------------------------------------------------ */
+/*  타입 · 상수                                                         */
+/* ------------------------------------------------------------------ */
+
+export const STRENGTH_CATEGORIES = ["lower", "ankle", "core", "warmup", "stretch"] as const;
+export type StrengthCategory = (typeof STRENGTH_CATEGORIES)[number];
+
+export const STRENGTH_CATEGORY_LABELS: Record<StrengthCategory, string> = {
+  lower: "하체·무릎",
+  ankle: "발목·종아리",
+  core: "코어·골반",
+  warmup: "워밍업",
+  stretch: "스트레칭·회복",
+};
+
+export const STRENGTH_CATEGORY_PICKER_LABELS: Record<StrengthCategory | "all", string> = {
+  all: "전체",
+  lower: "하체",
+  ankle: "발목·종아리",
+  core: "코어·골반",
+  warmup: "워밍업",
+  stretch: "스트레칭",
+};
+
+export const STRENGTH_PHASE_GROUPS = ["base", "build", "peak", "taper"] as const;
+export type StrengthPhaseGroup = (typeof STRENGTH_PHASE_GROUPS)[number];
+
+export const STRENGTH_PHASE_LABELS: Record<StrengthPhaseGroup, string> = {
+  base: "기반",
+  build: "빌드",
+  peak: "피크",
+  taper: "테이퍼",
+};
+
+export type StrengthLoadLevel = "low" | "peak" | "hold";
+export const STRENGTH_LOAD_LEVEL_LABELS: Record<StrengthLoadLevel, string> = {
+  low: "준비 — 근육이 살짝 긴장되는 자세",
+  peak: "최대 부하 — 가장 힘이 들어가는 자세",
+  hold: "버티기 — 힘을 유지하는 자세",
+};
+
+export type RoutineCondition = "good" | "normal" | "tired" | "pain" | null | undefined;
+
+export type StrengthFrame = {
+  /** "1. 준비" · "2. 동작" · "3. 마무리" */
+  label: string;
+  /** 그 순간의 핵심 한 줄 설명 */
+  caption: string;
+  /** /images/exercises/*.webp */
+  imageUrl: string;
+  /** low = 옅은 강조(준비) / peak = 최대 부하 / hold = 버티기 */
+  loadLevel: StrengthLoadLevel;
+};
+
+export type StrengthSpec = {
+  sets: number;
+  /** "10회" · "20초" · "8회(좌우)" */
+  reps: string;
+  /** 세트 사이 휴식(초) */
+  restSec: number;
+};
+
+export type StrengthExercise = {
+  id: string;
+  /** 쉬운 이름 (예: "스텝다운 (계단 한 발 내려가기)") */
+  name: string;
+  shortName: string;
+  category: StrengthCategory;
+  /** 부위 (예: "허벅지 · 엉덩이") */
+  bodyPart: string;
+  /** 힘 들어가는 곳 — 쉬운 한글 부위명만 (예: "앞허벅지 · 엉덩이 옆쪽") */
+  targetMuscleLabel: string;
+  equipment: string;
+  difficulty: 1 | 2 | 3;
+  howTo: [string, string, string] | string[];
+  /** 핵심 체크포인트 1줄 */
+  checkpoint: string;
+  /** 자주 하는 실수 1줄 */
+  mistake: string;
+  /** 집에서 더 쉽게 하는 대체법 */
+  homeAlternative: string;
+  /** 대표 컷(= frames[0].imageUrl) — 하위호환 */
+  imageUrl: string;
+  frames: StrengthFrame[];
+  specs: Record<StrengthPhaseGroup, StrengthSpec>;
+  /** 고부하 동작 여부 — 통증(pain)·테이퍼에서 제외 */
+  highLoad: boolean;
+  /** 점프 동작 여부 — 통증(pain)·테이퍼에서 제외 */
+  jump: boolean;
+  /** 러닝 전(before) / 러닝 후(after) / 아무 때나(any) */
+  timing: "before" | "after" | "any";
+};
+
+/** 한 주차 일정(adjusted_days_json)의 day.strength_plan 에 저장되는 한 줄 */
+export type PlannedStrengthItem = {
+  /** 라이브러리 운동 id — 코치가 직접 만든 운동이면 null */
+  exerciseId: string | null;
+  name: string;
+  category: StrengthCategory;
+  bodyPart: string;
+  targetMuscleLabel: string;
+  sets: number;
+  reps: string;
+  restSec: number;
+  /** 코치 한 줄 팁 */
+  tip: string | null;
+};
+
+/* ------------------------------------------------------------------ */
+/*  라이브러리 (28종)                                                    */
+/* ------------------------------------------------------------------ */
+
+function frames(id: string, list: Array<[StrengthFrame["label"], string, StrengthLoadLevel]>): StrengthFrame[] {
+  return list.map(([label, caption, loadLevel], i) => ({
+    label,
+    caption,
+    imageUrl: `/images/exercises/${id}-${i + 1}.webp`,
+    loadLevel,
+  }));
+}
+
+function same(spec: StrengthSpec): Record<StrengthPhaseGroup, StrengthSpec> {
+  return { base: spec, build: spec, peak: spec, taper: spec };
+}
+
+type ExerciseSeed = Omit<StrengthExercise, "imageUrl" | "frames"> & {
+  frameSeeds: Array<[StrengthFrame["label"], string, StrengthLoadLevel]>;
+};
+
+const SEEDS: ExerciseSeed[] = [
+  /* ---------------- A. 하체 · 무릎 보호 (6종) ---------------- */
+  {
+    id: "step-down",
+    name: "스텝다운 (계단 한 발 내려가기)",
+    shortName: "스텝다운",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이",
+    targetMuscleLabel: "앞허벅지 · 엉덩이 옆쪽",
+    equipment: "맨몸 (계단·낮은 발판)",
+    difficulty: 2,
+    howTo: [
+      "낮은 계단(또는 발판) 위에 한 발로 올라서고, 다른 발은 앞쪽으로 살짝 띄워요.",
+      "3초 셀 생각으로 천천히 내려가 다른 발끝만 살짝 바닥에 톡 닿게 해요.",
+      "서 있는 발 뒤꿈치로 바닥을 밀며 원래 자세로 올라와요.",
+    ],
+    checkpoint: "무릎이 안쪽으로 모이지 않게 발끝 방향만 보세요. 엉덩이 옆쪽이 뻐근하면 잘한 거예요!",
+    mistake: "몸을 뒤로 젖히거나 무릎이 안으로 꺾이는 것. 배에 힘을 주고 천천히!",
+    homeAlternative: "계단이 없으면 두꺼운 책·낮은 발판을 쓰거나, 한 발로 서기(3초 유지)부터 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "계단 위에 한 발로 올라서고 상체를 곧게 세워요. (무릎은 부드럽게 펴기)", "low"],
+      ["2. 동작", "3초 천천히 내려가 다른 발끝만 살짝 톡 닿게 해요. (엉덩이 옆쪽에 힘!)", "peak"],
+      ["3. 마무리", "서 있는 발 뒤꿈치로 바닥을 밀며 다시 올라와요.", "hold"],
+    ],
+  },
+  {
+    id: "lunge",
+    name: "런지 (앞으로 내딛고 내려오기)",
+    shortName: "런지",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이",
+    targetMuscleLabel: "앞허벅지 · 엉덩이",
+    equipment: "맨몸",
+    difficulty: 2,
+    howTo: [
+      "두 발을 모으고 서서 허리에 손을 올려요.",
+      "한 발을 앞으로 크게 내딛으며 앞무릎 90도, 뒷무릎이 바닥에 거의 닿을 때까지 내려가요.",
+      "앞발 뒤꿈치로 바닥을 밀며 처음 자리로 올라와요.",
+    ],
+    checkpoint: "앞무릎이 발끝을 넘지 않게, 상체는 곧게 세워요. 앞허벅지와 엉덩이에 힘이 느껴지면 OK!",
+    mistake: "상체가 앞으로 푹 숙여지거나 뒷무릎이 바닥에 쾅 부딪히는 것.",
+    homeAlternative: "균형이 어려우면 벽을 한 손으로 잡거나, 의자 옆에서 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 60 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 60 },
+      peak: { sets: 3, reps: "10회(좌우)", restSec: 60 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 60 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "두 발을 모으고 서서 허리에 손을 올려요.", "low"],
+      ["2. 동작", "앞으로 내딛으며 앞무릎 90도, 뒷무릎은 바닥 가까이 내려가요.", "peak"],
+      ["3. 마무리", "앞발 뒤꿈치로 밀며 제자리로 올라와요.", "hold"],
+    ],
+  },
+  {
+    id: "reverse-lunge",
+    name: "리버스 런지 (뒤로 내딛는 런지)",
+    shortName: "리버스 런지",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이",
+    targetMuscleLabel: "앞허벅지 · 엉덩이",
+    equipment: "맨몸",
+    difficulty: 2,
+    howTo: [
+      "두 발을 모으고 서서 허리에 손을 올려요.",
+      "한 발을 뒤로 길게 내딛으며 두 무릎을 90도 가까이 굽혀 내려가요.",
+      "앞발 뒤꿈치로 바닥을 밀며 뒷발을 끌어와 처음 자세로 돌아와요.",
+    ],
+    checkpoint: "무릎 부담이 적어 무릎이 약한 분께 좋아요. 앞무릎이 발끝과 같은 방향을 보게 하세요.",
+    mistake: "뒷다리에 힘을 다 빼고 앞무릎에만 체중을 싣는 것.",
+    homeAlternative: "한 손으로 벽·의자를 잡고 하거나, 내려가는 깊이를 절반만 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 60 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 60 },
+      peak: { sets: 3, reps: "12회(좌우)", restSec: 60 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 60 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "두 발을 모으고 서서 허리에 손을 올려요.", "low"],
+      ["2. 동작", "뒤로 길게 내딛으며 앞무릎·뒷무릎을 굽혀 내려가요.", "peak"],
+      ["3. 마무리", "앞발 뒤꿈치로 밀며 뒷발을 끌어와 일어서요.", "hold"],
+    ],
+  },
+  {
+    id: "bulgarian-split-squat",
+    name: "의자에 뒷발 올린 스플릿 스쿼트",
+    shortName: "스플릿 스쿼트",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이",
+    targetMuscleLabel: "앞허벅지 · 엉덩이",
+    equipment: "맨몸 (튼튼한 의자)",
+    difficulty: 3,
+    howTo: [
+      "의자 앞에 서서 한 발 등쪽을 의자 앉는 곳에 올려요. (앞발은 의자와 한 걸음 거리)",
+      "상체를 곧게 세운 채 수직으로 천천히 내려가요. 앞무릎은 90도까지.",
+      "앞발 뒤꿈치로 바닥을 밀며 다시 올라와요.",
+    ],
+    checkpoint: "앞무릎이 안쪽으로 무너지지 않게 발끝 방향을 보세요. 엉덩이와 앞허벅지가 타는 느낌이 정상!",
+    mistake: "뒷발로 바닥을 차며 일어나는 것. 앞다리로만 밀어 올라가요.",
+    homeAlternative: "의자가 낮거나 불편하면 뒷발을 바닥에 두는 일반 런지로 바꿔도 좋아요.",
+    specs: {
+      base: { sets: 2, reps: "6회(좌우)", restSec: 60 },
+      build: { sets: 2, reps: "8회(좌우)", restSec: 60 },
+      peak: { sets: 3, reps: "8회(좌우)", restSec: 60 },
+      taper: { sets: 1, reps: "6회(좌우)", restSec: 60 },
+    },
+    highLoad: true,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "의자 앞에 서서 한 발 등쪽을 의자 위에 올려요.", "low"],
+      ["2. 동작", "상체를 세운 채 수직으로 내려가 앞무릎 90도를 만들어요.", "peak"],
+      ["3. 마무리", "앞발 뒤꿈치로 밀며 올라와요. 앞다리로만 힘을 내요!", "hold"],
+    ],
+  },
+  {
+    id: "glute-bridge",
+    name: "글루트 브릿지 (누워서 엉덩이 들어 올리기)",
+    shortName: "글루트 브릿지",
+    category: "lower",
+    bodyPart: "엉덩이 · 허벅지 뒤",
+    targetMuscleLabel: "엉덩이 · 허벅지 뒤쪽",
+    equipment: "맨몸 (매트·수건)",
+    difficulty: 1,
+    howTo: [
+      "바닥에 누워 무릎을 세우고, 발바닥을 골반 너비로 바닥에 붙여요.",
+      "엉덩이를 조이며 엉덩이를 천장으로 들어 올려요. 어깨·엉덩이·무릎이 일직선!",
+      "1초 멈췄다가 천천히 엉덩이를 내려요.",
+    ],
+    checkpoint: "허리를 꺾지 말고 엉덩이를 조여서 들어 올리세요. 엉덩이와 허벅지 뒤가 뻐근해야 해요!",
+    mistake: "배에 힘을 빼서 허리가 과하게 꺾이는 것.",
+    homeAlternative: "매트가 없으면 수건을 깔거나, 발을 벽에 대고 가볍게 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "10회", restSec: 45 },
+      build: { sets: 3, reps: "12회", restSec: 45 },
+      peak: { sets: 3, reps: "15회", restSec: 45 },
+      taper: { sets: 2, reps: "10회", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "바닥에 누워 무릎을 세우고 발바닥을 골반 너비로 붙여요.", "low"],
+      ["2. 동작", "엉덩이를 조이며 천장으로 들어 올려 일직선을 만들어요.", "peak"],
+      ["3. 마무리", "천천히 엉덩이를 바닥으로 내려요.", "hold"],
+    ],
+  },
+  {
+    id: "wall-sit",
+    name: "월싯 (벽에 등 대고 의자 앉기)",
+    shortName: "월싯",
+    category: "lower",
+    bodyPart: "허벅지 · 무릎",
+    targetMuscleLabel: "앞허벅지",
+    equipment: "맨몸 (벽)",
+    difficulty: 2,
+    howTo: [
+      "벽에 등을 붙이고 서서 발을 벽에서 한 뼘 정도 앞으로 옮겨요.",
+      "등을 벽에 붙인 채 천천히 미끄러져 내려가 무릎을 90도로 만들어요.",
+      "등을 벽에 붙인 채 버티다가, 천천히 다시 일어나요.",
+    ],
+    checkpoint: "무릎이 발끝보다 앞으로 나가지 않게! 앞허벅지가 타는 느낌이 들면 잘하고 있어요.",
+    mistake: "허리가 벽에서 떨어지거나 숨을 참는 것. 숨을 쉬면서 버텨요.",
+    homeAlternative: "버티기 힘들면 의자에 앉았다 일어나기를 천천히 5회 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "20초", restSec: 45 },
+      build: { sets: 3, reps: "30초", restSec: 60 },
+      peak: { sets: 3, reps: "40초", restSec: 60 },
+      taper: { sets: 1, reps: "20초", restSec: 45 },
+    },
+    highLoad: true,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "벽에 등을 붙이고 서서 발을 한 뼘 앞으로 옮겨요.", "low"],
+      ["2. 동작", "벽을 따라 내려가 무릎 90도로 앉아요. (앞허벅지에 힘!)", "peak"],
+      ["3. 마무리", "등을 벽에 붙인 채 천천히 일어나요.", "hold"],
+    ],
+  },
+
+  /* ---------------- B. 발목 · 종아리 탄성 (5종) ---------------- */
+  {
+    id: "calf-raise-straight",
+    name: "양발 카프레이즈 (서서 종아리 들기)",
+    shortName: "양발 카프레이즈",
+    category: "ankle",
+    bodyPart: "종아리 · 아킬레스",
+    targetMuscleLabel: "종아리 뒤쪽",
+    equipment: "맨몸 (벽)",
+    difficulty: 1,
+    howTo: [
+      "벽을 가볍게 짚고 두 발을 골반 너비로 서요.",
+      "두 발 뒤꿈치를 높이 들어 올려 발가락으로 서요.",
+      "3초에 걸쳐 천천히 발뒤꿈치를 내려요.",
+    ],
+    checkpoint: "올라갈 때 1초 멈췄다가 천천히 내려오세요. 종아리와 아킬레스가 뻐근해야 해요.",
+    mistake: "발목이 바깥으로 꺾이거나, 내려올 때 쿵 하고 떨어뜨리는 것.",
+    homeAlternative: "균형이 어려우면 벽에 두 손을 대고, 의자 등받이를 잡고 해도 좋아요.",
+    specs: {
+      base: { sets: 2, reps: "10회", restSec: 30 },
+      build: { sets: 3, reps: "12회", restSec: 30 },
+      peak: { sets: 3, reps: "15회", restSec: 30 },
+      taper: { sets: 2, reps: "10회", restSec: 30 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "벽을 가볍게 짚고 두 발을 골반 너비로 서요.", "low"],
+      ["2. 동작", "발뒤꿈치를 높이 들어 발가락으로 서요. (종아리에 힘!)", "peak"],
+      ["3. 마무리", "3초에 걸쳐 천천히 발뒤꿈치를 내려요.", "hold"],
+    ],
+  },
+  {
+    id: "calf-raise-bent",
+    name: "계단 카프레이즈 (무릎 살짝 굽힌 종아리 들기)",
+    shortName: "계단 카프레이즈",
+    category: "ankle",
+    bodyPart: "종아리 · 아킬레스",
+    targetMuscleLabel: "종아리 안쪽",
+    equipment: "맨몸 (계단 모서리)",
+    difficulty: 2,
+    howTo: [
+      "계단 모서리에 발 앞부분만 걸치고 뒤꿈치는 밖으로 나오게 서요. (무릎은 살짝 굽혀요)",
+      "무릎을 살짝 굽힌 채 발가락으로 서서 뒤꿈치를 높이 들어요.",
+      "천천히 뒤꿈치를 계단 아래로 살짝 내려 종아리를 늘려요.",
+    ],
+    checkpoint: "무릎은 살짝 굽힌 그대로! 종아리 아래쪽(안쪽)이 뻐근하면 잘하고 있어요.",
+    mistake: "무릎을 쭉 펴 버리거나, 뒤꿈치를 너무 세게 떨어뜨리는 것.",
+    homeAlternative: "계단이 없으면 두꺼운 책 위에서 발 앞부분만 걸쳐 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회", restSec: 30 },
+      build: { sets: 2, reps: "10회", restSec: 30 },
+      peak: { sets: 3, reps: "12회", restSec: 30 },
+      taper: { sets: 1, reps: "8회", restSec: 30 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "계단 모서리에 발 앞부분만 걸치고 무릎을 살짝 굽혀요.", "low"],
+      ["2. 동작", "무릎을 살짝 굽힌 채 발가락으로 서요. (종아리에 힘!)", "peak"],
+      ["3. 마무리", "뒤꿈치를 천천히 계단 아래로 내려 종아리를 늘여요.", "hold"],
+    ],
+  },
+  {
+    id: "single-leg-calf-raise",
+    name: "한 발 카프레이즈",
+    shortName: "한 발 카프레이즈",
+    category: "ankle",
+    bodyPart: "종아리 · 발목 안정",
+    targetMuscleLabel: "종아리 뒤쪽",
+    equipment: "맨몸 (벽)",
+    difficulty: 2,
+    howTo: [
+      "벽을 한 손으로 짚고 한 발로 서요. 다른 무릎은 살짝 굽혀 들어요.",
+      "서 있는 발 뒤꿈치를 높이 들어 발가락으로 서요.",
+      "천천히 뒤꿈치를 바닥까지 내려요. 한쪽씩 10회.",
+    ],
+    checkpoint: "발목이 흔들려도 발가락을 벌려 바닥을 꽉 잡으세요. 종아리가 타는 느낌이 들면 OK!",
+    mistake: "몸을 벽 쪽으로 기대며 체중을 싣는 것.",
+    homeAlternative: "한 발로 버티기 어려우면 양발 카프레이즈를 더 해 주세요.",
+    specs: {
+      base: { sets: 2, reps: "6회(좌우)", restSec: 30 },
+      build: { sets: 2, reps: "8회(좌우)", restSec: 30 },
+      peak: { sets: 3, reps: "10회(좌우)", restSec: 30 },
+      taper: { sets: 1, reps: "6회(좌우)", restSec: 30 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "벽을 한 손으로 짚고 한 발로 서요. 다른 무릎은 살짝 들어요.", "low"],
+      ["2. 동작", "서 있는 발 뒤꿈치를 높이 들어요. (종아리에 힘!)", "peak"],
+      ["3. 마무리", "천천히 뒤꿈치를 바닥 쪽으로 내려요.", "hold"],
+    ],
+  },
+  {
+    id: "towel-toe-curl",
+    name: "발가락 수건 집기",
+    shortName: "수건 집기",
+    category: "ankle",
+    bodyPart: "발바닥 · 발가락",
+    targetMuscleLabel: "발바닥 아치",
+    equipment: "수건 (맨발)",
+    difficulty: 1,
+    howTo: [
+      "의자에 앉아 수건을 바닥에 펴고, 한쪽 발을 그 위에 올려요.",
+      "발가락만 구부려 수건을 꼬깃꼬깃 집으며 발 쪽으로 당겨요.",
+      "다 집었으면 다시 펴 주고 반대 발도 반복해요.",
+    ],
+    checkpoint: "발뒤꿈치는 바닥에 붙인 채 발가락으로만 수건을 집어요. 발바닥 아치가 뻐근하면 잘한 거예요!",
+    mistake: "발 전체로 수건을 긁어 당기는 것. 발가락만 사용해요.",
+    homeAlternative: "수건이 없으면 바닥에 놓은 양말·휴지라도 좋아요.",
+    specs: same({ sets: 2, reps: "10회", restSec: 20 }),
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "의자에 앉아 수건 위에 한쪽 발을 올려요.", "low"],
+      ["2. 동작", "발가락만 구부려 수건을 꼬깃꼬깃 집어 당겨요.", "peak"],
+    ],
+  },
+  {
+    id: "pogo-hop",
+    name: "발바닥 탄성 점프 (고급)",
+    shortName: "발바닥 점프",
+    category: "ankle",
+    bodyPart: "종아리 · 발바닥",
+    targetMuscleLabel: "종아리 · 발바닥",
+    equipment: "맨몸",
+    difficulty: 3,
+    howTo: [
+      "두 발을 살짝 벌리고 서서 무릎을 아주 살짝 굽혀요.",
+      "발 앞부분으로 짧고 가볍게 제자리에서 통통 튀어요. (무릎은 거의 펴진 상태)",
+      "발 앞부분으로 살며시 착지해요. 소리가 나지 않을 정도로 가볍게!",
+    ],
+    checkpoint: "높이 뛰지 말고 '짧고 가볍게'. 종아리와 발바닥이 쫀득하게 튕기는 느낌이면 잘하고 있어요.",
+    mistake: "뒤꿈치로 쾅 내려앉거나 높이 점프하는 것.",
+    homeAlternative: "발목이 약하면 제자리 걷기 또는 양발 카프레이즈로 대체하세요.",
+    specs: {
+      base: { sets: 2, reps: "10회", restSec: 30 },
+      build: { sets: 2, reps: "12회", restSec: 30 },
+      peak: { sets: 3, reps: "15회", restSec: 30 },
+      taper: { sets: 1, reps: "8회", restSec: 30 },
+    },
+    highLoad: true,
+    jump: true,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "두 발을 살짝 벌리고 무릎을 아주 살짝 굽혀요.", "low"],
+      ["2. 동작", "발 앞부분으로 짧고 가볍게 통통 튀어요.", "peak"],
+    ],
+  },
+
+  /* ---------------- C. 코어 · 골반 안정 (6종) ---------------- */
+  {
+    id: "dead-bug",
+    name: "데드버그 (누워서 팔다리 번갈아 뻗기)",
+    shortName: "데드버그",
+    category: "core",
+    bodyPart: "배 · 허리",
+    targetMuscleLabel: "아랫배 코어",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "등을 대고 누워 팔을 천장으로 뻗고, 무릎을 90도로 들어 올려요.",
+      "허리를 바닥에 붙인 채 오른팔과 왼발을 바닥 쪽으로 길게 뻗어요.",
+      "원래 자리로 돌아오고, 반대쪽(왼팔·오른발)도 똑같이 반복해요.",
+    ],
+    checkpoint: "허리와 바닥 사이에 틈이 생기지 않게 배에 힘을 주세요. 아랫배가 뻐근하면 잘한 거예요!",
+    mistake: "허리가 바닥에서 떠오르거나 숨을 참는 것.",
+    homeAlternative: "팔다리를 완전히 펴기 힘들면 무릎을 굽힌 채 발만 살짝 내려놓고 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "12회(좌우)", restSec: 45 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "등을 대고 누워 팔은 천장, 무릎은 90도로 들어요.", "low"],
+      ["2. 동작", "허리를 바닥에 붙인 채 오른팔·왼발을 길게 뻗어요.", "peak"],
+      ["3. 마무리", "반대쪽 팔·다리도 번갈아 뻗어요. (배에 힘 유지!)", "peak"],
+    ],
+  },
+  {
+    id: "side-plank",
+    name: "사이드 플랭크 (옆으로 버티기)",
+    shortName: "사이드 플랭크",
+    category: "core",
+    bodyPart: "옆구리 · 골반",
+    targetMuscleLabel: "옆구리 · 엉덩이 옆쪽",
+    equipment: "맨몸 (매트)",
+    difficulty: 2,
+    howTo: [
+      "옆으로 누워 팔꿈치를 어깨 아래에 두고 무릎을 살짝 굽혀요.",
+      "엉덩이를 들어 올려 머리부터 발끝까지 일직선을 만들어요.",
+      "그 자세로 버티다가 천천히 엉덩이를 내려요. 반대쪽도 반복해요.",
+    ],
+    checkpoint: "엉덩이가 뒤로 빠지지 않게 몸을 곧게! 옆구리와 엉덩이 옆쪽이 뻐근해야 해요.",
+    mistake: "어깨가 무너지거나 목이 아래로 떨어지는 것.",
+    homeAlternative: "무릎을 바닥에 대고(무릎 대고 사이드 플랭크) 버텨도 충분한 효과가 있어요.",
+    specs: {
+      base: { sets: 2, reps: "15초(좌우)", restSec: 30 },
+      build: { sets: 3, reps: "20초(좌우)", restSec: 30 },
+      peak: { sets: 3, reps: "30초(좌우)", restSec: 30 },
+      taper: { sets: 2, reps: "15초(좌우)", restSec: 30 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "옆으로 누워 팔꿈치를 어깨 아래에 두고 무릎을 굽혀요.", "low"],
+      ["2. 동작", "엉덩이를 들어 머리부터 발끝까지 일직선을 만들어요.", "peak"],
+      ["3. 마무리", "천천히 엉덩이를 내려 처음 자세로 돌아와요.", "hold"],
+    ],
+  },
+  {
+    id: "bird-dog",
+    name: "버드독 (네발기기에서 팔다리 뻗기)",
+    shortName: "버드독",
+    category: "core",
+    bodyPart: "허리 · 코어 · 엉덩이",
+    targetMuscleLabel: "아랫배 코어 · 엉덩이",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "손과 무릎을 바닥에 대고 네발로 엎드려요. 등은 평평하게!",
+      "오른팔을 앞으로, 왼다리를 뒤로 길게 뻗어 몸통과 일직선을 만들어요.",
+      "원래 자세로 돌아오고, 반대쪽(왼팔·오른다리)도 반복해요.",
+    ],
+    checkpoint: "허리가 흔들리지 않게 배에 힘주고, 손끝·발끝을 멀리 뻗는 느낌으로! 엉덩이와 아랫배가 뻐근해요.",
+    mistake: "다리를 너무 높이 들어 허리가 꺾이는 것. 엉덩이 높이면 충분해요.",
+    homeAlternative: "매트가 없으면 수건을 깔고, 무릎을 댄 채 팔만 앞으로 뻗어도 좋아요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "12회(좌우)", restSec: 45 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "손과 무릎을 바닥에 대고 등은 평평하게 엎드려요.", "low"],
+      ["2. 동작", "오른팔과 왼다리를 길게 뻗어 일직선을 만들어요.", "peak"],
+      ["3. 마무리", "반대쪽 팔·다리도 번갈아 뻗어요. (허리는 흔들리지 않게)", "peak"],
+    ],
+  },
+  {
+    id: "plank",
+    name: "플랭크 (팔꿈치로 바닥 버티기)",
+    shortName: "플랭크",
+    category: "core",
+    bodyPart: "배 · 어깨",
+    targetMuscleLabel: "아랫배 코어 · 어깨",
+    equipment: "맨몸 (매트)",
+    difficulty: 2,
+    howTo: [
+      "매트에 무릎과 팔꿈치를 대고 엎드려요. 팔꿈치는 어깨 바로 아래!",
+      "한 발씩 뒤로 뻗어 머리부터 발끝까지 일직선을 만들어요.",
+      "배에 힘을 주고 버텨요. 엉덩이가 올라가거나 내려가지 않게!",
+    ],
+    checkpoint: "배를 살짝 당겨 허리를 평평하게! 어깨로 바닥을 밀어내는 느낌으로 버텨요.",
+    mistake: "엉덩이가 하늘로 올라가거나 허리가 쳐지는 것.",
+    homeAlternative: "무릎을 바닥에 댄 '무릎 플랭크'로 20초부터 시작해도 충분해요.",
+    specs: {
+      base: { sets: 2, reps: "20초", restSec: 45 },
+      build: { sets: 3, reps: "30초", restSec: 45 },
+      peak: { sets: 3, reps: "45초", restSec: 45 },
+      taper: { sets: 2, reps: "20초", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "매트에 무릎과 팔꿈치를 대고 엎드려요. 팔꿈치는 어깨 아래!", "low"],
+      ["2. 동작", "한 발씩 뒤로 뻗어 머리부터 발끝까지 일직선으로 버텨요.", "peak"],
+    ],
+  },
+  {
+    id: "clamshell",
+    name: "클램쉘 (옆으로 누워 조개 열기)",
+    shortName: "클램쉘",
+    category: "core",
+    bodyPart: "엉덩이 옆 · 골반",
+    targetMuscleLabel: "엉덩이 옆쪽",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "옆으로 누워 무릎을 90도 굽히고 발을 나란히 붙여요. 머리는 아래팔 위에 올려요.",
+      "발은 붙인 채 위쪽 무릎만 조개처럼 위로 열어요.",
+      "천천히 무릎을 내려요. 반대쪽도 반복해요.",
+    ],
+    checkpoint: "골반이 뒤로 굴러가지 않게 옆구리로 바닥을 누르세요. 엉덩이 옆쪽이 뻐근하면 잘한 거예요!",
+    mistake: "발이 떨어지거나 몸이 뒤로 넘어가는 것.",
+    homeAlternative: "매트가 없으면 수건을 깔고, 벽에 등(허리)을 대고 서서 해도 좋아요.",
+    specs: {
+      base: { sets: 2, reps: "10회(좌우)", restSec: 30 },
+      build: { sets: 3, reps: "12회(좌우)", restSec: 30 },
+      peak: { sets: 3, reps: "15회(좌우)", restSec: 30 },
+      taper: { sets: 2, reps: "10회(좌우)", restSec: 30 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "옆으로 누워 무릎 90도, 발을 붙여요.", "low"],
+      ["2. 동작", "발은 붙인 채 위쪽 무릎만 조개처럼 열어요.", "peak"],
+    ],
+  },
+  {
+    id: "shoulder-tap-plank",
+    name: "플랭크 어깨 터치",
+    shortName: "어깨 터치",
+    category: "core",
+    bodyPart: "배 · 어깨 · 옆구리",
+    targetMuscleLabel: "아랫배 코어 · 옆구리",
+    equipment: "맨몸 (매트)",
+    difficulty: 2,
+    howTo: [
+      "손과 발끝을 바닥에 대고 팔을 편 상태의 플랭크 자세를 만들어요.",
+      "엉덩이가 흔들리지 않게 한 손을 들어 반대쪽 어깨를 살짝 터치해요.",
+      "손을 다시 바닥에 대고 반대쪽도 번갈아 해요.",
+    ],
+    checkpoint: "엉덩이가 좌우로 흔들리지 않게 배에 힘! 발을 살짝 벌리면 더 안정적이에요.",
+    mistake: "엉덩이를 너무 높이 들거나 몸이 좌우로 크게 흔들리는 것.",
+    homeAlternative: "무릎을 바닥에 댄 채 어깨 터치를 하면 훨씬 쉽게 할 수 있어요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "12회(좌우)", restSec: 45 },
+      taper: { sets: 1, reps: "6회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "손과 발끝으로 플랭크 자세를 만들어요.", "low"],
+      ["2. 동작", "엉덩이를 고정한 채 오른손으로 왼쪽 어깨를 터치해요.", "peak"],
+      ["3. 마무리", "반대쪽 손도 번갈아 터치해요.", "peak"],
+    ],
+  },
+
+  /* ---------------- D. 동적 워밍업 (4종) ---------------- */
+  {
+    id: "leg-swing",
+    name: "레그 스윙 (다리 앞뒤로 흔들기)",
+    shortName: "레그 스윙",
+    category: "warmup",
+    bodyPart: "엉덩이 · 허벅지",
+    targetMuscleLabel: "엉덩이 · 허벅지 앞뒤",
+    equipment: "맨몸 (벽)",
+    difficulty: 1,
+    howTo: [
+      "옆으로 서서 벽을 한 손으로 잡고, 한쪽 다리를 살짝 들어요.",
+      "다리를 앞으로 편하게 차올려요. (허리 높이 정도)",
+      "같은 동작으로 뒤로도 편하게 흔들어요. 반대쪽도 반복해요.",
+    ],
+    checkpoint: "상체는 곧게! 크게 휘두르지 말고 편하게 앞뒤로 흔들어요.",
+    mistake: "허리를 젖히거나 다리를 억지로 높이 차는 것.",
+    homeAlternative: "벽이 없으면 의자 등받이를 잡고 해도 좋아요.",
+    specs: same({ sets: 2, reps: "10회(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "before",
+    frameSeeds: [
+      ["1. 준비", "옆으로 서서 벽을 잡고 한쪽 다리를 살짝 들어요.", "low"],
+      ["2. 동작", "다리를 앞으로 편하게 차올려요.", "peak"],
+      ["3. 마무리", "같은 동작으로 뒤로도 흔들어요.", "hold"],
+    ],
+  },
+  {
+    id: "ankle-circle",
+    name: "발목 돌리기",
+    shortName: "발목 돌리기",
+    category: "warmup",
+    bodyPart: "발목",
+    targetMuscleLabel: "발목 둘레",
+    equipment: "맨몸",
+    difficulty: 1,
+    howTo: [
+      "한 발로 서서 다른 발을 살짝 들어요. (벽을 잡아도 좋아요)",
+      "들은 발로 천천히 큰 원을 그리며 발목을 돌려요.",
+      "반대 방향으로도 돌리고, 반대 발도 반복해요.",
+    ],
+    checkpoint: "천천히 크게! 발목에서 뻣뻣한 느낌이 풀리면 잘하고 있어요.",
+    mistake: "무릎까지 크게 흔드는 것. 발목만 둥글게 돌려요.",
+    homeAlternative: "서 있기 힘들면 앉아서 발목을 돌려도 좋아요.",
+    specs: same({ sets: 2, reps: "10바퀴(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "before",
+    frameSeeds: [
+      ["1. 준비", "한 발로 서서 다른 발을 살짝 들어요.", "low"],
+      ["2. 동작", "들은 발로 천천히 큰 원을 그리며 발목을 돌려요.", "peak"],
+    ],
+  },
+  {
+    id: "hip-circle",
+    name: "힙 서클 (골반 돌리기)",
+    shortName: "힙 서클",
+    category: "warmup",
+    bodyPart: "힙 · 허리",
+    targetMuscleLabel: "골반 주변 · 허리",
+    equipment: "맨몸",
+    difficulty: 1,
+    howTo: [
+      "두 발을 골반 너비로 벌리고 서서 허리에 손을 올려요.",
+      "골반으로 천천히 큰 원을 그려요. 반대 방향으로도!",
+      "몸이 뻣뻣했던 부분이 풀리는 느낌이 들 때까지 부드럽게 돌려요.",
+    ],
+    checkpoint: "무릎은 살짝 부드럽게, 허리를 크게 꺾지 않게! 편한 원을 그리세요.",
+    mistake: "빠르게 빙빙 돌리면 어지러울 수 있어요. 천천히!",
+    homeAlternative: "앉아서 하거나, 의자에 손을 짚고 해도 좋아요.",
+    specs: same({ sets: 2, reps: "10바퀴(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "before",
+    frameSeeds: [
+      ["1. 준비", "두 발을 골반 너비로 벌리고 허리에 손을 올려요.", "low"],
+      ["2. 동작", "골반으로 천천히 큰 원을 그려요.", "peak"],
+    ],
+  },
+  {
+    id: "high-knees",
+    name: "제자리 무릎 들기",
+    shortName: "무릎 들기",
+    category: "warmup",
+    bodyPart: "엉덩이 · 허벅지",
+    targetMuscleLabel: "앞허벅지 · 엉덩이 앞쪽",
+    equipment: "맨몸",
+    difficulty: 1,
+    howTo: [
+      "두 발을 모으고 서서 팔을 자연스럽게 내려요.",
+      "제자리에서 가볍게 뛰며 오른쪽 무릎을 골반 높이로 들어 올려요.",
+      "왼쪽 무릎도 번갈아 가볍게 들며 20초 동안 리듬을 타요.",
+    ],
+    checkpoint: "상체는 곧게! 무릎을 높이 들되 억지로 올리지 말고 가볍게 리듬을 타요.",
+    mistake: "허리를 뒤로 젖히거나 발을 쿵쿵 세게 찍는 것.",
+    homeAlternative: "뛰기 힘들면 한 발씩 천천히 제자리에서 무릎 들기를 해 보세요.",
+    specs: same({ sets: 2, reps: "20초", restSec: 20 }),
+    highLoad: false,
+    jump: true,
+    timing: "before",
+    frameSeeds: [
+      ["1. 준비", "두 발을 모으고 서서 팔을 자연스럽게 내려요.", "low"],
+      ["2. 동작", "오른쪽 무릎을 골반 높이로 들며 가볍게 제자리 뛰기.", "peak"],
+      ["3. 마무리", "왼쪽 무릎도 번갈아 들으며 리듬을 타요.", "peak"],
+    ],
+  },
+
+  /* ---------------- E. 스트레칭 · 회복 (7종) ---------------- */
+  {
+    id: "hamstring-stretch",
+    name: "햄스트링 스트레칭 (앉아서 다리 뒤 늘리기)",
+    shortName: "햄스트링 스트레칭",
+    category: "stretch",
+    bodyPart: "허벅지 뒤 · 종아리",
+    targetMuscleLabel: "허벅지 뒤쪽",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "바닥에 앉아 한쪽 다리를 앞으로 쭉 펴고, 반대쪽 무릎은 세워요.",
+      "등을 곧게 세운 채 허리부터 천천히 앞으로 숙여요.",
+      "손을 정강이·발끝 쪽으로 뻗으며 20초 유지해요. 반대쪽도!",
+    ],
+    checkpoint: "등이 둥글게 굽지 않게! 허벅지 뒤가 당기면 그 자리에서 멈춰 숨을 쉬어요.",
+    mistake: "아프게 잡아당기며 반동을 주는 것. 천천히, 편안하게!",
+    homeAlternative: "앉기 어려우면 의자에 앉아 한쪽 다리를 앞으로 펴고 허리부터 숙여요.",
+    specs: same({ sets: 2, reps: "20초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "바닥에 앉아 한쪽 다리를 앞으로 쭉 펴요.", "low"],
+      ["2. 동작", "등을 곧게 세운 채 허리부터 천천히 앞으로 숙여요.", "peak"],
+    ],
+  },
+  {
+    id: "calf-stretch-wall",
+    name: "종아리 벽 스트레칭",
+    shortName: "종아리 벽 스트레칭",
+    category: "stretch",
+    bodyPart: "종아리 · 아킬레스",
+    targetMuscleLabel: "종아리 뒤쪽",
+    equipment: "맨몸 (벽)",
+    difficulty: 1,
+    howTo: [
+      "벽을 보고 서서 두 손을 벽에 대요. 한 발을 뒤로 길게 빼요.",
+      "뒤쪽 발뒤꿈치를 바닥에 꾹 붙인 채 몸을 벽 쪽으로 천천히 기울여요.",
+      "뒤 종아리가 당기면 20초 유지해요. 반대쪽도 반복해요.",
+    ],
+    checkpoint: "뒤쪽 무릎을 펴고 발뒤꿈치가 바닥에서 떨어지지 않게! 종아리 뒤가 시원하게 당겨요.",
+    mistake: "발뒤꿈치가 들리거나 뒤쪽 무릎이 굽는 것.",
+    homeAlternative: "벽이 없으면 계단 모서리에서 뒤꿈치를 살짝 내려 늘여도 좋아요.",
+    specs: same({ sets: 2, reps: "20초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "벽을 보고 서서 손을 대고 한 발을 뒤로 길게 빼요.", "low"],
+      ["2. 동작", "뒤꿈치를 바닥에 붙인 채 몸을 벽 쪽으로 기울여요.", "peak"],
+    ],
+  },
+  {
+    id: "quad-stretch",
+    name: "앞허벅지 스트레칭",
+    shortName: "앞허벅지 스트레칭",
+    category: "stretch",
+    bodyPart: "앞허벅지",
+    targetMuscleLabel: "앞허벅지",
+    equipment: "맨몸 (벽)",
+    difficulty: 1,
+    howTo: [
+      "벽을 한 손으로 잡고 두 무릎을 나란히 모아 서요.",
+      "한쪽 무릎을 굽혀 발목을 같은 손으로 잡고 발뒤꿈치를 엉덩이 쪽으로 가져와요.",
+      "골반을 살짝 앞으로 내밀며 앞허벅지가 당기면 20초 유지해요.",
+    ],
+    checkpoint: "무릎이 벌어지지 않게 붙이고, 허리를 젖히지 말고 골반만 살짝 앞으로!",
+    mistake: "무릎을 옆으로 크게 벌리거나 허리를 뒤로 젖히는 것.",
+    homeAlternative: "서 있기 어려우면 옆으로 누워 위쪽 다리 발목을 잡고 늘여도 좋아요.",
+    specs: same({ sets: 2, reps: "20초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "벽을 짚고 두 무릎을 모아 서요.", "low"],
+      ["2. 동작", "발목을 뒤로 잡고 골반을 살짝 앞으로 내밀어 앞허벅지를 늘여요.", "peak"],
+    ],
+  },
+  {
+    id: "pigeon-stretch",
+    name: "비둘기 엉덩이 스트레칭",
+    shortName: "비둘기 스트레칭",
+    category: "stretch",
+    bodyPart: "엉덩이 · 고관절",
+    targetMuscleLabel: "엉덩이 · 엉덩이 옆쪽",
+    equipment: "맨몸 (매트)",
+    difficulty: 2,
+    howTo: [
+      "네발로 엎드려 한쪽 무릎을 앞으로 가져와 몸 앞에 비스듬히 놓아요.",
+      "반대쪽 다리는 뒤로 길게 펴고, 골반을 바닥 쪽으로 천천히 내려요.",
+      "팔꿈치를 바닥에 대고 상체를 편하게 얹어 20초 유지해요.",
+    ],
+    checkpoint: "골반이 옆으로 기울지 않게 정면을 보고! 엉덩이 바깥쪽이 당기면 잘 늘이고 있어요.",
+    mistake: "자세를 무리해서 내려앉아 무릎이 아픈 것. 무릎에 베개·수건을 받쳐요.",
+    homeAlternative: "바닥이 부담스러우면 의자에 앉아 한쪽 발목을 반대 무릎 위에 올리고 상체를 숙여요.",
+    specs: same({ sets: 2, reps: "20초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "네발로 엎드려 한쪽 다리를 앞으로 준비해요.", "low"],
+      ["2. 동작", "앞무릎을 몸 앞에 두고 뒤다리는 길게 뻗어 골반을 내려요.", "peak"],
+    ],
+  },
+  {
+    id: "knee-hug-stretch",
+    name: "무릎 가슴으로 당기기",
+    shortName: "무릎 당기기",
+    category: "stretch",
+    bodyPart: "허리 · 엉덩이",
+    targetMuscleLabel: "허리 · 엉덩이",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "등을 대고 누워 두 무릎을 세우고 손을 허벅지 위에 올려요.",
+      "한쪽 무릎을 두 손으로 감싸 가슴 쪽으로 부드럽게 당겨요.",
+      "허리와 엉덩이가 편안하게 늘어나면 20초 유지해요. 반대쪽도!",
+    ],
+    checkpoint: "어깨와 목에 힘을 빼고 숨을 편하게! 아프지 않을 정도로만 당겨요.",
+    mistake: "머리와 목을 들어 올리며 힘을 주는 것.",
+    homeAlternative: "매트가 없으면 바닥에 수건을 깔고 해도 좋아요.",
+    specs: same({ sets: 2, reps: "20초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "등을 대고 누워 두 무릎을 세워요.", "low"],
+      ["2. 동작", "한쪽 무릎을 두 손으로 감싸 가슴 쪽으로 당겨요.", "hold"],
+    ],
+  },
+  {
+    id: "foam-roller-thigh",
+    name: "폼롤러 허벅지 풀기",
+    shortName: "폼롤러 허벅지",
+    category: "stretch",
+    bodyPart: "허벅지 바깥 · 앞",
+    targetMuscleLabel: "허벅지 바깥쪽",
+    equipment: "폼롤러 (또는 두꺼운 수건 롤)",
+    difficulty: 1,
+    howTo: [
+      "폼롤러를 바닥에 놓고 옆으로 누워 허벅지 바깥쪽을 롤러 위에 올려요.",
+      "팔꿈치로 바닥을 짚고 체중을 살짝 싣고, 엉덩이부터 무릎 쪽까지 천천히 굴려요.",
+      "뻐근한 곳에서 멈춰 10초 버텨요. 반대쪽도 똑같이!",
+    ],
+    checkpoint: "아프면 체중을 덜 싣고 천천히! 허벅지 바깥쪽이 시원하게 풀리면 잘하고 있어요.",
+    mistake: "무릎이나 뼈 위를 세게 굴리는 것. 근육 부분만 부드럽게!",
+    homeAlternative: "폼롤러가 없으면 두꺼운 수건을 돌돌 말거나 베개를 써도 좋아요.",
+    specs: same({ sets: 2, reps: "30초(좌우)", restSec: 15 }),
+    highLoad: false,
+    jump: false,
+    timing: "after",
+    frameSeeds: [
+      ["1. 준비", "옆으로 누워 폼롤러를 허벅지 바깥쪽 아래에 올려요.", "low"],
+      ["2. 동작", "팔꿈치로 바닥을 짚고 엉덩이부터 무릎 쪽까지 천천히 굴려요.", "hold"],
+    ],
+  },
+  {
+    id: "recovery-breathing",
+    name: "회복 호흡 (배로 숨쉬기)",
+    shortName: "회복 호흡",
+    category: "stretch",
+    bodyPart: "전신 · 회복",
+    targetMuscleLabel: "배 · 몸 전체 이완",
+    equipment: "맨몸 (매트)",
+    difficulty: 1,
+    howTo: [
+      "등을 대고 누워 무릎을 세우고, 한 손은 배에 다른 손은 가슴에 올려요.",
+      "코로 4초 동안 숨을 들이쉬며 배를 풍선처럼 부풀려요.",
+      "입으로 6초 동안 천천히 내쉬며 배를 가라앉혀요. 5번 반복해요.",
+    ],
+    checkpoint: "가슴보다 배가 먼저 부풀어야 해요. 숨을 내쉴 때 어깨와 얼굴 힘을 쭉 빼요.",
+    mistake: "숨을 참거나 가슴만 크게 들썩이는 것.",
+    homeAlternative: "누워 있기 힘들면 의자에 편히 앉아서 똑같이 해도 좋아요.",
+    specs: same({ sets: 2, reps: "5회 호흡", restSec: 20 }),
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "등을 대고 누워 한 손은 배, 한 손은 가슴에 올려요.", "low"],
+      ["2. 동작", "코로 4초 들이쉬며 배를 풍선처럼 부풀리고, 입으로 6초 내쉬어요.", "hold"],
+    ],
+  },
+];
+
+export const STRENGTH_EXERCISES: StrengthExercise[] = SEEDS.map((seed) => {
+  const { frameSeeds, ...rest } = seed;
+  const fs = frames(seed.id, frameSeeds);
+  return {
+    ...rest,
+    frames: fs,
+    imageUrl: fs[0]?.imageUrl ?? `/images/exercises/${seed.id}-1.webp`,
+  };
+});
+
+const EXERCISE_BY_ID = new Map(STRENGTH_EXERCISES.map((e) => [e.id, e]));
+
+export function getStrengthExerciseById(id: string | null | undefined): StrengthExercise | null {
+  if (!id) return null;
+  return EXERCISE_BY_ID.get(id) ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  루틴 템플릿 (주기화 단계별)                                          */
+/* ------------------------------------------------------------------ */
+
+export type StrengthTemplate = {
+  kind: "main" | "warmup_cooldown" | "recovery";
+  title: string;
+  summary: string;
+  bodyParts: string[];
+  exerciseIds: string[];
+};
+
+export const MAIN_STRENGTH_TEMPLATES: Record<StrengthPhaseGroup, StrengthTemplate> = {
+  base: {
+    kind: "main",
+    title: "하체 버티기 & 무릎 보호 (기반)",
+    summary: "러너 필수 기본기 — 엉덩이·허벅지로 무릎을 보호하고, 종아리·코어를 함께 깨워요.",
+    bodyParts: ["하체", "무릎", "발목", "코어"],
+    exerciseIds: ["glute-bridge", "step-down", "calf-raise-straight", "dead-bug"],
+  },
+  build: {
+    kind: "main",
+    title: "하체 + 코어 안정 강화 (빌드)",
+    summary: "한 발 지지와 코어 안정을 더해 달리는 동안 자세가 무너지지 않게 만들어요.",
+    bodyParts: ["하체", "발목", "코어"],
+    exerciseIds: ["lunge", "glute-bridge", "calf-raise-bent", "dead-bug", "bird-dog"],
+  },
+  peak: {
+    kind: "main",
+    title: "탄력·코어 집중 (피크)",
+    summary: "피크 구간 — 하체 탄력과 코어 지구력을 최고치로 끌어올려요.",
+    bodyParts: ["하체", "탄력", "코어"],
+    exerciseIds: ["reverse-lunge", "step-down", "single-leg-calf-raise", "side-plank", "plank"],
+  },
+  taper: {
+    kind: "main",
+    title: "가벼운 가동성·코어 (테이퍼)",
+    summary: "대회 직전엔 근육 피로를 남기지 않아요 — 가볍게 움직이고 코어만 깨우는 루틴.",
+    bodyParts: ["가동성", "코어", "회복"],
+    exerciseIds: ["leg-swing", "bird-dog", "clamshell", "foam-roller-thigh", "calf-stretch-wall"],
+  },
+};
+
+export const WARMUP_COOLDOWN_TEMPLATE: StrengthTemplate = {
+  kind: "warmup_cooldown",
+  title: "러닝 전 5분 워밍업 · 후 5분 스트레칭",
+  summary: "달리기 전엔 가볍게 관절을 깨우고, 달린 뒤엔 종아리·허벅지 뒤를 부드럽게 늘여요.",
+  bodyParts: ["워밍업", "회복"],
+  exerciseIds: ["leg-swing", "ankle-circle", "hip-circle", "calf-stretch-wall", "hamstring-stretch"],
+};
+
+export const RECOVERY_STRETCH_TEMPLATE: StrengthTemplate = {
+  kind: "recovery",
+  title: "통증 회복 — 부담 없는 가벼운 스트레칭·호흡",
+  summary: "고부하·점프는 모두 빼고, 통증 부위에 부담 없는 호흡과 가벼운 스트레칭만 해요.",
+  bodyParts: ["회복", "이완"],
+  exerciseIds: ["recovery-breathing", "knee-hug-stretch", "calf-stretch-wall"],
+};
+
+/** 플래너 phase(6단계) → 근력 주기화 4단계 */
+export function phaseGroupForPhase(phase: string | null | undefined): StrengthPhaseGroup {
+  switch (phase) {
+    case "base":
+      return "base";
+    case "hills":
+    case "endurance":
+      return "build";
+    case "vo2":
+    case "specific":
+      return "peak";
+    case "taper":
+      return "taper";
+    default:
+      return "base";
+  }
+}
+
+/** 단계별 기본 spec (운동 id + 단계 → StrengthSpec) */
+export function defaultSpecFor(exerciseId: string, phaseGroup: StrengthPhaseGroup): StrengthSpec | null {
+  const ex = getStrengthExerciseById(exerciseId);
+  if (!ex) return null;
+  return ex.specs[phaseGroup] ?? ex.specs.base;
+}
+
+/** 라이브러리 운동 → 기본 PlannedStrengthItem */
+export function makeDefaultItem(exerciseId: string, phaseGroup: StrengthPhaseGroup): PlannedStrengthItem | null {
+  const ex = getStrengthExerciseById(exerciseId);
+  if (!ex) return null;
+  const spec = ex.specs[phaseGroup] ?? ex.specs.base;
+  return {
+    exerciseId: ex.id,
+    name: ex.name,
+    category: ex.category,
+    bodyPart: ex.bodyPart,
+    targetMuscleLabel: ex.targetMuscleLabel,
+    sets: spec.sets,
+    reps: spec.reps,
+    restSec: spec.restSec,
+    tip: null,
+  };
+}
+
+/** 단계·요일에 맞는 기본 근력·보강 목록 (관리자 모달 초기값) */
+export function defaultStrengthPlanForDay(
+  week: { phase: string | null | undefined; index: number },
+  day: Pick<PlannerDay, "kind" | "isRace" | "strength">,
+): PlannedStrengthItem[] {
+  if (!day || day.isRace || day.kind === "race") return [];
+  const phaseGroup = phaseGroupForPhase(week.phase);
+  const template = day.strength
+    ? MAIN_STRENGTH_TEMPLATES[phaseGroup]
+    : day.kind !== "rest"
+      ? WARMUP_COOLDOWN_TEMPLATE
+      : null;
+  if (!template) return [];
+  return template.exerciseIds
+    .map((id) => makeDefaultItem(id, phaseGroup))
+    .filter((v): v is PlannedStrengthItem => Boolean(v));
+}
+
+/* ------------------------------------------------------------------ */
+/*  PlannedStrengthItem 검증 · 정규화                                    */
+/* ------------------------------------------------------------------ */
+
+export function normalizeStrengthItem(raw: unknown): PlannedStrengthItem | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const name = typeof r.name === "string" ? r.name.trim().slice(0, 80) : "";
+  if (!name) return null;
+  const category = (STRENGTH_CATEGORIES as readonly string[]).includes(String(r.category))
+    ? (r.category as StrengthCategory)
+    : "lower";
+  const setsRaw = Number(r.sets);
+  const sets = Number.isFinite(setsRaw) ? Math.min(10, Math.max(1, Math.round(setsRaw))) : 2;
+  const restRaw = Number(r.restSec);
+  const restSec = Number.isFinite(restRaw) ? Math.min(300, Math.max(0, Math.round(restRaw))) : 45;
+  const reps = typeof r.reps === "string" && r.reps.trim() ? r.reps.trim().slice(0, 40) : "10회";
+  const exerciseId = typeof r.exerciseId === "string" && r.exerciseId.trim() ? r.exerciseId.trim() : null;
+  const libEx = getStrengthExerciseById(exerciseId);
+  return {
+    exerciseId: libEx ? libEx.id : null,
+    name,
+    category,
+    bodyPart: typeof r.bodyPart === "string" && r.bodyPart.trim() ? r.bodyPart.trim().slice(0, 60) : (libEx?.bodyPart ?? "전신"),
+    targetMuscleLabel:
+      typeof r.targetMuscleLabel === "string" && r.targetMuscleLabel.trim()
+        ? r.targetMuscleLabel.trim().slice(0, 60)
+        : (libEx?.targetMuscleLabel ?? "전신"),
+    sets,
+    reps,
+    restSec,
+    tip: typeof r.tip === "string" && r.tip.trim() ? r.tip.trim().slice(0, 200) : null,
+  };
+}
+
+/** day.strength_plan 정규화 — undefined(없음) 와 [](코치가 전부 제외) 를 구분하려고 null 을 돌려줌 */
+export function normalizeStrengthPlan(raw: unknown): PlannedStrengthItem[] | null {
+  if (raw === undefined || raw === null) return null;
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(value)) return null;
+  const out: PlannedStrengthItem[] = [];
+  for (const item of value) {
+    const n = normalizeStrengthItem(item);
+    if (n) out.push(n);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  회원 · 관리자 공용 루틴 해석                                         */
+/* ------------------------------------------------------------------ */
+
+export type ResolvedRoutineExercise = PlannedStrengthItem & {
+  shortName: string;
+  equipment: string;
+  difficulty: 1 | 2 | 3;
+  howTo: string[];
+  checkpoint: string;
+  mistake: string;
+  homeAlternative: string;
+  timing: "before" | "after" | "any";
+  frames: StrengthFrame[];
+  imageUrl: string | null;
+  isCustom: boolean;
+  /** 이 운동의 `힘 들어가는 곳` 배지 */
+  loadBadgeLabel: string;
+};
+
+export type StrengthRoutineAdjustedKind = "normal" | "tired_reduced" | "pain_recovery" | "taper_light" | "custom";
+
+export type StrengthRoutine = {
+  dayDate: string;
+  phaseGroup: StrengthPhaseGroup;
+  phaseLabel: string;
+  kind: StrengthTemplate["kind"] | "custom";
+  title: string;
+  summary: string;
+  bodyParts: string[];
+  totalMin: number;
+  adjustedKind: StrengthRoutineAdjustedKind;
+  adjustedLabel: string | null;
+  isCustom: boolean;
+  exercises: ResolvedRoutineExercise[];
+};
+
+function routineMinutes(items: Array<{ sets: number; restSec: number }>, extraMin = 2): number {
+  const sec = items.reduce((sum, it) => sum + it.sets * (30 + Math.max(0, it.restSec)), 0);
+  return Math.max(5, Math.round(sec / 60) + extraMin);
+}
+
+function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
+  const lib = getStrengthExerciseById(item.exerciseId);
+  if (lib) {
+    return {
+      ...item,
+      name: item.name || lib.name,
+      shortName: lib.shortName,
+      equipment: lib.equipment,
+      difficulty: lib.difficulty,
+      howTo: lib.howTo,
+      checkpoint: lib.checkpoint,
+      mistake: lib.mistake,
+      homeAlternative: lib.homeAlternative,
+      timing: lib.timing,
+      frames: lib.frames,
+      imageUrl: lib.imageUrl,
+      isCustom: false,
+      loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel || lib.targetMuscleLabel}`,
+    };
+  }
+  return {
+    ...item,
+    shortName: item.name,
+    equipment: "맨몸",
+    difficulty: 1,
+    howTo: [
+      "코치님이 직접 추가한 운동이에요. 코치님 설명을 따라 천천히 진행해요.",
+      "통증이 생기면 바로 멈추고 코치님께 알려 주세요.",
+      "호흡을 참지 말고 편하게 숨을 쉬며 해요.",
+    ],
+    checkpoint: "아프지 않은 범위에서 천천히! 자세가 어려우면 코치님께 물어보세요.",
+    mistake: "너무 무리해서 횟수를 채우려는 것.",
+    homeAlternative: "도구 없이 맨몸으로 천천히 같은 동작을 해 보세요.",
+    timing: "any",
+    frames: [],
+    imageUrl: null,
+    isCustom: true,
+    loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel}`,
+  };
+}
+
+export type BuildStrengthRoutineArgs = {
+  week: Pick<PlannerWeek, "phase" | "index">;
+  day: PlannerDay & { strength_plan?: unknown };
+  /** 회원 컨디션(그 주차 피드백) */
+  condition?: RoutineCondition;
+  /** 그 주차 완료율(0~1) — 0.7 미만이면 세트 -1 */
+  completionRate?: number | null;
+};
+
+/**
+ * 하루치 근력·보강 루틴 해석.
+ *  1) 코치가 발행한 day.strength_plan 이 있으면 그대로 사용 ([] 이면 코치가 전부 제외 → null)
+ *  2) 없으면 기본 템플릿 사용 + 회원 컨디션/수행률/테이퍼 자동 완화
+ */
+export function buildStrengthRoutine(args: BuildStrengthRoutineArgs): StrengthRoutine | null {
+  const { week, day } = args;
+  if (!day || day.isRace || day.kind === "race") return null;
+  const phaseGroup = phaseGroupForPhase(week.phase);
+  const condition = args.condition ?? null;
+  const completionRate = args.completionRate ?? null;
+
+  const override = normalizeStrengthPlan(day.strength_plan);
+  if (override !== null) {
+    if (override.length === 0) return null;
+    const exercises = override.map(resolveItem);
+    return {
+      dayDate: String(day.date).slice(0, 10),
+      phaseGroup,
+      phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
+      kind: "custom",
+      title: "코치님이 편성한 근력·보강",
+      summary: "코치님이 이번 주에 맞춰 직접 고른 근력·보강이에요. 운동 이름을 누르면 자세를 볼 수 있어요.",
+      bodyParts: Array.from(new Set(exercises.map((e) => e.bodyPart))).slice(0, 4),
+      totalMin: routineMinutes(exercises),
+      adjustedKind: "custom",
+      adjustedLabel: null,
+      isCustom: true,
+      exercises,
+    };
+  }
+
+  // 기본 템플릿 결정
+  let template: StrengthTemplate | null = null;
+  if (day.strength) template = MAIN_STRENGTH_TEMPLATES[phaseGroup];
+  else if (day.kind !== "rest") template = WARMUP_COOLDOWN_TEMPLATE;
+  if (!template) return null;
+
+  let adjustedKind: StrengthRoutineAdjustedKind = "normal";
+  let adjustedLabel: string | null = null;
+  let useTemplate = template;
+
+  // 통증 → 고부하·점프 제외, 회복 스트레칭·호흡만
+  if (condition === "pain") {
+    useTemplate = RECOVERY_STRETCH_TEMPLATE;
+    adjustedKind = "pain_recovery";
+    adjustedLabel = "🩹 통증 → 고부하·점프 제외 · 부담 없는 가벼운 스트레칭·회복 호흡으로 자동 완화";
+  } else if (phaseGroup === "taper" && template.kind === "main") {
+    adjustedKind = "taper_light";
+    adjustedLabel = "🏁 테이퍼 주간 → 하체 고강도 제외 · 가동성·코어·스트레칭 위주";
+  }
+
+  const tired = condition === "tired" || (completionRate != null && Number.isFinite(completionRate) && completionRate < 0.7);
+  if (tired && adjustedKind !== "pain_recovery") {
+    adjustedKind = "tired_reduced";
+    adjustedLabel = "😓 피곤·수행률 70% 미만 → 세트를 1개씩 줄인 간편 버전";
+  }
+
+  const items: PlannedStrengthItem[] = useTemplate.exerciseIds
+    .map((id) => makeDefaultItem(id, phaseGroup))
+    .filter((v): v is PlannedStrengthItem => Boolean(v));
+
+  const exercises = items.map((item) => {
+    let next = item;
+    if (useTemplate.kind === "recovery") {
+      // 회복 템플릿은 고부하 운동을 절대 포함하지 않는다(안전 가드)
+      const lib = getStrengthExerciseById(item.exerciseId);
+      if (lib && (lib.highLoad || lib.jump)) return null;
+      next = { ...item, sets: Math.min(2, item.sets) };
+    }
+    if (tired && adjustedKind !== "pain_recovery" && condition !== "pain") {
+      next = { ...next, sets: Math.max(1, next.sets - 1) };
+    }
+    if (adjustedKind === "pain_recovery") {
+      next = { ...next, sets: Math.min(2, next.sets) };
+    }
+    return resolveItem(next);
+  }).filter((v): v is ResolvedRoutineExercise => Boolean(v));
+
+  if (exercises.length === 0) return null;
+
+  return {
+    dayDate: String(day.date).slice(0, 10),
+    phaseGroup,
+    phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
+    kind: useTemplate.kind,
+    title: useTemplate.title,
+    summary: useTemplate.summary,
+    bodyParts: useTemplate.bodyParts,
+    totalMin: routineMinutes(exercises),
+    adjustedKind,
+    adjustedLabel,
+    isCustom: false,
+    exercises,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  검색 (관리자 운동 추가 피커)                                          */
+/* ------------------------------------------------------------------ */
+
+export function searchStrengthExercises(query: string, category: StrengthCategory | "all"): StrengthExercise[] {
+  const q = query.trim().toLowerCase();
+  return STRENGTH_EXERCISES.filter((ex) => {
+    if (category !== "all" && ex.category !== category) return false;
+    if (!q) return true;
+    return (
+      ex.name.toLowerCase().includes(q) ||
+      ex.shortName.toLowerCase().includes(q) ||
+      ex.bodyPart.toLowerCase().includes(q) ||
+      ex.targetMuscleLabel.toLowerCase().includes(q) ||
+      ex.id.toLowerCase().includes(q)
+    );
+  });
+}
+
+/** 운동의 모든 프레임 이미지 경로 (테스트·검증용) */
+export function allStrengthFrameUrls(): string[] {
+  const out: string[] = [];
+  for (const ex of STRENGTH_EXERCISES) for (const f of ex.frames) out.push(f.imageUrl);
+  return out;
+}
+
+/** 쉬운 말 원칙 위반 검사용 — 헬스장 전문 용어 목록 */
+export const JARGON_TERMS = [
+  "RDL",
+  "RPE",
+  "Eccentric",
+  "플라이오",
+  "중둔근",
+  "대퇴사두근",
+  "가자미근",
+  "비복근",
+  "햄스트링근",
+  "VO2",
+  "LT2",
+  "GLP",
+] as const;
+
+export function findJargonTerms(text: string): string[] {
+  const found: string[] = [];
+  for (const term of JARGON_TERMS) {
+    if (text.toLowerCase().includes(term.toLowerCase())) found.push(term);
+  }
+  return found;
+}

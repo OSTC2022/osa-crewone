@@ -115,6 +115,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
       const raw = window.localStorage.getItem(PRESET_KEY)
       if (raw) {
         const parsed = JSON.parse(raw) as unknown
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (Array.isArray(parsed)) setPresets(parsed as SavedPreset[])
       }
     } catch {
@@ -415,13 +416,14 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           open
           plan={plan}
           onClose={() => setAssignOpen(false)}
-          onAssigned={({ createdCount, replacedCount }) => {
+          onAssigned={({ createdCount, replacedCount, deliveryMode }) => {
             setAssignOpen(false)
             setAssignRefresh((n) => n + 1)
-            const msg =
+            const base =
               replacedCount > 0
                 ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 종료(보관)`
                 : `✅ ${createdCount}명에게 배정 완료`
+            const msg = `${base}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
             setAssignToast(msg)
             window.setTimeout(() => {
               setAssignToast((cur) => (cur === msg ? null : cur))

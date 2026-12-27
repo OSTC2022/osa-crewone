@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
+import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import {
   buildMonthCalendar,
@@ -16,8 +17,16 @@ import {
   formatPlanKm,
   planMonthKeys,
   type MemberAssignedPlan,
+  type MemberPlannerWeek,
 } from "@/lib/assigned-training-plans";
-import type { PlannerDay, PlannerWeek } from "@/lib/training-planner";
+import {
+  MEMBER_CONDITIONS,
+  MEMBER_CONDITION_LABELS,
+  summarizeWeekCompletion,
+  type MemberCondition,
+} from "@/lib/training-planner-adaptive";
+import { buildStrengthRoutine, type StrengthRoutine } from "@/lib/training-strength-library";
+import type { PlannerDay } from "@/lib/training-planner";
 
 function compactDate(dateKey: string): string {
   const [, mm, dd] = dateKey.split("-");
@@ -37,12 +46,14 @@ function CalendarDayCell({
   isToday,
   completed,
   compact = false,
+  hasStrength = false,
   onOpen,
 }: {
   day: PlannerDay;
   isToday: boolean;
   completed: boolean;
   compact?: boolean;
+  hasStrength?: boolean;
   onOpen: (dateKey: string) => void;
 }) {
   const style = planKindStyle(day.kind);
@@ -51,7 +62,8 @@ function CalendarDayCell({
       type="button"
       data-testid={`plan-day-${day.date}`}
       data-completed={completed ? "1" : "0"}
-      aria-label={`${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}${completed ? " 완료" : ""}`}
+      data-strength={hasStrength ? "1" : "0"}
+      aria-label={`${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}${completed ? " 완료" : ""}${hasStrength ? " 보강 있음" : ""}`}
       onClick={() => onOpen(day.date)}
       className={
         "relative flex min-w-0 flex-col items-stretch overflow-hidden rounded-lg border px-1 py-1 text-left transition hover:shadow-sm active:scale-[0.98] " +
@@ -71,6 +83,11 @@ function CalendarDayCell({
       </span>
       {day.isKey && !day.isRace ? (
         <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" />
+      ) : null}
+      {hasStrength ? (
+        <span className="absolute bottom-0.5 left-0.5 text-[8px] leading-none" aria-hidden="true" title="근력·보강 있음">
+          💪
+        </span>
       ) : null}
       {completed ? (
         <span
@@ -128,6 +145,56 @@ export function MyPlanView({
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
+  // ── 주간 적응형 코칭 (063) — 현재 공개 주차 · 컨디션 피드백 · 근력·보강 완료 체크 ──
+  const lastReleasedWeek = plan.plan.weeks[plan.plan.weeks.length - 1] ?? plan.plan.weeks[0];
+  const currentWeekNumber = findPlanWeek(plan.plan, today)?.index ?? lastReleasedWeek?.index ?? 1;
+  const [feedbackByWeek, setFeedbackByWeek] = useState<Record<number, { condition: MemberCondition | null; memo: string | null; submittedAt: string | null }>>(
+    plan.feedbackByWeek ?? {},
+  );
+  const initialFeedback = feedbackByWeek[currentWeekNumber] ?? null;
+  const [feedbackCondition, setFeedbackCondition] = useState<MemberCondition | null>(initialFeedback?.condition ?? null);
+  const [feedbackMemo, setFeedbackMemo] = useState(initialFeedback?.memo ?? "");
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+
+  const STRENGTH_DONE_KEY = `crewone:strength-done:${plan.id}`;
+  const [strengthDone, setStrengthDone] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STRENGTH_DONE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setStrengthDone(parsed as Record<string, string[]>);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [STRENGTH_DONE_KEY]);
+
+  function toggleStrengthDone(dateKey: string, key: string) {
+    setStrengthDone((prev) => {
+      const cur = new Set(prev[dateKey] ?? []);
+      if (cur.has(key)) cur.delete(key);
+      else cur.add(key);
+      const next = { ...prev, [dateKey]: Array.from(cur) };
+      try {
+        window.localStorage.setItem(STRENGTH_DONE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota / private mode
+      }
+      return next;
+    });
+  }
+
+  const doneKeysByDate = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const [dateKey, keys] of Object.entries(strengthDone)) map.set(dateKey, new Set(keys));
+    return map;
+  }, [strengthDone]);
+
   // 바텀시트 열림: 배경 스크롤 잠금 + ESC 닫기
   useEffect(() => {
     if (!selectedDate) return;
@@ -154,7 +221,26 @@ export function MyPlanView({
     return map;
   }, [plan.plan]);
 
-  const week: PlannerWeek = plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0];
+  // 하루치 근력·보강 루틴 — 주차 단계 + 그 주차 회원 컨디션/완료율로 자동 완화 (조정본 strength_plan 반영)
+  const routinesByDate = useMemo(() => {
+    const map = new Map<string, StrengthRoutine>();
+    for (const w of plan.plan.weeks) {
+      const condition = feedbackByWeek[w.index]?.condition ?? null;
+      const rate = summarizeWeekCompletion(w.days, completedSet).completionRate;
+      for (const d of w.days) {
+        const routine = buildStrengthRoutine({
+          week: w,
+          day: d as PlannerDay & { strength_plan?: unknown },
+          condition,
+          completionRate: rate,
+        });
+        if (routine) map.set(d.date, routine);
+      }
+    }
+    return map;
+  }, [plan.plan, feedbackByWeek, completedSet]);
+
+  const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
   const monthGrid = useMemo(
     () => buildMonthCalendar(monthKey, dayMap, plan.startDate, plan.raceDate),
     [monthKey, dayMap, plan.startDate, plan.raceDate],
@@ -169,6 +255,39 @@ export function MyPlanView({
   const selectedDay = selectedDate ? findPlanDay(plan.plan, selectedDate) : null;
   const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
+  const todayRoutine = routinesByDate.get(today) ?? null;
+  const selectedRoutine = selectedDate ? (routinesByDate.get(selectedDate) ?? null) : null;
+  const todayDoneKeys = doneKeysByDate.get(today) ?? new Set<string>();
+  const selectedDoneKeys = selectedDate ? (doneKeysByDate.get(selectedDate) ?? new Set<string>()) : new Set<string>();
+
+  async function submitFeedback() {
+    if (!feedbackCondition || feedbackBusy) return;
+    setFeedbackBusy(true);
+    setFeedbackError(null);
+    setFeedbackToast(null);
+    try {
+      const res = await fetch("/api/training-plans/me/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ condition: feedbackCondition, memo: feedbackMemo, weekNumber: currentWeekNumber }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        weekNumber?: number;
+        feedback?: { condition: MemberCondition | null; memo: string | null; submittedAt: string | null };
+      };
+      if (!res.ok || data.ok !== true) throw new Error(data.error || "피드백을 저장하지 못했습니다.");
+      const wk = data.weekNumber ?? currentWeekNumber;
+      const saved = data.feedback ?? { condition: feedbackCondition, memo: feedbackMemo.trim() || null, submittedAt: new Date().toISOString() };
+      setFeedbackByWeek((prev) => ({ ...prev, [wk]: saved }));
+      setFeedbackToast("✅ 피드백을 보냈어요. 코치님이 확인하고 다음 주를 다듬어 공개해요.");
+    } catch (err) {
+      setFeedbackError(err instanceof Error ? err.message : "피드백을 저장하지 못했습니다.");
+    } finally {
+      setFeedbackBusy(false);
+    }
+  }
 
   async function toggleDate(dateKey: string) {
     if (savingDate) return;
@@ -214,6 +333,21 @@ export function MyPlanView({
               <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
                 MY PLAN · 맞춤 훈련
               </span>
+              {plan.deliveryMode === "weekly" ? (
+                <span
+                  data-testid="my-plan-release-badge"
+                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
+                >
+                  1~{plan.releasedUntilWeek}주차 공개 중 · 총 {plan.totalWeeks}주차
+                </span>
+              ) : (
+                <span
+                  data-testid="my-plan-release-badge"
+                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums"
+                >
+                  전체 {plan.totalWeeks}주차 공개
+                </span>
+              )}
               <span className="text-[11px] font-semibold text-slate-400">{memberName} 님</span>
             </div>
             <h1 className="mt-2 text-xl leading-snug font-extrabold tracking-tight break-keep text-slate-900 sm:text-2xl">
@@ -364,6 +498,16 @@ export function MyPlanView({
                 {savingDate === today ? "저장 중…" : todayDone ? "오늘 완료 ✓ (다시 누르면 해제)" : "오늘 훈련 완료 체크"}
               </button>
             </div>
+
+            {todayRoutine ? (
+              <div className="mt-3.5">
+                <StrengthRoutineCard
+                  routine={todayRoutine}
+                  doneKeys={todayDoneKeys}
+                  onToggleExercise={(key) => toggleStrengthDone(today, key)}
+                />
+              </div>
+            ) : null}
           </div>
         ) : (
           <p className="mt-2 text-[12.5px] font-semibold text-slate-600">오늘은 이 플랜의 스케줄 날짜가 아니에요.</p>
@@ -406,6 +550,7 @@ export function MyPlanView({
       </div>
 
       {tab === "schedule" ? (
+        <div className="space-y-4" data-testid="my-plan-schedule-wrap">
         <section className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4" data-testid="my-plan-schedule">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[13.5px] font-extrabold text-slate-900">훈련 달력</h2>
@@ -436,6 +581,16 @@ export function MyPlanView({
               </button>
             </div>
           </div>
+
+          {week.coachNote ? (
+            <div
+              data-testid="my-plan-coach-note"
+              className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-3 py-2.5"
+            >
+              <p className="text-[11px] font-extrabold text-blue-700">💬 코치님 이번 주 메모 · {week.index}주차</p>
+              <p className="mt-0.5 text-[12.5px] leading-relaxed font-semibold break-keep text-slate-800">{week.coachNote}</p>
+            </div>
+          ) : null}
 
           {calView === "week" ? (
             <div className="mt-3" data-testid="my-plan-week-view">
@@ -479,6 +634,7 @@ export function MyPlanView({
                       day={day}
                       isToday={day.date === today}
                       completed={completedSet.has(day.date)}
+                      hasStrength={routinesByDate.has(day.date)}
                       onOpen={openDay}
                     />
                   </div>
@@ -534,6 +690,7 @@ export function MyPlanView({
                           compact
                           isToday={cell.dateKey === today}
                           completed={completedSet.has(cell.dateKey)}
+                          hasStrength={routinesByDate.has(cell.dateKey)}
                           onOpen={openDay}
                         />
                       ) : cell.inMonth ? (
@@ -569,11 +726,100 @@ export function MyPlanView({
               <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white">✓</span>
               완료
             </span>
+            <span className="inline-flex items-center gap-1">💪 보강 있음</span>
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-            날짜를 누르면 세부 세트 · 보강 · 코칭 메모를 볼 수 있어요.
+            날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요.
           </p>
         </section>
+
+        {/* 주간 컨디션 피드백 — 현재 공개 주차 아래에 노출 */}
+        <section
+          data-testid="weekly-feedback-card"
+          className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 via-white to-blue-50/60 p-3 sm:p-4"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="text-[13.5px] font-extrabold text-slate-900">
+              🗣️ {currentWeekNumber}주차 컨디션 피드백
+            </h2>
+            {initialFeedback?.submittedAt ? (
+              <span data-testid="feedback-saved-badge" className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-700">
+                보냈어요 ✓
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-[11px] leading-relaxed font-semibold text-slate-500">
+            이번 주 몸 상태를 알려 주면 코치님이 다음 주 훈련을 다듬어 공개해요. 언제든 다시 보낼 수 있어요.
+          </p>
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="group" aria-label="이번 주 컨디션 선택">
+            {MEMBER_CONDITIONS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                data-testid={`feedback-cond-${c}`}
+                aria-pressed={feedbackCondition === c}
+                onClick={() => setFeedbackCondition(c)}
+                className={
+                  "h-11 rounded-xl border text-[11.5px] font-extrabold transition active:scale-95 " +
+                  (feedbackCondition === c
+                    ? c === "pain"
+                      ? "border-rose-400 bg-rose-50 text-rose-700 ring-2 ring-rose-200"
+                      : c === "tired"
+                        ? "border-amber-400 bg-amber-50 text-amber-800 ring-2 ring-amber-200"
+                        : "border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-200"
+                    : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                }
+              >
+                {MEMBER_CONDITION_LABELS[c]}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            data-testid="feedback-memo"
+            value={feedbackMemo}
+            onChange={(e) => setFeedbackMemo(e.target.value)}
+            maxLength={300}
+            placeholder="한 줄 메모 (예: 무릎이 살짝 뻑뻑해요 / 잘 달렸어요!)"
+            className="mt-2 h-10 w-full rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400"
+          />
+          <button
+            type="button"
+            data-testid="feedback-submit"
+            disabled={!feedbackCondition || feedbackBusy}
+            onClick={() => void submitFeedback()}
+            className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-[13px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] transition hover:bg-blue-700 disabled:opacity-50"
+          >
+            {feedbackBusy ? "보내는 중…" : initialFeedback?.submittedAt ? "피드백 다시 보내기" : "피드백 보내기"}
+          </button>
+          {feedbackToast ? (
+            <p data-testid="feedback-toast" className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] font-bold text-emerald-700">
+              {feedbackToast}
+            </p>
+          ) : null}
+          {feedbackError ? (
+            <p data-testid="feedback-error" className="mt-2 text-[11.5px] font-semibold text-rose-600">
+              {feedbackError}
+            </p>
+          ) : null}
+        </section>
+
+        {/* 다음 미공개 주차 — 잠금 카드 */}
+        {plan.nextLockedWeek ? (
+          <section
+            data-testid="my-plan-locked-next"
+            className="rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 px-4 py-4 text-center"
+          >
+            <span className="text-[24px]" aria-hidden="true">🔒</span>
+            <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
+              {plan.nextLockedWeek}주차 훈련은 이번 주 컨디션 반영 후 코치님이 공개해요
+            </p>
+            <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
+              지금은 {plan.releasedUntilWeek}주차까지 공개 · 남은 {plan.lockedWeeksCount}주차
+            </p>
+          </section>
+        ) : null}
+        </div>
       ) : (
         <section
           data-testid="my-plan-guide"
@@ -585,7 +831,10 @@ export function MyPlanView({
               이 플랜은 목표 기록과 현재 체력(트레이닝 랩 지수 · VDOT®)을 기준으로 계산됐어요. E·M·T·I·R 페이스와 심박 구간을 확인하세요.
             </p>
           </div>
-          <PlannerOverview plan={plan.plan} />
+          <PlannerOverview
+            plan={plan.plan}
+            totalPeriod={{ startDate: plan.startDate, endDate: plan.raceDate, weeksCount: plan.weeks }}
+          />
         </section>
       )}
 
@@ -658,10 +907,15 @@ export function MyPlanView({
               {selectedDay.hrText ? <MetricChip tone="rose">심박 {selectedDay.hrText}</MetricChip> : null}
             </div>
 
-            {selectedDay.strength ? (
-              <p className="mt-2.5 rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-emerald-800">
-                보강 · {selectedDay.strength}
-              </p>
+            {selectedRoutine ? (
+              <div className="mt-2.5">
+                <StrengthRoutineCard
+                  routine={selectedRoutine}
+                  doneKeys={selectedDoneKeys}
+                  onToggleExercise={(key) => toggleStrengthDone(selectedDate, key)}
+                  defaultOpen
+                />
+              </div>
             ) : null}
             {selectedDay.note ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">

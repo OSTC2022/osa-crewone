@@ -104,6 +104,14 @@ export function AssignedPlanTodayCard({
       </div>
 
       <p className="mt-1.5 truncate text-[11.5px] font-bold text-slate-500">{model.title}</p>
+      {model.coachNote ? (
+        <p
+          data-testid="today-plan-coach-note"
+          className="mt-1.5 rounded-xl border border-blue-100 bg-blue-50/70 px-2.5 py-1.5 text-[11.5px] leading-relaxed font-semibold text-blue-800"
+        >
+          💬 코치님 메모 · {model.coachNote}
+        </p>
+      ) : null}
 
       {model.phase === "upcoming" ? (
         <div className="mt-2">
@@ -112,6 +120,15 @@ export function AssignedPlanTodayCard({
           </p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
             대회일 {formatPlanDateLabel(model.raceDate)} · {model.weeks}주 플랜이 배정되어 있어요. 전체 스케줄에서 미리 확인해 보세요.
+          </p>
+        </div>
+      ) : model.lockedToday ? (
+        <div data-testid="today-plan-locked" className="mt-2 rounded-xl border border-dashed border-sky-300 bg-white/80 px-3 py-2.5">
+          <p className="text-[12.5px] leading-snug font-extrabold break-keep text-slate-800">
+            🔒 {model.nextLockedWeek}주차 훈련은 이번 주 컨디션 반영 후 코치님이 공개해요
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500">
+            지금은 {model.releasedUntilWeek}주차까지 공개 · 내 플랜에서 이번 주 피드백을 남겨 주세요.
           </p>
         </div>
       ) : day ? (

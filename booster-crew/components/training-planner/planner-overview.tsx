@@ -25,7 +25,14 @@ const WARN_STYLES: Record<string, string> = {
   info: 'border-sky-200 bg-sky-50 text-sky-800',
 }
 
-export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
+export function PlannerOverview({
+  plan,
+  totalPeriod,
+}: {
+  plan: TrainingPlan
+  /** 주간 공개 모드에서 plan.weeks 가 공개 주차만 담긴 때 — 전체 기간 표시용 */
+  totalPeriod?: { startDate: string; endDate: string; weeksCount: number }
+}) {
   const [showPrinciples, setShowPrinciples] = useState(false)
   const dur = PLANNER_DURATIONS[plan.input.duration]
   const w = plan.weight
@@ -59,8 +66,12 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
         />
         <Kpi
           label="훈련 기간"
-          value={`${dur.label} · ${plan.weeksCount}주`}
-          sub={`${plan.weeks[0].startDate} ~ ${plan.weeks[plan.weeks.length - 1].endDate}`}
+          value={`${dur.label} · ${totalPeriod?.weeksCount ?? plan.weeksCount}주`}
+          sub={
+            totalPeriod
+              ? `${totalPeriod.startDate} ~ ${totalPeriod.endDate}`
+              : `${plan.weeks[0].startDate} ~ ${plan.weeks[plan.weeks.length - 1].endDate}`
+          }
         />
         <Kpi
           label="체중 계획"
@@ -225,7 +236,7 @@ export function PlannerOverview({ plan }: { plan: TrainingPlan }) {
           )}
 
           <Card className="p-3 sm:p-4" dataTestId="phases-card">
-            <CardTitle title="단계별 주기화" hint={`${dur.label}(${plan.weeksCount}주) · 엑셀 3개 시리즈의 흐름을 기간에 맞게 배분`} />
+            <CardTitle title="단계별 주기화" hint={`${dur.label}(${totalPeriod?.weeksCount ?? plan.weeksCount}주) · 엑셀 3개 시리즈의 흐름을 기간에 맞게 배분`} />
             <ol className="mt-2.5 space-y-1.5">
               {plan.phases.map((p, i) => (
                 <li key={p.id} className="flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50/40 px-2.5 py-2">

@@ -15,13 +15,38 @@ import {
   computePlanProgress,
   normalizeCompletedDates,
   normalizeMemberIds,
+  parseAssignedPlanJson,
+  prepareMemberPlanForDate,
+  resolveAssignDelivery,
+  resolvePlanRelease,
   type AdminAssignedPlanSummary,
   type AssignedPlanRow,
   type AssignedPlanStatus,
   type MemberAssignedPlan,
+  type MemberWeekFeedback,
   type NormalizedAssignPlan,
+  type PlanDeliveryMode,
+  type PlanWeekReviewLite,
   type TodayPlanCardModel,
 } from "@/lib/assigned-training-plans";
+import {
+  adjustedDaysMatchWeek,
+  buildAdaptiveRecommendation,
+  emptyGarminSummary,
+  isTaperWeek,
+  normalizeAdjustedDays,
+  normalizeAdjustmentKind,
+  summarizeWeekCompletion,
+  summarizeWeeklyActivities,
+  totalPlanKm,
+  weekNumberContainingDate,
+  type AdaptiveRecommendation,
+  type AdjustmentKind,
+  type GarminWeekSummary,
+  type MemberCondition,
+} from "@/lib/training-planner-adaptive";
+import { addDaysToDateKey, isoToKstDateKey } from "@/lib/kst";
+import type { PlannerDay } from "@/lib/training-planner";
 
 type DbError = { code?: string; message?: string } | null | undefined;
 
@@ -31,8 +56,25 @@ export function isMissingAssignedPlanTableError(error: DbError): boolean {
   return /assigned_training_plans/i.test(error.message ?? "") && /(does not exist|schema cache)/i.test(error.message ?? "");
 }
 
-const ROW_COLUMNS =
+export function isMissingWeekReviewTableError(error: DbError): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  return /assigned_plan_week_reviews/i.test(error.message ?? "") && /(does not exist|schema cache)/i.test(error.message ?? "");
+}
+
+/** 063 컬럼(delivery_mode·released_until_week) 이 아직 없을 때 */
+export function isMissingDeliveryColumnError(error: DbError): boolean {
+  if (!error) return false;
+  if (error.code === "42703") return true;
+  return /(delivery_mode|released_until_week)/i.test(error.message ?? "") && /column/i.test(error.message ?? "");
+}
+
+const LEGACY_ROW_COLUMNS =
   "id, member_id, assigned_by, title, goal_event, goal_time_sec, weeks, start_date, race_date, completed_dates, status, created_at, updated_at";
+const ROW_COLUMNS = `${LEGACY_ROW_COLUMNS}, delivery_mode, released_until_week`;
+
+const REVIEW_COLUMNS =
+  "week_number, member_condition, member_memo, member_submitted_at, coach_note, adjustment_kind, adjusted_days_json, published_at";
 
 export type AssignableMember = {
   id: string;
@@ -83,6 +125,28 @@ export async function loadActiveAssignedPlanRow(
   }
 }
 
+/** 플랜의 주간 리뷰 행 전체 (063) — 테이블이 없으면 빈 배열로 안전 폴백 */
+export async function loadPlanReviews(db: SupabaseClient, planId: string): Promise<PlanWeekReviewLite[]> {
+  if (!planId) return [];
+  try {
+    const { data, error } = await db
+      .from("assigned_plan_week_reviews")
+      .select(REVIEW_COLUMNS)
+      .eq("plan_id", planId)
+      .order("week_number", { ascending: true });
+    if (error) {
+      if (!isMissingWeekReviewTableError(error)) {
+        console.warn("[assigned-plans] loadPlanReviews", error.message);
+      }
+      return [];
+    }
+    return (data as PlanWeekReviewLite[] | null) ?? [];
+  } catch (err) {
+    console.warn("[assigned-plans] loadPlanReviews threw", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
 /** 홈·/me 컴팩트 「오늘의 훈련」 카드 — 노출 자격 없으면 null */
 export async function loadTodayPlanCardForMember(
   db: SupabaseClient,
@@ -91,10 +155,11 @@ export async function loadTodayPlanCardForMember(
 ): Promise<TodayPlanCardModel | null> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return null;
-  return buildTodayPlanCardModel(row, todayKst);
+  const reviews = await loadPlanReviews(db, row.id);
+  return buildTodayPlanCardModel(row, todayKst, { reviews });
 }
 
-/** /my-plan 전체 모델 — 노출 자격 없으면 null */
+/** /my-plan 전체 모델 — 노출 자격 없으면 null (weekly 모드면 미공개 주차 상세를 제거해 내려준다) */
 export async function loadMemberAssignedPlan(
   db: SupabaseClient,
   memberId: string,
@@ -102,7 +167,8 @@ export async function loadMemberAssignedPlan(
 ): Promise<MemberAssignedPlan | null> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return null;
-  return buildMemberAssignedPlan(row, todayKst);
+  const reviews = await loadPlanReviews(db, row.id);
+  return buildMemberAssignedPlan(row, todayKst, { reviews });
 }
 
 export type CheckToggleServerResult =
@@ -215,17 +281,33 @@ export async function loadAdminAssignedPlans(
   todayKst: string,
 ): Promise<{ tableReady: boolean; plans: AdminAssignedPlanSummary[] }> {
   try {
-    const { data, error } = await db
-      .from("assigned_training_plans")
-      .select(ROW_COLUMNS)
-      .order("created_at", { ascending: false })
-      .limit(500);
+    let rawData: unknown = null;
+    let error: DbError = null;
+    {
+      const res = await db
+        .from("assigned_training_plans")
+        .select(ROW_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      rawData = res.data;
+      error = res.error;
+    }
+    if (error && isMissingDeliveryColumnError(error)) {
+      // 063 이전 스키마 — 예전 컬럼만 읽고 전체 공개(full)로 간주
+      const retry = await db
+        .from("assigned_training_plans")
+        .select(LEGACY_ROW_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      rawData = retry.data;
+      error = retry.error;
+    }
     if (error) {
       if (isMissingAssignedPlanTableError(error)) return { tableReady: false, plans: [] };
       console.error("[assigned-plans] admin list", error.message);
       return { tableReady: false, plans: [] };
     }
-    const rows = (data as Omit<AssignedPlanRow, "plan_json">[] | null) ?? [];
+    const rows = (rawData as Omit<AssignedPlanRow, "plan_json">[] | null) ?? [];
     if (rows.length === 0) return { tableReady: true, plans: [] };
 
     const memberIds = Array.from(new Set(rows.map((r) => r.member_id).filter(Boolean)));
@@ -338,10 +420,12 @@ export async function createAssignedPlans(
   adminId: string,
   rawMemberIds: unknown,
   plan: NormalizedAssignPlan,
+  rawDeliveryMode?: unknown,
 ): Promise<CreateAssignedPlansResult> {
   const memberIds = normalizeMemberIds(rawMemberIds);
   if (memberIds.length === 0) return { ok: false, status: 400, error: "배정할 회원을 한 명 이상 선택해 주세요." };
   if (memberIds.length > 300) return { ok: false, status: 400, error: "한 번에 배정할 수 있는 회원 수를 초과했습니다." };
+  const delivery = resolveAssignDelivery(rawDeliveryMode, plan.weeks);
 
   const { data: memberRows, error: memberError } = await db
     .from("crew_members")
@@ -401,14 +485,31 @@ export async function createAssignedPlans(
     plan_json: plan.planJson as unknown as Record<string, unknown>,
     completed_dates: [],
     status: "active" as AssignedPlanStatus,
+    delivery_mode: delivery.deliveryMode,
+    released_until_week: delivery.releasedUntilWeek,
     created_at: nowIso,
     updated_at: nowIso,
   }));
 
-  const { data: inserted, error: insertError } = await db
-    .from("assigned_training_plans")
-    .insert(insertRows)
-    .select("id, member_id");
+  let inserted: unknown = null;
+  let insertError: DbError = null;
+  {
+    const res = await db.from("assigned_training_plans").insert(insertRows).select("id, member_id");
+    inserted = res.data;
+    insertError = res.error;
+  }
+  if (insertError && isMissingDeliveryColumnError(insertError)) {
+    // 063 마이그레이션 전 — 새 컬럼 없이 저장(기본 전체 공개로 동작)
+    const legacyRows = insertRows.map((r) => {
+      const copy = { ...r } as Record<string, unknown>;
+      delete copy.delivery_mode;
+      delete copy.released_until_week;
+      return copy;
+    });
+    const retry = await db.from("assigned_training_plans").insert(legacyRows).select("id, member_id");
+    inserted = retry.data;
+    insertError = retry.error;
+  }
   if (insertError) {
     console.error("[assigned-plans] insert assigned plans", insertError.message);
     return { ok: false, status: 500, error: "배정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요." };
@@ -493,4 +594,528 @@ export async function deleteAssignedPlan(db: SupabaseClient, id: string): Promis
     return { ok: false, status: 404, error: "이미 삭제된 배정 훈련입니다." };
   }
   return { ok: true, deletedId: id };
+}
+
+/* ------------------------------------------------------------------ */
+/*  063 — 회원 주간 컨디션 피드백                                         */
+/* ------------------------------------------------------------------ */
+
+export type SaveMemberFeedbackResult =
+  | { ok: true; weekNumber: number; feedback: MemberWeekFeedback }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 회원 주간 컨디션/메모 저장 — 본인 활성(비만료) 플랜의 '공개된 주차'에만 허용.
+ *  · weekNumber 미지정이면 오늘(KST)이 속한 주차.
+ *  · upsert (plan_id, week_number) — 이미 제출한 피드백은 수정된다.
+ */
+export async function saveMemberWeekFeedback(
+  db: SupabaseClient,
+  memberId: string,
+  input: { weekNumber?: number | null; condition: MemberCondition; memo?: string | null },
+  todayKst: string,
+): Promise<SaveMemberFeedbackResult> {
+  const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
+  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  const rawPlan = parseAssignedPlanJson(row.plan_json);
+  if (!rawPlan) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+
+  const reviews = await loadPlanReviews(db, row.id);
+  const prepared = prepareMemberPlanForDate(rawPlan, row, reviews, todayKst);
+  const target = Number.isInteger(input.weekNumber) ? Number(input.weekNumber) : prepared.todayWeekNumber;
+  if (target == null || target < 1 || target > prepared.release.totalWeeks) {
+    return { ok: false, status: 400, error: prepared.todayWeekNumber == null ? "훈련 기간이 아니에요." : "이번 주차 정보를 찾을 수 없습니다." };
+  }
+  if (prepared.release.deliveryMode === "weekly" && target > prepared.release.releasedUntilWeek) {
+    return { ok: false, status: 403, error: "아직 공개되지 않은 주차에는 피드백을 보낼 수 없어요." };
+  }
+  const week = rawPlan.weeks[target - 1];
+  if (!week) return { ok: false, status: 400, error: "이번 주차 정보를 찾을 수 없습니다." };
+  if (String(week.startDate).slice(0, 10) > todayKst) {
+    return { ok: false, status: 400, error: "훈련이 시작된 주차부터 피드백을 보낼 수 있어요." };
+  }
+
+  const memo = typeof input.memo === "string" ? input.memo.trim().slice(0, 300) || null : null;
+  const nowIso = new Date().toISOString();
+  const { error } = await db.from("assigned_plan_week_reviews").upsert(
+    {
+      plan_id: row.id,
+      week_number: target,
+      member_condition: input.condition,
+      member_memo: memo,
+      member_submitted_at: nowIso,
+    },
+    { onConflict: "plan_id,week_number" },
+  );
+  if (error) {
+    if (isMissingWeekReviewTableError(error)) {
+      return { ok: false, status: 503, error: "주간 피드백 DB(063)가 아직 적용되지 않았습니다." };
+    }
+    console.error("[assigned-plans] saveMemberWeekFeedback", error.message);
+    return { ok: false, status: 500, error: "피드백을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  return { ok: true, weekNumber: target, feedback: { condition: input.condition, memo, submittedAt: nowIso } };
+}
+
+/* ------------------------------------------------------------------ */
+/*  가민 실적 — 해당 주(월~일, KST 날짜) 실제 기록 집계                    */
+/* ------------------------------------------------------------------ */
+
+type GarminActivityLite = {
+  activity_type: string | null;
+  start_time_utc: string | null;
+  duration_seconds: number | null;
+  distance_meters: number | null;
+  avg_hr: number | null;
+};
+type MileageLogLite = {
+  activity_date: string | null;
+  distance_km: number | null;
+  duration_seconds: number | null;
+  activity_type: string | null;
+};
+
+/**
+ * 해당 주차 실적 요약 — 연동 회원은 garmin_activities 우선(심박 포함), 없으면 crew_mileage_logs 폴백.
+ *  · 미연동이면 not_connected, 연동됐지만 기록 0건이면 no_runs — UI 에서 '정직하게 미표시'.
+ */
+export async function loadWeeklyGarminSummary(
+  db: SupabaseClient,
+  memberId: string,
+  startDate: string,
+  endDate: string,
+): Promise<GarminWeekSummary> {
+  let connected = false;
+  let garminUserId: string | null = null;
+  try {
+    const { data, error } = await db
+      .from("crew_garmin_connections")
+      .select("garmin_user_id")
+      .eq("member_id", memberId)
+      .maybeSingle();
+    if (!error && data) {
+      connected = true;
+      garminUserId = (data as { garmin_user_id?: string | null }).garmin_user_id ?? null;
+    }
+  } catch {
+    // 연결 테이블 조회 실패는 미연동으로 처리
+  }
+
+  const startIso = new Date(`${startDate}T00:00:00+09:00`).toISOString();
+  const endIso = new Date(`${addDaysToDateKey(endDate, 1)}T00:00:00+09:00`).toISOString();
+  try {
+    const filters = [`member_id.eq.${memberId}`];
+    if (garminUserId) filters.push(`garmin_user_id.eq.${garminUserId}`);
+    const { data, error } = await db
+      .from("garmin_activities")
+      .select("activity_type, start_time_utc, duration_seconds, distance_meters, avg_hr")
+      .gte("start_time_utc", startIso)
+      .lt("start_time_utc", endIso)
+      .or(filters.join(","))
+      .limit(200);
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const samples = (data as GarminActivityLite[]).map((r) => ({
+        date: isoToKstDateKey(r.start_time_utc),
+        distanceKm: Number(r.distance_meters ?? 0) / 1000,
+        durationSec: r.duration_seconds ?? null,
+        avgHr: r.avg_hr ?? null,
+        activityType: r.activity_type ?? null,
+      }));
+      const summary = summarizeWeeklyActivities(samples, { connected: true, source: "garmin" });
+      if (summary.status === "ok") return summary;
+    }
+  } catch {
+    // garmin_activities 조회 실패 → crew_mileage_logs 폴백
+  }
+
+  try {
+    const { data, error } = await db
+      .from("crew_mileage_logs")
+      .select("activity_date, distance_km, duration_seconds, activity_type")
+      .eq("member_id", memberId)
+      .gte("activity_date", startDate)
+      .lte("activity_date", endDate)
+      .limit(200);
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const samples = (data as MileageLogLite[]).map((r) => ({
+        date: r.activity_date,
+        distanceKm: Number(r.distance_km ?? 0),
+        durationSec: r.duration_seconds ?? null,
+        avgHr: null,
+        activityType: r.activity_type ?? null,
+      }));
+      const summary = summarizeWeeklyActivities(samples, {
+        connected: connected || samples.length > 0,
+        source: "mileage_logs",
+      });
+      if (summary.status === "ok") return summary;
+    }
+  } catch {
+    // 폴백 조회도 실패하면 아래에서 정직하게 0건 처리
+  }
+
+  return emptyGarminSummary(connected ? "no_runs" : "not_connected", connected ? "garmin" : null);
+}
+
+/* ------------------------------------------------------------------ */
+/*  063 — 관리자 주간 리뷰 조회 · 다음 주 발행                           */
+/* ------------------------------------------------------------------ */
+
+export type AdminWeeklyPlanMeta = {
+  id: string;
+  title: string;
+  memberId: string;
+  memberName: string;
+  status: AssignedPlanStatus;
+  deliveryMode: PlanDeliveryMode;
+  totalWeeks: number;
+  releasedUntilWeek: number;
+  nextLockedWeek: number | null;
+  startDate: string;
+  raceDate: string;
+  today: string;
+};
+
+export type AdminWeeklyReviewPayload = {
+  plan: AdminWeeklyPlanMeta;
+  reviewWeek: {
+    weekNumber: number;
+    startDate: string;
+    endDate: string;
+    phase: string;
+    phaseName: string;
+    theme: string;
+    focus: string;
+    isDeload: boolean;
+    totalKm: number;
+    isAdjusted: boolean;
+  };
+  completion: {
+    scheduledCount: number;
+    completedCount: number;
+    completionRate: number;
+    percent: number;
+  };
+  feedback: {
+    condition: MemberCondition | null;
+    memo: string | null;
+    submittedAt: string | null;
+  };
+  garmin: GarminWeekSummary;
+  nextWeek: null | {
+    weekNumber: number;
+    startDate: string;
+    endDate: string;
+    phase: string;
+    phaseName: string;
+    theme: string;
+    focus: string;
+    totalKm: number;
+    isTaper: boolean;
+    isPublished: boolean;
+    publishedAt: string | null;
+    adjustmentKind: AdjustmentKind;
+    coachNote: string;
+    existingAdjustedDays: PlannerDay[] | null;
+    originalDays: PlannerDay[];
+  };
+  recommendation: AdaptiveRecommendation | null;
+  weeks: { index: number; startDate: string; endDate: string; phaseName: string; theme: string; isReleased: boolean }[];
+};
+
+export type AdminWeeklyReviewResult =
+  | { ok: true; data: AdminWeeklyReviewPayload }
+  | { ok: false; status: number; error: string };
+
+/** 관리자 「주간 피드백 · 다음 주 발행」 모달 데이터 — 완료율·컨디션·가민 실적·자동 조정 초안 */
+export async function loadAdminWeeklyReview(
+  db: SupabaseClient,
+  planId: string,
+  weekParam: number | null,
+  todayKst: string,
+): Promise<AdminWeeklyReviewResult> {
+  if (!planId) return { ok: false, status: 400, error: "배정 훈련을 찾을 수 없습니다." };
+  const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    console.error("[assigned-plans] weekly review plan lookup", error.message);
+    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+  }
+  const row = (data as AssignedPlanRow | null) ?? null;
+  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  const plan = parseAssignedPlanJson(row.plan_json);
+  if (!plan) return { ok: false, status: 422, error: "저장된 훈련 스케줄 형식이 올바르지 않습니다." };
+
+  const totalWeeks = plan.weeks.length;
+  const release = resolvePlanRelease(row, totalWeeks);
+  const reviews = await loadPlanReviews(db, row.id);
+  const byWeek = new Map<number, PlanWeekReviewLite>();
+  for (const r of reviews) {
+    const n = Number(r.week_number);
+    if (Number.isInteger(n) && n >= 1) byWeek.set(n, r);
+  }
+
+  const defaultWeek = weekNumberContainingDate(plan.weeks, todayKst) ?? release.releasedUntilWeek ?? 1;
+  const requested = Number.isInteger(weekParam) ? Number(weekParam) : defaultWeek;
+  const reviewWeekNumber = Math.min(totalWeeks, Math.max(1, requested));
+  const reviewWeek = plan.weeks[reviewWeekNumber - 1];
+
+  const reviewRow = byWeek.get(reviewWeekNumber) ?? null;
+  const adjustedCurrent = reviewRow ? normalizeAdjustedDays(reviewRow.adjusted_days_json) : null;
+  const useAdjusted = Boolean(adjustedCurrent && adjustedDaysMatchWeek(adjustedCurrent, reviewWeek.days));
+  const effectiveDays = useAdjusted ? (adjustedCurrent as PlannerDay[]) : reviewWeek.days;
+
+  const start = String(row.start_date).slice(0, 10);
+  const race = String(row.race_date).slice(0, 10);
+  const completedDates = normalizeCompletedDates(row.completed_dates, start, race);
+  const completion = summarizeWeekCompletion(effectiveDays, completedDates);
+  const garmin = await loadWeeklyGarminSummary(db, row.member_id, reviewWeek.startDate, reviewWeek.endDate);
+
+  const nextRaw = plan.weeks[reviewWeekNumber] ?? null;
+  let nextWeek: AdminWeeklyReviewPayload["nextWeek"] = null;
+  let recommendation: AdaptiveRecommendation | null = null;
+  if (nextRaw) {
+    const isTaper = isTaperWeek(nextRaw, totalWeeks);
+    recommendation = buildAdaptiveRecommendation({
+      currentWeekDays: effectiveDays,
+      completedDates,
+      memberCondition: reviewRow?.member_condition ?? null,
+      nextWeekDays: nextRaw.days,
+      isTaper,
+    });
+    const nextReviewRow = byWeek.get(nextRaw.index) ?? null;
+    const existingAdjusted = nextReviewRow ? normalizeAdjustedDays(nextReviewRow.adjusted_days_json) : null;
+    nextWeek = {
+      weekNumber: nextRaw.index,
+      startDate: nextRaw.startDate,
+      endDate: nextRaw.endDate,
+      phase: nextRaw.phase,
+      phaseName: nextRaw.phaseName,
+      theme: nextRaw.theme,
+      focus: nextRaw.focus,
+      totalKm: totalPlanKm(nextRaw.days),
+      isTaper,
+      isPublished: release.releasedUntilWeek >= nextRaw.index,
+      publishedAt: nextReviewRow?.published_at ?? null,
+      adjustmentKind:
+        normalizeAdjustmentKind(nextReviewRow?.adjustment_kind) ?? recommendation.recommendedKind,
+      coachNote: nextReviewRow?.coach_note ?? "",
+      existingAdjustedDays:
+        existingAdjusted && adjustedDaysMatchWeek(existingAdjusted, nextRaw.days) ? existingAdjusted : null,
+      originalDays: nextRaw.days,
+    };
+  }
+
+  let memberName = "(알 수 없는 회원)";
+  try {
+    const { data: m } = await db.from("crew_members").select("name").eq("id", row.member_id).maybeSingle();
+    if (m && (m as { name?: string }).name) memberName = String((m as { name: string }).name);
+  } catch {
+    // 이름 조회 실패 시 기본값
+  }
+
+  const dataPayload: AdminWeeklyReviewPayload = {
+    plan: {
+      id: row.id,
+      title: row.title,
+      memberId: row.member_id,
+      memberName,
+      status: row.status,
+      deliveryMode: release.deliveryMode,
+      totalWeeks: release.totalWeeks,
+      releasedUntilWeek: release.releasedUntilWeek,
+      nextLockedWeek: release.nextLockedWeek,
+      startDate: start,
+      raceDate: race,
+      today: todayKst,
+    },
+    reviewWeek: {
+      weekNumber: reviewWeekNumber,
+      startDate: reviewWeek.startDate,
+      endDate: reviewWeek.endDate,
+      phase: reviewWeek.phase,
+      phaseName: reviewWeek.phaseName,
+      theme: reviewWeek.theme,
+      focus: reviewWeek.focus,
+      isDeload: reviewWeek.isDeload,
+      totalKm: totalPlanKm(effectiveDays),
+      isAdjusted: useAdjusted,
+    },
+    completion: {
+      scheduledCount: completion.scheduledCount,
+      completedCount: completion.completedCount,
+      completionRate: completion.completionRate,
+      percent: completion.percent,
+    },
+    feedback: {
+      condition: reviewRow?.member_condition ?? null,
+      memo: reviewRow?.member_memo ?? null,
+      submittedAt: reviewRow?.member_submitted_at ?? null,
+    },
+    garmin,
+    nextWeek,
+    recommendation,
+    weeks: plan.weeks.map((w) => ({
+      index: w.index,
+      startDate: w.startDate,
+      endDate: w.endDate,
+      phaseName: w.phaseName,
+      theme: w.theme,
+      isReleased: w.index <= release.releasedUntilWeek,
+    })),
+  };
+  return { ok: true, data: dataPayload };
+}
+
+export type PublishWeeklyResult =
+  | {
+      ok: true;
+      planId: string;
+      weekNumber: number;
+      deliveryMode: PlanDeliveryMode;
+      releasedUntilWeek: number;
+      totalWeeks: number;
+      publishedAt: string;
+    }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 관리자 다음 주 발행 — 조정 종류·수정된 7일 일정·코치 메모 저장 + released_until_week 갱신.
+ *  · weekNumber 미지정 + deliveryMode 지정이면 공개 방식 전환만 수행(전체 공개 ↔ 1주씩 공개).
+ *  · adjustedDays 는 그 주차 원본과 같은 날짜의 7일(PlannerDay[])이어야 한다.
+ */
+export async function publishAdminWeeklyWeek(
+  db: SupabaseClient,
+  adminId: string,
+  body: Record<string, unknown>,
+  todayKst: string,
+): Promise<PublishWeeklyResult> {
+  void todayKst;
+  const planId = String(body.planId ?? body.plan_id ?? "").trim();
+  if (!planId) return { ok: false, status: 400, error: "배정 훈련을 찾을 수 없습니다." };
+  const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    console.error("[assigned-plans] publish plan lookup", error.message);
+    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+  }
+  const row = (data as AssignedPlanRow | null) ?? null;
+  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  const plan = parseAssignedPlanJson(row.plan_json);
+  if (!plan) return { ok: false, status: 422, error: "저장된 훈련 스케줄 형식이 올바르지 않습니다." };
+
+  const totalWeeks = plan.weeks.length;
+  const currentRelease = resolvePlanRelease(row, totalWeeks);
+  const nowIso = new Date().toISOString();
+
+  const rawMode = body.deliveryMode ?? body.delivery_mode;
+  let nextMode: PlanDeliveryMode = currentRelease.deliveryMode;
+  if (rawMode !== undefined && rawMode !== null && rawMode !== "") {
+    const m = String(rawMode).trim().toLowerCase();
+    if (m !== "weekly" && m !== "full") return { ok: false, status: 400, error: "공개 방식이 올바르지 않습니다." };
+    nextMode = m;
+  }
+
+  const rawWeek = body.weekNumber ?? body.week_number;
+  const hasWeek = rawWeek !== undefined && rawWeek !== null && rawWeek !== "";
+  const weekNumber = hasWeek ? Math.floor(Number(rawWeek)) : 0;
+
+  // 공개 방식 전환만 (주차 발행 없이)
+  if (!hasWeek) {
+    if (rawMode === undefined || rawMode === null || rawMode === "") {
+      return { ok: false, status: 400, error: "발행할 주차를 선택해 주세요." };
+    }
+    const nextReleased = nextMode === "full" ? totalWeeks : Math.min(totalWeeks, Math.max(1, currentRelease.releasedUntilWeek));
+    const { error: upErr } = await db
+      .from("assigned_training_plans")
+      .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+      .eq("id", planId);
+    if (upErr) {
+      if (isMissingDeliveryColumnError(upErr)) {
+        return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
+      }
+      console.error("[assigned-plans] delivery mode update", upErr.message);
+      return { ok: false, status: 500, error: "공개 방식을 바꾸지 못했습니다." };
+    }
+    return {
+      ok: true,
+      planId,
+      weekNumber: 0,
+      deliveryMode: nextMode,
+      releasedUntilWeek: nextReleased,
+      totalWeeks,
+      publishedAt: nowIso,
+    };
+  }
+
+  if (!Number.isInteger(weekNumber) || weekNumber < 1 || weekNumber > totalWeeks) {
+    return { ok: false, status: 400, error: "발행할 주차가 올바르지 않습니다." };
+  }
+  const targetWeek = plan.weeks[weekNumber - 1];
+
+  let days: PlannerDay[] | null = null;
+  if (body.adjustedDays !== undefined && body.adjustedDays !== null) {
+    const normalized = normalizeAdjustedDays(body.adjustedDays);
+    if (!normalized || !adjustedDaysMatchWeek(normalized, targetWeek.days)) {
+      return { ok: false, status: 400, error: "조정 일정이 해당 주차 날짜와 맞지 않습니다." };
+    }
+    days = normalized;
+  }
+
+  let adjustmentKind = normalizeAdjustmentKind(body.adjustmentKind ?? body.adjustment_kind);
+  if (!adjustmentKind) {
+    if (days) adjustmentKind = "custom";
+    else return { ok: false, status: 400, error: "조정 종류를 선택해 주세요." };
+  }
+  if (!days && (adjustmentKind === "reduce_15" || adjustmentKind === "reduce_25_recovery" || adjustmentKind === "boost_5" || adjustmentKind === "custom")) {
+    return { ok: false, status: 400, error: "조정된 7일 일정이 함께 필요합니다." };
+  }
+
+  const coachNote = typeof body.coachNote === "string" || typeof body.coach_note === "string"
+    ? String(body.coachNote ?? body.coach_note).trim().slice(0, 300) || null
+    : null;
+
+  const { error: upsertError } = await db.from("assigned_plan_week_reviews").upsert(
+    {
+      plan_id: planId,
+      week_number: weekNumber,
+      adjustment_kind: adjustmentKind,
+      adjusted_days_json: days,
+      coach_note: coachNote,
+      published_at: nowIso,
+      published_by: adminId,
+    },
+    { onConflict: "plan_id,week_number" },
+  );
+  if (upsertError) {
+    if (isMissingWeekReviewTableError(upsertError)) {
+      return { ok: false, status: 503, error: "주간 코칭 DB(063)가 아직 적용되지 않았습니다." };
+    }
+    console.error("[assigned-plans] publish upsert review", upsertError.message);
+    return { ok: false, status: 500, error: "다음 주 발행을 저장하지 못했습니다." };
+  }
+
+  const nextReleased =
+    nextMode === "full" ? totalWeeks : Math.max(currentRelease.releasedUntilWeek, weekNumber);
+  const { error: upErr } = await db
+    .from("assigned_training_plans")
+    .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+    .eq("id", planId);
+  if (upErr) {
+    if (isMissingDeliveryColumnError(upErr)) {
+      return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
+    }
+    console.error("[assigned-plans] publish release update", upErr.message);
+    return { ok: false, status: 500, error: "공개 주차를 갱신하지 못했습니다." };
+  }
+
+  return {
+    ok: true,
+    planId,
+    weekNumber,
+    deliveryMode: nextMode,
+    releasedUntilWeek: nextReleased,
+    totalWeeks,
+    publishedAt: nowIso,
+  };
 }

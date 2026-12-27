@@ -9,7 +9,14 @@
  *  · 완료 체크(completed_dates) 토글 · 진행률(N/총일) · 달력 그리드 유틸.
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
-import type { PlannerDay, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import type { PlannerDay, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import {
+  adjustedDaysMatchWeek,
+  normalizeAdjustedDays,
+  round1,
+  type AdjustmentKind,
+  type MemberCondition,
+} from "@/lib/training-planner-adaptive";
 
 /* ------------------------------------------------------------------ */
 /*  타입                                                                */
@@ -17,6 +24,10 @@ import type { PlannerDay, PlannerWeek, TrainingPlan } from "@/lib/training-plann
 
 export const ASSIGNED_PLAN_STATUSES = ["active", "paused", "archived"] as const;
 export type AssignedPlanStatus = (typeof ASSIGNED_PLAN_STATUSES)[number];
+
+/** 공개 방식 — weekly: 회원에게 1주씩 공개(기본) / full: 전체 주차 한 번에 공개 */
+export const PLAN_DELIVERY_MODES = ["weekly", "full"] as const;
+export type PlanDeliveryMode = (typeof PLAN_DELIVERY_MODES)[number];
 
 export type AssignedPlanRow = {
   id: string;
@@ -33,8 +44,58 @@ export type AssignedPlanRow = {
   plan_json: unknown;
   completed_dates: unknown;
   status: AssignedPlanStatus;
+  /** 063 — 없으면(마이그레이션 전 행) 전체 공개(full)로 간주 */
+  delivery_mode?: PlanDeliveryMode | string | null;
+  /** 063 — 회원에게 공개된 마지막 주차(1-based) */
+  released_until_week?: number | null;
   created_at: string;
   updated_at: string;
+};
+
+/** assigned_plan_week_reviews 한 행 (063) — 플랜×주차 1행 */
+export type AssignedPlanWeekReviewRow = {
+  id?: string;
+  plan_id: string;
+  week_number: number;
+  member_condition: MemberCondition | null;
+  member_memo: string | null;
+  member_submitted_at: string | null;
+  coach_note: string | null;
+  adjustment_kind: AdjustmentKind | null;
+  adjusted_days_json: unknown;
+  published_at: string | null;
+  published_by: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type PlanWeekReviewLite = Pick<
+  AssignedPlanWeekReviewRow,
+  | "week_number"
+  | "member_condition"
+  | "member_memo"
+  | "member_submitted_at"
+  | "coach_note"
+  | "adjustment_kind"
+  | "adjusted_days_json"
+  | "published_at"
+>;
+
+export type MemberWeekFeedback = {
+  condition: MemberCondition | null;
+  memo: string | null;
+  submittedAt: string | null;
+};
+
+export type MemberPlannerWeek = PlannerWeek & { coachNote: string | null; isAdjusted: boolean };
+export type MemberTrainingPlan = Omit<TrainingPlan, "weeks"> & { weeks: MemberPlannerWeek[] };
+
+export type PlanReleaseInfo = {
+  deliveryMode: PlanDeliveryMode;
+  totalWeeks: number;
+  releasedUntilWeek: number;
+  nextLockedWeek: number | null;
+  lockedWeeksCount: number;
 };
 
 export type AssignedPlanPhase = "upcoming" | "ongoing" | "expired";
@@ -76,6 +137,14 @@ export type TodayPlanCardModel = {
   week: { index: number; phaseName: string; theme: string; focus: string } | null;
   completedToday: boolean;
   progress: PlanProgress;
+  /** 063 주간 공개 메타 — 오늘이 아직 잠긴 주차면 lockedToday=true, todayDay=null */
+  deliveryMode: PlanDeliveryMode;
+  totalWeeks: number;
+  releasedUntilWeek: number;
+  nextLockedWeek: number | null;
+  lockedToday: boolean;
+  /** 오늘이 속한(또는 공개된) 주차의 코치 메모 — 없으면 null */
+  coachNote: string | null;
 };
 
 /** /my-plan 화면 전체 모델 (본인 활성 플랜만) */
@@ -95,7 +164,15 @@ export type MemberAssignedPlan = {
   startDdayLabel: string | null;
   assignedAt: string;
   updatedAt: string;
-  plan: TrainingPlan;
+  plan: MemberTrainingPlan;
+  /** 063 주간 공개 메타 */
+  deliveryMode: PlanDeliveryMode;
+  totalWeeks: number;
+  releasedUntilWeek: number;
+  nextLockedWeek: number | null;
+  lockedWeeksCount: number;
+  weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }>;
+  feedbackByWeek: Record<number, MemberWeekFeedback>;
 };
 
 export type AdminAssignedPlanMeta = {
@@ -120,6 +197,12 @@ export type AdminAssignedPlanSummary = {
   status: AssignedPlanStatus;
   badge: { key: AssignedPlanAdminBadgeKey; label: string };
   progress: PlanProgress;
+  /** 063 주간 공개 상태 배지 — "1~N주차 공개 중 / 총 M주차" */
+  deliveryMode: PlanDeliveryMode;
+  totalWeeks: number;
+  releasedUntilWeek: number;
+  nextLockedWeek: number | null;
+  releaseBadgeLabel: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -400,24 +483,210 @@ function rowRace(row: Pick<AssignedPlanRow, "start_date" | "race_date">): string
   return String(row.race_date).slice(0, 10);
 }
 
+/* ------------------------------------------------------------------ */
+/*  063 주간 공개(delivery_mode · released_until_week)                   */
+/* ------------------------------------------------------------------ */
+
+export function normalizeDeliveryMode(value: unknown): PlanDeliveryMode {
+  if (typeof value === "string") {
+    const v = value.trim().toLowerCase();
+    if (v === "weekly") return "weekly";
+    if (v === "full") return "full";
+  }
+  // 값이 없으면(063 이전 행·미지정) 전체 공개로 간주해 하위호환 유지
+  return "full";
+}
+
+/** 배정 생성 요청의 공개 방식 해석 — 기본은 '1주씩 공개'(weekly), released_until_week 는 1 */
+export function resolveAssignDelivery(input: unknown, totalWeeks: number): { deliveryMode: PlanDeliveryMode; releasedUntilWeek: number } {
+  const total = Math.max(1, Number.isFinite(totalWeeks) ? Math.floor(totalWeeks) : 1);
+  const mode: PlanDeliveryMode =
+    input === "full" || input === "all" || input === true ? "full" : "weekly";
+  return { deliveryMode: mode, releasedUntilWeek: mode === "full" ? total : 1 };
+}
+
+/** 플랜의 공개 범위 메타 계산 */
+export function resolvePlanRelease(
+  row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
+  totalWeeksInput?: number | null,
+): PlanReleaseInfo {
+  const total = Math.max(1, Math.floor(Number(totalWeeksInput ?? row.weeks ?? 1)) || 1);
+  const deliveryMode = normalizeDeliveryMode(row.delivery_mode);
+  const rawReleased = Number(row.released_until_week);
+  let releasedUntilWeek =
+    deliveryMode === "full" ? total : Number.isFinite(rawReleased) && rawReleased >= 1 ? Math.floor(rawReleased) : 1;
+  releasedUntilWeek = Math.min(total, Math.max(1, releasedUntilWeek));
+  const nextLockedWeek = deliveryMode === "weekly" && releasedUntilWeek < total ? releasedUntilWeek + 1 : null;
+  return {
+    deliveryMode,
+    totalWeeks: total,
+    releasedUntilWeek,
+    nextLockedWeek,
+    lockedWeeksCount: deliveryMode === "weekly" ? total - releasedUntilWeek : 0,
+  };
+}
+
+export function releaseBadgeLabel(release: Pick<PlanReleaseInfo, "deliveryMode" | "totalWeeks" | "releasedUntilWeek">): string {
+  if (release.deliveryMode === "weekly") {
+    return `1~${release.releasedUntilWeek}주차 공개 중 / 총 ${release.totalWeeks}주차`;
+  }
+  return `전체 공개 · 총 ${release.totalWeeks}주차`;
+}
+
+export type PreparedMemberPlan = {
+  plan: MemberTrainingPlan;
+  release: PlanReleaseInfo;
+  weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }>;
+  feedbackByWeek: Record<number, MemberWeekFeedback>;
+  /** 오늘이 속한 원본 주차 번호(1-based) — 플랜 기간 밖이면 null */
+  todayWeekNumber: number | null;
+  /** 오늘이 아직 공개되지 않은 주차인가 */
+  lockedToday: boolean;
+};
+
+/**
+ * 회원 화면용 플랜 가공 — weekly 모드에서 미공개 주차(week > released_until_week)는
+ *  · 주차 자체를 plan.weeks 에서 제거하고(상세 days 응답 제외),
+ *  · 공개된 주차에 코치 조정본(adjusted_days_json)이 있으면 원본 days 대신 조정본을 넣는다.
+ *  · 월간 요약·주기화 안내도 공개된 주차 범위로 잘라 큰 그림이 새지 않게 한다.
+ */
+export function prepareMemberPlan(
+  rawPlan: TrainingPlan,
+  row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
+  reviews: PlanWeekReviewLite[] = [],
+): PreparedMemberPlan {
+  const totalWeeks = rawPlan.weeks.length || Math.max(1, Number(row.weeks ?? 1) || 1);
+  const release = resolvePlanRelease(row, totalWeeks);
+  const byWeek = new Map<number, PlanWeekReviewLite>();
+  for (const r of reviews ?? []) {
+    const n = Number(r?.week_number);
+    if (Number.isInteger(n) && n >= 1) byWeek.set(n, r);
+  }
+
+  const weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }> = {};
+  const feedbackByWeek: Record<number, MemberWeekFeedback> = {};
+  for (const [n, r] of byWeek.entries()) {
+    if (n > release.releasedUntilWeek) continue; // 미공개 주차의 코치 메모는 아직 노출하지 않는다
+    const note = typeof r.coach_note === "string" ? r.coach_note.trim() : "";
+    if (note) weekNotes[n] = { note, adjustmentKind: r.adjustment_kind ?? null };
+    if (r.member_condition || r.member_memo || r.member_submitted_at) {
+      feedbackByWeek[n] = {
+        condition: r.member_condition ?? null,
+        memo: r.member_memo ?? null,
+        submittedAt: r.member_submitted_at ?? null,
+      };
+    }
+  }
+
+  const releasedRawWeeks = rawPlan.weeks.filter((w) => w.index <= release.releasedUntilWeek);
+  const weeks: MemberPlannerWeek[] = releasedRawWeeks.map((w) => {
+    const review = byWeek.get(w.index);
+    const adjusted = review ? normalizeAdjustedDays(review.adjusted_days_json) : null;
+    const useAdjusted = Boolean(adjusted && adjustedDaysMatchWeek(adjusted, w.days));
+    const days = useAdjusted ? (adjusted as PlannerDay[]) : w.days;
+    return {
+      ...w,
+      days,
+      totalKm: round1(days.reduce((sum, d) => sum + (Number.isFinite(Number(d.distanceKm)) ? Number(d.distanceKm) : 0), 0)),
+      coachNote: weekNotes[w.index]?.note ?? null,
+      isAdjusted: useAdjusted,
+    };
+  });
+
+  const lastReleased = weeks[weeks.length - 1] ?? null;
+  const releasedEndDate = lastReleased?.endDate ?? rawPlan.weeks[0]?.startDate ?? "";
+
+  const months: PlannerMonth[] = (rawPlan.months ?? [])
+    .filter((m) => m.startWeek <= release.releasedUntilWeek)
+    .map((m) => {
+      if (m.endWeek <= release.releasedUntilWeek) return m;
+      return { ...m, endWeek: release.releasedUntilWeek, endDate: releasedEndDate };
+    });
+
+  const phases = (rawPlan.phases ?? [])
+    .filter((p) => p.startWeek <= release.releasedUntilWeek)
+    .map((p) => {
+      if (p.endWeek <= release.releasedUntilWeek) return p;
+      const endWeek = release.releasedUntilWeek;
+      return { ...p, endWeek, weeks: Math.max(1, endWeek - p.startWeek + 1), endDate: releasedEndDate };
+    });
+
+  const plan: MemberTrainingPlan = {
+    ...rawPlan,
+    weeks,
+    months,
+    phases,
+  };
+
+  return {
+    plan,
+    release,
+    weekNotes,
+    feedbackByWeek,
+    todayWeekNumber: null,
+    lockedToday: false,
+  };
+}
+
+/** 날짜 키가 속한 주차 번호(1-based) — 어느 주에도 없으면 null */
+export function findWeekNumberForDate(
+  weeks: Array<{ index: number; startDate: string; endDate: string }>,
+  dateKey: string | null,
+): number | null {
+  if (!dateKey) return null;
+  const key = String(dateKey).slice(0, 10);
+  for (const w of weeks ?? []) {
+    if (key >= String(w.startDate).slice(0, 10) && key <= String(w.endDate).slice(0, 10)) return w.index;
+  }
+  return null;
+}
+
+/** 오늘(KST) 기준 공개 여부 판정을 포함한 준비 결과 */
+export function prepareMemberPlanForDate(
+  rawPlan: TrainingPlan,
+  row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
+  reviews: PlanWeekReviewLite[],
+  todayKst: string,
+): PreparedMemberPlan {
+  const prepared = prepareMemberPlan(rawPlan, row, reviews);
+  const todayWeekNumber = findWeekNumberForDate(rawPlan.weeks, todayKst);
+  const lockedToday =
+    prepared.release.deliveryMode === "weekly" &&
+    todayWeekNumber != null &&
+    todayWeekNumber > prepared.release.releasedUntilWeek;
+  return { ...prepared, todayWeekNumber, lockedToday };
+}
+
 /** 홈·/me 「오늘의 훈련」 컴팩트 카드 모델 — 노출 자격 없으면 null (DOM 0 노출용) */
-export function buildTodayPlanCardModel(row: AssignedPlanRow, todayKst: string): TodayPlanCardModel | null {
+export function buildTodayPlanCardModel(
+  row: AssignedPlanRow,
+  todayKst: string,
+  opts?: { reviews?: PlanWeekReviewLite[] },
+): TodayPlanCardModel | null {
   if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
-  const plan = parseAssignedPlanJson(row.plan_json);
-  if (!plan) return null;
+  const rawPlan = parseAssignedPlanJson(row.plan_json);
+  if (!rawPlan) return null;
+  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst);
+  const plan = prepared.plan;
+  const { release } = prepared;
   const start = rowStart(row);
   const race = rowRace(row);
   const completed = normalizeCompletedDates(row.completed_dates, start, race);
   const progress = computePlanProgress({ start_date: start, race_date: race }, completed);
   const phase: "upcoming" | "ongoing" = todayKst < start ? "upcoming" : "ongoing";
-  const todayDay = findPlanDay(plan, todayKst);
-  const week = findPlanWeek(plan, todayKst);
+  const todayDay = prepared.lockedToday ? null : findPlanDay(plan, todayKst);
+  const week: MemberPlannerWeek | null = prepared.lockedToday
+    ? null
+    : ((findPlanWeek(plan, todayKst) as MemberPlannerWeek | null) ?? null);
+  const noteWeekNumber = prepared.todayWeekNumber != null && prepared.todayWeekNumber <= release.releasedUntilWeek
+    ? prepared.todayWeekNumber
+    : release.releasedUntilWeek;
   return {
     planId: row.id,
     title: row.title,
     goalEvent: row.goal_event ?? plan.goal.distance ?? null,
     goalTimeSec: row.goal_time_sec ?? (Number.isFinite(plan.goal.seconds) ? plan.goal.seconds : null),
-    weeks: row.weeks ?? plan.weeksCount,
+    weeks: row.weeks ?? rawPlan.weeksCount,
     startDate: start,
     raceDate: race,
     today: todayKst,
@@ -430,14 +699,27 @@ export function buildTodayPlanCardModel(row: AssignedPlanRow, todayKst: string):
       : null,
     completedToday: completed.includes(todayKst),
     progress,
+    deliveryMode: release.deliveryMode,
+    totalWeeks: release.totalWeeks,
+    releasedUntilWeek: release.releasedUntilWeek,
+    nextLockedWeek: release.nextLockedWeek,
+    lockedToday: prepared.lockedToday,
+    coachNote: week?.coachNote ?? prepared.weekNotes[noteWeekNumber]?.note ?? null,
   };
 }
 
 /** /my-plan 화면 전체 모델 — 노출 자격 없으면 null */
-export function buildMemberAssignedPlan(row: AssignedPlanRow, todayKst: string): MemberAssignedPlan | null {
+export function buildMemberAssignedPlan(
+  row: AssignedPlanRow,
+  todayKst: string,
+  opts?: { reviews?: PlanWeekReviewLite[] },
+): MemberAssignedPlan | null {
   if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
-  const plan = parseAssignedPlanJson(row.plan_json);
-  if (!plan) return null;
+  const rawPlan = parseAssignedPlanJson(row.plan_json);
+  if (!rawPlan) return null;
+  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst);
+  const plan = prepared.plan;
+  const { release } = prepared;
   const start = rowStart(row);
   const race = rowRace(row);
   const completedDates = normalizeCompletedDates(row.completed_dates, start, race);
@@ -448,7 +730,7 @@ export function buildMemberAssignedPlan(row: AssignedPlanRow, todayKst: string):
     title: row.title,
     goalEvent: row.goal_event ?? plan.goal.distance ?? null,
     goalTimeSec: row.goal_time_sec ?? (Number.isFinite(plan.goal.seconds) ? plan.goal.seconds : null),
-    weeks: row.weeks ?? plan.weeksCount,
+    weeks: row.weeks ?? rawPlan.weeksCount,
     startDate: start,
     raceDate: race,
     completedDates,
@@ -460,6 +742,13 @@ export function buildMemberAssignedPlan(row: AssignedPlanRow, todayKst: string):
     assignedAt: row.created_at,
     updatedAt: row.updated_at,
     plan,
+    deliveryMode: release.deliveryMode,
+    totalWeeks: release.totalWeeks,
+    releasedUntilWeek: release.releasedUntilWeek,
+    nextLockedWeek: release.nextLockedWeek,
+    lockedWeeksCount: release.lockedWeeksCount,
+    weekNotes: prepared.weekNotes,
+    feedbackByWeek: prepared.feedbackByWeek,
   };
 }
 
@@ -470,6 +759,7 @@ export function buildAdminAssignedPlanSummary(
   todayKst: string,
 ): AdminAssignedPlanSummary {
   const progress = computePlanProgress(row, row.completed_dates);
+  const release = resolvePlanRelease(row, row.weeks ?? 1);
   return {
     id: row.id,
     memberId: row.member_id,
@@ -486,6 +776,11 @@ export function buildAdminAssignedPlanSummary(
     status: row.status,
     badge: assignedPlanAdminBadge(row, todayKst),
     progress,
+    deliveryMode: release.deliveryMode,
+    totalWeeks: release.totalWeeks,
+    releasedUntilWeek: release.releasedUntilWeek,
+    nextLockedWeek: release.nextLockedWeek,
+    releaseBadgeLabel: releaseBadgeLabel(release),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
