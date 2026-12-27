@@ -455,8 +455,8 @@ export function MyPlanView({
                     {week.index}주차 · {week.theme}
                   </p>
                   <p className="truncate text-[10.5px] font-semibold text-slate-500 tabular-nums">
-                    {compactDate(week.startDate)}~{compactDate(week.endDate)} · {week.phaseName} {week.phaseWeek}/{week.phaseWeeks}
-                    {week.isDeload ? " · 디로딩" : ""} · {formatPlanKm(week.totalKm)}
+                    {compactDate(week.startDate)}~{compactDate(week.endDate)} · {formatPlanKm(week.totalKm)}
+                    {week.isDeload ? " · 디로딩" : ""}
                   </p>
                 </div>
                 <button
