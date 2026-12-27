@@ -133,6 +133,10 @@ export type ShareLap = {
   durationSeconds: number;
   paceSecPerKm: number;
   avgHr: number | null;
+  /** 랩 최고 심박 (가민 랩 데이터에 있을 때만 — 없으면 null) */
+  maxHr?: number | null;
+  /** 랩 고도 변화(m) (랩 데이터에 있을 때만 — 없으면 null) */
+  elevationDiffM?: number | null;
 };
 
 function toNum(value: unknown): number | null {
@@ -251,6 +255,22 @@ function normalizeLapItem(item: unknown, i: number): ShareLap | null {
     }
   }
 
+  const maxHr = pickNum(obj, [
+    "maxHR",
+    "maxHr",
+    "max_hr",
+    "maxHeartRateInBeatsPerMinute",
+    "maxHeartRate",
+  ]);
+  const elevationDiffM = pickNum(obj, [
+    "elevationDiffInMeters",
+    "elevationDiffM",
+    "elevationChangeInMeters",
+    "elevationChangeM",
+    "netElevationChange",
+    "elevationGainInMeters",
+  ]);
+
   const index = pickNum(obj, ["lapIndex", "index", "lap", "lapNumber", "order"]) ?? i + 1;
   return {
     index: Math.max(1, Math.round(index)),
@@ -258,6 +278,8 @@ function normalizeLapItem(item: unknown, i: number): ShareLap | null {
     durationSeconds: Math.max(1, Math.round(durationSeconds)),
     paceSecPerKm: durationSeconds / distanceKm,
     avgHr: avgHr !== null && avgHr > 30 && avgHr < 260 ? Math.round(avgHr) : null,
+    maxHr: maxHr !== null && maxHr > 30 && maxHr < 260 ? Math.round(maxHr) : null,
+    elevationDiffM: elevationDiffM !== null ? Math.round(elevationDiffM) : null,
   };
 }
 

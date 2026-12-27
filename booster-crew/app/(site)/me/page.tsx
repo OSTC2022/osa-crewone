@@ -13,6 +13,7 @@ import { resolveRules } from "@/lib/rules";
 import { resolveReturnTo } from "@/lib/return-to";
 import { extractAvgHrFromRaw, extractLapsFromRaw, extractMaxHrFromRaw, type ShareLap } from "@/lib/share-card";
 import { extractRoutePointsFromRaw, extractStickerMetricsFromRaw } from "@/lib/run-sticker";
+import { extractRunDetailMetaFromRaw } from "@/lib/run-detail";
 import { buildMemberStats } from "@/lib/stats";
 import { buildMonthlyMemberStats, monthlyRankOf, type MonthlyLogLike } from "@/lib/me-monthly";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
@@ -40,6 +41,30 @@ type SharedEventRow = {
 type SignupRow = {
   event_id: string;
   distances: string[] | null;
+};
+
+/** 가민 활동 요약(garmin_activities) — /me 최근 러닝 카드의 부족한 지표 보충용(실제 값만) */
+type GarminActivityRow = {
+  summary_id: string | null;
+  activity_id: string | null;
+  raw_payload: unknown;
+  start_time_utc: string | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  calories: number | null;
+  device_name: string | null;
+  avg_cadence: number | null;
+  vo2max: number | null;
+};
+
+/** 가민 활동 상세(garmin_activity_details) — 랩 · GPS 경로 · 상세 요약 */
+type GarminActivityDetailRow = {
+  summary_id: string | null;
+  activity_id: string | null;
+  laps: unknown;
+  route_points: unknown;
+  detail_summary: unknown;
+  samples_count: number | null;
 };
 
 function distanceLabel(d: string): string {
@@ -227,10 +252,10 @@ export default async function MePage({
   const signups = (signupsRes.data as SignupRow[]) ?? [];
   const eventIds = Array.from(new Set(signups.map((s) => s.event_id).filter(Boolean)));
 
-  // 2차 — 시즌 기록 · 가민 백필 상태 · 대회 일정 · 가민 랩타임 소스(garmin_activities.raw_payload)를 한 번에 병렬 조회
+  // 2차 — 시즌 기록 · 가민 백필 상태 · 대회 일정 · 가민 활동/상세(랩·경로·기기명 등)를 한 번에 병렬 조회
   //  · 진행 중인 시즌이 없을 때 /me 상단 3칸에 보여 줄 '이번 달' 지표용 크루 이번 달 기록도 함께 읽는다.
   const monthKey = today.slice(0, 7);
-  const [seasonLogs, bfResult, eventResult, garminActivitiesRes, monthlyLogsRes] = await Promise.all([
+  const [seasonLogs, bfResult, eventResult, garminActivitiesRes, garminDetailsRes, monthlyLogsRes] = await Promise.all([
     season ? getSeasonLogs(season, crew.id) : Promise.resolve([] as CrewMileageLogRow[]),
     conn?.garmin_user_id
       ? db
@@ -248,14 +273,22 @@ export default async function MePage({
           .select("id, title, event_date, location_label, region, status, detail_url, homepage_url, registration_url")
           .in("id", eventIds)
       : Promise.resolve({ data: null, error: null }),
-    // 공유 카드 랩타임 템플릿용 — 가민 활동 raw_payload 에 랩 배열이 저장됐다면 summary_id 로 매칭한다
+    // 최근 러닝 카드용 — 가민 활동 요약(랩·심박·케이던스·칼로리·기기명·시작 시각)을 summary_id 로 매칭한다
     conn?.garmin_user_id
       ? db
           .from("garmin_activities")
-          .select("summary_id, activity_id, raw_payload")
+          .select("summary_id, activity_id, raw_payload, start_time_utc, avg_hr, max_hr, calories, device_name, avg_cadence, vo2max")
           .eq("garmin_user_id", conn.garmin_user_id)
-          .not("raw_payload", "is", null)
           .order("start_time_utc", { ascending: false })
+          .limit(300)
+      : Promise.resolve({ data: null, error: null }),
+    // 가민 활동 상세 — 랩(laps) · GPS 경로(route_points) · 상세 요약(detail_summary). 테이블이 없어도 안전하게 null 처리
+    conn?.garmin_user_id
+      ? db
+          .from("garmin_activity_details")
+          .select("summary_id, activity_id, laps, route_points, detail_summary, samples_count")
+          .eq("garmin_user_id", conn.garmin_user_id)
+          .order("updated_at", { ascending: false })
           .limit(300)
       : Promise.resolve({ data: null, error: null }),
     !season
@@ -306,37 +339,94 @@ export default async function MePage({
   // 크루원 50종 뱃지 — 공식 인증 기록 · 가민 연동 · 러닝 로그 · 커뮤니티 실데이터로 즉시 판정
   const { badges, summary: badgeSummary } = badgeTask;
 
-  // 공유 카드 스튜디오용 — 가민 raw_payload 에서 심박·랩타임을 꺼내 records 에 붙인다(없으면 null/[])
-  // 랩타임은 crew_mileage_logs.raw_payload → garmin_activities.raw_payload 순서로 확인
+  // 최근 러닝 3장 카드용 — 가민 raw_payload · garmin_activities · garmin_activity_details 에서 실제 값만 꺼내 records 에 붙인다
+  //  우선순위: crew_mileage_logs.raw_payload → garmin_activity_details → garmin_activities (없으면 null/[])
+  const garminActivityMap = new Map<string, GarminActivityRow>();
+  for (const row of (garminActivitiesRes.data as GarminActivityRow[] | null) ?? []) {
+    if (row.summary_id) garminActivityMap.set(String(row.summary_id), row);
+    if (row.activity_id) garminActivityMap.set(String(row.activity_id), row);
+  }
+  const garminDetailMap = new Map<string, GarminActivityDetailRow>();
+  for (const row of (garminDetailsRes.data as GarminActivityDetailRow[] | null) ?? []) {
+    if (row.summary_id) garminDetailMap.set(String(row.summary_id), row);
+    if (row.activity_id) garminDetailMap.set(String(row.activity_id), row);
+  }
   const garminLapMap = new Map<string, ShareLap[]>();
-  for (const row of (garminActivitiesRes.data as
-    | { summary_id: string | null; activity_id: string | null; raw_payload: unknown }[]
-    | null) ?? []) {
+  for (const row of (garminActivitiesRes.data as GarminActivityRow[] | null) ?? []) {
     const laps = extractLapsFromRaw(row.raw_payload);
     if (laps.length === 0) continue;
     if (row.summary_id) garminLapMap.set(String(row.summary_id), laps);
     if (row.activity_id) garminLapMap.set(String(row.activity_id), laps);
   }
+  const garminDetailLapMap = new Map<string, ShareLap[]>();
+  for (const row of (garminDetailsRes.data as GarminActivityDetailRow[] | null) ?? []) {
+    const laps = extractLapsFromRaw({ laps: row.laps });
+    if (laps.length === 0) continue;
+    if (row.summary_id) garminDetailLapMap.set(String(row.summary_id), laps);
+    if (row.activity_id) garminDetailLapMap.set(String(row.activity_id), laps);
+  }
+  const garminRouteMap = new Map<string, ReturnType<typeof extractRoutePointsFromRaw>>();
+  for (const row of (garminDetailsRes.data as GarminActivityDetailRow[] | null) ?? []) {
+    const pts = extractRoutePointsFromRaw({ routePoints: row.route_points });
+    if (pts.length < 2) continue;
+    if (row.summary_id) garminRouteMap.set(String(row.summary_id), pts);
+    if (row.activity_id) garminRouteMap.set(String(row.activity_id), pts);
+  }
   const myRecords: MyRecord[] = ((myLogsRes.data as (CrewMileageLogRow & { raw_payload?: unknown })[] | null) ?? []).map(
     ({ raw_payload, ...rest }) => {
+      const key = rest.garmin_summary_id ? String(rest.garmin_summary_id) : "";
+      const act = key ? (garminActivityMap.get(key) ?? null) : null;
+      const detail = key ? (garminDetailMap.get(key) ?? null) : null;
+      const detailSummary = detail?.detail_summary ?? null;
+      const meta = extractRunDetailMetaFromRaw(raw_payload);
+      const actMeta = extractRunDetailMetaFromRaw(act?.raw_payload ?? null);
+      const detailMeta = extractRunDetailMetaFromRaw(detailSummary);
+
       const payloadLaps = extractLapsFromRaw(raw_payload);
       const laps =
         payloadLaps.length > 0
           ? payloadLaps
-          : rest.garmin_summary_id
-            ? (garminLapMap.get(String(rest.garmin_summary_id)) ?? [])
+          : key
+            ? (garminDetailLapMap.get(key) ?? garminLapMap.get(key) ?? [])
             : [];
       const metrics = extractStickerMetricsFromRaw(raw_payload);
+      const payloadRoute = extractRoutePointsFromRaw(raw_payload);
+      const routePoints = payloadRoute.length >= 2 ? payloadRoute : key ? (garminRouteMap.get(key) ?? []) : [];
+
+      const avgHr = extractAvgHrFromRaw(raw_payload) ?? extractAvgHrFromRaw(act?.raw_payload) ?? (act?.avg_hr != null ? Math.round(Number(act.avg_hr)) : null) ?? extractAvgHrFromRaw(detailSummary);
+      const maxHr = extractMaxHrFromRaw(raw_payload) ?? extractMaxHrFromRaw(act?.raw_payload) ?? (act?.max_hr != null ? Math.round(Number(act.max_hr)) : null) ?? extractMaxHrFromRaw(detailSummary);
+      const cadenceSpm =
+        metrics.cadenceSpm ??
+        (act?.avg_cadence != null && Number(act.avg_cadence) > 0 ? Math.round(Number(act.avg_cadence)) : null) ??
+        extractStickerMetricsFromRaw(detailSummary).cadenceSpm;
+      const caloriesKcal =
+        metrics.caloriesKcal ??
+        (act?.calories != null && Number(act.calories) > 0 ? Math.round(Number(act.calories)) : null) ??
+        extractStickerMetricsFromRaw(detailSummary).caloriesKcal;
+      const detailMetrics = extractStickerMetricsFromRaw(detailSummary);
+      const vo2 = meta.vo2max ?? actMeta.vo2max ?? (act?.vo2max != null && Number(act.vo2max) >= 10 ? Number(act.vo2max) : null) ?? detailMeta.vo2max;
+      const startTime = meta.startTimeIso ?? actMeta.startTimeIso ?? (act?.start_time_utc ? String(act.start_time_utc) : null) ?? detailMeta.startTimeIso;
+      const deviceName = meta.deviceName ?? actMeta.deviceName ?? act?.device_name ?? detailMeta.deviceName;
+      const steps = meta.steps ?? actMeta.steps ?? detailMeta.steps;
+      const trainingEffect = meta.trainingEffect ?? detailMeta.trainingEffect;
+      const trainingEffectLabel = meta.trainingEffectLabel ?? detailMeta.trainingEffectLabel;
+
       return {
         ...rest,
-        avg_hr: extractAvgHrFromRaw(raw_payload),
-        max_hr: extractMaxHrFromRaw(raw_payload),
-        cadence_spm: metrics.cadenceSpm,
-        calories_kcal: metrics.caloriesKcal,
-        elevation_gain_m: metrics.elevationGainM,
-        elevation_loss_m: metrics.elevationLossM,
+        avg_hr: avgHr,
+        max_hr: maxHr,
+        cadence_spm: cadenceSpm,
+        calories_kcal: caloriesKcal,
+        elevation_gain_m: metrics.elevationGainM ?? detailMetrics.elevationGainM,
+        elevation_loss_m: metrics.elevationLossM ?? detailMetrics.elevationLossM,
         laps,
-        route_points: extractRoutePointsFromRaw(raw_payload),
+        route_points: routePoints,
+        start_time: startTime,
+        device_name: deviceName,
+        steps,
+        vo2max: vo2,
+        training_effect: trainingEffect,
+        training_effect_label: trainingEffectLabel,
       };
     },
   );

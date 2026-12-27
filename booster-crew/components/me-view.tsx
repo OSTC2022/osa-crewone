@@ -9,6 +9,7 @@ import { BadgeCollection } from "@/components/badge-collection";
 import { BackButton } from "@/components/back-button";
 import { CrewModal } from "@/components/crew-modal";
 import { MeCardSlider } from "@/components/me-card-slider";
+import { RunDetailCard } from "@/components/run-detail-card";
 import { RunStickerModal } from "@/components/run-sticker-modal";
 import { ShareCardStudio } from "@/components/share-card-studio";
 import { ShoeCloset } from "@/components/shoe-closet";
@@ -51,6 +52,17 @@ export type MyRecord = CrewMileageLogRow & {
   laps?: ShareLap[] | null;
   /** 가민 raw_payload.routePoints — GPS 코스 [lat, lng][] (없으면 빈 배열) */
   route_points?: StickerRoutePoint[] | null;
+  /** 활동 시작 시각 ISO(UTC) — "12월 26일 @ 오후 7:14" 표시용 (없으면 날짜만) */
+  start_time?: string | null;
+  /** 가민 기기명 (예: Garmin Forerunner 965) */
+  device_name?: string | null;
+  /** 걸음 수 — 평균 보폭 계산(거리 ÷ 걸음)에만 사용 */
+  steps?: number | null;
+  /** 가민 VO₂ Max 측정값 (있을 때만 표시) */
+  vo2max?: number | null;
+  /** 유산소 훈련 효과 (있을 때만 표시) */
+  training_effect?: number | null;
+  training_effect_label?: string | null;
 };
 
 export type MyMarathonItem = {
@@ -355,10 +367,13 @@ export function MeView({
   );
 
   // 투명 PNG 오버레이 스티커 공유 모달 — 기록 목록의 📸 버튼마다 그 기록으로 연다
+  //  · 최근 러닝 카드의 [사진] = 사진에 붙이기(overlay) 모드로 1탭 진입 · [공유] = 투명 스티커(기본)
   const [stickerOpen, setStickerOpen] = useState(false);
   const [stickerRecordId, setStickerRecordId] = useState<string | null>(null);
-  const openSticker = useCallback((id: string | null) => {
+  const [stickerInitialMode, setStickerInitialMode] = useState<"sticker" | "overlay">("sticker");
+  const openSticker = useCallback((id: string | null, mode: "sticker" | "overlay" = "sticker") => {
     setStickerRecordId(id);
+    setStickerInitialMode(mode);
     setStickerOpen(true);
   }, []);
   const closeSticker = useCallback(() => setStickerOpen(false), []);
@@ -588,6 +603,10 @@ export function MeView({
       <p className="py-8 text-center text-[13px] text-slate-500">아직 기록이 없습니다.</p>
     ) : (
       <>
+      {/* 최근 러닝 — 가민 커넥트 스타일 3장 카드(개요 · 랩타임 · 차트·통계) */}
+      <div className="mb-4">
+        <RunDetailCard records={records} onOpenSticker={openSticker} />
+      </div>
       <ul className="divide-y divide-sky-100">
         {visibleRecords.map((log) => {
           const garminLog = log.source === "garmin";
@@ -1614,11 +1633,12 @@ export function MeView({
 
       {/* 투명 PNG 오버레이 스티커 공유 모달 */}
       <RunStickerModal
-        key={stickerOpen ? (stickerRecordId ?? "open") : "closed"}
+        key={stickerOpen ? `${stickerRecordId ?? "open"}-${stickerInitialMode}` : "closed"}
         open={stickerOpen}
         record={stickerRecord}
         memberName={member.name}
         onClose={closeSticker}
+        initialMode={stickerInitialMode}
       />
     </div>
   );

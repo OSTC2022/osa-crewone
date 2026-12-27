@@ -192,12 +192,15 @@ export function RunStickerModal({
   hrMax,
   memberName,
   onClose,
+  initialMode = "sticker",
 }: {
   open: boolean;
   record: StickerRunRecord | null;
   hrMax?: number | null;
   memberName?: string;
   onClose: () => void;
+  /** 열릴 때 시작할 모드 — "sticker"(투명 스티커, 기본) | "overlay"(사진에 붙이기) */
+  initialMode?: StickerMode;
 }) {
   // 캐러셀 위치 — 1..9 이 실제 템플릿, 0·10 는 양 끝 복제 슬라이드 (열릴 때 항상 1번에서 시작)
   const [slidePos, setSlidePos] = useState(1);
@@ -206,7 +209,8 @@ export function RunStickerModal({
   const [busy, setBusy] = useState<null | "download" | "copy" | "share" | "photo-download" | "photo-share">(null);
   const [message, setMessage] = useState<string | null>(null);
   // 모드 — 기존 투명 스티커 / 신규 사진에 붙이기(오버레이)
-  const [mode, setMode] = useState<StickerMode>("sticker");
+  //  · 부모가 기록 id 로 key 를 다시 마운트하므로 initialMode 로 1탭 진입이 된다(사진 버튼 → 사진에 붙이기)
+  const [mode, setMode] = useState<StickerMode>(initialMode);
   // 사진에 붙이기 상태 (100% 클라이언트 Canvas · 업로드 없음)
   const [photo, setPhoto] = useState<LoadedOverlayPhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
