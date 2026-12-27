@@ -53,6 +53,7 @@ export default async function PacePage({
       defaultHrMax={data.defaultHrMax}
       garminMaxHr={data.garminMaxHr}
       isGarminConnected={data.isGarminConnected}
+      garminVo2Max={data.garminVo2Max}
       isKakaoTalk={isKakaoTalk}
       garminResult={garminResult}
     />

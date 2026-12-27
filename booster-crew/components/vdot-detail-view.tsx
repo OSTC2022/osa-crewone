@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { VdotChecklistData, VdotDetailRun } from "@/lib/vdot-detail-data";
+import { formatVo2MaxDateKo, formatVo2MaxValue, type GarminVo2Max } from "@/lib/garmin-vo2max";
 import {
   DEFAULT_HR_MAX,
   DEFAULT_SESSION_TAB,
@@ -58,6 +59,8 @@ export type VdotDetailViewProps = {
   isKakaoTalk?: boolean;
   /** 가민 연동 복귀 결과 (?garmin=connected | error) */
   garminResult?: "connected" | "error" | null;
+  /** 실제 가민 VO2 Max (가민이 기록한 값만 · 없으면 null → 표시하지 않음) */
+  garminVo2Max?: GarminVo2Max | null;
 };
 
 /** localStorage 는 외부 저장소 — 구독 이벤트 없이 하이드레이션 후 스냅샷만 읽는다 */
@@ -403,6 +406,7 @@ export function VdotDetailView({
   isGarminConnected = false,
   isKakaoTalk = false,
   garminResult = null,
+  garminVo2Max = null,
 }: VdotDetailViewProps) {
   const initialRun = runs.find((r) => r.id === defaultRunId) ?? runs.find((r) => r.avgHr != null) ?? runs[0] ?? null;
   // 가민 기록이 없는 회원은 「직접 입력」 탭을 기본으로 열고 예시값(10.01km · 46:13 · 121bpm)으로 시작한다
@@ -926,11 +930,37 @@ export function VdotDetailView({
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5 border-t border-sky-50 pt-4">
-            <Stat label="평균 페이스" value={paceText} testId="vdot-stat-pace" />
-            <Stat label="평균 심박수" value={hrText} testId="vdot-stat-hr" />
-            <Stat label="훈련 거리" value={distanceText} testId="vdot-stat-distance" />
-            <Stat label="운동 시간" value={durationText} testId="vdot-stat-duration" />
+          <div className="mt-4 border-t border-sky-50 pt-4">
+            {garminVo2Max ? (
+              <div
+                className="mb-3.5 flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2.5"
+                data-testid="vdot-vo2max"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[12px] font-extrabold text-blue-700">VO₂ Max</span>
+                    <span className="rounded-full bg-white px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-blue-600 ring-1 ring-blue-100">
+                      가민 측정
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[10.5px] font-semibold text-slate-500" data-testid="vdot-vo2max-date">
+                    최근 측정 · {formatVo2MaxDateKo(garminVo2Max.dateKey)}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right leading-none">
+                  <span className="text-[22px] font-extrabold tabular-nums text-blue-700" data-testid="vdot-vo2max-value">
+                    {formatVo2MaxValue(garminVo2Max.value)}
+                  </span>
+                  <span className="ml-1 text-[10px] font-bold text-slate-400">ml/kg/min</span>
+                </div>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+              <Stat label="평균 페이스" value={paceText} testId="vdot-stat-pace" />
+              <Stat label="평균 심박수" value={hrText} testId="vdot-stat-hr" />
+              <Stat label="훈련 거리" value={distanceText} testId="vdot-stat-distance" />
+              <Stat label="운동 시간" value={durationText} testId="vdot-stat-duration" />
+            </div>
           </div>
 
           <div className="mt-4 border-t border-sky-50 pt-3.5">

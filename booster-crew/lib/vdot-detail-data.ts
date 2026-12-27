@@ -1,4 +1,6 @@
 import { formatDuration } from "@/lib/format";
+import { pickLatestVo2Max, pickNewerVo2Max, pickVo2MaxFromRawPayload, type GarminVo2Max, type GarminVo2MaxReading } from "@/lib/garmin-vo2max";
+import { loadGarminVo2MaxFromOneStep } from "@/lib/garmin-vo2max-source";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { extractRoutePointsFromRaw, extractStickerMetricsFromRaw, type StickerRoutePoint } from "@/lib/run-sticker";
 import { extractLapsFromRaw, type ShareLap } from "@/lib/share-card";
@@ -83,6 +85,11 @@ export type VdotDetailData = {
   garminMaxHr: number | null;
   /** 로그인한 본인이 가민 연동을 마쳤는지 (crew_garmin_connections · 본인 행만) */
   isGarminConnected: boolean;
+  /**
+   * 실제 가민 VO2 Max (가민이 기록·전송한 값만) — 최근 측정값과 측정일.
+   * 가민 VO2 Max 가 없으면 null (VDOT 등 추정치로 채우지 않는다).
+   */
+  garminVo2Max: GarminVo2Max | null;
 };
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -177,9 +184,19 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
   let treadmillRunCount = 0;
 
   const parsed: VdotDetailRun[] = [];
+  // 실제 가민 VO2 Max 후보 — 크루원 가민 기록 raw_payload 의 vO2Max (값이 있을 때만)
+  const crewVo2Readings: GarminVo2MaxReading[] = [];
   for (const r of rows) {
     const raw = (r.raw_payload && typeof r.raw_payload === "object" ? r.raw_payload : {}) as RawPayload;
     const rawType = String(raw.activityType ?? r.raw_activity_type ?? r.activity_type ?? "");
+    const vo2Value = pickVo2MaxFromRawPayload(raw);
+    if (vo2Value != null) {
+      crewVo2Readings.push({
+        value: vo2Value,
+        dateKey: String(r.activity_date).slice(0, 10),
+        source: "crew_payload",
+      });
+    }
     if (!isRunningType(rawType, r.memo)) continue;
 
     if (hasAnyKey(raw, ["lactate"])) hasGarminLactate = true;
@@ -263,6 +280,15 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     console.warn("[vdot-detail] vdot summary failed", error instanceof Error ? error.message : error);
   }
 
+  // 실제 가민 VO2 Max — 크루원 가민 기록 payload + 원스텝 가민 웰니스/활동 테이블 중 가장 최근 측정값
+  let garminVo2Max: GarminVo2Max | null = pickLatestVo2Max(crewVo2Readings);
+  try {
+    const oneStepVo2 = await loadGarminVo2MaxFromOneStep(db, vdotSource.oneStepMemberIds);
+    garminVo2Max = pickNewerVo2Max(oneStepVo2, garminVo2Max);
+  } catch (error) {
+    console.warn("[vdot-detail] garmin vo2max lookup failed", error instanceof Error ? error.message : error);
+  }
+
   const runsWithHr = candidates.filter((r) => r.avgHr != null && r.maxHr != null).length;
   const defaultRunId = runs.find((r) => r.avgHr != null)?.id ?? runs[0]?.id ?? null;
 
@@ -275,6 +301,7 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     defaultHrMax: 175,
     garminMaxHr: maxObservedHr,
     isGarminConnected,
+    garminVo2Max,
     checklist: {
       pb5k: member.pb_5k ?? null,
       pb10k: member.pb_10k ?? null,

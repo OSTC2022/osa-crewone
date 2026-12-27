@@ -52,6 +52,8 @@ export type VdotGarminSource = {
   viaCrew: boolean;
   viaOneStep: boolean;
   oneStepMemberId: string | null;
+  /** 이메일·전화번호로 매칭된 원스텝 회원 id 전부 — VO2 Max 등 원스텝 가민 테이블 조회에도 쓴다 */
+  oneStepMemberIds: string[];
   garminUserIds: string[];
 };
 
@@ -310,6 +312,7 @@ async function loadVdotGarminLogsUncached(
     viaCrew: Boolean(options.crewGarminUserId) || garminIds.length > 0,
     viaOneStep: oneStepMemberIds.length > 0,
     oneStepMemberId: oneStepMemberIds[0] ?? null,
+    oneStepMemberIds,
     garminUserIds: garminIds,
   };
 }

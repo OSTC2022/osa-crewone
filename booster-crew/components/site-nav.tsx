@@ -81,6 +81,16 @@ export function SiteNav({
     };
   }, [profileOpen]);
 
+  // 모바일 메뉴 — Esc 로 닫기
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   useEffect(() => {
     if (!adminOpen) return;
     function onDocClick(e: MouseEvent) {
@@ -140,6 +150,7 @@ export function SiteNav({
     }`;
 
   return (
+    <>
     <header className="sticky top-0 z-40 border-b border-sky-100/80 bg-white/85 backdrop-blur-xl">
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 shrink-0 items-center gap-1.5">
@@ -376,9 +387,13 @@ export function SiteNav({
         )}
       </div>
 
-      {/* 모바일 펼침 메뉴 */}
+      {/* 모바일 펼침 메뉴 — 아래 본문(MY CARD 등 흰 카드)과 경계가 보이도록 하단 보더·그림자·라운드 + 뒤쪽 딤/블러 오버레이 */}
       {isLoggedIn && mobileOpen && (
-        <div id="site-mobile-menu" className="border-t border-sky-100 bg-white/95 px-4 py-3 lg:hidden">
+        <div
+          id="site-mobile-menu"
+          data-testid="site-mobile-menu"
+          className="relative z-10 rounded-b-2xl border-t border-sky-100 border-b border-blue-200/90 bg-white px-4 py-3 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.22)] lg:hidden"
+        >
           <div className="mx-auto max-w-6xl">
             <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-blue-50 px-3.5 py-2.5">
               <Link
@@ -480,5 +495,16 @@ export function SiteNav({
         </div>
       )}
     </header>
+    {/* 메뉴 아래 본문 영역 딤·블러 오버레이 — 탭하면 메뉴가 닫힌다 (header 의 backdrop-blur 안에 두면 fixed 기준이 header 가 되므로 header 밖에 둔다) */}
+    {isLoggedIn && mobileOpen && (
+      <button
+        type="button"
+        aria-label="메뉴 닫기"
+        data-testid="site-mobile-menu-overlay"
+        onClick={() => setMobileOpen(false)}
+        className="fixed inset-x-0 top-14 bottom-0 z-30 cursor-default bg-slate-900/25 backdrop-blur-[2px] lg:hidden"
+      />
+    )}
+    </>
   );
 }
