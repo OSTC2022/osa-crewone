@@ -793,7 +793,7 @@ export type StickerRunRecord = {
   elevationLossM: number | null;
   /** "트레드밀 러닝" · "야외 러닝" 등 */
   activityLabel: string;
-  source: "garmin" | "manual" | "suunto" | "coros";
+  source: "garmin" | "manual" | "suunto" | "coros" | "file_upload";
   laps: StickerLap[];
   /** 가민 활동 상세 웹훅이 저장한 GPS 코스 [lat, lng][] (없으면 빈 배열) */
   routePoints: StickerRoutePoint[];
@@ -851,7 +851,9 @@ export function buildStickerRecord(input: StickerRecordInput): StickerRunRecord 
         ? "suunto"
         : input.source === "coros"
           ? "coros"
-          : "garmin";
+          : input.source === "file_upload"
+            ? "file_upload"
+            : "garmin";
   return {
     id: String(input.id ?? ""),
     dateKey: String(input.dateKey ?? "").slice(0, 10),

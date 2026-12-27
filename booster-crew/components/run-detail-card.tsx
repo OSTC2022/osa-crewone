@@ -341,7 +341,7 @@ function OverviewSlide({
             {vm.title}
           </h3>
           <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-sky-100">
-            ⌚ {vm.sourceLabel}
+            {vm.sourceLabel === "파일 업로드" ? "📁" : "⌚"} {vm.sourceLabel}
           </span>
         </div>
         {vm.memo && vm.memo !== vm.title ? (

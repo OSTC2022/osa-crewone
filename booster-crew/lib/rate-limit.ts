@@ -211,6 +211,9 @@ export const RATE_LIMIT_POLICIES = {
   "training-plan:check": { limit: 30, windowMs: 60_000 },
   "training-plan:feedback": { limit: 30, windowMs: 60_000 },
   "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
+  // 활동 파일(.FIT/.GPX) 업로드 · 원스텝 가민 기록 가져오기
+  "activity:import": { limit: 20, windowMs: 60_000 },
+  "admin:garmin-import": { limit: 30, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucket = keyof typeof RATE_LIMIT_POLICIES;

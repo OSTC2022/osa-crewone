@@ -407,6 +407,7 @@ function runSourceLabel(source: string | null | undefined): string {
   if (source === "garmin") return "가민";
   if (source === "suunto") return "순토";
   if (source === "coros") return "코로스";
+  if (source === "file_upload") return "파일 업로드";
   if (source === "manual") return "직접 입력";
   return "러닝";
 }

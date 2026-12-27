@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AdminQuickAccessWidget } from "@/components/admin-quick-access";
+import { GarminOneStepImportCard } from "@/components/garmin-onestep-import-card";
 import {
   ADMIN_MEMBER_SORT_LABEL,
   adminMemberSortDefaultDir,
@@ -611,6 +612,9 @@ export function AdminConsole({ crewRows, memberRows, inviteLinks, myCrewId, seas
           {message.text}
         </div>
       )}
+
+      {/* 원스텝 가민 기록 → 크루원 가져오기 (동일인 확인된 회원만 · 미리보기 → 확인 모달) */}
+      <GarminOneStepImportCard />
 
       {/* 요약 */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

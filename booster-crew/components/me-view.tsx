@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AssignedPlanTodayCard } from "@/components/assigned-plan-today-card";
+import { ActivityFileUpload } from "@/components/activity-file-upload";
 import { BadgeCollection } from "@/components/badge-collection";
 import { BackButton } from "@/components/back-button";
 import { CrewModal } from "@/components/crew-modal";
@@ -142,7 +143,7 @@ type Props = {
   monthKm?: number;
   /** 운영자(플랫폼 admin · 크루장) — 잠긴 해금 템플릿 미리보기 토글 */
   isAdmin?: boolean;
-  banner: { status: string; reason: string; bf?: string } | null;
+  banner: { status: string; reason: string; bf?: string; oneStepImported?: number | null } | null;
   /** VDOT 자동 산출 & 훈련 페이스 (최근 90일 가민 실제 러닝 기록 기반) */
   vdot: VdotTrainingSummary | null;
   /** 내가 참여 신청한 공용 마라톤 대회 */
@@ -599,6 +600,10 @@ export function MeView({
         </p>
       )}
     </div>
+    {/* 📁 파일로 기록 올리기 (.FIT / .GPX) — 연동 전 과거 기록도 파일로 바로 반영 */}
+    <div className="mb-3">
+      <ActivityFileUpload testId="activity-import" />
+    </div>
     {records.length === 0 ? (
       <p className="py-8 text-center text-[13px] text-slate-500">아직 기록이 없습니다.</p>
     ) : (
@@ -612,6 +617,7 @@ export function MeView({
           const garminLog = log.source === "garmin";
           const suuntoLog = log.source === "suunto";
           const corosLog = log.source === "coros";
+          const fileUploadLog = log.source === "file_upload";
           const effectiveShoeId = Object.prototype.hasOwnProperty.call(recordShoeOverrides, log.id)
             ? recordShoeOverrides[log.id]
             : (log.shoe_id ?? null);
@@ -644,10 +650,12 @@ export function MeView({
                             ? "bg-sky-100 text-sky-700"
                             : corosLog
                               ? "bg-orange-100 text-orange-700"
-                              : "bg-amber-50 text-amber-600"
+                              : fileUploadLog
+                                ? "bg-indigo-50 text-indigo-700"
+                                : "bg-amber-50 text-amber-600"
                       }`}
                     >
-                      {garminLog ? "⌚ 가민" : suuntoLog ? "⌚ 순토" : corosLog ? "⌚ 코로스" : "✍️ 직접 입력"}
+                      {garminLog ? "⌚ 가민" : suuntoLog ? "⌚ 순토" : corosLog ? "⌚ 코로스" : fileUploadLog ? "📁 파일 업로드" : "✍️ 직접 입력"}
                     </span>
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-slate-500">
@@ -681,7 +689,7 @@ export function MeView({
                 >
                   📸
                 </button>
-                {log.source === "manual" && (
+                {(log.source === "manual" || log.source === "file_upload") && (
                   <button
                     type="button"
                     className="ml-1 shrink-0 rounded-lg px-2 py-1 text-[11px] text-slate-500 hover:bg-sky-50 hover:text-red-600"
@@ -1231,6 +1239,9 @@ export function MeView({
               {garminBackfillEnabled && banner.bf && banner.bf !== "accepted"
                 ? `⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다. 최근 90일 과거 기록 불러오기: ${garminBackfillStatusInfo(banner.bf)?.title ?? banner.bf}`
                 : "⌚ 가민 자동 연동이 완료되었습니다. 이제 가민 시계에 저장한 러닝이 룰에 맞춰 자동으로 올라갑니다."}
+              {banner.oneStepImported && banner.oneStepImported > 0
+                ? ` · 원스텝에 쌓여 있던 가민 기록 ${banner.oneStepImported}건도 함께 가져왔어요.`
+                : null}
               <span className="mt-0.5 block text-[11px] font-medium text-emerald-600/80" data-testid="garmin-policy-note">
                 {GARMIN_SYNC_NOTE}
               </span>
@@ -1609,6 +1620,7 @@ export function MeView({
           >
             <div data-testid="watch-connect-modal" className="space-y-3">
               {watchSections}
+              <ActivityFileUpload testId="watch-activity-import" compact />
             </div>
           </CrewModal>
         </>

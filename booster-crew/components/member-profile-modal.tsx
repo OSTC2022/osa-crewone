@@ -102,7 +102,7 @@ type Profile = {
     durationSeconds: number | null;
     activityType: string;
     activityLabel: string;
-    source: "garmin" | "manual" | "suunto" | "coros";
+    source: "garmin" | "manual" | "suunto" | "coros" | "file_upload";
     ruleNote: string | null;
     memo: string | null;
   }[];
@@ -1074,7 +1074,9 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                   ? "bg-sky-100 text-sky-700"
                                   : log.source === "coros"
                                     ? "bg-orange-100 text-orange-700"
-                                    : "bg-amber-50 text-amber-600"
+                                    : log.source === "file_upload"
+                                      ? "bg-indigo-50 text-indigo-700"
+                                      : "bg-amber-50 text-amber-600"
                             }`}
                           >
                             {log.source === "garmin"
@@ -1083,7 +1085,9 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                 ? "⌚ 순토"
                                 : log.source === "coros"
                                   ? "⌚ 코로스"
-                                  : "✍️ 직접"}
+                                  : log.source === "file_upload"
+                                    ? "📁 파일"
+                                    : "✍️ 직접"}
                           </span>
                           <span className="w-16 shrink-0 text-right font-mono font-bold text-blue-600">
                             +{formatKm2(log.creditedKm)}km

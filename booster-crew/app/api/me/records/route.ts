@@ -151,7 +151,7 @@ export async function DELETE(request: NextRequest) {
     .maybeSingle();
   const log = data as CrewMileageLogRow | null;
   if (!log) return jsonError("기록을 찾을 수 없습니다.", 404);
-  if (log.source !== "manual") {
+  if (log.source !== "manual" && log.source !== "file_upload") {
     return jsonError("가민 자동 인증 기록은 여기서 삭제할 수 없습니다.", 403);
   }
   const { error } = await db.from("crew_mileage_logs").delete().eq("id", id);

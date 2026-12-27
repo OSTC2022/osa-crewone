@@ -20,6 +20,7 @@ import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { getSuuntoConfig } from "@/lib/suunto";
 import { getCorosConfig } from "@/lib/coros";
 import { getDb } from "@/lib/supabase";
+import { importOneStepGarminForCrewMember } from "@/lib/garmin-onestep-import";
 import { computeVdotTrainingSummary } from "@/lib/training-vdot";
 import type { CrewGarminConnectionRow, CrewMemberRow, CrewMileageLogRow } from "@/lib/types";
 
@@ -178,6 +179,17 @@ export default async function MePage({
   // 가민 과거 기록 불러오기(백필) UI — 기본 비노출. Enterprise Access 전환 시 CREWHUB_GARMIN_BACKFILL_UI=1 로 노출.
   const garminBackfillEnabled = process.env.CREWHUB_GARMIN_BACKFILL_UI === "1";
   const db = getDb();
+  // 가민 연동 직후(원스텝 가민 콜백 복귀 ?garmin=connected) — 원스텝에 쌓여 있던 가민 기록 중
+  // 동일인으로 확인된 회원의 기록을 1회 자동으로 가져온다. (idempotent · 실패해도 화면은 정상)
+  let oneStepImported: number | null = null;
+  if (sp.garmin === "connected") {
+    try {
+      const imported = await importOneStepGarminForCrewMember(db, member.id);
+      if (imported && imported.totalImported > 0) oneStepImported = imported.totalImported;
+    } catch (error) {
+      console.error("[me] onestep garmin auto import failed", error instanceof Error ? error.message : error);
+    }
+  }
   // 현재 시즌을 포함해 서로 독립인 조회를 1차 병렬로 시작 (기존: getCurrentSeason() 순차 대기)
   const [current, teams, membersRes, connRes, suuntoRes, corosRes, myLogsRes, signupsRes, vdotSource, badgeTask, shoeBoardTask, todayPlanCard] = await Promise.all([
     getCurrentSeason(),
@@ -513,7 +525,7 @@ export default async function MePage({
       badges={badges}
       monthKm={badgeSummary.monthKm}
       isAdmin={isPlatformAdmin(member) || member.crew_role === "owner"}
-      banner={sp.garmin ? { status: sp.garmin, reason: sp.reason ?? "", bf: sp.bf ?? "" } : null}
+      banner={sp.garmin ? { status: sp.garmin, reason: sp.reason ?? "", bf: sp.bf ?? "", oneStepImported } : null}
       suunto={suuntoState}
       suuntoBanner={sp.suunto ? { status: sp.suunto, reason: sp.reason ?? "" } : null}
       coros={corosState}

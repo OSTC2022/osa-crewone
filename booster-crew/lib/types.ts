@@ -182,13 +182,13 @@ export type CrewMileageLogRow = {
   activity_type: string;
   raw_activity_type: string | null;
   memo: string | null;
-  source: "garmin" | "manual" | "suunto" | "coros";
+  source: "garmin" | "manual" | "suunto" | "coros" | "file_upload";
   garmin_summary_id: string | null;
   /** 이 기록에 착용한 러닝화(crew_member_shoes.id) — 미지정이면 null. 기본 신발 자동 누적 */
   shoe_id?: string | null;
-  /** 외부 연동 기록 고유 id — 순토는 workoutKey, 코로스는 labelId (source 와 함께 UNIQUE) */
+  /** 외부 연동 기록 고유 id — 순토는 workoutKey, 코로스는 labelId, 파일 업로드는 file:<memberId>:<sha256> */
   external_id?: string | null;
-  verification_status: "garmin_verified" | "manual" | "suunto_verified" | "coros_verified";
+  verification_status: "garmin_verified" | "manual" | "suunto_verified" | "coros_verified" | "file_verified";
   rule_note: string | null;
   /** 개인 마일리지 포함 여부 — 모든 러닝 기록이 true (과거 룰 컷 기록도 원거리로 재계산됨) */
   mileage_counted?: boolean;

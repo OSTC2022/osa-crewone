@@ -413,6 +413,7 @@ export default async function CrewPage({
                 const garmin = log.source === "garmin";
                 const suunto = log.source === "suunto";
                 const coros = log.source === "coros";
+                const fileUpload = log.source === "file_upload";
                 return (
                   <li key={log.id} className="flex items-center gap-3 py-3">
                     <span
@@ -443,10 +444,12 @@ export default async function CrewPage({
                                 ? "bg-sky-100 text-sky-700"
                                 : coros
                                   ? "bg-orange-100 text-orange-700"
-                                  : "bg-amber-50 text-amber-600"
+                                  : fileUpload
+                                    ? "bg-indigo-50 text-indigo-700"
+                                    : "bg-amber-50 text-amber-600"
                           }`}
                         >
-                          {garmin ? "⌚ 가민 자동 인증" : suunto ? "⌚ 순토 자동 인증" : coros ? "⌚ 코로스 자동 인증" : "✍️ 직접 입력"}
+                          {garmin ? "⌚ 가민 자동 인증" : suunto ? "⌚ 순토 자동 인증" : coros ? "⌚ 코로스 자동 인증" : fileUpload ? "📁 파일 업로드" : "✍️ 직접 입력"}
                         </span>
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-slate-500">
