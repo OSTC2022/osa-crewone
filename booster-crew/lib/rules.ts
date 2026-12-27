@@ -54,7 +54,9 @@ export function classifyGarminActivity(
   const rawUpper = `${activityType ?? ""} ${activityName ?? ""}`.toUpperCase();
 
   if (raw) {
-    if (/WHEELCHAIR|CYCLING|BIKE|SWIM|WALK|HIKING|YOGA|STRENGTH/.test(raw) && !raw.includes("RUN")) {
+    // 휠체어 푸시런(WHEELCHAIR_PUSH_RUN)은 러닝이 아니다 — 문자열에 RUN 이 들어 있어도 먼저 제외한다.
+    if (/WHEELCHAIR/.test(raw)) return null;
+    if (/CYCLING|BIKE|SWIM|WALK|HIKING|YOGA|STRENGTH/.test(raw) && !raw.includes("RUN")) {
       return null;
     }
     if (/TREADMILL|INDOOR|VIRTUAL/.test(raw)) return "TREADMILL_RUN";

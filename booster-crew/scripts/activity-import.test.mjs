@@ -630,6 +630,21 @@ test("buildOneStepCandidate: 러닝만 후보로 만들고 비러닝은 제외 �
     raw_payload: { activityType: "RUNNING", startTimeInSeconds: 1797325099 },
   });
   assert.equal(noDistance, null);
+
+  // 휠체어 푸시런(가민 API 샘플 활동)은 이름에 RUN 이 있어도 러닝이 아니다
+  const wheelchair = buildOneStepCandidate({
+    id: "a4",
+    member_id: "o1",
+    garmin_user_id: "g1",
+    summary_id: "13976479",
+    activity_type: "WHEELCHAIR_PUSH_RUN",
+    activity_name: "SampleActivity",
+    start_time_utc: "2026-12-18T21:25:00+00:00",
+    duration_seconds: 4681,
+    distance_meters: 4410.92,
+    raw_payload: { activityType: "WHEELCHAIR_PUSH_RUN", activityName: "SampleActivity", startTimeInSeconds: 1797629100, distanceInMeters: 4410.92 },
+  });
+  assert.equal(wheelchair, null);
 });
 
 test("haversineMeters: 알려진 거리(위도 0.009도 ≈ 1000m)와 대칭성", () => {
