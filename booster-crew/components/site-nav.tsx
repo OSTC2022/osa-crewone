@@ -10,6 +10,8 @@ import { CrewOneLogo } from "@/components/crewone-logo";
 import { CrewSwitcher, type SwitchCrewItem } from "@/components/crew-switcher";
 import { LogoutButton } from "@/components/logout-button";
 import { NotificationBell } from "@/components/notification-bell";
+import { PlanNavButton } from "@/components/plan-nav-button";
+import type { PlanNavState } from "@/lib/assigned-training-plans";
 
 type NavItem = { href: string; label: string; testId?: string; mobileTestId?: string };
 
@@ -29,6 +31,8 @@ export type SiteNavProps = {
   canCreateCrew?: boolean;
   /** 스토어 판매자(활성) — 프로필 드롭다운·모바일 메뉴에 🏪 판매자 센터 링크 */
   isSeller?: boolean;
+  /** 오늘의 훈련 아이콘 불 상태 — null 이면 아이콘 자체를 노출하지 않는다(활성 배정 훈련 없음) */
+  planNavState?: PlanNavState | null;
 };
 
 function isActivePath(pathname: string, href: string): boolean {
@@ -52,6 +56,7 @@ export function SiteNav({
   activeCrewId = null,
   canCreateCrew = false,
   isSeller = false,
+  planNavState = null,
 }: SiteNavProps) {
   const pathname = usePathname() ?? "";
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -241,6 +246,7 @@ export function SiteNav({
           {isLoggedIn ? (
             <>
               <span className="mx-0.5" aria-hidden="true" />
+              <PlanNavButton initialState={planNavState} testId="plan-nav-button" className="mr-1" />
               <NotificationBell initialUnread={unreadCount} />
               <span className="mx-1.5 h-5 w-px bg-sky-200" />
               <div ref={profileRef} className="relative">
@@ -341,6 +347,7 @@ export function SiteNav({
         {/* 모바일·태블릿 메뉴 버튼 (+ 알림 종) */}
         {isLoggedIn ? (
           <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          <PlanNavButton initialState={planNavState} testId="plan-nav-button-mobile" />
           <NotificationBell initialUnread={unreadCount} testId="notification-bell-mobile" />
           <button
             type="button"

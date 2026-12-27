@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   buildAdminAssignedPlanSummary,
   buildMemberAssignedPlan,
+  buildPlanNavState,
   buildTodayPlanCardModel,
   computePlanProgress,
   normalizeCompletedDates,
@@ -26,6 +27,8 @@ import {
   type MemberWeekFeedback,
   type NormalizedAssignPlan,
   type PlanDeliveryMode,
+  type PlanNavState,
+  type PlanNavStateRow,
   type PlanWeekReviewLite,
   type TodayPlanCardModel,
 } from "@/lib/assigned-training-plans";
@@ -144,6 +147,60 @@ export async function loadPlanReviews(db: SupabaseClient, planId: string): Promi
   } catch (err) {
     console.warn("[assigned-plans] loadPlanReviews threw", err instanceof Error ? err.message : err);
     return [];
+  }
+}
+
+/**
+ * 상단 헤더 「오늘의 훈련」 아이콘 상태 — plan_json 을 읽지 않는 경량 조회.
+ *  · 본인(member_id) 의 status='active' + race_date >= 오늘(KST) 행 1건만 읽어 lit/off/null 판정.
+ *  · 063 컬럼(delivery_mode·released_until_week)이 없는 스키마면 예전 컬럼으로 폴백(전체 공개 취급).
+ */
+export async function loadPlanNavStateForMember(
+  db: SupabaseClient,
+  memberId: string,
+  todayKst: string,
+): Promise<PlanNavState | null> {
+  if (!memberId) return null;
+  try {
+    let raw: unknown = null;
+    let error: DbError = null;
+    {
+      const res = await db
+        .from("assigned_training_plans")
+        .select("id, status, start_date, race_date, weeks, completed_dates, delivery_mode, released_until_week")
+        .eq("member_id", memberId)
+        .eq("status", "active")
+        .gte("race_date", todayKst)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      raw = res.data;
+      error = res.error;
+    }
+    if (error && isMissingDeliveryColumnError(error)) {
+      const retry = await db
+        .from("assigned_training_plans")
+        .select("id, status, start_date, race_date, weeks, completed_dates")
+        .eq("member_id", memberId)
+        .eq("status", "active")
+        .gte("race_date", todayKst)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      raw = retry.data;
+      error = retry.error;
+    }
+    if (error) {
+      if (!isMissingAssignedPlanTableError(error)) {
+        console.warn("[assigned-plans] loadPlanNavStateForMember", error.message);
+      }
+      return null;
+    }
+    const row = (raw as PlanNavStateRow | null) ?? null;
+    return row ? buildPlanNavState(row, todayKst) : null;
+  } catch (err) {
+    console.warn("[assigned-plans] loadPlanNavStateForMember threw", err instanceof Error ? err.message : err);
+    return null;
   }
 }
 

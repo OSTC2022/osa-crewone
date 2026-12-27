@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
+import { PLAN_NAV_STATE_EVENT } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import {
@@ -310,6 +311,8 @@ export function MyPlanView({
       };
       if (!res.ok || data.ok !== true) throw new Error(data.error || "완료 체크를 저장하지 못했습니다.");
       if (Array.isArray(data.completedDates)) setCompletedDates(data.completedDates);
+      // 상단 헤더 「오늘의 훈련」 아이콘 불 상태를 바로 다시 읽게 알린다(오늘 완료 체크 → 불 OFF)
+      window.dispatchEvent(new Event(PLAN_NAV_STATE_EVENT));
     } catch (err) {
       setCompletedDates(prev);
       setError(err instanceof Error ? err.message : "완료 체크를 저장하지 못했습니다.");

@@ -147,6 +147,16 @@ export type TodayPlanCardModel = {
   coachNote: string | null;
 };
 
+/** 헤더 「오늘의 훈련」 아이콘 버튼 상태 — null 이면 아이콘 자체를 노출하지 않는다 */
+export type PlanNavState = "lit" | "off";
+
+/** 헤더 아이콘 상태 판정에 필요한 최소 컬럼(plan_json 없음 — 경량 조회) */
+export type PlanNavStateRow = Pick<AssignedPlanRow, "status" | "start_date" | "race_date" | "completed_dates"> & {
+  weeks?: number | null;
+  delivery_mode?: string | null;
+  released_until_week?: number | null;
+};
+
 /** /my-plan 화면 전체 모델 (본인 활성 플랜만) */
 export type MemberAssignedPlan = {
   id: string;
@@ -706,6 +716,35 @@ export function buildTodayPlanCardModel(
     lockedToday: prepared.lockedToday,
     coachNote: week?.coachNote ?? prepared.weekNotes[noteWeekNumber]?.note ?? null,
   };
+}
+
+/**
+ * 상단 헤더 「오늘의 훈련」 아이콘 「불」 상태 — null 이면 아이콘 미노출.
+ *  · 활성(active) + 비만료(race_date >= 오늘 KST) 플랜이 없으면 null.
+ *  · 오늘(KST)이 플랜 기간 안 + 공개된 주차 + 오늘 완료 체크 전 → "lit" (파란 불 ON).
+ *  · 오늘 완료 체크됨 · 시작 전(upcoming) · 아직 공개되지 않은 주차 → "off".
+ */
+export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanNavState | null {
+  if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
+  const start = String(row.start_date ?? "").slice(0, 10);
+  const race = String(row.race_date ?? "").slice(0, 10);
+  if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return null;
+  if (todayKst < start || todayKst > race) return "off";
+  const release = resolvePlanRelease(
+    {
+      delivery_mode: row.delivery_mode ?? null,
+      released_until_week: row.released_until_week ?? null,
+      weeks: row.weeks ?? null,
+    },
+    row.weeks ?? undefined,
+  );
+  if (release.deliveryMode === "weekly") {
+    // 주차는 시작일부터 7일씩 — 오늘이 아직 공개되지 않은 주차면 오늘의 훈련이 아직 올라오지 않았다
+    const todayWeek = Math.floor(diffDateKeys(start, todayKst) / 7) + 1;
+    if (todayWeek > release.releasedUntilWeek) return "off";
+  }
+  const completed = normalizeCompletedDates(row.completed_dates, start, race);
+  return completed.includes(todayKst) ? "off" : "lit";
 }
 
 /** /my-plan 화면 전체 모델 — 노출 자격 없으면 null */
