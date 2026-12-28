@@ -42,6 +42,32 @@ type Plan = {
   confirmedPendingKm: number;
 };
 
+type AutoSyncHealth = {
+  lastAutoSyncAt: string | null;
+  lastAutoSyncOk: boolean | null;
+  lastAutoSyncImported: number | null;
+  lastAutoSyncFailed: number | null;
+  lastAutoSyncPending: number | null;
+  lastAutoSyncError: string | null;
+  fanoutFailureCount: number;
+  lastFanoutFailureAt: string | null;
+  lastFanoutFailureMessage: string | null;
+};
+
+function kstLabel(iso: string | null): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 type ApplyMemberResult = {
   oneStepMemberId: string;
   oneStepName: string;
@@ -81,6 +107,7 @@ export function GarminOneStepImportCard() {
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [health, setHealth] = useState<AutoSyncHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState<ApplyResult | null>(null);
 
@@ -90,9 +117,15 @@ export function GarminOneStepImportCard() {
     setApplied(null);
     try {
       const res = await fetch("/api/admin/garmin-onestep", { cache: "no-store" });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; plan?: Plan } | null;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        plan?: Plan;
+        health?: AutoSyncHealth;
+      } | null;
       if (!res.ok || !data?.ok || !data.plan) throw new Error(data?.error || "현황을 불러오지 못했습니다.");
       setPlan(data.plan);
+      setHealth(data.health ?? null);
       setOpen(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "현황을 불러오지 못했습니다.");
@@ -120,8 +153,13 @@ export function GarminOneStepImportCard() {
       setApplied(data.result);
       // 결과 반영 후 플랜을 다시 읽어 pending 0 으로 갱신
       const refreshed = await fetch("/api/admin/garmin-onestep", { cache: "no-store" });
-      const refreshedData = (await refreshed.json().catch(() => null)) as { ok?: boolean; plan?: Plan } | null;
+      const refreshedData = (await refreshed.json().catch(() => null)) as {
+        ok?: boolean;
+        plan?: Plan;
+        health?: AutoSyncHealth;
+      } | null;
       if (refreshed.ok && refreshedData?.ok && refreshedData.plan) setPlan(refreshedData.plan);
+      if (refreshed.ok && refreshedData?.ok && refreshedData.health) setHealth(refreshedData.health);
     } catch (e) {
       setError(e instanceof Error ? e.message : "동기화에 실패했습니다.");
     } finally {
@@ -192,6 +230,29 @@ export function GarminOneStepImportCard() {
                 가져올 기록 {plan.confirmedPendingCount}건 · {plan.confirmedPendingKm}km
               </span>
             </div>
+
+            {health ? (
+              <div
+                data-testid="admin-onestep-health"
+                className="mt-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 text-[10.5px] leading-snug font-semibold text-slate-500"
+              >
+                <div>
+                  ⏱ 30분 자동 동기화:{" "}
+                  {health.lastAutoSyncAt
+                    ? `${kstLabel(health.lastAutoSyncAt)} · 가져옴 ${health.lastAutoSyncImported ?? 0}건 · 남음 ${health.lastAutoSyncPending ?? 0}건 · 실패 ${health.lastAutoSyncFailed ?? 0}건`
+                    : "아직 실행 기록 없음"}
+                </div>
+                {health.lastAutoSyncError ? (
+                  <div className="mt-0.5 text-rose-600">⚠ 최근 자동 동기화 오류: {health.lastAutoSyncError}</div>
+                ) : null}
+                {health.fanoutFailureCount > 0 ? (
+                  <div className="mt-0.5 text-rose-600">
+                    ⚠ 웹훅 자동 반영 실패 {health.fanoutFailureCount}건 · 최근 {kstLabel(health.lastFanoutFailureAt)}
+                    {health.lastFanoutFailureMessage ? ` (${health.lastFanoutFailureMessage})` : ""}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="mt-3 space-y-2">
               {confirmed.length === 0 ? (

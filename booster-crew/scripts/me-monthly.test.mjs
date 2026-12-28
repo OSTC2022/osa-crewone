@@ -103,7 +103,8 @@ test("가민 연동 안내 한 줄: /me 연동 설정·연동 완료 카드·배
   const me = readFileSync(path.join(root, "components/me-view.tsx"), "utf8");
   assert.ok(me.includes(note));
   assert.ok(me.includes("GARMIN_SYNC_NOTE"));
-  assert.ok(me.includes("원스텝에서 이미 가민을 연동했더라도 크루원에서는 별도로 한 번 더 연동해 주세요"));
+  assert.ok(me.includes("💡 원스텝에서 이미 가민을 연동했어도 이름·전화번호(또는 이메일)가 같으면 크루원에 자동 반영됩니다."));
+  assert.ok(me.includes("원스텝 가민 자동 반영 중"));
   const vdot = readFileSync(path.join(root, "components/vdot-detail-view.tsx"), "utf8");
   assert.ok(vdot.includes("연동 전 과거 기록은 Garmin 정책상 불러올 수 없어요."));
   const gear = readFileSync(path.join(root, "components/member-settings-gear.tsx"), "utf8");

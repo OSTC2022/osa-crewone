@@ -94,6 +94,8 @@ type Props = {
     garminUserId: string | null;
     /** 최근 과거 가민 기록 불러오기(백필) 요청 상태 */
     backfill?: { status: string; message: string | null; requestedAt: string | null } | null;
+    /** 원스텝에만 가민 연동된 회원이 동일인으로 확인돼 크루원에 자동 반영 중인 상태 */
+    oneStepAutoLinked?: boolean;
   };
   /** 순토(Suunto Cloud API) 연동 상태 — configured=false 면 '준비 중 · 파트너 승인 후 활성화' 배지만 표시 */
   suunto?: {
@@ -856,6 +858,7 @@ export function MeView({
   );
 
   // 가민 · 순토 · 코로스 시계 연동 섹션 — 일반 화면과 VDOT 내부 '시계 연동' 모달에서 같은 JSX 재사용
+  const garminAutoLinked = !garmin.connected && Boolean(garmin.oneStepAutoLinked);
   const watchSections = (
     <>
           {/* 가민 연동 */}
@@ -902,22 +905,28 @@ export function MeView({
 
             <div
               className={`mt-4 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 ${
-                garmin.connected ? "border-emerald-200 bg-emerald-50" : "border-sky-200 bg-sky-50"
+                garmin.connected || garminAutoLinked ? "border-emerald-200 bg-emerald-50" : "border-sky-200 bg-sky-50"
               }`}
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[13px] font-bold text-slate-900">
                   <span
                     className={`inline-block h-2.5 w-2.5 rounded-full ${
-                      garmin.connected ? "bg-emerald-500" : "bg-slate-500"
+                      garmin.connected || garminAutoLinked ? "bg-emerald-500" : "bg-slate-500"
                     }`}
                   />
-                  {garmin.connected ? "가민 자동 연동 중" : "가민 연동 안 됨"}
+                  {garmin.connected
+                    ? "가민 자동 연동 중"
+                    : garminAutoLinked
+                      ? "원스텝 가민 자동 반영 중"
+                      : "가민 연동 안 됨"}
                 </div>
                 <div className="mt-0.5 truncate text-[11px] text-slate-500">
                   {garmin.connected
                     ? `연결 ${garmin.connectedAt ? formatKoreanDate(isoToKstDateKey(garmin.connectedAt)) : ""} · 러닝 자동 반영 중 · ID ${garmin.garminUserId?.slice(0, 8)}…`
-                    : "가민 커넥트 OAuth 승인만 하면 자동으로 연결됩니다."}
+                    : garminAutoLinked
+                      ? "원스텝에 연동된 가민 계정과 동일인으로 확인되어 새 러닝이 자동 반영됩니다."
+                      : "가민 커넥트 OAuth 승인만 하면 자동으로 연결됩니다."}
                 </div>
               </div>
               {garmin.connected ? (
@@ -940,8 +949,10 @@ export function MeView({
               {GARMIN_SYNC_NOTE}
             </p>
             {!garmin.connected && (
-              <p className="mt-0.5 text-[10.5px] leading-snug text-slate-400">
-                💡 원스텝에서 이미 가민을 연동했더라도 크루원에서는 별도로 한 번 더 연동해 주세요.
+              <p className="mt-0.5 text-[10.5px] leading-snug text-slate-400" data-testid="garmin-auto-link-note">
+                {garminAutoLinked
+                  ? "💡 원스텝에만 가민을 연동했어도 크루원에 자동 반영됩니다. 크루원에서 한 번 더 연결하면 연동 상태가 '가민 연동 중'으로 표시됩니다."
+                  : "💡 원스텝에서 이미 가민을 연동했어도 이름·전화번호(또는 이메일)가 같으면 크루원에 자동 반영됩니다."}
               </p>
             )}
 

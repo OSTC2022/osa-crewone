@@ -8,6 +8,10 @@
     {
       "path": "/api/cron/send-notifications",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync-onestep-garmin",
+      "schedule": "*/30 * * * *"
     }
   ]
 }

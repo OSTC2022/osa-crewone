@@ -19,7 +19,7 @@ import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { getSuuntoConfig } from "@/lib/suunto";
 import { getCorosConfig } from "@/lib/coros";
 import { getDb } from "@/lib/supabase";
-import { importOneStepGarminForCrewMember } from "@/lib/garmin-onestep-import";
+import { findOneStepGarminAutoLink, importOneStepGarminForCrewMember } from "@/lib/garmin-onestep-import";
 import { computeVdotTrainingSummary } from "@/lib/training-vdot";
 import type { CrewGarminConnectionRow, CrewMemberRow, CrewMileageLogRow } from "@/lib/types";
 
@@ -259,6 +259,22 @@ export default async function MePage({
   const signups = (signupsRes.data as SignupRow[]) ?? [];
   const eventIds = Array.from(new Set(signups.map((s) => s.event_id).filter(Boolean)));
 
+  // 원스텝에만 가민이 연동된 회원 — 동일인으로 확인되면 /me 가민 카드에 "원스텝 가민 자동 반영 중"을
+  // 표시하고, 가민 활동 상세(랩·경로·심박)도 같은 garmin_user_id 로 읽을 수 있게 한다. (읽기 전용)
+  const oneStepAutoLink =
+    !conn && vdotSource.oneStepMemberIds.length > 0
+      ? await findOneStepGarminAutoLink(db, {
+          crewMember: {
+            id: member.id,
+            name: member.name ?? null,
+            email: member.email ?? null,
+            phone: member.phone ?? null,
+          },
+          oneStepMemberIds: vdotSource.oneStepMemberIds,
+        })
+      : null;
+  const garminUserIdForDisplay = conn?.garmin_user_id ?? oneStepAutoLink?.garminUserId ?? null;
+
   // 2차 — 시즌 기록 · 가민 백필 상태 · 대회 일정 · 가민 활동/상세(랩·경로·기기명 등)를 한 번에 병렬 조회
   //  · 진행 중인 시즌이 없을 때 /me 상단 3칸에 보여 줄 '이번 달' 지표용 크루 이번 달 기록도 함께 읽는다.
   const monthKey = today.slice(0, 7);
@@ -281,20 +297,20 @@ export default async function MePage({
           .in("id", eventIds)
       : Promise.resolve({ data: null, error: null }),
     // 최근 러닝 카드용 — 가민 활동 요약(랩·심박·케이던스·칼로리·기기명·시작 시각)을 summary_id 로 매칭한다
-    conn?.garmin_user_id
+    garminUserIdForDisplay
       ? db
           .from("garmin_activities")
           .select("summary_id, activity_id, raw_payload, start_time_utc, avg_hr, max_hr, calories, device_name, avg_cadence, vo2max")
-          .eq("garmin_user_id", conn.garmin_user_id)
+          .eq("garmin_user_id", garminUserIdForDisplay)
           .order("start_time_utc", { ascending: false })
           .limit(300)
       : Promise.resolve({ data: null, error: null }),
     // 가민 활동 상세 — 랩(laps) · GPS 경로(route_points) · 상세 요약(detail_summary). 테이블이 없어도 안전하게 null 처리
-    conn?.garmin_user_id
+    garminUserIdForDisplay
       ? db
           .from("garmin_activity_details")
           .select("summary_id, activity_id, laps, route_points, detail_summary, samples_count")
-          .eq("garmin_user_id", conn.garmin_user_id)
+          .eq("garmin_user_id", garminUserIdForDisplay)
           .order("updated_at", { ascending: false })
           .limit(300)
       : Promise.resolve({ data: null, error: null }),
@@ -486,7 +502,13 @@ export default async function MePage({
               garminUserId: conn.garmin_user_id,
               backfill: garminBackfill,
             }
-          : { connected: false, connectedAt: null, garminUserId: null, backfill: null }
+          : {
+              connected: false,
+              connectedAt: null,
+              garminUserId: null,
+              backfill: null,
+              oneStepAutoLinked: Boolean(oneStepAutoLink),
+            }
       }
       season={
         season && rules

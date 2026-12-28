@@ -134,6 +134,48 @@ export function resolveOneStepCrewMatch(input: {
   return { status: "no_member", reason: "크루원 회원 중 이메일·전화번호·이름이 일치하는 계정이 없습니다." };
 }
 
+/**
+ * 크루원 회원 1명이 "원스텝에만 가민 연동"된 동일인인지 확인한다 (읽기 전용).
+ *  · /me 가민 카드에서 "원스텝 가민 자동 반영 중" 상태와 가민 활동 상세(랩·경로)를
+ *    표시하기 위한 용도. 마일리지 적재·설정 변경은 하지 않는다.
+ *  · 판정 규칙은 resolveOneStepCrewMatch 와 동일(이메일+이름 · 전화번호+이름, 애매하면 null).
+ *  · 원스텝 garmin_connections 에 실제 garmin_user_id 가 있는 회원만 인정한다.
+ */
+export async function findOneStepGarminAutoLink(
+  db: SupabaseClient,
+  input: { crewMember: CrewMemberIdentity; oneStepMemberIds: string[] },
+): Promise<{ oneStepMemberId: string; garminUserId: string; method: "email+name" | "phone+name" } | null> {
+  const ids = Array.from(new Set(input.oneStepMemberIds.map((v) => clean(v)).filter(Boolean)));
+  if (ids.length === 0) return null;
+  try {
+    const [connRes, memRes] = await Promise.all([
+      db.from("garmin_connections").select("member_id, garmin_user_id").in("member_id", ids),
+      db.from("members").select("id, name, phone, invite_email").in("id", ids),
+    ]);
+    if (connRes.error || memRes.error) return null;
+    const garminByMember = new Map<string, string>();
+    for (const row of (connRes.data as { member_id: string | null; garmin_user_id: string | null }[] | null) ?? []) {
+      if (row.member_id && row.garmin_user_id) garminByMember.set(row.member_id, row.garmin_user_id);
+    }
+    for (const m of (memRes.data as (OneStepMemberLite & { id: string })[] | null) ?? []) {
+      const garminUserId = garminByMember.get(m.id);
+      if (!garminUserId) continue;
+      const match = resolveOneStepCrewMatch({
+        oneStep: m,
+        garminUserId,
+        crewMembers: [input.crewMember],
+        crewGarminMemberByUserId: {},
+      });
+      if (match.status === "matched" && match.method !== "garmin_user_id") {
+        return { oneStepMemberId: m.id, garminUserId, method: match.method };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /* ── 원스텝 활동 → 크루원 행 변환 ─────────────────────────────── */
 
 type OneStepActivityRow = {
