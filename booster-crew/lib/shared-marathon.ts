@@ -3,6 +3,7 @@
  * (원스텝 OneStep-Coach center_marathon_events 의 종목·상태 구조를 크루원 공용 일정으로 이식)
  */
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
+import { isSharedScopeToken, type SharedScopeViewer, type SharedViewerCrew } from "@/lib/shared-marathon-scope";
 
 export type SharedMarathonStatus = "open" | "closed" | "cancelled" | "unknown";
 
@@ -67,6 +68,8 @@ export function normalizeSharedDistances(value: unknown): string[] {
   const normalized: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") continue;
+    // 참여 스코프 토큰(@crew:<id> · @square)은 종목이 아니다 — 어디서 읽어도 표시·집계에서 빠지게 중앙에서 걷어낸다
+    if (isSharedScopeToken(item)) continue;
     const id = normalizeSharedDistanceId(item);
     if (!id || normalized.includes(id)) continue;
     normalized.push(id);
@@ -163,12 +166,16 @@ export function resolveSharedMarathonHref(url: string | null | undefined): strin
 export type SharedMarathonSignupView = {
   member_id: string;
   member_name: string;
+  /** 이 참여가 속한 스코프(크루) id — null 이면 광장(무소속) 참여 */
   crew_id: string | null;
   crew_name: string | null;
   crew_color: string | null;
   signed_at: string;
   distances: string[];
 };
+
+/** 스코프 필터 판정용 내부 행 — 화면에 내보내지 않는다 */
+export type SharedMarathonScopedSignup = SharedMarathonSignupView & { scope_crew_id: string | null };
 
 export type SharedMarathonEventView = {
   id: string;
@@ -196,6 +203,12 @@ export type SharedMarathonEventView = {
   signups: SharedMarathonSignupView[];
   is_signed_up: boolean;
   my_distances: string[];
+  /** 내 참여(있다면)의 스코프 크루 id — null 이면 광장(무소속) 참여 */
+  my_signup_scope_crew_id: string | null;
+  /** 내 참여의 스코프 크루 이름 — 없으면 null(무소속이면 UI 가 '광장(무소속)'으로 표시) */
+  my_signup_scope_crew_name: string | null;
+  /** 지금 보는 범위 밖에 내 참여가 이미 있을 때 그 스코프 이름(다른 크루/광장) — 없으면 null */
+  my_other_scope_crew_name: string | null;
   /** 🔔 접수 알림 구독 여부 (접수 시작 D-1/당일 + 신청 대회 D-7/D-1 알림) */
   is_alert_subscribed: boolean;
 };
@@ -204,10 +217,17 @@ export type SharedMarathonBundle = {
   mode: "lounge" | "crew";
   crewId: string | null;
   crewName: string | null;
+  crewColor: string | null;
   viewerMemberId: string | null;
   viewerName: string | null;
   viewerCrewId: string | null;
   viewerCrewName: string | null;
+  /** 로그인 회원의 승인 크루 목록(주 크루 우선) — 광장 참여 시 크루 선택·스코프 표시에 사용 */
+  viewerCrews: SharedViewerCrew[];
+  /** 지금 보고 있는 참여 명단 스코프 구분 — crew(크루방) · lounge(광장) · guest(비로그인) */
+  viewerScopeKind: SharedScopeViewer["kind"];
+  /** 참여 명단·카운트를 볼 수 있는지(비로그인은 false → 명단 비노출) */
+  canViewSignups: boolean;
   isLoggedIn: boolean;
   canPinCrew: boolean;
   events: SharedMarathonEventView[];

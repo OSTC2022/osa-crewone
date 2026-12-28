@@ -12,6 +12,8 @@ import { simpleMileageCrewFilter } from "@/lib/crew-mileage-scope";
 import { getEndedSeasons, getSeasonLogs } from "@/lib/data";
 import { todayKstDateKey } from "@/lib/kst";
 import { rankCrewStats } from "@/lib/season-ranking";
+import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
+import { resolveSharedSignupScope } from "@/lib/shared-marathon-scope";
 import { buildCrewStats } from "@/lib/stats";
 import type { CrewMemberRow, CrewRow, CrewSeasonEntryRow } from "@/lib/types";
 
@@ -55,6 +57,8 @@ export async function loadCrewBadges(
       (m) => typeof m.id === "string",
     ) as Pick<CrewMemberRow, "id" | "pb_full">[];
     const memberIds = members.map((m) => m.id);
+    const hasCrewColumn = await sharedSignupHasCrewColumn();
+    const sharedSignupSelect = hasCrewColumn ? "event_id, member_id, crew_id" : "event_id, member_id, distances";
 
     const [
       logsRes,
@@ -85,7 +89,7 @@ export async function loadCrewBadges(
       memberIds.length > 0
         ? db
             .from("crew_shared_marathon_signups")
-            .select("event_id, member_id")
+            .select(sharedSignupSelect)
             .in("member_id", memberIds)
         : Promise.resolve({ data: [] as { event_id: string; member_id: string }[] }),
       db.from("crew_marathon_signups").select("event_id, member_id").eq("crew_id", crew.id),
@@ -142,7 +146,9 @@ export async function loadCrewBadges(
       set.add(memberId);
       raceMembersByEvent.set(eventId, set);
     };
-    for (const row of (sharedSignupsRes.data as { event_id: string; member_id: string }[] | null) ?? []) {
+    for (const row of (sharedSignupsRes.data as { event_id: string; member_id: string; crew_id?: string | null; distances?: unknown }[] | null) ?? []) {
+      // 이 크루 스코프로 참여한 신청만 — 다른 크루·광장 참여는 이 크루 뱃지에 세지 않는다
+      if (resolveSharedSignupScope(row, null) !== crew.id) continue;
       addRaceSignup(row.event_id, row.member_id);
     }
     for (const row of (crewSignupsRes.data as { event_id: string; member_id: string }[] | null) ?? []) {

@@ -37,14 +37,23 @@ export default async function LoungePage({
   const initialSelectedCrewId = /^[0-9a-f-]{36}$/i.test(sp.crew ?? "") ? (sp.crew as string) : null;
   const session = await getSession();
   if (isPendingCrewMember(session)) redirect("/home");
-  if (!session && tab !== "crews") {
+  // 광장 대회 일정(marathon)은 비로그인 방문자도 공개 — 전국 일정·공식 링크만 보이고 참여 명단·카운트는 비노출
+  if (!session && tab !== "crews" && tab !== "marathon") {
     redirect(`/login?tab=login&next=${encodeURIComponent(`/lounge?tab=${tab}`)}`);
   }
+
+  // 로그인 회원의 승인 크루 목록(최대 2개, 주 크루 우선) — 광장 대회 일정 참여 현황 스코프·참여 크루 선택
+  const viewerCrews = approvedMemberships(session).map((ms) => ({
+    id: ms.crewId,
+    name: ms.crew.name,
+    color: ms.crew.color ?? null,
+    isPrimary: ms.isPrimary,
+  }));
 
   const [directory, board, marathonBundle] = await Promise.all([
     tab === "crews" ? getCrewDirectory() : Promise.resolve(null),
     tab === "feed" ? getLoungeBoardPosts({ category, q, page, viewerId: session?.member.id ?? null }) : Promise.resolve(null),
-    tab === "marathon" ? loadSharedMarathonBundle(session?.member ?? null, null) : Promise.resolve(null),
+    tab === "marathon" ? loadSharedMarathonBundle(session?.member ?? null, null, viewerCrews) : Promise.resolve(null),
   ]);
   const tabItems: { id: LoungeTab; href: string; label: string; testId: string }[] = [
     { id: "crews", href: "/lounge?tab=crews", label: "🏟️ 크루 탐색", testId: "lounge-tab-crews" },
