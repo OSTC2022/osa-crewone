@@ -1,0 +1,127 @@
+name: "CI · QA Gate (1단계 코드 검문소 + 2단계 390px 모바일 E2E)"
+
+#  · push(main) · PR(main 대상) · 수동 실행(workflow_dispatch)
+#  · 1단계 code-checks: tsc --noEmit → eslint → 단위 테스트 → 프로덕션 빌드
+#  · 2단계 e2e-mobile (needs: code-checks): 로컬 프로덕션 서버 + Playwright Chromium 390×844
+#  · 실DB/실메일 절대 금지: 아래 env 는 존재하지 않는 example 도메인의 더미 값이라 어떤 회원·기록도 읽고 쓰지 못한다.
+#    (E2E 는 가입·인증번호 발송 API 를 네트워크 단에서 차단하고 호출 0건을 검증한다)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 같은 브랜치에 새 푸시가 오면 이전 실행을 취소해 Actions 분을 아낀다
+concurrency:
+  group: ci-qa-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  # 더미 공개 env (실시크릿 아님 — GitHub Secrets 를 쓰지 않는다)
+  NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+  SUPABASE_SERVICE_ROLE_KEY: ci-dummy-service-role-key
+  NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3100
+  E2E_PORT: "3100"
+
+jobs:
+  # ──────────────────────────────────────────────────────────────
+  # 1단계 · 코드 검문소
+  # ──────────────────────────────────────────────────────────────
+  code-checks:
+    name: 1단계 · 코드 검문소
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: booster-crew
+    env:
+      # 빌드 시 커밋 SHA 를 앱 버전으로 주입 → /api/version 검증에 사용
+      VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Node.js 24 설정 (npm 캐시)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: booster-crew/package-lock.json
+
+      - name: 의존성 설치 (npm ci)
+        run: npm ci
+
+      - name: 타입 검사 (tsc --noEmit)
+        run: npx tsc --noEmit
+
+      - name: 정적 분석 (ESLint)
+        # 기존 코드의 pre-existing 오류 58건은 eslint-suppressions.json(ESLint 공식 bulk suppressions)에
+        # 기준선으로 기록되어 있고, 이번 변경으로 새로 생긴 error 는 그대로 실패한다.
+        run: npm run lint
+
+      - name: 단위 테스트 (node --test)
+        run: npm run test:unit
+
+      - name: 프로덕션 빌드 (더미 공개 env)
+        run: npm run build
+
+  # ──────────────────────────────────────────────────────────────
+  # 2단계 · 실화면 E2E (390×844 모바일) — code-checks 통과 후 실행
+  # ──────────────────────────────────────────────────────────────
+  e2e-mobile:
+    name: 2단계 · 390px 모바일 E2E
+    needs: code-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: booster-crew
+    env:
+      VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Node.js 24 설정 (npm 캐시)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: booster-crew/package-lock.json
+
+      - name: 의존성 설치 (npm ci)
+        run: npm ci
+
+      - name: Playwright 브라우저 캐시
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('booster-crew/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+
+      - name: Chromium 설치 (의존 패키지 포함)
+        run: npx playwright install --with-deps chromium
+
+      - name: 프로덕션 빌드 (더미 공개 env — 실DB 접속 없음)
+        run: npm run build
+
+      - name: Playwright 390×844 E2E (webServer · npm run start)
+        run: npm run test:e2e
+
+      - name: 실패 시 스크린샷 · 트레이스 · 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            booster-crew/test-results
+            booster-crew/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
