@@ -325,71 +325,186 @@ test("표기 헬퍼 · findPlanDay/findPlanWeek", () => {
   assert.equal(ap.findPlanWeek(plan, "2030-01-01"), null);
 });
 
-test("헤더 「오늘의 훈련」 아이콘 불 상태 — lit / off / null (플랜 없음·만료)", () => {
-  const plan = makePlan("2026-12-28", "1m");
-  const row = makeRow({ plan, ...{ delivery_mode: "full", released_until_week: 4 } });
-  const start = row.start_date; // 2026-12-28
-  const race = row.race_date; // 2027-01-24
+test("헤더 「오늘의 훈련」 아이콘 — 읽음 전 lit → 확인(읽음) 후 off → 완료 체크/해제 후에도 off 유지 (065)", () => {
+  const plan = makePlan("2026-12-28", "1m"); // 4주 = 2026-12-28 ~ 2027-01-24
+  const full = { delivery_mode: "full", released_until_week: 4 };
+  const start = "2026-12-28";
 
-  // 플랜 시작일(오늘) · 미완료 → 파란 불 ON
-  assert.equal(ap.buildPlanNavState(row, start), "lit");
-  // 진행 중 미완료 → ON
-  assert.equal(ap.buildPlanNavState(row, "2027-01-05"), "lit");
-  // 대회 당일 미완료 → ON
-  assert.equal(ap.buildPlanNavState(row, race), "lit");
+  // 신규 배정 직후 — last_notified_at 만 있고 아직 확인 전(member_seen_at 없음) → 불 ON
+  const fresh = makeRow({ plan, ...full, last_notified_at: "2026-12-27T23:00:00.000Z", member_seen_at: null, member_seen_date: null });
+  assert.equal(ap.buildPlanNavState(fresh, start), "lit");
 
-  // 오늘 완료 체크됨 → OFF
-  const doneToday = makeRow({ plan, completed_dates: [start], delivery_mode: "full", released_until_week: 4 });
-  assert.equal(ap.buildPlanNavState(doneToday, start), "off");
-  // 어제 완료는 오늘 불과 무관 → 오늘은 여전히 ON
-  assert.equal(ap.buildPlanNavState(doneToday, "2026-12-29"), "lit");
+  // 아이콘 클릭/페이지 확인 → member_seen_at·member_seen_date 기록 → 불 OFF
+  const seen = makeRow({
+    plan,
+    ...full,
+    last_notified_at: "2026-12-27T23:00:00.000Z",
+    member_seen_at: "2026-12-28T00:10:00.000Z",
+    member_seen_date: start,
+  });
+  assert.equal(ap.buildPlanNavState(seen, start), "off");
 
-  // 대회 다음 날 → null (아이콘 미노출)
-  assert.equal(ap.buildPlanNavState(doneToday, "2027-01-25"), null);
+  // 확인한 뒤 오늘 완료 체크 → 불 OFF 유지 (완료 체크는 last_notified_at 을 갱신하지 않는다)
+  const checked = makeRow({
+    plan,
+    ...full,
+    last_notified_at: "2026-12-27T23:00:00.000Z",
+    member_seen_at: "2026-12-28T00:10:00.000Z",
+    member_seen_date: start,
+    completed_dates: [start],
+  });
+  assert.equal(ap.buildPlanNavState(checked, start), "off");
 
-  // 시작 전(upcoming) → 활성 플랜은 있으나 오늘 스케줄이 아직 없음 → OFF
-  assert.equal(ap.buildPlanNavState(row, "2026-12-27"), "off");
-
-  // paused · archived → null (아이콘 미노출)
-  assert.equal(ap.buildPlanNavState(makeRow({ plan, status: "paused" }), start), null);
-  assert.equal(ap.buildPlanNavState(makeRow({ plan, status: "archived" }), start), null);
+  // 완료 체크 해제해도 불 OFF 유지 (체크/해제 어느 쪽도 알림을 다시 켜지 않는다)
+  const unchecked = makeRow({
+    plan,
+    ...full,
+    last_notified_at: "2026-12-27T23:00:00.000Z",
+    member_seen_at: "2026-12-28T00:10:00.000Z",
+    member_seen_date: start,
+    completed_dates: [],
+  });
+  assert.equal(ap.buildPlanNavState(unchecked, start), "off");
 });
 
-test("헤더 「오늘의 훈련」 아이콘 불 상태 — 1주씩 공개(weekly)에서 아직 안 열린 주차는 OFF", () => {
-  const plan = makePlan("2026-12-28", "1m"); // 4주 = 28일 (2026-12-28 ~ 2027-01-24)
-  const row = makeRow({ plan, delivery_mode: "weekly", released_until_week: 1 });
+test("헤더 「오늘의 훈련」 아이콘 — 확인 뒤 코치 수정·다음 주차 공개(last_notified_at 갱신) → 다시 lit → 확인하면 off", () => {
+  const plan = makePlan("2026-12-28", "1m");
+  const full = { delivery_mode: "full", released_until_week: 4 };
+  const start = "2026-12-28";
 
-  // 1주차(2026-12-28 ~ 2027-01-03) — 공개됨 · 미완료 → ON
-  assert.equal(ap.buildPlanNavState(row, "2026-12-28"), "lit");
-  assert.equal(ap.buildPlanNavState(row, "2027-01-03"), "lit");
-  // 2주차 첫날(2027-01-04) — 아직 공개되지 않은 주차 → OFF
-  assert.equal(ap.buildPlanNavState(row, "2027-01-04"), "off");
-  assert.equal(ap.buildPlanNavState(row, "2027-01-20"), "off");
+  // 이미 확인한 상태(불 OFF)
+  const seen = makeRow({
+    plan,
+    ...full,
+    last_notified_at: "2026-12-27T23:00:00.000Z",
+    member_seen_at: "2026-12-28T00:10:00.000Z",
+    member_seen_date: start,
+  });
+  assert.equal(ap.buildPlanNavState(seen, start), "off");
 
-  // 2주차까지 공개되면 2주차 첫날도 ON
-  const released2 = makeRow({ plan, delivery_mode: "weekly", released_until_week: 2 });
-  assert.equal(ap.buildPlanNavState(released2, "2027-01-04"), "lit");
-  assert.equal(ap.buildPlanNavState(released2, "2027-01-11"), "off"); // 3주차는 아직 잠김
+  // 코치가 스케줄/근력 수정·다음 주차 공개 → last_notified_at 이 확인 시각보다 나중 → 불 ON
+  const updated = makeRow({
+    ...seen,
+    last_notified_at: "2026-12-28T02:00:00.000Z",
+  });
+  assert.equal(ap.buildPlanNavState(updated, start), "lit");
 
-  // 주차가 공개됐어도 오늘 완료했으면 OFF
-  const done = makeRow({
+  // 다시 확인(클릭) → member_seen_at 이 더 나중 → 불 OFF
+  const seenAgain = makeRow({
+    ...updated,
+    member_seen_at: "2026-12-28T02:05:00.000Z",
+  });
+  assert.equal(ap.buildPlanNavState(seenAgain, start), "off");
+
+  // 같은 시각(경계)이면 새 변경 없음으로 본다 → OFF
+  const same = makeRow({
+    ...seenAgain,
+    last_notified_at: "2026-12-28T02:05:00.000Z",
+    member_seen_at: "2026-12-28T02:05:00.000Z",
+  });
+  assert.equal(ap.buildPlanNavState(same, start), "off");
+
+  // 완료 체크 후에도 새 변경(last_notified_at > member_seen_at)이면 다시 ON
+  const updatedAfterCheck = makeRow({
+    ...seenAgain,
+    completed_dates: [start],
+    last_notified_at: "2026-12-28T03:00:00.000Z",
+  });
+  assert.equal(ap.buildPlanNavState(updatedAfterCheck, start), "lit");
+});
+
+test("헤더 「오늘의 훈련」 아이콘 — 다음 날 KST, 새 날짜가 열리면 다시 lit → 그날 확인하면 off", () => {
+  const plan = makePlan("2026-12-28", "1m");
+  const full = { delivery_mode: "full", released_until_week: 4 };
+  const seen = makeRow({
+    plan,
+    ...full,
+    last_notified_at: "2026-12-27T23:00:00.000Z",
+    member_seen_at: "2026-12-28T00:10:00.000Z",
+    member_seen_date: "2026-12-28",
+  });
+  // 확인한 날(12-28) → OFF
+  assert.equal(ap.buildPlanNavState(seen, "2026-12-28"), "off");
+  // 다음 날(12-29) — 새 날짜가 열렸는데 오늘 아직 확인 전 → ON (last_notified_at 변경 없음)
+  assert.equal(ap.buildPlanNavState(seen, "2026-12-29"), "lit");
+  // 같은 날 저녁에도 계속 ON (날짜 확인 전)
+  assert.equal(ap.buildPlanNavState(seen, "2026-12-29"), "lit");
+  // 12-29 에 확인하면 OFF
+  const seenNext = makeRow({ ...seen, member_seen_at: "2026-12-29T00:05:00.000Z", member_seen_date: "2026-12-29" });
+  assert.equal(ap.buildPlanNavState(seenNext, "2026-12-29"), "off");
+  assert.equal(ap.buildPlanNavState(seenNext, "2026-12-30"), "lit");
+  // 대회 당일(2027-01-24)도 새 날짜 → ON, 확인하면 OFF
+  assert.equal(ap.buildPlanNavState(seen, "2027-01-24"), "lit");
+  // 대회 다음 날 → null (아이콘 미노출)
+  assert.equal(ap.buildPlanNavState(seen, "2027-01-25"), null);
+});
+
+test("헤더 「오늘의 훈련」 아이콘 — 시작 전·잠긴 주차는 off, 공개된 주차는 lit/off 규칙 적용", () => {
+  const plan = makePlan("2026-12-28", "1m"); // 4주 = 2026-12-28 ~ 2027-01-24
+  const weekly = makeRow({ plan, delivery_mode: "weekly", released_until_week: 1, last_notified_at: "2026-12-27T23:00:00.000Z" });
+
+  // 시작 전(upcoming) — 아직 오늘 스케줄이 공개되지 않았다 → OFF (미확인이어도)
+  assert.equal(ap.buildPlanNavState(weekly, "2026-12-27"), "off");
+  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2026-12-27"), false);
+
+  // 1주차(2026-12-28 ~ 2027-01-03) 공개됨 · 미확인 → ON
+  assert.equal(ap.buildPlanNavState(weekly, "2026-12-28"), "lit");
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-03"), "lit");
+  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2026-12-28"), true);
+
+  // 2주차 첫날(2027-01-04) — 아직 공개되지 않은 주차 → OFF (새 알림이 있어도 오늘 스케줄이 안 열렸다)
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-04"), "off");
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-20"), "off");
+  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2027-01-04"), false);
+
+  // 2주차까지 공개(다음 주차 발행 → last_notified_at 갱신) → 2주차 첫날 ON
+  const released2 = makeRow({
     plan,
     delivery_mode: "weekly",
-    released_until_week: 1,
-    completed_dates: ["2026-12-28"],
+    released_until_week: 2,
+    last_notified_at: "2027-01-04T00:00:00.000Z",
   });
-  assert.equal(ap.buildPlanNavState(done, "2026-12-28"), "off");
+  assert.equal(ap.buildPlanNavState(released2, "2027-01-04"), "lit");
+  // 확인하면 OFF, 3주차(잠김)로 넘어가면 다시 OFF 유지
+  const released2Seen = makeRow({ ...released2, member_seen_at: "2027-01-04T00:05:00.000Z", member_seen_date: "2027-01-04" });
+  assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-04"), "off");
+  assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-11"), "off");
 
-  // delivery_mode 가 없는 옛 행은 전체 공개(full)로 간주 → 2주차도 ON
+  // delivery_mode 가 없는 옛 행은 전체 공개(full)로 간주 → 미확인이면 2주차도 ON
   const legacy = { ...makeRow({ plan }) };
   delete legacy.delivery_mode;
   delete legacy.released_until_week;
   assert.equal(ap.buildPlanNavState(legacy, "2027-01-04"), "lit");
 });
 
-test("헤더 아이콘 상태 — 완료 날짜 배열은 문자열 JSON 이어도 해석", () => {
+test("헤더 「오늘의 훈련」 아이콘 — 배정 없음(만료·중지·보관)은 null 로 아이콘 미노출", () => {
   const plan = makePlan("2026-12-28", "1m");
-  const row = makeRow({ plan, completed_dates: JSON.stringify(["2026-12-28"]) });
-  assert.equal(ap.buildPlanNavState(row, "2026-12-28"), "off");
-  assert.equal(ap.buildPlanNavState(row, "2026-12-29"), "lit");
+  const full = { delivery_mode: "full", released_until_week: 4 };
+  const row = makeRow({ plan, ...full, last_notified_at: "2026-12-27T23:00:00.000Z" });
+  const seen = makeRow({ ...row, member_seen_at: "2026-12-28T00:10:00.000Z", member_seen_date: "2026-12-28" });
+
+  // 만료(대회 다음 날) → null
+  assert.equal(ap.buildPlanNavState(row, "2027-01-25"), null);
+  assert.equal(ap.buildPlanNavState(seen, "2027-01-25"), null);
+  // paused · archived → null
+  assert.equal(ap.buildPlanNavState(makeRow({ ...row, status: "paused" }), "2026-12-28"), null);
+  assert.equal(ap.buildPlanNavState(makeRow({ ...row, status: "archived" }), "2026-12-28"), null);
+  // 날짜 형식이 깨진 행 → null
+  assert.equal(ap.buildPlanNavState(makeRow({ ...row, start_date: "bad" }), "2026-12-28"), null);
+});
+
+test("헤더 「오늘의 훈련」 아이콘 — 065 컬럼이 없는 옛 행(값 없음)은 미확인으로 보고 lit, 완료 날짜 배열은 영향 없음", () => {
+  const plan = makePlan("2026-12-28", "1m");
+  const legacyNoSeen = makeRow({ plan, completed_dates: ["2026-12-28"] }); // member_seen_at/last_notified_at 없음
+  // 읽음 기록이 없으면 오늘 훈련이 공개된 날은 ON (예전 '완료 체크 전까지 ON' 과 달라진 점 — 이제는 읽음 기준)
+  assert.equal(ap.buildPlanNavState(legacyNoSeen, "2026-12-28"), "lit");
+  // completed_dates 가 문자열 JSON 이어도 판정에는 영향 없음(읽음 기준)
+  const stringDone = makeRow({ plan, completed_dates: JSON.stringify(["2026-12-28"]), member_seen_at: "2026-12-28T00:10:00.000Z", member_seen_date: "2026-12-28", last_notified_at: "2026-12-27T23:00:00.000Z" });
+  assert.equal(ap.buildPlanNavState(stringDone, "2026-12-28"), "off");
+  // 타임스탬프는 timestamptz 문자열(+00:00 · KST 오프셋 모두) 해석
+  const tz = makeRow({ plan, member_seen_at: "2026-12-28T09:10:00+09:00", member_seen_date: "2026-12-28", last_notified_at: "2026-12-27T23:00:00+00:00" });
+  assert.equal(ap.buildPlanNavState(tz, "2026-12-28"), "off");
+  // 확인 시각보다 알림 시각이 1초라도 나중이면 ON
+  const oneSec = makeRow({ ...tz, last_notified_at: "2026-12-28T09:10:01+09:00" });
+  assert.equal(ap.buildPlanNavState(oneSec, "2026-12-28"), "lit");
 });

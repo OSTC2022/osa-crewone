@@ -209,6 +209,7 @@ export const RATE_LIMIT_POLICIES = {
   "invite:track": { limit: 30, windowMs: 60_000 },
   // 회원 배정 맞춤 훈련 — 회원 완료 체크 토글 · 주간 컨디션 피드백 · 관리자 배정/중지/삭제/주간 발행
   "training-plan:check": { limit: 30, windowMs: 60_000 },
+  "training-plan:seen": { limit: 30, windowMs: 60_000 },
   "training-plan:feedback": { limit: 30, windowMs: 60_000 },
   "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
   // 활동 파일(.FIT/.GPX) 업로드 · 원스텝 가민 기록 가져오기

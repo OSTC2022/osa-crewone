@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
-import { PLAN_NAV_STATE_EVENT } from "@/components/plan-nav-button";
+import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import {
@@ -136,6 +136,13 @@ export function MyPlanView({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"schedule" | "guide">("schedule");
   const [calView, setCalView] = useState<"week" | "month">("week");
+
+  // /my-plan 에 들어온 순간(헤더 아이콘 클릭 또는 주소로 직접 진입) → 헤더 「오늘의 훈련」 불 즉시 OFF
+  // + 서버 읽음 처리 1회(065). 완료 체크가 아니라 '읽음'으로 알림이 꺼진다.
+  useEffect(() => {
+    emitPlanNavState("off");
+    void postPlanSeen();
+  }, []);
 
   const initialWeekIndex = findPlanWeek(plan.plan, today)?.index ?? plan.plan.weeks[0].index;
   const [weekIndex, setWeekIndex] = useState(initialWeekIndex);
@@ -311,7 +318,8 @@ export function MyPlanView({
       };
       if (!res.ok || data.ok !== true) throw new Error(data.error || "완료 체크를 저장하지 못했습니다.");
       if (Array.isArray(data.completedDates)) setCompletedDates(data.completedDates);
-      // 상단 헤더 「오늘의 훈련」 아이콘 불 상태를 바로 다시 읽게 알린다(오늘 완료 체크 → 불 OFF)
+      // 상단 헤더 「오늘의 훈련」 아이콘 상태를 서버 기준으로 다시 맞춘다(읽음 처리 후이므로 불은 OFF 유지 —
+      // 완료 체크/해제는 last_notified_at 을 건드리지 않는다)
       window.dispatchEvent(new Event(PLAN_NAV_STATE_EVENT));
     } catch (err) {
       setCompletedDates(prev);

@@ -155,6 +155,12 @@ export type PlanNavStateRow = Pick<AssignedPlanRow, "status" | "start_date" | "r
   weeks?: number | null;
   delivery_mode?: string | null;
   released_until_week?: number | null;
+  /** 065 — 회원이 마지막으로 아이콘/페이지를 확인(읽음)한 시각 */
+  member_seen_at?: string | null;
+  /** 065 — 회원이 마지막으로 확인(읽음)한 KST 날짜(YYYY-MM-DD) */
+  member_seen_date?: string | null;
+  /** 065 — 회원에게 알릴 실제 변경(신규 배정·코치 수정·다음 주차 공개)이 일어난 시각 */
+  last_notified_at?: string | null;
 };
 
 /** /my-plan 화면 전체 모델 (본인 활성 플랜만) */
@@ -718,18 +724,28 @@ export function buildTodayPlanCardModel(
   };
 }
 
+function parseTimestampMs(value: unknown): number | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function normalizeSeenDateKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const key = value.trim().slice(0, 10);
+  return isDateKey(key) ? key : null;
+}
+
 /**
- * 상단 헤더 「오늘의 훈련」 아이콘 「불」 상태 — null 이면 아이콘 미노출.
- *  · 활성(active) + 비만료(race_date >= 오늘 KST) 플랜이 없으면 null.
- *  · 오늘(KST)이 플랜 기간 안 + 공개된 주차 + 오늘 완료 체크 전 → "lit" (파란 불 ON).
- *  · 오늘 완료 체크됨 · 시작 전(upcoming) · 아직 공개되지 않은 주차 → "off".
+ * 오늘(KST)의 훈련 스케줄이 회원에게 공개된 상태인가.
+ *  · 플랜 기간(start_date ~ race_date) 밖(시작 전·종료 후) → false
+ *  · 1주씩 공개(weekly)에서 오늘이 아직 공개되지 않은 주차 → false
  */
-export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanNavState | null {
-  if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
+export function isTodayPlanSchedulePublished(row: PlanNavStateRow, todayKst: string): boolean {
   const start = String(row.start_date ?? "").slice(0, 10);
   const race = String(row.race_date ?? "").slice(0, 10);
-  if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return null;
-  if (todayKst < start || todayKst > race) return "off";
+  if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return false;
+  if (todayKst < start || todayKst > race) return false;
   const release = resolvePlanRelease(
     {
       delivery_mode: row.delivery_mode ?? null,
@@ -741,10 +757,38 @@ export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanN
   if (release.deliveryMode === "weekly") {
     // 주차는 시작일부터 7일씩 — 오늘이 아직 공개되지 않은 주차면 오늘의 훈련이 아직 올라오지 않았다
     const todayWeek = Math.floor(diffDateKeys(start, todayKst) / 7) + 1;
-    if (todayWeek > release.releasedUntilWeek) return "off";
+    if (todayWeek > release.releasedUntilWeek) return false;
   }
-  const completed = normalizeCompletedDates(row.completed_dates, start, race);
-  return completed.includes(todayKst) ? "off" : "lit";
+  return true;
+}
+
+/**
+ * 상단 헤더 「오늘의 훈련」 아이콘 「불」 상태 — null 이면 아이콘 미노출.
+ *  · 활성(active) + 비만료(race_date >= 오늘 KST) 플랜이 없으면 null.
+ *  · 오늘(KST) 스케줄이 아직 공개되지 않은 상태(시작 전 · 잠긴 주차) → "off".
+ *  · 불 ON("lit") — 아래 중 하나라도 해당할 때:
+ *      1) 아직 한 번도 확인하지 않았거나(member_seen_at 없음),
+ *         확인 이후 회원에게 알릴 새 변경이 들어온 경우(last_notified_at > member_seen_at
+ *         — 신규 배정 · 코치 스케줄/근력 수정 · 다음 주차 공개)
+ *      2) 오늘(KST)이 공개된 훈련일인데 오늘 아직 확인하지 않은 경우(member_seen_date !== today)
+ *  · 그 외(이미 확인했고 이후 신규 변경 없음) → "off".
+ *  · 회원 본인의 완료 체크(completed_dates)는 알림 판정에 쓰지 않는다 — 눌러서 본 뒤 완료 체크해도 불이 다시 켜지지 않는다.
+ */
+export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanNavState | null {
+  if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
+  const start = String(row.start_date ?? "").slice(0, 10);
+  const race = String(row.race_date ?? "").slice(0, 10);
+  if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return null;
+  if (!isTodayPlanSchedulePublished(row, todayKst)) return "off";
+
+  const seenAtMs = parseTimestampMs(row.member_seen_at);
+  const notifiedAtMs = parseTimestampMs(row.last_notified_at);
+  // 1) 처음 보는 배정이거나, 확인한 뒤 코치·관리자의 새 변경이 들어왔다
+  if (seenAtMs == null) return "lit";
+  if (notifiedAtMs != null && notifiedAtMs > seenAtMs) return "lit";
+  // 2) 새 날짜가 열렸는데 오늘은 아직 확인하지 않았다
+  if (normalizeSeenDateKey(row.member_seen_date) !== todayKst) return "lit";
+  return "off";
 }
 
 /** /my-plan 화면 전체 모델 — 노출 자격 없으면 null */

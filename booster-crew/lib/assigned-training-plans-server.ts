@@ -72,6 +72,13 @@ export function isMissingDeliveryColumnError(error: DbError): boolean {
   return /(delivery_mode|released_until_week)/i.test(error.message ?? "") && /column/i.test(error.message ?? "");
 }
 
+/** 065 컬럼(member_seen_at·member_seen_date·last_notified_at) 이 아직 없을 때 */
+export function isMissingSeenColumnError(error: DbError): boolean {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  return /(member_seen_at|member_seen_date|last_notified_at)/i.test(error.message ?? "");
+}
+
 const LEGACY_ROW_COLUMNS =
   "id, member_id, assigned_by, title, goal_event, goal_time_sec, weeks, start_date, race_date, completed_dates, status, created_at, updated_at";
 const ROW_COLUMNS = `${LEGACY_ROW_COLUMNS}, delivery_mode, released_until_week`;
@@ -153,7 +160,8 @@ export async function loadPlanReviews(db: SupabaseClient, planId: string): Promi
 /**
  * 상단 헤더 「오늘의 훈련」 아이콘 상태 — plan_json 을 읽지 않는 경량 조회.
  *  · 본인(member_id) 의 status='active' + race_date >= 오늘(KST) 행 1건만 읽어 lit/off/null 판정.
- *  · 063 컬럼(delivery_mode·released_until_week)이 없는 스키마면 예전 컬럼으로 폴백(전체 공개 취급).
+ *  · 063 컬럼(delivery_mode·released_until_week)·065 컬럼(member_seen_at·member_seen_date·last_notified_at)이
+ *    없는 스키마면 있는 컬럼까지만 골라 폴백한다(없는 컬럼은 예전 동작으로 자연스럽게).
  */
 export async function loadPlanNavStateForMember(
   db: SupabaseClient,
@@ -162,12 +170,16 @@ export async function loadPlanNavStateForMember(
 ): Promise<PlanNavState | null> {
   if (!memberId) return null;
   try {
+    const base = "id, status, start_date, race_date, weeks, completed_dates";
+    const delivery = ", delivery_mode, released_until_week";
+    const seen = ", member_seen_at, member_seen_date, last_notified_at";
+    const columnSets = [base + delivery + seen, base + delivery, base + seen, base];
     let raw: unknown = null;
     let error: DbError = null;
-    {
+    for (const cols of columnSets) {
       const res = await db
         .from("assigned_training_plans")
-        .select("id, status, start_date, race_date, weeks, completed_dates, delivery_mode, released_until_week")
+        .select(cols)
         .eq("member_id", memberId)
         .eq("status", "active")
         .gte("race_date", todayKst)
@@ -176,19 +188,9 @@ export async function loadPlanNavStateForMember(
         .maybeSingle();
       raw = res.data;
       error = res.error;
-    }
-    if (error && isMissingDeliveryColumnError(error)) {
-      const retry = await db
-        .from("assigned_training_plans")
-        .select("id, status, start_date, race_date, weeks, completed_dates")
-        .eq("member_id", memberId)
-        .eq("status", "active")
-        .gte("race_date", todayKst)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      raw = retry.data;
-      error = retry.error;
+      if (!error) break;
+      if (isMissingAssignedPlanTableError(error)) break;
+      if (!isMissingDeliveryColumnError(error) && !isMissingSeenColumnError(error)) break;
     }
     if (error) {
       if (!isMissingAssignedPlanTableError(error)) {
@@ -232,6 +234,43 @@ export type CheckToggleServerResult =
   | { ok: true; completedDates: string[]; completed: boolean; progress: { done: number; total: number; percent: number } }
   | { ok: false; status: number; error: string };
 
+export type MarkPlanSeenResult =
+  | { ok: true; seenAt: string; seenDate: string }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 헤더 「오늘의 훈련」 아이콘/페이지 읽음 처리(065) — 본인 활성(비만료) 플랜의
+ * member_seen_at = 지금, member_seen_date = 오늘(KST) 로 기록한다.
+ *  · last_notified_at 은 건드리지 않는다(알림 시각은 관리자 변경 때만 갱신).
+ */
+export async function markMyPlanSeen(
+  db: SupabaseClient,
+  memberId: string,
+  todayKst: string,
+): Promise<MarkPlanSeenResult> {
+  const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
+  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKst)) return { ok: false, status: 400, error: "날짜 형식이 올바르지 않습니다." };
+  const seenAt = new Date().toISOString();
+  const { error } = await db
+    .from("assigned_training_plans")
+    .update({ member_seen_at: seenAt, member_seen_date: todayKst })
+    .eq("id", row.id)
+    .eq("member_id", memberId)
+    .eq("status", "active");
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) {
+      return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+    }
+    if (isMissingSeenColumnError(error)) {
+      return { ok: false, status: 503, error: "훈련 알림 DB(065)가 아직 적용되지 않았습니다." };
+    }
+    console.error("[assigned-plans] mark seen", error.message);
+    return { ok: false, status: 500, error: "읽음 상태를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  return { ok: true, seenAt, seenDate: todayKst };
+}
+
 /** 완료 체크 토글 — 본인 활성(비만료) 플랜만, 기간 내 날짜만. 최신 행을 다시 읽어 반영한다 */
 export async function toggleMyPlanCompletedDate(
   db: SupabaseClient,
@@ -249,6 +288,7 @@ export async function toggleMyPlanCompletedDate(
 
   const current = normalizeCompletedDates(row.completed_dates, start, race);
   const next = current.includes(key) ? current.filter((d) => d !== key) : [...current, key].sort();
+  // ⚠️ completed_dates 만 바꾼다 — last_notified_at 은 절대 건드리지 않는다(완료 체크로 알림 불이 다시 켜지면 안 됨)
   const { error } = await db
     .from("assigned_training_plans")
     .update({ completed_dates: next, updated_at: new Date().toISOString() })
@@ -544,18 +584,48 @@ export async function createAssignedPlans(
     status: "active" as AssignedPlanStatus,
     delivery_mode: delivery.deliveryMode,
     released_until_week: delivery.releasedUntilWeek,
+    // 065 — 신규 배정은 회원에게 알릴 새 변경(불 ON)
+    last_notified_at: nowIso,
     created_at: nowIso,
     updated_at: nowIso,
   }));
 
+  const insertWithFallback = async (rows: Record<string, unknown>[]) => {
+    const res = await db.from("assigned_training_plans").insert(rows).select("id, member_id");
+    return { data: res.data, error: res.error as DbError };
+  };
+
   let inserted: unknown = null;
   let insertError: DbError = null;
   {
-    const res = await db.from("assigned_training_plans").insert(insertRows).select("id, member_id");
+    const res = await insertWithFallback(insertRows);
     inserted = res.data;
     insertError = res.error;
   }
-  if (insertError && isMissingDeliveryColumnError(insertError)) {
+  if (insertError && isMissingSeenColumnError(insertError)) {
+    // 065 마이그레이션 전 — member_seen_*·last_notified_at 없이 저장(읽음 전 불 ON 으로 동작)
+    const noSeenRows = insertRows.map((r) => {
+      const copy = { ...r } as Record<string, unknown>;
+      delete copy.last_notified_at;
+      return copy;
+    });
+    const retry = await insertWithFallback(noSeenRows);
+    inserted = retry.data;
+    insertError = retry.error;
+    if (!insertError) {
+      // 성공했으면 아래 063 폴백은 다시 시도하지 않는다
+    } else if (isMissingDeliveryColumnError(insertError)) {
+      const legacyRows = noSeenRows.map((r) => {
+        const copy = { ...r } as Record<string, unknown>;
+        delete copy.delivery_mode;
+        delete copy.released_until_week;
+        return copy;
+      });
+      const retry2 = await insertWithFallback(legacyRows);
+      inserted = retry2.data;
+      insertError = retry2.error;
+    }
+  } else if (insertError && isMissingDeliveryColumnError(insertError)) {
     // 063 마이그레이션 전 — 새 컬럼 없이 저장(기본 전체 공개로 동작)
     const legacyRows = insertRows.map((r) => {
       const copy = { ...r } as Record<string, unknown>;
@@ -563,7 +633,7 @@ export async function createAssignedPlans(
       delete copy.released_until_week;
       return copy;
     });
-    const retry = await db.from("assigned_training_plans").insert(legacyRows).select("id, member_id");
+    const retry = await insertWithFallback(legacyRows);
     inserted = retry.data;
     insertError = retry.error;
   }
@@ -627,9 +697,21 @@ export async function updateAssignedPlanStatus(
 
   const { error: updateError } = await db
     .from("assigned_training_plans")
-    .update({ status: nextStatus, updated_at: new Date().toISOString() })
+    .update(
+      nextStatus === "active"
+        ? // 다시 활성(재개) → 회원에게 새 변경으로 알림(065)
+          { status: nextStatus, last_notified_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+        : { status: nextStatus, updated_at: new Date().toISOString() },
+    )
     .eq("id", id);
   if (updateError) {
+    if (nextStatus === "active" && isMissingSeenColumnError(updateError)) {
+      const retry = await db
+        .from("assigned_training_plans")
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (!retry.error) return { ok: true, id, status: nextStatus };
+    }
     console.error("[assigned-plans] status update", updateError.message);
     return { ok: false, status: 500, error: "상태를 변경하지 못했습니다." };
   }
@@ -1090,10 +1172,24 @@ export async function publishAdminWeeklyWeek(
         : currentRelease.deliveryMode === "full"
           ? Math.min(totalWeeks, Math.max(1, todayWeek))
           : Math.min(totalWeeks, Math.max(1, currentRelease.releasedUntilWeek));
-    const { error: upErr } = await db
+    const widens = nextReleased > currentRelease.releasedUntilWeek;
+    let { error: upErr } = await db
       .from("assigned_training_plans")
-      .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+      .update(
+        widens
+          ? // 공개 범위가 넓어지면(1주씩 → 전체 공개 등) 회원에게 알릴 새 변경(065)
+            { delivery_mode: nextMode, released_until_week: nextReleased, last_notified_at: nowIso, updated_at: nowIso }
+          : { delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso },
+      )
       .eq("id", planId);
+    if (upErr && widens && isMissingSeenColumnError(upErr)) {
+      // 065 마이그레이션 전 — 알림 시각 없이 공개 방식만 바꾼다
+      const retry = await db
+        .from("assigned_training_plans")
+        .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+        .eq("id", planId);
+      upErr = retry.error;
+    }
     if (upErr) {
       if (isMissingDeliveryColumnError(upErr)) {
         return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
@@ -1161,11 +1257,35 @@ export async function publishAdminWeeklyWeek(
 
   const nextReleased =
     nextMode === "full" ? totalWeeks : Math.max(currentRelease.releasedUntilWeek, weekNumber);
+  // 다음 주차 공개 · 코치 스케줄/근력 수정 발행 → 회원에게 알릴 새 변경(065)
   const { error: upErr } = await db
     .from("assigned_training_plans")
-    .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+    .update({
+      delivery_mode: nextMode,
+      released_until_week: nextReleased,
+      last_notified_at: nowIso,
+      updated_at: nowIso,
+    })
     .eq("id", planId);
   if (upErr) {
+    if (isMissingSeenColumnError(upErr)) {
+      // 065 마이그레이션 전 — 알림 시각 없이 공개 주차만 갱신
+      const retry = await db
+        .from("assigned_training_plans")
+        .update({ delivery_mode: nextMode, released_until_week: nextReleased, updated_at: nowIso })
+        .eq("id", planId);
+      if (!retry.error) {
+        return {
+          ok: true,
+          planId,
+          weekNumber,
+          deliveryMode: nextMode,
+          releasedUntilWeek: nextReleased,
+          totalWeeks,
+          publishedAt: nowIso,
+        };
+      }
+    }
     if (isMissingDeliveryColumnError(upErr)) {
       return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
     }

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { PlanNavState } from "@/lib/assigned-training-plans";
 
-/** 완료 체크 등으로 헤더 아이콘 상태가 바뀌었을 때 다시 읽으라고 알리는 이벤트 이름 */
+/** 헤더 아이콘 상태가 바뀌었을 때(읽음 처리·완료 체크 등) 다시 읽으라고 알리는 이벤트 이름 */
 export const PLAN_NAV_STATE_EVENT = "crewone:plan-nav-state";
 
 function parseState(value: unknown): PlanNavState | null {
@@ -13,11 +13,39 @@ function parseState(value: unknown): PlanNavState | null {
 }
 
 /**
+ * 헤더의 모든 「오늘의 훈련」 아이콘에 상태를 즉시 반영한다(낙관적 갱신).
+ *  · detail: { state: "off" } → 서버 응답을 기다리지 않고 바로 불 OFF (아이콘 클릭 · /my-plan 진입 순간)
+ *  · detail 없이 이벤트만 보내면 서버 /api/training-plans/me/state 를 다시 읽는다.
+ */
+export function emitPlanNavState(state: PlanNavState): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(PLAN_NAV_STATE_EVENT, { detail: { state } }));
+}
+
+/**
+ * 읽음(확인) 처리 — POST /api/training-plans/me/seen (065)
+ *  · keepalive: 화면이 /my-plan 으로 넘어가도 요청이 끊기지 않는다.
+ *  · 성공 시 서버가 판정한 아이콘 상태("lit" | "off")를 돌려주고, 실패하면 null.
+ */
+export async function postPlanSeen(): Promise<PlanNavState | null> {
+  try {
+    const res = await fetch("/api/training-plans/me/seen", { method: "POST", cache: "no-store", keepalive: true });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; state?: unknown };
+    if (data.ok !== true) return null;
+    return parseState(data.state) ?? "off";
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 상단 헤더 「오늘의 훈련」 아이콘 버튼 — 종(알림) 바로 왼쪽, 아이콘만.
  *  · 활성 배정 훈련이 없는 회원(initialState=null)은 아예 렌더하지 않는다(DOM 0 노출).
- *  · 오늘의 훈련 스케줄이 올라와 있고 아직 완료 체크 전 → 파란 불 ON(lit)
- *  · 오늘 완료 체크됐거나 아직 오늘 훈련이 열리지 않았으면 → 불 OFF(off, 기본 테두리)
- *  · 누르면 /my-plan 으로 이동.
+ *  · 불 ON(lit): 아직 확인하지 않은 새 변경(신규 배정·코치 수정·다음 주차 공개)이 있거나,
+ *                새 날짜가 열렸는데 오늘 아직 확인 전 (065 읽음 방식)
+ *  · 불 OFF(off): 이미 확인했고 이후 새 변경 없음 · 오늘 스케줄 미공개(시작 전 · 잠긴 주차)
+ *  · 누르는 순간 즉시 불 OFF(낙관적) + 읽음 처리 POST → /my-plan 이동.
  */
 export function PlanNavButton({
   initialState,
@@ -45,7 +73,15 @@ export function PlanNavButton({
   }, [initialState]);
 
   useEffect(() => {
-    const onChanged = () => {
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ state?: unknown } | undefined>).detail;
+      if (detail && typeof detail === "object" && "state" in detail) {
+        const next = parseState(detail.state);
+        if (next) {
+          setOverride({ base: initialState, state: next });
+          return;
+        }
+      }
       void refresh();
     };
     const onVisible = () => {
@@ -57,7 +93,16 @@ export function PlanNavButton({
       window.removeEventListener(PLAN_NAV_STATE_EVENT, onChanged);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh]);
+  }, [initialState, refresh]);
+
+  // 아이콘 클릭 순간: 모든 헤더 아이콘 불을 즉시 OFF(낙관적) → 서버 읽음 처리 → 서버 판정으로 재확정
+  const markSeenOnTap = useCallback(() => {
+    emitPlanNavState("off");
+    void postPlanSeen().then((next) => {
+      if (next) setOverride({ base: initialState, state: next });
+      else void refresh(); // 실패 시 실제 서버 상태로 되돌린다
+    });
+  }, [initialState, refresh]);
 
   if (!state) return null;
   const lit = state === "lit";
@@ -65,6 +110,7 @@ export function PlanNavButton({
   return (
     <Link
       href="/my-plan"
+      onClick={markSeenOnTap}
       data-testid={testId}
       data-state={state}
       aria-label="오늘의 훈련"
