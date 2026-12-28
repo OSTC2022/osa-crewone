@@ -12,11 +12,15 @@ import type { MemberBadgeResult } from "@/lib/badges";
 import {
   cardFrameClass,
   getTopColor,
+  isCardDisplayItemHidden,
   resolveMemberCardDday,
+  type CardDisplayItemId,
   type MemberCardCustomization,
 } from "@/lib/card-custom";
 import { formatKm } from "@/lib/format";
 import { todayKstDateKey } from "@/lib/kst";
+import type { MyCardRecentRun } from "@/lib/my-card-items";
+import { canShowMyCardRecentRun } from "@/lib/my-card-items";
 import type { PbDetail } from "@/lib/pb";
 import { withFrom } from "@/lib/return-to";
 
@@ -82,6 +86,16 @@ export function MemberCard({
   badges,
   cardCustomization,
   social,
+  /** 카드에 표시할 항목 — 최근 러닝 요약(최신 기록 1건) */
+  recentRun,
+  /** 카드에 표시할 항목 — 소속 대표 크루명 (없으면 카드에서 숨김) */
+  crewName,
+  /** 카드에 표시할 항목 — 대표 신발 이름 (미등록이면 카드에서 숨김) */
+  defaultShoeName,
+  /** 내 러닝 기록 공개 여부 — viewerIsSelf=false(타인 화면)이고 false 면 최근 러닝 항목을 숨긴다 */
+  recordsPublic = true,
+  /** 보는 사람이 본인인지 — 기본 true(내 MY CARD). 타인에게 보여줄 때만 false */
+  viewerIsSelf = true,
   coverUploadHref = "/account#cover-photo",
   nameHref = "/ranking",
   showSocial = true,
@@ -108,6 +122,11 @@ export function MemberCard({
   badges: MemberBadgeResult[];
   cardCustomization: MemberCardCustomization;
   social?: { likeCount: number; likedByMe: boolean; subscriberCount: number };
+  recentRun?: MyCardRecentRun | null;
+  crewName?: string | null;
+  defaultShoeName?: string | null;
+  recordsPublic?: boolean;
+  viewerIsSelf?: boolean;
   coverUploadHref?: string;
   nameHref?: string;
   showSocial?: boolean;
@@ -150,6 +169,11 @@ export function MemberCard({
     badgesMini: isHome ? "home-badges-mini" : `${testIdPrefix}-badges-mini`,
     ddayRow: `${short}-dday-row`,
     ddayPill: `${short}-dday-pill`,
+    extraChips: `${short}-extra-chips`,
+    crewBadge: `${short}-crew-badge`,
+    shoeBadge: `${short}-shoe-badge`,
+    recentRun: `${short}-recent-run`,
+    recentRunSummary: `${short}-recent-run-summary`,
   };
 
   const topColor = getTopColor(cardCustomization.topColor);
@@ -157,8 +181,18 @@ export function MemberCard({
   const myBadgeEarned = badges.filter((b) => b.earned).length;
   // ⏳ MY CARD D-Day 알약 배지 — card_customization.dday (켜짐 + 제목 + 날짜일 때만 표시, 과거는 D+N)
   const myDday = resolveMemberCardDday(cardCustomization.dday, todayKstDateKey());
-  // ⚙ 내 카드 설정 — 표시 항목 ON/OFF (hidden 에 들어 있는 항목은 숨김 · 기본 전부 표시)
-  const hideItem = (id: string) => cardCustomization.hidden.includes(id);
+  // ⚙ 내 카드 설정 — 표시 항목 ON/OFF (hidden 에 들어 있는 항목, 그리고 구버전 저장값의 새 항목 기본값을 함께 해석)
+  const hideItem = (id: CardDisplayItemId) => isCardDisplayItemHidden(cardCustomization, id);
+  // 새 3종 표시 조건 — 데이터가 없으면(기록·크루·신발 없음) 깔끔하게 숨김
+  //  · 최근 러닝: 타인 화면(viewerIsSelf=false)에서는 러닝 기록 공개 설정(records_public=false)을 존중해 숨김
+  const showCrew = !hideItem("crew") && Boolean(crewName && crewName.trim());
+  const showShoe = !hideItem("shoe") && Boolean(defaultShoeName && defaultShoeName.trim());
+  const showRecentRun = canShowMyCardRecentRun({
+    hidden: hideItem("recentRun"),
+    hasRun: Boolean(recentRun),
+    viewerIsSelf,
+    recordsPublic,
+  });
 
   return (
     <article
@@ -213,6 +247,9 @@ export function MemberCard({
                   garminConnected,
                   vdot,
                   social,
+                  recentRun: recentRun ?? null,
+                  crewName: crewName ?? null,
+                  defaultShoeName: defaultShoeName ?? null,
                 }}
                 testIdPrefix={`${testIdPrefix}-gear`}
               />
@@ -391,6 +428,75 @@ export function MemberCard({
                       tone={cardCustomization.pbTone}
                     />
                   </div>
+                ) : null}
+
+                {/* 새 표시 항목 — 소속 크루 · 대표 신발 배지 (각각 없으면 숨김) */}
+                {showCrew || showShoe ? (
+                  <div
+                    data-testid={tid.extraChips}
+                    className={`flex flex-wrap items-center gap-1.5 ${previewMode ? "mt-2.5" : "mt-3"}`}
+                  >
+                    {showCrew ? (
+                      <span
+                        data-testid={tid.crewBadge}
+                        title={`소속 크루 · ${crewName}`}
+                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-sky-200 bg-white/85 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-slate-700"
+                      >
+                        <span className="shrink-0 text-slate-400">소속 크루</span>
+                        <span className="min-w-0 truncate">{crewName}</span>
+                      </span>
+                    ) : null}
+                    {showShoe ? (
+                      <span
+                        data-testid={tid.shoeBadge}
+                        title={`대표 신발 · ${defaultShoeName}`}
+                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-sky-200 bg-white/85 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-slate-700"
+                      >
+                        <span className="shrink-0" aria-hidden="true">
+                          👟
+                        </span>
+                        <span className="shrink-0 text-slate-400">대표 신발</span>
+                        <span className="min-w-0 truncate">{defaultShoeName}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* 새 표시 항목 — 최근 러닝 1~2줄 요약 박스 (탭하면 러닝 기록으로 이동, 미리보기에서는 링크 없음) */}
+                {showRecentRun && recentRun ? (
+                  (() => {
+                    const body = (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] leading-none font-extrabold text-slate-500">
+                            <span aria-hidden="true">🏃</span> 최근 러닝
+                          </span>
+                          {previewMode ? null : <MyCardSectionArrow label="최근 러닝 보기" />}
+                        </div>
+                        <div
+                          data-testid={tid.recentRunSummary}
+                          className="mt-1.5 truncate text-[12.5px] leading-none font-extrabold tabular-nums text-slate-800"
+                        >
+                          {recentRun.summary}
+                        </div>
+                      </>
+                    );
+                    const cls = `block rounded-2xl border border-sky-200 bg-white/85 px-3.5 py-2.5 ${previewMode ? "mt-2.5" : "mt-3"}`;
+                    return previewMode ? (
+                      <div data-testid={tid.recentRun} className={cls}>
+                        {body}
+                      </div>
+                    ) : (
+                      <Link
+                        href={withFrom("/me?tab=logs&focus=1", focusFrom)}
+                        data-testid={tid.recentRun}
+                        title="최근 러닝 기록으로 이동"
+                        className={`${cls} transition-colors hover:border-blue-300 hover:bg-blue-50/70 active:scale-[0.99]`}
+                      >
+                        {body}
+                      </Link>
+                    );
+                  })()
                 ) : null}
 
                 {/* 하단 3박스(마일리지 · VDOT · 뱃지) — 카드 맨 바닥에 바짝 붙힘(mt-auto) */}

@@ -256,6 +256,8 @@ export function MeView({
   const [visibleCount, setVisibleCount] = useState(RECORDS_PAGE_SIZE);
   // 내 러닝 기록 공개 / 비공개 — 낙관적 즉시 반영(실패 시 롤백)
   const [recordsPublic, setRecordsPublic] = useState(initialRecordsPublic);
+  /** 상단 1줄 안내 옆 ⓘ — 자세한 반영·공개 룰 펼침 (기본 닫힘) */
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   async function onSetRecordsPublic(next: boolean) {
@@ -571,19 +573,48 @@ export function MeView({
           </span>
         </div>
       </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-        실제 러닝 거리가 개인 마일리지에 그대로 반영됩니다. 일일 상한·주말 배수 등은 해당 룰이 설정된 시즌·챌린지 집계에만 별도 적용됩니다.
-      </p>
-      <p
-        data-testid="records-visibility-hint"
-        className={`mt-1 text-[11px] leading-relaxed font-semibold ${
-          recordsPublic ? "text-slate-400" : "text-slate-600"
-        }`}
-      >
-        {recordsPublic
-          ? "🌐 공개 중 — 다른 크루원이 내 프로필 카드에서 최근 러닝 기록을 볼 수 있어요."
-          : "🔒 비공개 — 다른 크루원의 프로필 카드에서는 최근 러닝 기록이 보이지 않아요. 내 화면에서는 그대로 보입니다."}
-      </p>
+      <div className="mt-1 flex items-center gap-1.5" data-testid="records-hint-row">
+        <p
+          data-testid="records-visibility-hint"
+          className={`min-w-0 flex-1 truncate text-[11px] leading-snug font-semibold ${
+            recordsPublic ? "text-slate-500" : "text-slate-600"
+          }`}
+        >
+          개인 100% 반영 · {recordsPublic ? "프로필 공개 중" : "나만 보기"}
+        </p>
+        <button
+          type="button"
+          data-testid="records-rules-toggle"
+          aria-expanded={rulesOpen}
+          aria-controls="records-rules-detail"
+          aria-label="기록 반영·공개 안내 자세히 보기"
+          title="기록 반영·공개 안내"
+          onClick={() => setRulesOpen((v) => !v)}
+          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-extrabold leading-none transition-colors ${
+            rulesOpen
+              ? "border-blue-300 bg-blue-50 text-blue-700"
+              : "border-sky-200 bg-white text-slate-400 hover:border-blue-300 hover:text-blue-600"
+          }`}
+        >
+          ⓘ
+        </button>
+      </div>
+      {rulesOpen ? (
+        <div
+          id="records-rules-detail"
+          data-testid="records-rules-detail"
+          className="mt-1.5 space-y-1 rounded-xl border border-sky-100 bg-sky-50/60 px-2.5 py-2 text-[10.5px] leading-relaxed text-slate-600"
+        >
+          <p>
+            실제 러닝 거리가 개인 마일리지에 그대로 반영됩니다. 일일 상한·주말 배수 등은 해당 룰이 설정된 시즌·챌린지 집계에만 별도 적용됩니다.
+          </p>
+          <p data-testid="records-visibility-detail" className="font-semibold text-slate-500">
+            {recordsPublic
+              ? "🌐 공개 중 — 다른 크루원이 내 프로필 카드에서 최근 러닝 기록을 볼 수 있어요."
+              : "🔒 비공개 — 다른 크루원의 프로필 카드에서는 최근 러닝 기록이 보이지 않아요. 내 화면에서는 그대로 보입니다."}
+          </p>
+        </div>
+      ) : null}
       {visibilityError && (
         <p data-testid="records-visibility-error" className="mt-1 text-[11px] font-bold text-rose-600">
           {visibilityError}

@@ -149,6 +149,8 @@ export function ShoeCloset({
 }) {
   const [innerBoard, setInnerBoard] = useState<ShoeBoard>(initialBoard ?? EMPTY_SHOE_BOARD);
   const board = controlledBoard ?? innerBoard;
+  /** 신발 1켤레 이상 등록 시 기본은 1줄 접힘 — 탭하면 전체 목록(추가·수정·삭제)이 펼쳐진다 */
+  const [expanded, setExpanded] = useState(false);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; kind: "retire" | "delete" } | null>(null);
@@ -164,6 +166,8 @@ export function ShoeCloset({
 
   function applyBoard(next: ShoeBoard) {
     const safe: ShoeBoard = { tableReady: next.tableReady !== false, shoes: Array.isArray(next.shoes) ? next.shoes : [] };
+    // 신발이 0켤레가 되면(마지막 신발 삭제 등) 펼침 상태 초기화 — 다음에 추가한 첫 신발은 다시 1줄 접힘으로
+    if (safe.shoes.length === 0) setExpanded(false);
     if (!controlledBoard) setInnerBoard(safe);
     onBoardChange?.(safe);
   }
@@ -218,46 +222,112 @@ export function ShoeCloset({
   const shoes = board.shoes;
   const activeShoes = shoes.filter((s) => s.status === "active");
   const retiredShoes = shoes.filter((s) => s.status !== "active");
+  const collapsed = shoes.length > 0 && !expanded;
+  const defaultShoe = activeShoes.find((s) => s.isDefault) ?? activeShoes[0] ?? shoes[0] ?? null;
+  const countLabel = activeShoes.length > 0 ? activeShoes.length : shoes.length;
 
   return (
     <section
-      className="relative overflow-hidden rounded-[1.25rem] border border-sky-200/70 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_14px_36px_-26px_rgba(37,99,235,0.32)] sm:p-4"
+      className={`relative overflow-hidden rounded-[1.25rem] border border-sky-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_14px_36px_-26px_rgba(37,99,235,0.32)] ${
+        collapsed ? "px-3 py-0" : "p-3 sm:p-4"
+      }`}
       style={{ background: "linear-gradient(180deg, #f4f9ff 0%, #ffffff 62%)" }}
       data-testid="shoe-closet"
+      data-collapsed={collapsed ? "true" : "false"}
       aria-label="내 신발장"
     >
       <div className="pointer-events-none absolute -right-14 -top-16 h-36 w-36 rounded-full bg-sky-200/40 blur-3xl" />
-      <div className="relative flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-[14px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-[15px]">👟 내 신발장</h2>
-          <p className="mt-0.5 truncate text-[10.5px] leading-tight text-slate-500" data-testid="shoe-closet-count">
-            {activeShoes.length}켤레
-            {activeShoes.some((s) => s.isDefault)
-              ? ` · 기본 ${activeShoes.find((s) => s.isDefault)?.displayName ?? ""}`
-              : " · 기본 신발 미지정"}
-            <span className="hidden sm:inline"> · 달린 거리가 기본 신발에 자동 누적돼요</span>
-          </p>
-        </div>
+      {collapsed && defaultShoe ? (
+        /* 신발 1켤레 이상 — 기본 1줄 접힘 바 (높이 약 50px). 탭하면 전체 신발장 펼침 */
         <button
           type="button"
-          data-testid="shoe-add-button"
-          onClick={() => setModal({ mode: "add", defaultOn: activeShoes.length === 0 })}
-          className="btn-primary h-8 shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px]"
+          data-testid="shoe-collapsed-bar"
+          aria-expanded={false}
+          aria-controls="shoe-closet-body"
+          onClick={() => setExpanded(true)}
+          className="relative flex min-h-[50px] w-full items-center gap-1.5 py-1.5 text-left"
         >
-          + 신발 추가
+          <span className="shrink-0 whitespace-nowrap text-[12.5px] font-extrabold leading-tight tracking-tight text-slate-900">
+            👟 내 신발장
+          </span>
+          <span
+            data-testid="shoe-collapsed-count"
+            className="shrink-0 whitespace-nowrap rounded-full bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none text-blue-700 ring-1 ring-blue-100"
+          >
+            {countLabel}켤레
+          </span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden">
+            <span
+              data-testid="shoe-collapsed-default-name"
+              className="min-w-0 truncate text-[11px] font-semibold leading-tight text-slate-600"
+            >
+              {defaultShoe.displayName}
+            </span>
+            <span
+              data-testid="shoe-collapsed-default-km"
+              className="shrink-0 whitespace-nowrap text-[10.5px] font-extrabold leading-tight tabular-nums text-blue-700"
+            >
+              {formatShoeKm(defaultShoe.totalKm)}km
+            </span>
+          </span>
+          <span
+            data-testid="shoe-collapsed-toggle"
+            className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2 py-1 text-[10px] font-extrabold leading-none text-blue-700 shadow-[0_2px_6px_-4px_rgba(37,99,235,0.5)]"
+          >
+            펼치기 <span aria-hidden="true" className="text-[8px]">▾</span>
+          </span>
         </button>
-      </div>
+      ) : (
+        <div className="relative flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-[14px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-[15px]">👟 내 신발장</h2>
+            <p className="mt-0.5 truncate text-[10.5px] leading-tight text-slate-500" data-testid="shoe-closet-count">
+              {activeShoes.length}켤레
+              {activeShoes.some((s) => s.isDefault)
+                ? ` · 기본 ${activeShoes.find((s) => s.isDefault)?.displayName ?? ""}`
+                : " · 기본 신발 미지정"}
+              <span className="hidden sm:inline"> · 달린 거리가 기본 신발에 자동 누적돼요</span>
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {shoes.length > 0 ? (
+              <button
+                type="button"
+                data-testid="shoe-collapse-button"
+                aria-expanded={true}
+                aria-controls="shoe-closet-body"
+                onClick={() => setExpanded(false)}
+                className="btn-ghost h-8 whitespace-nowrap !px-2 !py-0 !text-[11.5px]"
+              >
+                접기 <span aria-hidden="true" className="text-[8px]">▴</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-testid="shoe-add-button"
+              onClick={() => setModal({ mode: "add", defaultOn: activeShoes.length === 0 })}
+              className="btn-primary h-8 shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px]"
+            >
+              + 신발 추가
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast ? (
         <p
           role="status"
           data-testid="shoe-toast"
-          className="relative mt-2 rounded-lg border border-blue-100 bg-blue-50/90 px-2.5 py-1 text-[11px] font-bold text-blue-800"
+          className={`relative rounded-lg border border-blue-100 bg-blue-50/90 px-2.5 py-1 text-[11px] font-bold text-blue-800 ${
+            collapsed ? "mb-2" : "mt-2"
+          }`}
         >
           {toast}
         </p>
       ) : null}
 
+      {collapsed ? null : (
+      <div id="shoe-closet-body">
       {shoes.length === 0 ? (
         <div
           data-testid="shoe-empty"
@@ -354,6 +424,8 @@ export function ShoeCloset({
         </a>{" "}
         (CC BY 4.0)
       </p>
+      </div>
+      )}
 
       {modal ? (
         <ShoeFormModal

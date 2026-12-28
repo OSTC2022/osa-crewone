@@ -10,6 +10,8 @@ import { countMemberCrews, MAX_CREWS_PER_MEMBER } from "@/lib/crew-memberships";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { getBlockedMembers } from "@/lib/blocks";
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
+import { loadShoeBoard } from "@/lib/member-shoes-server";
+import { buildMyCardRecentRun, pickMyCardShoeName } from "@/lib/my-card-items";
 import { getMembersByCrew } from "@/lib/data";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { getMyJoinApplications } from "@/lib/join-requests";
@@ -61,6 +63,8 @@ export default async function AccountPage({
     teamRes,
     crewCountTask,
     oauthRes,
+    latestLogRes,
+    shoeBoard,
   ] = await Promise.all([
     getMyJoinApplications(member, crew),
     approvedCrew && crew ? getMembersByCrew(crew.id) : Promise.resolve([]),
@@ -118,6 +122,17 @@ export default async function AccountPage({
       .select("provider, provider_email, provider_nickname, created_at")
       .eq("member_id", member.id)
       .order("created_at", { ascending: true }),
+    // MY CARD 표시 항목 — 「최근 러닝」 요약용 최신 기록 1건
+    db
+      .from("crew_mileage_logs")
+      .select("activity_date, distance_km, duration_seconds")
+      .eq("member_id", member.id)
+      .order("activity_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    // MY CARD 표시 항목 — 「대표 신발」 (내 신발장 활성 신발 중 기본 → 첫 활성)
+    loadShoeBoard(db, member.id),
   ]);
 
   const crewsForPanel = session.memberships
@@ -144,6 +159,11 @@ export default async function AccountPage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const cardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), cardStats);
+  // MY CARD 새 표시 항목 3종 데이터 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 (없으면 카드에서 숨김)
+  const cardRecentRun = buildMyCardRecentRun(
+    (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
+  );
+  const cardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
 
   const todayLogs = (todayLogsRes.data as { distance_km: number | string }[] | null) ?? [];
   const todayCount = todayLogs.length;
@@ -264,6 +284,9 @@ export default async function AccountPage({
           badges,
           cardCustomization,
           cardStats,
+          recentRun: cardRecentRun,
+          crewName: approvedCrew && crew ? crew.name : null,
+          defaultShoeName: cardDefaultShoeName,
           social: {
             likeCount: social.likeCount,
             likedByMe: social.likedByMe,

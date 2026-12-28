@@ -4,6 +4,7 @@ import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { avatarFrameProgress, getAvatarFrame } from "@/lib/avatar-frames";
 import {
+  CARD_DISPLAY_SCHEMA_VERSION,
   CARD_MAX_PICKED_BADGES,
   cardTierLockLabel,
   cardUnlockStats,
@@ -111,6 +112,8 @@ export async function POST(request: Request) {
     avatarFrame: avatarFrame.id,
     badgeIds,
     hidden: parsed.hidden,
+    // 표시 항목 스키마 버전 — 이후에는 새 3종 기본값을 다시 덮어쓰지 않는다
+    displayVersion: CARD_DISPLAY_SCHEMA_VERSION,
     // 운영자 해금 플래그·메모는 꾸미기 저장 때도 그대로 보존한다
     ...(unlockAll ? { adminUnlockAll: true } : {}),
     ...(existing.unlockNote ? { unlockNote: existing.unlockNote } : {}),

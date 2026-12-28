@@ -12,6 +12,8 @@ import { OfficialPbCard, type OfficialPbItem } from "@/components/official-pb-ca
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
+import { loadShoeBoard } from "@/lib/member-shoes-server";
+import { buildMyCardRecentRun, pickMyCardShoeName } from "@/lib/my-card-items";
 import { approvedMemberships, canCreateCrewNow, getSession, isApprovedMember } from "@/lib/auth";
 import { countMemberCrews } from "@/lib/crew-memberships";
 import { getCrewDirectory } from "@/lib/crew-directory";
@@ -94,7 +96,7 @@ export default async function HomePage({
     pbFull: member.pb_full,
   });
 
-  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount] = await Promise.all([
+  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, latestLogRes, shoeBoard] = await Promise.all([
     getCurrentSeason(),
     getTeamsByCrew(crew.id),
     getCrewDirectory(),
@@ -150,6 +152,17 @@ export default async function HomePage({
     loadMemberBadges(db, { id: member.id, crew_id: crew.id, team_id: member.team_id }, today),
     // 새 크루 개설 가능 여부(최대 2개) — /api/crew/create 와 같은 기준
     countMemberCrews(member.id).catch(() => session.memberships.length),
+    // MY CARD 표시 항목 — 「최근 러닝」 요약용 최신 기록 1건 (activity_date desc · created_at desc)
+    db
+      .from("crew_mileage_logs")
+      .select("activity_date, distance_km, duration_seconds")
+      .eq("member_id", member.id)
+      .order("activity_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    // MY CARD 표시 항목 — 「대표 신발」 (내 신발장 활성 신발 중 기본 → 첫 활성)
+    loadShoeBoard(db, member.id),
   ]);
   const canCreateCrew = canCreateCrewNow(session, crewCount);
 
@@ -258,6 +271,11 @@ export default async function HomePage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const myCardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), myCardStats);
+  // MY CARD 새 표시 항목 3종 데이터 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 (없으면 카드에서 숨김)
+  const myCardRecentRun = buildMyCardRecentRun(
+    (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
+  );
+  const myCardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
 
   const season = current?.season ?? null;
   const phase = current?.phase ?? null;
@@ -464,6 +482,10 @@ export default async function HomePage({
           }
           badges={myBadges}
           cardCustomization={myCardCustomization}
+          recordsPublic={member.records_public !== false}
+          recentRun={myCardRecentRun}
+          crewName={crew.name}
+          defaultShoeName={myCardDefaultShoeName}
           social={{
             likeCount: mySocial.likeCount,
             likedByMe: mySocial.likedByMe,

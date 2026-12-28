@@ -15,9 +15,13 @@ import {
 } from "@/lib/avatar-frames";
 import type { MemberBadgeResult } from "@/lib/badges";
 import {
+  CARD_DISPLAY_ITEMS,
+  isCardDisplayItemHidden,
+  toggleCardDisplayItem,
+} from "@/lib/card-display-items";
+import {
   CARD_DDAY_TITLE_MAX,
   CARD_FRAMES,
-  CARD_DISPLAY_ITEMS,
   CARD_MAX_PICKED_BADGES,
   CARD_PB_TONES,
   CARD_TOP_COLORS,
@@ -38,8 +42,10 @@ const H_SLIDE_CLASS =
  * MY CARD 꾸미기 (공용 — /home MY CARD ⚙ 내 카드 설정 모달 · /account)
  *  · MY CREW ⚙ 설정 모달(crew-settings-gear)과 같은 배치 순서:
  *    헤더(✨ 카드 꾸미기 + 실시간 미리보기 라벨 + 요약 배지) → 단일 실시간 MY CARD 미리보기(preview) →
- *    🎨 포인트 색상 · 상단 바 → 🖼️ 원형 프로필 테두리(신규 68px 슬라이드 · 개인 업적 해금제 12종) →
- *    🖼️ 카드 테두리 · 글로우 → 🏅 대표 PB 배너 톤 → 대표 뱃지 → 표시할 항목 → 꾸미기 저장
+ *    👁 카드에 표시할 항목(9종) → 🎨 포인트 색상 · 상단 바 → 🖼️ 원형 프로필 테두리(신규 68px 슬라이드 · 개인 업적 해금제 12종) →
+ *    🖼️ 카드 테두리 · 글로우 → 🏅 대표 PB 배너 톤 → 대표 뱃지 → D-Day → 꾸미기 저장(모달 하단 고정)
+ *  · 카드에 표시할 항목(9종: 한 줄 소개·대표 PB·마일리지·VDOT·내 뱃지·팔로워 + 최근 러닝·소속 크루·대표 신발)을
+ *    맨 위(포인트 색상 바로 위)로 올려 자주 쓰는 토글을 바로 누를 수 있다
  *  · 선택한 포인트 색상·테두리·PB 배너 톤·대표 뱃지·원형 프로필 테두리가 저장 전 즉시 미리보기에 반영
  *  · 4개 옵션(포인트 색상 / 카드 테두리 / 대표 PB 배너 톤 / 대표 뱃지)은 세로 그리드 대신 1줄 가로 슬라이드
  *  · 뱃지 획득 수 / 이번 달 거리 / Sub-3 에 따라 해금되는 옵션만 선택 가능 (잠긴 옵션은 🔒 + 조건 표시)
@@ -104,12 +110,10 @@ export function CardCustomizer({
     onChange({ ...value, dday: { ...dday, ...patch } });
   }
 
-  const hiddenItems = value.hidden ?? [];
-  function toggleHidden(id: string) {
-    onChange({
-      ...value,
-      hidden: hiddenItems.includes(id) ? hiddenItems.filter((x) => x !== id) : [...hiddenItems, id],
-    });
+  function toggleHidden(id: (typeof CARD_DISPLAY_ITEMS)[number]["id"]) {
+    // 구버전 저장값의 새 항목 기본값까지 포함해 현재 9종 상태를 그대로 펼친 뒤 그 항목만 뒤집는다
+    const next = toggleCardDisplayItem(value, id);
+    onChange({ ...value, hidden: next.hidden, displayVersion: next.displayVersion });
   }
 
   // 운영자 꾸미기 전체 해금(adminUnlockAll) — 모든 티어 잠금 해제
@@ -183,6 +187,39 @@ export function CardCustomizer({
           </div>
         </div>
       ) : null}
+
+      {/* 1-2) 👁 카드에 표시할 항목 — 포인트 색상 상단바 바로 위 (9종 · 켜고 끄기, 끄면 미리보기·실제 카드에서 숨김) */}
+      <div className="mt-2.5" data-testid="card-display-section">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+          <span className="text-[11.5px] font-extrabold text-slate-700">👁️ 카드에 표시할 항목</span>
+          <span className="text-[10.5px] font-semibold text-slate-400">
+            {CARD_DISPLAY_ITEMS.filter((it) => !isCardDisplayItemHidden(value, it.id)).length}/{CARD_DISPLAY_ITEMS.length} 표시 · 끄면 카드에서 숨김
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="카드 표시 항목" data-testid="card-display-row">
+          {CARD_DISPLAY_ITEMS.map((it) => {
+            const on = !isCardDisplayItemHidden(value, it.id);
+            return (
+              <button
+                key={it.id}
+                type="button"
+                data-testid={`card-display-${it.id}`}
+                data-on={on ? "true" : "false"}
+                aria-pressed={on}
+                onClick={() => toggleHidden(it.id)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition-colors ${
+                  on
+                    ? "border-blue-500 bg-blue-50 text-blue-700"
+                    : "border-slate-200 bg-slate-50 text-slate-400 line-through"
+                }`}
+              >
+                <span aria-hidden="true">{on ? "✓" : "✕"}</span>
+                {it.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* 2) 포인트 색상 · 상단 바: 컴팩트 가로 슬라이드 바 (9종 · 해금 먼저 · 잠김 뒤) */}
       <div className="mt-2.5">
@@ -712,38 +749,7 @@ export function CardCustomizer({
         </div>
       </div>
 
-      {/* 6) 카드에 표시할 항목 — 켜고 끄기 (끄면 미리보기·실제 카드에서 숨김) */}
-      <div className="mt-2.5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-          <span className="text-[11.5px] font-extrabold text-slate-700">👁️ 카드에 표시할 항목</span>
-          <span className="text-[10.5px] font-semibold text-slate-400">
-            {CARD_DISPLAY_ITEMS.length - hiddenItems.length}/{CARD_DISPLAY_ITEMS.length} 표시 · 끄면 카드에서 숨김
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="카드 표시 항목" data-testid="card-display-row">
-          {CARD_DISPLAY_ITEMS.map((it) => {
-            const on = !hiddenItems.includes(it.id);
-            return (
-              <button
-                key={it.id}
-                type="button"
-                data-testid={`card-display-${it.id}`}
-                data-on={on ? "true" : "false"}
-                aria-pressed={on}
-                onClick={() => toggleHidden(it.id)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition-colors ${
-                  on
-                    ? "border-blue-500 bg-blue-50 text-blue-700"
-                    : "border-slate-200 bg-slate-50 text-slate-400 line-through"
-                }`}
-              >
-                <span aria-hidden="true">{on ? "✓" : "✕"}</span>
-                {it.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {/* 6) 카드에 표시할 항목은 포인트 색상 상단바 바로 위(1-2)로 이동 */}
 
       {errorMsg ? (
         <p
@@ -762,8 +768,13 @@ export function CardCustomizer({
         </p>
       ) : null}
 
-      <div className="mt-2.5 flex items-center justify-end gap-2">
-        <span className="text-[10.5px] text-slate-400" data-testid="card-style-save-hint">
+      <div
+        data-testid="card-style-save-bar"
+        className={`sticky bottom-0 z-20 mt-3 flex items-center justify-end gap-2 rounded-b-2xl border-t border-sky-100 bg-white/95 backdrop-blur ${
+          embedded ? "-mx-3.5 px-3.5 pt-2 pb-1" : "-mx-4 -mb-4 rounded-b-[1.25rem] px-4 pt-2 pb-2 sm:-mx-5 sm:-mb-5 sm:px-5"
+        }`}
+      >
+        <span className="hidden text-[10.5px] text-slate-400 sm:inline" data-testid="card-style-save-hint">
           {lockedFrameId
             ? "잠긴 테두리는 미리보기만 됩니다. 해금된 테두리를 고르면 저장할 수 있어요"
             : "잠긴 옵션을 누르면 해금 조건과 진행률을 볼 수 있어요"}

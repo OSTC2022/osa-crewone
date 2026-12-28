@@ -12,6 +12,18 @@
 
 import { isAvatarFrameUnlocked, normalizeAvatarFrameId } from "@/lib/avatar-frames";
 import { diffDateKeys } from "@/lib/kst";
+import {
+  CARD_DISPLAY_IDS,
+  normalizeCardDisplayState,
+} from "@/lib/card-display-items";
+
+export {
+  CARD_DISPLAY_DEFAULT_HIDDEN,
+  CARD_DISPLAY_ITEMS,
+  CARD_DISPLAY_SCHEMA_VERSION,
+  isCardDisplayItemHidden,
+} from "@/lib/card-display-items";
+export type { CardDisplayItemId } from "@/lib/card-display-items";
 
 export type CardTier = 0 | 1 | 2 | 3;
 
@@ -111,18 +123,7 @@ export const CARD_PB_TONES: readonly CardPbToneOption[] = [
   },
 ];
 
-/** MY CARD 표시 항목 — 켜고 끄면 카드에서 해당 영역이 숨겨진다(기본 전부 표시) */
-export const CARD_DISPLAY_ITEMS = [
-  { id: "bio", label: "한 줄 소개" },
-  { id: "pb", label: "대표 PB" },
-  { id: "mileage", label: "마일리지" },
-  { id: "vdot", label: "VDOT" },
-  { id: "badges", label: "내 뱃지" },
-  { id: "social", label: "팔로워" },
-] as const;
-
-export type CardDisplayItemId = (typeof CARD_DISPLAY_ITEMS)[number]["id"];
-const CARD_DISPLAY_IDS: readonly string[] = CARD_DISPLAY_ITEMS.map((i) => i.id);
+/** MY CARD 표시 항목 9종 정의·기본값 헬퍼는 lib/card-display-items.ts — 여기서는 재수출만 한다 */
 
 /** MY CARD D-Day 알약 배지 설정 — crew_members.card_customization.dday (DB 스키마 변경 없음) */
 export const CARD_DDAY_TITLE_MAX = 24;
@@ -200,6 +201,8 @@ export type MemberCardCustomization = {
   badgeIds: string[];
   /** 숨긴 표시 항목 id 목록 (CARD_DISPLAY_ITEMS 중 끈 것) */
   hidden: string[];
+  /** 표시 항목 스키마 버전 — CARD_DISPLAY_SCHEMA_VERSION(2) 이상이면 새 3종 기본값을 더 이상 덮어쓰지 않는다 */
+  displayVersion?: number;
   /** 운영자 전용 — 꾸미기 전체 해금(테스터 혜택). true 면 모든 포인트 색상·테두리·PB 배너 틴이 열린다 */
   adminUnlockAll?: boolean;
   /** 운영자 메모(선택) — 일반 화면에는 노출하지 않는다 */
@@ -341,14 +344,8 @@ export function parseCardCustomization(raw: unknown): MemberCardCustomization {
     badgeIds.push(id);
     if (badgeIds.length >= CARD_MAX_PICKED_BADGES) break;
   }
-  const rawHidden = Array.isArray(rec.hidden) ? rec.hidden : [];
-  const hidden: string[] = [];
-  for (const item of rawHidden) {
-    if (typeof item !== "string") continue;
-    const id = item.trim();
-    if (!CARD_DISPLAY_IDS.includes(id) || hidden.includes(id)) continue;
-    hidden.push(id);
-  }
+  // MY CARD 표시 항목 9종 — 구버전 저장값(displayVersion 없음)이면 새 3종 기본값을 한 번 적용한다
+  const display = normalizeCardDisplayState(rec.hidden, rec.displayVersion);
   const adminUnlockAll = rec.adminUnlockAll === true;
   const rawNote = typeof rec.unlockNote === "string" ? rec.unlockNote.trim().slice(0, 80) : "";
   const dday = normalizeCardDday(rec.dday);
@@ -358,7 +355,8 @@ export function parseCardCustomization(raw: unknown): MemberCardCustomization {
     pbTone,
     avatarFrame,
     badgeIds,
-    hidden,
+    hidden: display.hidden,
+    displayVersion: display.displayVersion,
     ...(adminUnlockAll ? { adminUnlockAll: true } : {}),
     ...(rawNote ? { unlockNote: rawNote } : {}),
     ...(dday ? { dday } : {}),
@@ -384,6 +382,7 @@ export function resolveCardCustomization(
     avatarFrame: isAvatarFrameUnlocked(avatarFrameId, effectiveStats) ? avatarFrameId : DEFAULT_CARD_CUSTOMIZATION.avatarFrame,
     badgeIds: custom.badgeIds.slice(0, CARD_MAX_PICKED_BADGES),
     hidden: Array.isArray(custom.hidden) ? custom.hidden.filter((id) => CARD_DISPLAY_IDS.includes(id)) : [],
+    ...(typeof custom.displayVersion === "number" ? { displayVersion: custom.displayVersion } : {}),
     ...(custom.adminUnlockAll ? { adminUnlockAll: true } : {}),
     ...(custom.unlockNote ? { unlockNote: custom.unlockNote } : {}),
     ...(dday ? { dday } : {}),

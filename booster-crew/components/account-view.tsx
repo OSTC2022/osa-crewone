@@ -30,6 +30,7 @@ import {
 import { formatPhone } from "@/lib/format";
 import { formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { formatBytesLabel } from "@/lib/media-shared";
+import type { MyCardRecentRun } from "@/lib/my-card-items";
 import {
   FEATURED_PB_OPTIONS,
   featuredPbLabel,
@@ -87,6 +88,10 @@ type Props = {
     badges: MemberBadgeResult[];
     cardCustomization: MemberCardCustomization;
     cardStats: CardUnlockStats;
+    /** MY CARD 표시 항목 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 */
+    recentRun?: MyCardRecentRun | null;
+    crewName?: string | null;
+    defaultShoeName?: string | null;
     social: { likeCount: number; likedByMe: boolean; subscriberCount: number };
     team: { name: string; color: string } | null;
   };
@@ -654,6 +659,10 @@ export function AccountView({
       badges={card.badges}
       cardCustomization={card.cardCustomization}
       social={card.social}
+      recordsPublic={recordsPublic}
+      recentRun={card.recentRun ?? null}
+      crewName={card.crewName ?? null}
+      defaultShoeName={card.defaultShoeName ?? null}
       coverUploadHref="#cover-photo"
       nameHref="/ranking"
       mileageHref={previewMode ? null : "/me?tab=logs&focus=1"}
