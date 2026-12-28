@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+import { CrewOneLogo } from "@/components/crewone-logo";
 import {
   RUN_CHART_HEIGHT,
   RUN_CHART_WIDTH,
@@ -126,10 +127,7 @@ export function RunDetailCard({
       data-testid="run-detail-card"
       className="rounded-2xl border border-sky-100 bg-gradient-to-b from-white to-sky-50/50 p-3 shadow-[0_22px_48px_-36px_rgba(37,99,235,0.6)]"
     >
-      <div className="mb-2 flex items-center gap-1.5 px-0.5">
-        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-400 text-white">
-          <IconActivity className="h-3.5 w-3.5" />
-        </span>
+      <div className="mb-2 px-0.5">
         <h3 className="text-[14px] font-extrabold tracking-tight text-slate-900">최근 러닝</h3>
       </div>
 
@@ -291,10 +289,8 @@ function OverviewSlide({
         >
           <div className="pointer-events-none absolute -top-8 -right-8 h-24 w-24 rounded-full bg-sky-200/40 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-10 -left-6 h-24 w-24 rounded-full bg-cyan-200/40 blur-2xl" />
-          <div className="relative flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-400 text-white shadow-[0_10px_22px_-12px_rgba(37,99,235,0.95)]">
-              <IconActivity className="h-5 w-5" />
-            </span>
+          <div className="relative flex items-center gap-2.5">
+            <CrewOneLogo href={null} symbolOnly symbolSize="sm" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[12.5px] font-extrabold text-blue-700">{vm.headerLabel}</span>
@@ -815,14 +811,6 @@ function ChartBlock({
 }
 
 /* ── 아이콘 (포인트 블루 라인) ─────────────────────────────── */
-
-function IconActivity({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-      <path d="M3 12h3.2l2.3-5.5 4.2 11 2.4-5.5H21" />
-    </svg>
-  );
-}
 
 function IconHeart({ className }: { className?: string }) {
   return (

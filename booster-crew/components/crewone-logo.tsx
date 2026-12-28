@@ -28,6 +28,8 @@ type LogoProps = {
   compact?: boolean;
   /** symbolOnly: ∞ 심볼만 표시(로그인 후 상단 헤더) — CREW ONE 워드마크 숨김 */
   symbolOnly?: boolean;
+  /** symbolOnly 심볼 크기 — sm 은 카드 안 작은 로고용(약 24px 높이) */
+  symbolSize?: "md" | "sm";
   /** 로고 이미지 높이 클래스 — 기본은 compact ? "h-7 sm:h-8" : "h-8 sm:h-9" */
   sizeClassName?: string;
   className?: string;
@@ -39,6 +41,7 @@ export function CrewOneLogo({
   href = "/",
   compact = false,
   symbolOnly = false,
+  symbolSize = "md",
   sizeClassName,
   className = "",
 }: LogoProps) {
@@ -47,9 +50,12 @@ export function CrewOneLogo({
   // 가로 로크업의 심볼과 같은 시각 높이(h-7=28px / h-8=32px)가 되도록 키운 뒤 상자에서 잘라 낸다.
   const markBox = compact ? "h-7 w-14 sm:h-8 sm:w-16" : "h-8 w-16 sm:h-9 sm:w-[4.5rem]";
   const markImg = compact ? "h-[57px] w-[57px] sm:h-[65px] sm:w-[65px]" : "h-[65px] w-[65px] sm:h-[73px] sm:w-[73px]";
+  // sm — 실제 심볼(475×248)이 약 44×23px 로 보이도록 잘라 낸다(카드 안 작은 로고) — 줄여도 작으므로 고정
+  const symbolBox = symbolSize === "sm" ? "h-6 w-12" : markBox;
+  const symbolImg = symbolSize === "sm" ? "h-[49px] w-[49px]" : markImg;
   const content = symbolOnly ? (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden ${markBox}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden ${symbolBox}`}
       aria-hidden="true"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -57,7 +63,7 @@ export function CrewOneLogo({
         src="/crewone-symbol.png?v=9"
         alt=""
         data-testid="crewone-mark"
-        className={`max-w-none shrink-0 object-contain ${markImg}`}
+        className={`max-w-none shrink-0 object-contain ${symbolImg}`}
       />
     </span>
   ) : (
