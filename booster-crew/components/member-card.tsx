@@ -83,7 +83,7 @@ function MyCardSectionArrow({ label }: { label: string }) {
  *    · 대표 크루 엠블럼을 탭하면 정식 크루 정보 모달(CrewIntroModal)을 연다 (미리보기에서는 비활성)
  *    · 「최근 러닝」 박스는 제거 — 마일리지 박스를 누르면 /me?tab=logs 상세로 이동한다
  *  · 마일리지 박스 안 기본 신발 운동화 아이콘(👟): 호버/탭 시 어떤 신발인지 툴팁 (기본 신발 없으면 미표시)
- *    · 「대표 신발」 텍스트 칩은 제거 — 아이콘만 박스 우측 상단에 작게 표시
+ *    · 「대표 신발」 텍스트 칩은 제거 — 아이콘만 박스 우측 「오늘」 라벨 옆에 작게 표시 (상단 헤더 줄은 「마일리지」와 → 화살표만)
  *  · 대표 PB 배너를 누르면 3D 플립 — 뒷면에 달성 대회명·달성 일시·신었던 신발 표시
  *  · 배경·뒷면 사진(coverPhotoUrl)이 있을 때만 은은하게 깔고, 없으면 깔끔한 블루톤 기본 배경
  *  · testIdPrefix: "home-my-card" 는 기존 홈 testid 그대로, "account-my-card" 는 account-my-card-* 로 생성
@@ -466,7 +466,7 @@ export function MemberCard({
                 {/* 하단 3박스(마일리지 · VDOT · 뱃지) — 카드 맨 바닥에 바짝 붙힘(mt-auto) */}
                 <div className={`mt-auto ${previewMode ? "pt-2.5" : "pt-3"}`} data-testid={`${testIdPrefix}-bottom`}>
                 {/* 마일리지 — 클릭하면 /me 러닝 기록 탭으로 직행 (본인 카드일 때만 링크, mileageHref=null 이면 비활성)
-                    · 박스 우측 상단(화살표 왼쪽)에 기본 신발 운동화 아이콘(👟) — 호버/탭 시 어떤 신발인지 툴팁
+                    · 상단 헤더 줄은 「마일리지」 타이틀과 → 화살표만 · 기본 신발 운동화 아이콘(👟)은 아래 줄 「오늘」 라벨 옆에 표시 — 호버/탭 시 어떤 신발인지 툴팁
                     · 링크는 박스를 덮는 투명 레이어(absolute inset-0) · 내용은 pointer-events-none + 아이콘만 pointer-events-auto
                       로 중첩 인터랙티브 요소 없이 박스 클릭 이동과 아이콘 툴팁이 서로 충돌하지 않는다 */}
                 {(() => {
@@ -475,20 +475,15 @@ export function MemberCard({
                     <>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-500">
                         <span>마일리지</span>
-                        <span className="inline-flex items-center gap-1">
-                          {defaultShoe ? (
-                            <MileageShoeBadge shoe={defaultShoe} testId={tid.mileageShoe} disabled={previewMode} />
-                          ) : null}
-                          {cardMileageHref ? (
-                            <MyCardSectionArrow label="러닝 기록 보기" />
-                          ) : (
-                            <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
-                          )}
-                        </span>
+                        {cardMileageHref ? (
+                          <MyCardSectionArrow label="러닝 기록 보기" />
+                        ) : (
+                          <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
+                        )}
                       </div>
                       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                         <div>
-                          <div className="text-[10.5px] font-bold text-slate-500">이번 달</div>
+                          <div className="flex h-[22px] items-center text-[10.5px] font-bold text-slate-500">이번 달</div>
                           <div data-testid={tid.monthKm} className="mt-0.5 text-[22px] leading-none font-extrabold text-blue-600">
                             {formatKm(monthKm)}
                             <span className="ml-0.5 text-[11.5px] font-bold text-slate-500">km</span>
@@ -498,7 +493,12 @@ export function MemberCard({
                           ›
                         </span>
                         <div className="text-right">
-                          <div className="text-[10.5px] font-bold text-slate-500">오늘</div>
+                          <div className="flex h-[22px] items-center justify-end gap-1 text-[10.5px] font-bold text-slate-500">
+                            {defaultShoe ? (
+                              <MileageShoeBadge shoe={defaultShoe} testId={tid.mileageShoe} disabled={previewMode} />
+                            ) : null}
+                            <span>오늘</span>
+                          </div>
                           <div data-testid={tid.todayKm} className="mt-0.5 text-[22px] leading-none font-extrabold text-emerald-600">
                             {formatKm(todayKm)}
                             <span className="ml-0.5 text-[11.5px] font-bold text-slate-500">km</span>
