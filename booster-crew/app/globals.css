@@ -205,6 +205,17 @@
     border-color: #3b82f6;
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
   }
+  /* 폼 검증 오류 강조(회원가입 등) — 누락 항목 스크롤·포커스 시 붉은 테두리, 입력·수정 시 즉시 해제 */
+  .field-error,
+  .field-error:focus {
+    border-color: #fb7185;
+    box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.22);
+    background: #fff7f8;
+  }
+  .field-error-outline {
+    border-color: #fb7185 !important;
+    box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.28);
+  }
   .btn-primary {
     display: inline-flex;
     align-items: center;

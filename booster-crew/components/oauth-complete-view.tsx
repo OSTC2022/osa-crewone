@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CrewOneWordmark } from "@/components/crewone-logo";
 
@@ -43,6 +43,9 @@ export function OAuthCompleteView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  // 이름 누락 시 네이티브 툴팁 대신 스크롤·포커스·인라인 안내
+  const [nameError, setNameError] = useState<string | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
 
   async function lookupCrew() {
     const code = normalizeCode(crewCode);
@@ -73,9 +76,17 @@ export function OAuthCompleteView({
     e.preventDefault();
     setError(null);
     if (name.trim().length < 2) {
-      setError("이름을 2자 이상 입력해 주세요.");
+      const message = name.trim() ? "이름을 2자 이상 입력해 주세요." : "이름을 입력해 주세요.";
+      setNameError(message);
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById("oauth-complete-name");
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+      });
       return;
     }
+    setNameError(null);
     const code = normalizeCode(crewCode);
     if (code && lookup && lookup.crew.acceptingMembers === false) {
       setError("현재 신규 크루원을 모집하지 않는 크루입니다.");
@@ -103,6 +114,12 @@ export function OAuthCompleteView({
     } catch (err) {
       setError(err instanceof Error ? err.message : "가입을 마치지 못했어요.");
       setBusy(false);
+      window.requestAnimationFrame(() => {
+        const banner = errorBannerRef.current;
+        if (!banner) return;
+        banner.scrollIntoView({ behavior: "smooth", block: "center" });
+        banner.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -138,9 +155,11 @@ export function OAuthCompleteView({
 
       {error ? (
         <div
+          ref={errorBannerRef}
           data-testid="oauth-complete-error"
           role="alert"
-          className="relative mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600"
+          tabIndex={-1}
+          className="relative mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-600 focus:outline-none"
         >
           {error}
           {expired ? (
@@ -153,7 +172,7 @@ export function OAuthCompleteView({
         </div>
       ) : null}
 
-      <form onSubmit={onSubmit} className="relative mt-5 space-y-4" data-testid="oauth-complete-form">
+      <form onSubmit={onSubmit} noValidate className="relative mt-5 space-y-4" data-testid="oauth-complete-form">
         <div>
           <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="oauth-complete-name">
             이름 <span className="font-normal text-rose-500">(필수 · 크루원에 표시돼요)</span>
@@ -161,14 +180,29 @@ export function OAuthCompleteView({
           <input
             id="oauth-complete-name"
             data-testid="oauth-complete-name"
-            className="field"
+            className={`field${nameError ? " field-error" : ""}`}
             placeholder="예) 홍길동"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) setNameError(null);
+            }}
             autoComplete="name"
             maxLength={40}
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? "oauth-complete-name-error" : undefined}
             required
           />
+          {nameError ? (
+            <p
+              id="oauth-complete-name-error"
+              data-testid="oauth-complete-name-error"
+              className="mt-1.5 flex items-start gap-1 text-[11.5px] leading-snug font-semibold text-rose-600"
+            >
+              <span aria-hidden="true">⚠</span>
+              <span>{nameError}</span>
+            </p>
+          ) : null}
           <p className="mt-1 text-[11px] text-slate-400">
             {initialName ? `${providerLabel} 프로필 이름을 채워 뒀어요. 원하는 이름으로 바꿔도 됩니다.` : "크루원 카드·랭킹에 표시되는 이름이에요."}
           </p>
