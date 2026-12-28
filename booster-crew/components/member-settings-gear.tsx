@@ -19,7 +19,7 @@ import {
   type MemberCardCustomization,
 } from "@/lib/card-custom";
 import { formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
-import type { MyCardRecentRun } from "@/lib/my-card-items";
+import type { MyCardDefaultShoe } from "@/lib/my-card-items";
 import type { PbDetail } from "@/lib/pb";
 
 /** 카드 꾸미기 라이브 미리보기용 MY CARD 데이터 (서버 MemberCard props 중 직렬화 가능한 값) */
@@ -39,12 +39,10 @@ export type MemberCardPreviewData = {
   garminConnected: boolean;
   vdot: MemberCardVdot | null;
   social?: { likeCount: number; likedByMe: boolean; subscriberCount: number };
-  /** 표시 항목 — 최근 러닝 요약 */
-  recentRun?: MyCardRecentRun | null;
   /** 표시 항목 — 대표 크루 (뱃지 줄 맨 앞 엠블럼) */
   crew?: MemberCardCrew | null;
-  /** 표시 항목 — 대표 신발 이름 */
-  defaultShoeName?: string | null;
+  /** 마일리지 박스 안 기본 신발 운동화 아이콘(👟) + 툴팁 데이터 */
+  defaultShoe?: MyCardDefaultShoe | null;
 };
 
 /** 본인 /home MY CARD ⚙ 내 카드 설정 모달 초기값 */
@@ -387,10 +385,8 @@ export function MemberSettingsGear({
                   badges={badges}
                   cardCustomization={previewCardCustomization}
                   social={previewData.social}
-                  recentRun={previewData.recentRun ?? null}
                   crew={previewData.crew ?? null}
-                  defaultShoeName={previewData.defaultShoeName ?? null}
-                  recordsPublic={recordsPublicState}
+                  defaultShoe={previewData.defaultShoe ?? null}
                   mileageHref={null}
                 />
               }

@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic";
  *  · 해금 조건(뱃지 5개 / 뱃지 15개 또는 월 100km / Sub-3 또는 뱃지 25개)을 서버에서 재검증한다.
  *  · 개인 원형 프로필 테두리(avatarFrame)도 개인 업적(뱃지·이번 달/누적 km·출석·Sub-3)으로 서버에서 재검증해
  *    미달이면 403 + 조건·진행률 메시지를 돌렸다.
- *  · 대표 뱃지는 획득한 개인 뱃지 중 최대 1개만 저장한다(카드 뱃지 줄에 1순위 1개만 표시 · 예전 배열은 맨 앞 1개만 유지).
+ *  · 대표 뱃지는 획득한 개인 뱃지 중 최대 3개만 저장한다(카드 뱃지 줄에 고른 순서대로 최대 3개 표시).
  */
 export async function POST(request: Request) {
   const auth = await requireSession();
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
     avatarFrame: avatarFrame.id,
     badgeIds,
     hidden: parsed.hidden,
-    // 표시 항목 스키마 버전 — 이후에는 새 3종 기본값을 다시 덮어쓰지 않는다
+    // 표시 항목 스키마 버전 — 이후에는 새 2종 기본값을 다시 덮어쓰지 않는다
     displayVersion: CARD_DISPLAY_SCHEMA_VERSION,
     // 운영자 해금 플래그·메모는 꾸미기 저장 때도 그대로 보존한다
     ...(unlockAll ? { adminUnlockAll: true } : {}),

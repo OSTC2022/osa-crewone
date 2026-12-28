@@ -1,12 +1,13 @@
 /**
  * MY CARD 「카드에 표시할 항목」 정의 — 순수 모듈 (import 없음 · 단위 테스트용)
  *
- *  · 9종: 한 줄 소개 · 대표 PB · 마일리지 · VDOT · 내 뱃지 · 팔로워 (기존 6종)
- *         + 최근 러닝 · 소속 크루 · 대표 신발 (신규 3종)
+ *  · 7종: 한 줄 소개 · 대표 PB · 마일리지 · VDOT · 내 뱃지 · 팔로워 · 소속 크루
+ *  · 「최근 러닝」·「대표 신발」은 MY CARD 에서 제거(2026-12-28)
+ *      · 최근 러닝 → 마일리지 박스를 누르면 /me?tab=logs 상세로 이동
+ *      · 대표 신발 → PB 배너 아래 텍스트 칩 제거 · 마일리지 박스 안 운동화 아이콘(호버/탭 시 툴팁)으로 이동
+ *      · 예전 저장값 hidden[] 에 `recentRun`·`shoe` 가 남아 있어도 알 수 없는 id 로 무해하게 버린다 (DB 스키마 변경 없음)
  *  · 저장은 crew_members.card_customization.hidden[] (끈 항목 id 목록) + displayVersion (DB 스키마 변경 없음)
- *  · 하위호환: displayVersion 이 없는 기존 저장값에는 새 3종 기본값을 한 번 적용한다
- *      → 기존 6종 ON 유지 · `최근 러닝` ON · `소속 크루` ON(뱃지 줄 맨 앞 대표 크루 엠블럼 1개 — 새 줄을 차지하지 않아 기본 ON)
- *        · `대표 신발`은 기본 OFF (MY CARD 가 갑자기 길어지지 않게)
+ *  · 하위호환: displayVersion 이 없는 기존 저장값도 기존 6종 + `소속 크루` ON (기본 OFF 항목 없음)
  */
 
 export const CARD_DISPLAY_ITEMS = [
@@ -16,20 +17,18 @@ export const CARD_DISPLAY_ITEMS = [
   { id: "vdot", label: "VDOT" },
   { id: "badges", label: "내 뱃지" },
   { id: "social", label: "팔로워" },
-  { id: "recentRun", label: "최근 러닝" },
   { id: "crew", label: "소속 크루" },
-  { id: "shoe", label: "대표 신발" },
 ] as const;
 
 export type CardDisplayItemId = (typeof CARD_DISPLAY_ITEMS)[number]["id"];
 
 export const CARD_DISPLAY_IDS: readonly string[] = CARD_DISPLAY_ITEMS.map((i) => i.id);
 
-/** 표시 항목 스키마 버전 2 — 최근 러닝·소속 크루·대표 신발 3종 추가 */
+/** 표시 항목 스키마 버전 2 — 소속 크루 추가 (최근 러닝·대표 신발은 제거되어 저장값에 남아 있어도 무시) */
 export const CARD_DISPLAY_SCHEMA_VERSION = 2;
 
-/** 새 3종 중 기본 OFF 항목 — `대표 신발`만 OFF · `최근 러닝`·`소속 크루`(뱃지 줄 맨 앞 대표 크루 엠블럼)는 기본 ON */
-export const CARD_DISPLAY_DEFAULT_HIDDEN: readonly CardDisplayItemId[] = ["shoe"];
+/** 기본 OFF 항목 없음 — 7종 모두 기본 ON */
+export const CARD_DISPLAY_DEFAULT_HIDDEN: readonly CardDisplayItemId[] = [];
 
 export type CardDisplayState = {
   hidden?: string[] | null;
@@ -37,8 +36,8 @@ export type CardDisplayState = {
 };
 
 /**
- * 저장된 hidden + displayVersion 를 현재 스키마(9종) 기준으로 정규화한다.
- *  · 알 수 없는 id·중복은 버린다
+ * 저장된 hidden + displayVersion 를 현재 스키마(7종) 기준으로 정규화한다.
+ *  · 알 수 없는 id(제거된 `recentRun`·`shoe` 포함)·중복은 버린다
  *  · displayVersion 이 현재보다 낮으면(구버전 저장값) 기본 OFF 항목을 hidden 에 추가한다
  *  · 반환값은 항상 현재 displayVersion
  */
@@ -71,7 +70,7 @@ export function isCardDisplayItemHidden(custom: CardDisplayState | null | undefi
   return false;
 }
 
-/** 현재 9종 상태를 모두 펼친 hidden 배열에서 특정 항목 하나만 뒤집는다 (꾸미기 토글용) */
+/** 현재 7종 상태를 모두 펼친 hidden 배열에서 특정 항목 하나만 뒤집는다 (꾸미기 토글용) */
 export function toggleCardDisplayItem(custom: CardDisplayState | null | undefined, id: CardDisplayItemId): { hidden: string[]; displayVersion: number } {
   const current = normalizeCardDisplayState(custom?.hidden, custom?.displayVersion);
   const hidden: string[] = [];

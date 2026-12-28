@@ -391,16 +391,8 @@ function OverviewSlide({
         ))}
       </div>
 
-      {/* 사진 · 공유 — 기존 스티커/사진 오버레이 모달로 1탭 연결 */}
+      {/* 공유 · 사진 — 기존 스티커/사진 오버레이 모달로 1탭 연결 (아래 러닝 기록 목록 행과 같은 왼쪽 공유 · 오른쪽 사진 순서) */}
       <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          data-testid="run-detail-photo-button"
-          onClick={() => onOpenSticker(vm.id, "overlay")}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 px-3 py-2.5 text-[13px] font-extrabold text-white shadow-[0_12px_24px_-14px_rgba(37,99,235,0.9)] transition hover:brightness-105 active:scale-[0.98]"
-        >
-          <IconPhoto className="h-4 w-4" /> 사진
-        </button>
         <button
           type="button"
           data-testid="run-detail-share-button"
@@ -408,6 +400,14 @@ function OverviewSlide({
           className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3 py-2.5 text-[13px] font-extrabold text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-sky-50 active:scale-[0.98]"
         >
           <IconShare className="h-4 w-4" /> 공유
+        </button>
+        <button
+          type="button"
+          data-testid="run-detail-photo-button"
+          onClick={() => onOpenSticker(vm.id, "overlay")}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 px-3 py-2.5 text-[13px] font-extrabold text-white shadow-[0_12px_24px_-14px_rgba(37,99,235,0.9)] transition hover:brightness-105 active:scale-[0.98]"
+        >
+          <IconPhoto className="h-4 w-4" /> 사진
         </button>
       </div>
 

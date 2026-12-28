@@ -12,7 +12,7 @@ import { loadMemberBadges } from "@/lib/badges-server";
 import { getBlockedMembers } from "@/lib/blocks";
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
-import { buildMyCardRecentRun, pickMyCardShoeName } from "@/lib/my-card-items";
+import { pickMyCardDefaultShoe } from "@/lib/my-card-items";
 import { getMembersByCrew } from "@/lib/data";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { getMyJoinApplications } from "@/lib/join-requests";
@@ -64,7 +64,6 @@ export default async function AccountPage({
     teamRes,
     crewCountTask,
     oauthRes,
-    latestLogRes,
     shoeBoard,
   ] = await Promise.all([
     getMyJoinApplications(member, crew),
@@ -123,16 +122,7 @@ export default async function AccountPage({
       .select("provider, provider_email, provider_nickname, created_at")
       .eq("member_id", member.id)
       .order("created_at", { ascending: true }),
-    // MY CARD 표시 항목 — 「최근 러닝」 요약용 최신 기록 1건
-    db
-      .from("crew_mileage_logs")
-      .select("activity_date, distance_km, duration_seconds")
-      .eq("member_id", member.id)
-      .order("activity_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    // MY CARD 표시 항목 — 「대표 신발」 (내 신발장 활성 신발 중 기본 → 첫 활성)
+    // MY CARD 마일리지 박스 안 기본 신발 운동화 아이콘(👟) — 내 신발장 활성 신발 중 기본 신발(is_default)
     loadShoeBoard(db, member.id),
   ]);
 
@@ -160,17 +150,26 @@ export default async function AccountPage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const cardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), cardStats);
-  // MY CARD 표시 항목 데이터 — 최근 러닝 요약 · 대표 크루 엠블럼 · 대표 신발 (없으면 카드에서 숨김)
-  const cardRecentRun = buildMyCardRecentRun(
-    (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
+  // MY CARD 표시 항목 데이터 — 대표 크루 엠블럼 · 기본 신발(마일리지 박스 안 운동화 아이콘) (없으면 숨김)
+  //  · 「최근 러닝」 요약 박스·「대표 신발」 텍스트 칩은 2026-12-28 제거
+  const cardDefaultShoe = pickMyCardDefaultShoe(shoeBoard.shoes);
+  // PB 달성 대회 "신었던 신발" 입력 제안 — 내 신발장(사용 중인 신발)의 별칭·브랜드 모델명
+  const shoeSuggestions = Array.from(
+    new Set(
+      shoeBoard.shoes
+        .filter((s) => s.status !== "retired")
+        .flatMap((s) => [s.displayName, s.fullName])
+        .map((n) => (n ?? "").trim())
+        .filter(Boolean),
+    ),
   );
-  const cardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
   // MY CARD 대표 크루 엠블럼 — 크루가 2개 이상이면 대표 크루 1개만 (⭐ 대항전 대표 → 주 크루 → 먼저 가입한 승인 크루)
   const myCardCrewMembership = pickProfileCrewMembership(
     session.memberships.filter((m) => (m.joinStatus ?? "approved") === "approved"),
   );
   const myCardCrew = myCardCrewMembership
     ? {
+        id: myCardCrewMembership.crew.id,
         name: myCardCrewMembership.crew.name,
         color: myCardCrewMembership.crew.color,
         avatarUrl: myCardCrewMembership.crew.avatar_url ?? null,
@@ -296,9 +295,8 @@ export default async function AccountPage({
           badges,
           cardCustomization,
           cardStats,
-          recentRun: cardRecentRun,
           crew: myCardCrew,
-          defaultShoeName: cardDefaultShoeName,
+          defaultShoe: cardDefaultShoe,
           social: {
             likeCount: social.likeCount,
             likedByMe: social.likedByMe,
@@ -306,6 +304,7 @@ export default async function AccountPage({
           },
           team,
         }}
+        shoeSuggestions={shoeSuggestions}
         garmin={{
           connected: garminConnected,
           connectedAt: garminConn?.connected_at ?? null,

@@ -30,7 +30,7 @@ import {
 import { formatPhone } from "@/lib/format";
 import { formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { formatBytesLabel } from "@/lib/media-shared";
-import type { MyCardRecentRun } from "@/lib/my-card-items";
+import type { MyCardDefaultShoe } from "@/lib/my-card-items";
 import {
   FEATURED_PB_OPTIONS,
   featuredPbLabel,
@@ -68,7 +68,7 @@ type Props = {
     pbHalf: string;
     pbFull: string;
     featuredPb?: string;
-    /** PB 달성 대회 정보 {5k|10k|half|full: {race, date}} */
+    /** PB 달성 대회 정보 {5k|10k|half|full: {race, date, shoe}} */
     pbDetails?: PbDetails;
   };
   account: { username: string; hasPassword: boolean };
@@ -88,13 +88,14 @@ type Props = {
     badges: MemberBadgeResult[];
     cardCustomization: MemberCardCustomization;
     cardStats: CardUnlockStats;
-    /** MY CARD 표시 항목 — 최근 러닝 요약 · 대표 크루 · 대표 신발 */
-    recentRun?: MyCardRecentRun | null;
+    /** MY CARD 표시 항목 — 대표 크루 · 기본 신발(마일리지 박스 안 운동화 아이콘) */
     crew?: MemberCardCrew | null;
-    defaultShoeName?: string | null;
+    defaultShoe?: MyCardDefaultShoe | null;
     social: { likeCount: number; likedByMe: boolean; subscriberCount: number };
     team: { name: string; color: string } | null;
   };
+  /** PB 달성 대회 신었던 신발 입력 제안 — 내 신발장(기본·사용 중인 신발)의 이름 */
+  shoeSuggestions?: string[];
   /** ⌚ 가민 연동 바 상태 */
   garmin: {
     connected: boolean;
@@ -170,6 +171,7 @@ export function AccountView({
   otherMemberCount = 0,
   crews = [],
   card,
+  shoeSuggestions = [],
   garmin,
   suunto = { configured: false, connected: false, username: null, connectedAt: null },
   coros = { configured: false, connected: false, connectedAt: null },
@@ -490,9 +492,9 @@ export function AccountView({
     }
   }
 
-  function updatePbDetail(key: FeaturedPbKey, field: "race" | "date", value: string) {
+  function updatePbDetail(key: FeaturedPbKey, field: "race" | "date" | "shoe", value: string) {
     setPbDetails((prev) => {
-      const current = prev[key] ?? { race: null, date: null };
+      const current = prev[key] ?? { race: null, date: null, shoe: null };
       return { ...prev, [key]: { ...current, [field]: value } };
     });
   }
@@ -659,10 +661,8 @@ export function AccountView({
       badges={card.badges}
       cardCustomization={card.cardCustomization}
       social={card.social}
-      recordsPublic={recordsPublic}
-      recentRun={card.recentRun ?? null}
       crew={card.crew ?? null}
-      defaultShoeName={card.defaultShoeName ?? null}
+      defaultShoe={card.defaultShoe ?? null}
       coverUploadHref="#cover-photo"
       nameHref="/ranking"
       mileageHref={previewMode ? null : "/me?tab=logs&focus=1"}
@@ -1015,34 +1015,62 @@ export function AccountView({
               <div className="rounded-xl border border-sky-100 bg-sky-50/50 px-3.5 py-3" data-testid="pb-details-section">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[12px] font-extrabold text-slate-800">🏁 PB 달성 대회 정보 <span className="font-normal text-slate-400">(선택)</span></span>
-                  <span className="text-[10.5px] text-slate-500">홈 내 카드·공개 프로필의 대표 PB 카드를 누르면 뒤집히며 표시됩니다</span>
+                  <span className="text-[10.5px] text-slate-500">대표 PB 카드를 누르면 뒤집히며 대회명·날짜·신었던 신발이 표시됩니다</span>
                 </div>
                 <div className="mt-2.5 space-y-2">
                   {FEATURED_PB_OPTIONS.map((opt) => (
-                    <div key={opt.id} className="grid gap-1.5 sm:grid-cols-[72px_1fr_170px] sm:items-center sm:gap-2">
-                      <span className="text-[11.5px] font-extrabold text-slate-600">PB {opt.label}</span>
-                      <input
-                        className="field !py-2"
-                        maxLength={80}
-                        placeholder="달성 대회명 (예: 2026 서울 국제마라톤)"
-                        value={pbDetails[opt.id]?.race ?? ""}
-                        onChange={(e) => updatePbDetail(opt.id, "race", e.target.value)}
-                        data-testid={`pb-detail-race-${opt.id}`}
-                        aria-label={`PB ${opt.label} 달성 대회명`}
-                      />
-                      <input
-                        type="date"
-                        className="field !py-2"
-                        value={pbDetails[opt.id]?.date ?? ""}
-                        onChange={(e) => updatePbDetail(opt.id, "date", e.target.value)}
-                        data-testid={`pb-detail-date-${opt.id}`}
-                        aria-label={`PB ${opt.label} 달성 일시`}
-                      />
+                    <div key={opt.id} className="rounded-lg border border-sky-100 bg-white/70 p-2">
+                      <div className="grid gap-1.5 sm:grid-cols-[72px_minmax(0,1fr)_150px] sm:items-center sm:gap-2">
+                        <span className="text-[11.5px] font-extrabold text-slate-600">PB {opt.label}</span>
+                        <input
+                          className="field min-w-0 w-full !py-2"
+                          maxLength={80}
+                          placeholder="달성 대회명 (예: 2026 서울 국제마라톤)"
+                          value={pbDetails[opt.id]?.race ?? ""}
+                          onChange={(e) => updatePbDetail(opt.id, "race", e.target.value)}
+                          data-testid={`pb-detail-race-${opt.id}`}
+                          aria-label={`PB ${opt.label} 달성 대회명`}
+                        />
+                        <input
+                          type="date"
+                          className="field min-w-0 w-full !py-2"
+                          value={pbDetails[opt.id]?.date ?? ""}
+                          onChange={(e) => updatePbDetail(opt.id, "date", e.target.value)}
+                          data-testid={`pb-detail-date-${opt.id}`}
+                          aria-label={`PB ${opt.label} 달성 일시`}
+                        />
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-1.5 sm:pl-[80px]">
+                        <label
+                          htmlFor={`pb-detail-shoe-${opt.id}`}
+                          className="shrink-0 text-[10.5px] font-extrabold whitespace-nowrap text-slate-500"
+                        >
+                          👟 신었던 신발
+                        </label>
+                        <input
+                          id={`pb-detail-shoe-${opt.id}`}
+                          className="field min-w-0 flex-1 !py-1.5 !text-[12px]"
+                          maxLength={60}
+                          list="pb-shoe-suggestions"
+                          placeholder="예: Nike Vaporfly 3 (선택)"
+                          value={pbDetails[opt.id]?.shoe ?? ""}
+                          onChange={(e) => updatePbDetail(opt.id, "shoe", e.target.value)}
+                          data-testid={`pb-detail-shoe-${opt.id}`}
+                          aria-label={`PB ${opt.label} 신었던 신발`}
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>
+                {shoeSuggestions.length > 0 ? (
+                  <datalist id="pb-shoe-suggestions">
+                    {shoeSuggestions.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                ) : null}
                 <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                  대회명·날짜 모두 비워 두면 “달성 대회 정보 미입력”으로 표시됩니다. 공식기록 랭킹에 해당 종목 기록을 등록해 두었다면 자동으로 참고해 채워집니다.
+                  대회명·날짜·신발을 모두 비워 두면 “달성 대회 정보 미입력”으로 표시됩니다. 공식기록 랭킹에 해당 종목 기록을 등록해 두었다면 자동으로 참고해 채워집니다. 신었던 신발은 내 신발장 이름이 입력 제안으로 뜨고, 자유롭게 직접 써도 됩니다.
                 </p>
               </div>
               {profileErr && (

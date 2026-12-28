@@ -13,7 +13,7 @@ import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } fro
 import { loadMemberBadges } from "@/lib/badges-server";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
-import { buildMyCardRecentRun, pickMyCardShoeName } from "@/lib/my-card-items";
+import { pickMyCardDefaultShoe } from "@/lib/my-card-items";
 import { approvedMemberships, canCreateCrewNow, getSession, isApprovedMember } from "@/lib/auth";
 import { countMemberCrews } from "@/lib/crew-memberships";
 import { pickProfileCrewMembership } from "@/lib/member-profile-crew";
@@ -97,7 +97,7 @@ export default async function HomePage({
     pbFull: member.pb_full,
   });
 
-  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, latestLogRes, shoeBoard] = await Promise.all([
+  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, shoeBoard] = await Promise.all([
     getCurrentSeason(),
     getTeamsByCrew(crew.id),
     getCrewDirectory(),
@@ -153,16 +153,7 @@ export default async function HomePage({
     loadMemberBadges(db, { id: member.id, crew_id: crew.id, team_id: member.team_id }, today),
     // 새 크루 개설 가능 여부(최대 2개) — /api/crew/create 와 같은 기준
     countMemberCrews(member.id).catch(() => session.memberships.length),
-    // MY CARD 표시 항목 — 「최근 러닝」 요약용 최신 기록 1건 (activity_date desc · created_at desc)
-    db
-      .from("crew_mileage_logs")
-      .select("activity_date, distance_km, duration_seconds")
-      .eq("member_id", member.id)
-      .order("activity_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    // MY CARD 표시 항목 — 「대표 신발」 (내 신발장 활성 신발 중 기본 → 첫 활성)
+    // MY CARD 마일리지 박스 안 기본 신발 운동화 아이콘(👟) — 내 신발장 활성 신발 중 기본 신발(is_default)
     loadShoeBoard(db, member.id),
   ]);
   const canCreateCrew = canCreateCrewNow(session, crewCount);
@@ -228,7 +219,7 @@ export default async function HomePage({
   const myOfficialRows = (officialRecordsRes.data as OfficialRecordRowLite[] | null) ?? [];
   if (!featuredPbDetail) {
     const off = myOfficialRows.find((r) => r.distance === featuredPb);
-    if (off?.race_name) featuredPbDetail = { race: off.race_name, date: off.race_date ?? null };
+    if (off?.race_name) featuredPbDetail = { race: off.race_name, date: off.race_date ?? null, shoe: null };
   }
 
   // 공식 인증 PB 카드 — 종목별 최고 기록(FULL → HALF → 10K → 5K 순), 1건 이상일 때만 3번째 슬라이드
@@ -272,15 +263,14 @@ export default async function HomePage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const myCardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), myCardStats);
-  // MY CARD 표시 항목 데이터 — 최근 러닝 요약 · 대표 크루 엠블럼 · 대표 신발 (없으면 카드에서 숨김)
-  const myCardRecentRun = buildMyCardRecentRun(
-    (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
-  );
-  const myCardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
+  // MY CARD 표시 항목 데이터 — 대표 크루 엠블럼 · 기본 신발(마일리지 박스 안 운동화 아이콘) (없으면 숨김)
+  //  · 「최근 러닝」 요약 박스·「대표 신발」 텍스트 칩은 2026-12-28 제거
+  const myCardDefaultShoe = pickMyCardDefaultShoe(shoeBoard.shoes);
   // MY CARD 대표 크루 엠블럼 — 크루가 2개 이상이면 대표 크루 1개만 (⭐ 대항전 대표 → 주 크루 → 먼저 가입한 승인 크루)
   const myCardCrewMembership = pickProfileCrewMembership(approvedList);
   const myCardCrew = myCardCrewMembership
     ? {
+        id: myCardCrewMembership.crew.id,
         name: myCardCrewMembership.crew.name,
         color: myCardCrewMembership.crew.color,
         avatarUrl: myCardCrewMembership.crew.avatar_url ?? null,
@@ -492,10 +482,8 @@ export default async function HomePage({
           }
           badges={myBadges}
           cardCustomization={myCardCustomization}
-          recordsPublic={member.records_public !== false}
-          recentRun={myCardRecentRun}
           crew={myCardCrew}
-          defaultShoeName={myCardDefaultShoeName}
+          defaultShoe={myCardDefaultShoe}
           social={{
             likeCount: mySocial.likeCount,
             likedByMe: mySocial.likedByMe,

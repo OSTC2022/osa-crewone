@@ -123,7 +123,7 @@ export const CARD_PB_TONES: readonly CardPbToneOption[] = [
   },
 ];
 
-/** MY CARD 표시 항목 9종 정의·기본값 헬퍼는 lib/card-display-items.ts — 여기서는 재수출만 한다 */
+/** MY CARD 표시 항목 7종 정의·기본값 헬퍼는 lib/card-display-items.ts — 여기서는 재수출만 한다 */
 
 /** MY CARD D-Day 알약 배지 설정 — crew_members.card_customization.dday (DB 스키마 변경 없음) */
 export const CARD_DDAY_TITLE_MAX = 24;
@@ -197,7 +197,7 @@ export type MemberCardCustomization = {
   pbTone: string;
   /** 개인 원형 프로필 테두리 프리셋 id (lib/avatar-frames.ts — 기본 default, 업적 해금 10종) */
   avatarFrame: string;
-  /** MY CARD 대표 뱃지 최대 1개 (획득한 개인 뱃지 id — 예전 최대 3개 저장값은 맨 앞 1개만 사용) */
+  /** MY CARD 대표 뱃지 최대 3개 (획득한 개인 뱃지 id — 카드 뱃지 줄에 순서대로 최대 3개 표시) */
   badgeIds: string[];
   /** 숨긴 표시 항목 id 목록 (CARD_DISPLAY_ITEMS 중 끈 것) */
   hidden: string[];
@@ -220,8 +220,8 @@ export const DEFAULT_CARD_CUSTOMIZATION: MemberCardCustomization = {
   hidden: [],
 };
 
-/** MY CARD 에 표시하는 대표 뱃지 수 — 카드 뱃지 줄에는 맨 앞(1순위) 1개만 보인다 (저장 하위호환: 예전 배열은 맨 앞 1개만 유지) */
-export const CARD_MAX_PICKED_BADGES = 1;
+/** MY CARD 에 표시하는 대표 뱃지 수 — 카드 뱃지 줄에 최대 3개까지 보인다 */
+export const CARD_MAX_PICKED_BADGES = 3;
 
 /** 티어 해금 여부 — 운영자 전체 해금(unlockAll)이면 모든 티어 해제 */
 export function isCardTierUnlocked(tier: CardTier, stats: CardUnlockStats): boolean {
@@ -345,7 +345,7 @@ export function parseCardCustomization(raw: unknown): MemberCardCustomization {
     badgeIds.push(id);
     if (badgeIds.length >= CARD_MAX_PICKED_BADGES) break;
   }
-  // MY CARD 표시 항목 9종 — 구버전 저장값(displayVersion 없음)이면 새 3종 기본값을 한 번 적용한다
+  // MY CARD 표시 항목 7종 — 제거된 recentRun·shoe 가 저장값에 남아 있어도 알 수 없는 id 로 무해하게 버린다
   const display = normalizeCardDisplayState(rec.hidden, rec.displayVersion);
   const adminUnlockAll = rec.adminUnlockAll === true;
   const rawNote = typeof rec.unlockNote === "string" ? rec.unlockNote.trim().slice(0, 80) : "";

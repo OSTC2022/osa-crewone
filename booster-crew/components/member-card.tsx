@@ -5,11 +5,14 @@ import { FlipPhotoBack } from "@/components/flip-photo-back";
 import { InstagramIconButton } from "@/components/instagram-link";
 import { MemberAvatar } from "@/components/member-avatar";
 import { MemberSettingsGear, type MemberCardSettings } from "@/components/member-settings-gear";
+import { MileageShoeBadge } from "@/components/mileage-shoe-badge";
+import { MyCardCrewEmblem } from "@/components/my-card-crew-emblem";
 import { MyCardSocial } from "@/components/my-card-social";
 import { PbFlipCard } from "@/components/pb-flip-card";
 import { RoomHeroFlip } from "@/components/room-hero-flip";
 import type { MemberBadgeResult } from "@/lib/badges";
 import {
+  CARD_MAX_PICKED_BADGES,
   cardFrameClass,
   getTopColor,
   isCardDisplayItemHidden,
@@ -19,8 +22,7 @@ import {
 } from "@/lib/card-custom";
 import { formatKm } from "@/lib/format";
 import { todayKstDateKey } from "@/lib/kst";
-import type { MyCardRecentRun } from "@/lib/my-card-items";
-import { canShowMyCardRecentRun } from "@/lib/my-card-items";
+import type { MyCardDefaultShoe } from "@/lib/my-card-items";
 import type { PbDetail } from "@/lib/pb";
 import { withFrom } from "@/lib/return-to";
 
@@ -32,8 +34,10 @@ export type MemberCardVdot = {
   zones: { key: string; fastPace: string; slowPace: string }[];
 };
 
-/** MY CARD 대표 크루 — 뱃지 줄 맨 앞 엠블럼(이미지 또는 블루톤 이니셜)으로만 보인다 */
+/** MY CARD 대표 크루 — 뱃지 줄 맨 앞 엠블럼(이미지 또는 블루톤 이니셜) · 탭하면 크루 정보 모달을 연다 */
 export type MemberCardCrew = {
+  /** 크루 id — 대표 크루 엠블럼 탭 시 크루 정보 모달(GET /api/crews/[id]/card) 조회에 사용 */
+  id: string;
   name: string;
   color?: string | null;
   /** 크루 대표 사진(crews.avatar_url) — 없으면 블루톤 이니셜 엠블럼으로 폴백 */
@@ -42,56 +46,6 @@ export type MemberCardCrew = {
 
 /** MY CARD 뱃지 줄 칸 크기(px) — 대표 크루 엠블럼·기존 뱃지·`+N` 원형 배지 모두 동일 */
 export const MY_CARD_BADGE_ROW_SIZE = 38;
-
-/**
- * MY CARD 뱃지 줄 맨 앞 — 대표 크루 엠블럼 1개 (크루명 텍스트 없이 엠블럼만).
- *  · 크루 대표 사진(crews.avatar_url)을 깔끔한 원형 프레임(object-cover)으로 보여 준다(잘림 최소화).
- *  · 사진이 없는 크루는 같은 크기의 블루톤 이니셜 엠블럼으로 폴백한다.
- *  · 크루명은 aria-label·title 로 접근성만 유지한다.
- */
-function MemberCardCrewEmblem({
-  crew,
-  size,
-  testId,
-}: {
-  crew: MemberCardCrew;
-  size: number;
-  testId: string;
-}) {
-  const name = crew.name.trim();
-  const initials = name.replace(/\s+/g, "").slice(0, 2) || "C";
-  const avatarUrl = crew.avatarUrl?.trim() || null;
-  return (
-    <span
-      role="img"
-      aria-label={`대표 크루 · ${name}`}
-      title={`대표 크루 · ${name}`}
-      data-testid={testId}
-      data-crew-name={name}
-      data-has-image={avatarUrl ? "true" : "false"}
-      className="relative inline-flex aspect-square shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-sky-400 to-blue-600 align-top shadow-[0_4px_10px_-4px_rgba(37,99,235,0.55)] ring-1 ring-sky-200"
-      style={{ width: size, height: size, minWidth: size, minHeight: size }}
-    >
-      {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={avatarUrl}
-          alt=""
-          draggable={false}
-          className="block h-full w-full object-cover object-center"
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="select-none font-extrabold tracking-tight text-white"
-          style={{ fontSize: Math.max(11, Math.round(size * 0.34)) }}
-        >
-          {initials}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /**
  * MY CARD 3개 박스(마일리지 · 내 VDOT · 내 뱃지) 공용 우측 파란 화살표.
@@ -124,8 +78,13 @@ function MyCardSectionArrow({ label }: { label: string }) {
 
 /**
  * MY CARD — /home 홈 카드와 /account 실시간 미리보기 공용 카드.
- *  · 꾸미기(cardCustomization): 상단 포인트 바 색상 · 카드 테두리/글로우 · 대표 PB 배너 톤 · 대표 뱃지 1개
- *  · 뱃지 줄(팔로워 아래): [대표 크루 엠블럼] → [기존 뱃지 1개] → [+N] — 엠블럼·뱃지 크기 동일(38px)
+ *  · 꾸미기(cardCustomization): 상단 포인트 바 색상 · 카드 테두리/글로우 · 대표 PB 배너 톤 · 대표 뱃지 최대 3개
+ *  · 뱃지 줄(팔로워 아래): [대표 크루 엠블럼] → [기존 뱃지 최대 3개] → [+N] — 엠블럼·뱃지·+N 모두 같은 38px
+ *    · 대표 크루 엠블럼을 탭하면 정식 크루 정보 모달(CrewIntroModal)을 연다 (미리보기에서는 비활성)
+ *    · 「최근 러닝」 박스는 제거 — 마일리지 박스를 누르면 /me?tab=logs 상세로 이동한다
+ *  · 마일리지 박스 안 기본 신발 운동화 아이콘(👟): 호버/탭 시 어떤 신발인지 툴팁 (기본 신발 없으면 미표시)
+ *    · 「대표 신발」 텍스트 칩은 제거 — 아이콘만 박스 우측 상단에 작게 표시
+ *  · 대표 PB 배너를 누르면 3D 플립 — 뒷면에 달성 대회명·달성 일시·신었던 신발 표시
  *  · 배경·뒷면 사진(coverPhotoUrl)이 있을 때만 은은하게 깔고, 없으면 깔끔한 블루톤 기본 배경
  *  · testIdPrefix: "home-my-card" 는 기존 홈 testid 그대로, "account-my-card" 는 account-my-card-* 로 생성
  */
@@ -148,16 +107,10 @@ export function MemberCard({
   badges,
   cardCustomization,
   social,
-  /** 카드에 표시할 항목 — 최근 러닝 요약(최신 기록 1건) */
-  recentRun,
   /** 카드에 표시할 항목 — 대표 크루 (뱃지 줄 맨 앞 엠블럼 1개 · 없으면 카드에서 숨김) */
   crew,
-  /** 카드에 표시할 항목 — 대표 신발 이름 (미등록이면 카드에서 숨김) */
-  defaultShoeName,
-  /** 내 러닝 기록 공개 여부 — viewerIsSelf=false(타인 화면)이고 false 면 최근 러닝 항목을 숨긴다 */
-  recordsPublic = true,
-  /** 보는 사람이 본인인지 — 기본 true(내 MY CARD). 타인에게 보여줄 때만 false */
-  viewerIsSelf = true,
+  /** 마일리지 박스 안 기본 신발 운동화 아이콘(👟) + 툴팁 — 기본 신발(is_default)이 없으면 아이콘 미표시 */
+  defaultShoe,
   coverUploadHref = "/account#cover-photo",
   nameHref = "/ranking",
   showSocial = true,
@@ -184,11 +137,8 @@ export function MemberCard({
   badges: MemberBadgeResult[];
   cardCustomization: MemberCardCustomization;
   social?: { likeCount: number; likedByMe: boolean; subscriberCount: number };
-  recentRun?: MyCardRecentRun | null;
   crew?: MemberCardCrew | null;
-  defaultShoeName?: string | null;
-  recordsPublic?: boolean;
-  viewerIsSelf?: boolean;
+  defaultShoe?: MyCardDefaultShoe | null;
   coverUploadHref?: string;
   nameHref?: string;
   showSocial?: boolean;
@@ -221,21 +171,20 @@ export function MemberCard({
     nameLink: `${short}-name-link`,
     instagram: `${short}-instagram`,
     featuredPb: isHome ? "home-featured-pb" : `${testIdPrefix}-featured-pb`,
+    mileageBox: isHome ? "home-my-mileage-box" : `${testIdPrefix}-mileage-box`,
     mileageLink: isHome ? "home-mileage-link" : `${testIdPrefix}-mileage-link`,
+    mileageShoe: isHome ? "home-my-mileage-shoe" : `${testIdPrefix}-mileage-shoe`,
     monthKm: isHome ? "home-month-km" : `${testIdPrefix}-month-km`,
     todayKm: isHome ? "home-today-km" : `${testIdPrefix}-today-km`,
     vdotCard: isHome ? "home-vdot-card" : `${testIdPrefix}-vdot-card`,
     vdotValue: isHome ? "home-vdot-value" : `${testIdPrefix}-vdot-value`,
     vdotEmpty: isHome ? "home-vdot-empty" : `${testIdPrefix}-vdot-empty`,
     badges: isHome ? "home-my-badges" : `${testIdPrefix}-badges`,
+    badgesLink: isHome ? "home-my-badges-link" : `${testIdPrefix}-badges-link`,
     badgesMini: isHome ? "home-badges-mini" : `${testIdPrefix}-badges-mini`,
     ddayRow: `${short}-dday-row`,
     ddayPill: `${short}-dday-pill`,
-    extraChips: `${short}-extra-chips`,
     crewEmblem: `${short}-crew-emblem`,
-    shoeBadge: `${short}-shoe-badge`,
-    recentRun: `${short}-recent-run`,
-    recentRunSummary: `${short}-recent-run-summary`,
   };
 
   const topColor = getTopColor(cardCustomization.topColor);
@@ -245,40 +194,25 @@ export function MemberCard({
   const myDday = resolveMemberCardDday(cardCustomization.dday, todayKstDateKey());
   // ⚙ 내 카드 설정 — 표시 항목 ON/OFF (hidden 에 들어 있는 항목, 그리고 구버전 저장값의 새 항목 기본값을 함께 해석)
   const hideItem = (id: CardDisplayItemId) => isCardDisplayItemHidden(cardCustomization, id);
-  // 새 표시 항목 표시 조건 — 데이터가 없으면(기록·크루·신발 없음) 깔끔하게 숨김
-  //  · 최근 러닝: 타인 화면(viewerIsSelf=false)에서는 러닝 기록 공개 설정(records_public=false)을 존중해 숨김
+  // 새 표시 항목 표시 조건 — 데이터가 없으면(크루 없음) 깔끔하게 숨김
   //  · 소속 크루: 뱃지 줄 맨 앞 대표 크루 엠블럼 1개 (크루명 텍스트 없음) — `소속 크루` 토글로 독립 제어
   const showCrewEmblem = !hideItem("crew") && Boolean(crew && crew.name.trim());
   const showBadges = !hideItem("badges");
   const showBadgeRow = showCrewEmblem || showBadges;
-  const showShoe = !hideItem("shoe") && Boolean(defaultShoeName && defaultShoeName.trim());
-  const showRecentRun = canShowMyCardRecentRun({
-    hidden: hideItem("recentRun"),
-    hasRun: Boolean(recentRun),
-    viewerIsSelf,
-    recordsPublic,
-  });
 
-  // MY CARD 뱃지 줄 — [대표 크루 엠블럼] → [기존 뱃지 1개] → [+N] (엠블럼·뱃지 같은 38px 칸)
-  const badgeRowCells = (
-    <>
-      {showCrewEmblem && crew ? (
-        <MemberCardCrewEmblem crew={crew} size={MY_CARD_BADGE_ROW_SIZE} testId={tid.crewEmblem} />
-      ) : null}
-      {showBadges ? (
-        <MemberBadgeMiniRow
-          badges={badges}
-          max={1}
-          testId={tid.badgesMini}
-          pickedIds={cardCustomization.badgeIds}
-          showZero
-          iconSize={MY_CARD_BADGE_ROW_SIZE}
-          boxSize={MY_CARD_BADGE_ROW_SIZE}
-          hideZeroMore
-          gapClassName="gap-1.5"
-        />
-      ) : null}
-    </>
+  // MY CARD 뱃지 줄 — [대표 크루 엠블럼] → [기존 뱃지 최대 3개] → [+N] (엠블럼·뱃지·+N 모두 같은 38px 칸)
+  const badgeRowMini = (
+    <MemberBadgeMiniRow
+      badges={badges}
+      max={CARD_MAX_PICKED_BADGES}
+      testId={tid.badgesMini}
+      pickedIds={cardCustomization.badgeIds}
+      showZero
+      iconSize={MY_CARD_BADGE_ROW_SIZE}
+      boxSize={MY_CARD_BADGE_ROW_SIZE}
+      hideZeroMore
+      gapClassName="gap-1.5"
+    />
   );
 
   return (
@@ -334,9 +268,8 @@ export function MemberCard({
                   garminConnected,
                   vdot,
                   social,
-                  recentRun: recentRun ?? null,
                   crew: crew ?? null,
-                  defaultShoeName: defaultShoeName ?? null,
+                  defaultShoe: defaultShoe ?? null,
                 }}
                 testIdPrefix={`${testIdPrefix}-gear`}
               />
@@ -477,25 +410,40 @@ export function MemberCard({
                 </div>
 
                 {/* MY CREW 카드와 같은 위치 — 프로필/이름/한 줄 소개/팔로워 바로 아래, 메인 박스들(PB·마일리지·VDOT) 위
-                    · 뱃지 줄: [대표 크루 엠블럼] → [기존 뱃지 최대 1개] → [+N] (엠블럼·뱃지 같은 크기)
-                    · `소속 크루` 토글 → 맨 앞 크루 엠블럼만, `내 뱃지` 토글 → 뱃지 1개 + `+N` 만 독립 제어 */}
+                    · 뱃지 줄: [대표 크루 엠블럼] → [기존 뱃지 최대 3개] → [+N] (모두 같은 38px 크기)
+                    · `소속 크루` 토글 → 맨 앞 크루 엠블럼만, `내 뱃지` 토글 → 뱃지 최대 3개 + `+N` 만 독립 제어
+                    · 대표 크루 엠블럼은 button — 탭하면 정식 크루 정보 모달(CrewIntroModal), 미리보기에서는 열지 않음
+                    · 뱃지 영역(Link)과 엠블럼(button)을 분리해 중첩 인터랙티브 요소 없이 각자 동작한다 */}
                 {showBadgeRow ? (
-                  !previewMode && showBadges ? (
-                    <Link
-                      href={withFrom("/me?tab=badges&focus=1", focusFrom)}
+                  !previewMode ? (
+                    <div
                       data-testid={tid.badges}
-                      aria-label={`내 뱃지 전체 보기 (${myBadgeEarned}개 획득)`}
-                      title="내 뱃지 전체 보기"
-                      className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full transition-opacity hover:opacity-80 active:scale-[0.98]"
+                      className="mt-3 inline-flex w-fit items-center gap-1.5"
                     >
-                      {badgeRowCells}
-                    </Link>
+                      {showCrewEmblem && crew ? (
+                        <MyCardCrewEmblem crew={crew} size={MY_CARD_BADGE_ROW_SIZE} testId={tid.crewEmblem} />
+                      ) : null}
+                      {showBadges ? (
+                        <Link
+                          href={withFrom("/me?tab=badges&focus=1", focusFrom)}
+                          data-testid={tid.badgesLink}
+                          aria-label={`내 뱃지 전체 보기 (${myBadgeEarned}개 획득)`}
+                          title="내 뱃지 전체 보기"
+                          className="inline-flex items-center gap-1.5 rounded-full transition-opacity hover:opacity-80 active:scale-[0.98]"
+                        >
+                          {badgeRowMini}
+                        </Link>
+                      ) : null}
+                    </div>
                   ) : (
                     <div
                       data-testid={tid.badges}
                       className={`${previewMode ? "mt-2.5" : "mt-3"} inline-flex w-fit items-center gap-1.5`}
                     >
-                      {badgeRowCells}
+                      {showCrewEmblem && crew ? (
+                        <MyCardCrewEmblem crew={crew} size={MY_CARD_BADGE_ROW_SIZE} testId={tid.crewEmblem} previewMode />
+                      ) : null}
+                      {showBadges ? badgeRowMini : null}
                     </div>
                   )
                 ) : null}
@@ -512,77 +460,31 @@ export function MemberCard({
                   </div>
                 ) : null}
 
-                {/* 새 표시 항목 — 대표 신발 배지 (없으면 숨김 · 소속 크루는 뱃지 줄 맨 앞 엠블럼으로 이동) */}
-                {showShoe ? (
-                  <div
-                    data-testid={tid.extraChips}
-                    className={`flex flex-wrap items-center gap-1.5 ${previewMode ? "mt-2.5" : "mt-3"}`}
-                  >
-                    <span
-                      data-testid={tid.shoeBadge}
-                      title={`대표 신발 · ${defaultShoeName}`}
-                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-sky-200 bg-white/85 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-slate-700"
-                    >
-                      <span className="shrink-0" aria-hidden="true">
-                        👟
-                      </span>
-                      <span className="shrink-0 text-slate-400">대표 신발</span>
-                      <span className="min-w-0 truncate">{defaultShoeName}</span>
-                    </span>
-                  </div>
-                ) : null}
-
-                {/* 새 표시 항목 — 최근 러닝 1~2줄 요약 박스 (탭하면 러닝 기록으로 이동, 미리보기에서는 링크 없음) */}
-                {showRecentRun && recentRun ? (
-                  (() => {
-                    const body = (
-                      <>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] leading-none font-extrabold text-slate-500">
-                            <span aria-hidden="true">🏃</span> 최근 러닝
-                          </span>
-                          {previewMode ? null : <MyCardSectionArrow label="최근 러닝 보기" />}
-                        </div>
-                        <div
-                          data-testid={tid.recentRunSummary}
-                          className="mt-1.5 truncate text-[12.5px] leading-none font-extrabold tabular-nums text-slate-800"
-                        >
-                          {recentRun.summary}
-                        </div>
-                      </>
-                    );
-                    const cls = `block rounded-2xl border border-sky-200 bg-white/85 px-3.5 py-2.5 ${previewMode ? "mt-2.5" : "mt-3"}`;
-                    return previewMode ? (
-                      <div data-testid={tid.recentRun} className={cls}>
-                        {body}
-                      </div>
-                    ) : (
-                      <Link
-                        href={withFrom("/me?tab=logs&focus=1", focusFrom)}
-                        data-testid={tid.recentRun}
-                        title="최근 러닝 기록으로 이동"
-                        className={`${cls} transition-colors hover:border-blue-300 hover:bg-blue-50/70 active:scale-[0.99]`}
-                      >
-                        {body}
-                      </Link>
-                    );
-                  })()
-                ) : null}
+                {/* 「대표 신발」 텍스트 칩 제거 — 기본 신발은 아래 마일리지 박스 안 운동화 아이콘(👟 툴팁)으로 이동 */}
+                {/* 「최근 러닝」 요약 박스 제거 — 마일리지 박스를 누르면 /me?tab=logs 상세로 이동한다 */}
 
                 {/* 하단 3박스(마일리지 · VDOT · 뱃지) — 카드 맨 바닥에 바짝 붙힘(mt-auto) */}
                 <div className={`mt-auto ${previewMode ? "pt-2.5" : "pt-3"}`} data-testid={`${testIdPrefix}-bottom`}>
-                {/* 마일리지 — 클릭하면 /me 러닝 기록 탭으로 직행 (본인 카드일 때만 링크, mileageHref=null 이면 비활성) */}
+                {/* 마일리지 — 클릭하면 /me 러닝 기록 탭으로 직행 (본인 카드일 때만 링크, mileageHref=null 이면 비활성)
+                    · 박스 우측 상단(화살표 왼쪽)에 기본 신발 운동화 아이콘(👟) — 호버/탭 시 어떤 신발인지 툴팁
+                    · 링크는 박스를 덮는 투명 레이어(absolute inset-0) · 내용은 pointer-events-none + 아이콘만 pointer-events-auto
+                      로 중첩 인터랙티브 요소 없이 박스 클릭 이동과 아이콘 툴팁이 서로 충돌하지 않는다 */}
                 {(() => {
                   if (hideItem("mileage")) return null;
                   const mileageBody = (
                     <>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-500">
                         <span>마일리지</span>
-                        {cardMileageHref ? (
-                          <MyCardSectionArrow label="러닝 기록 보기" />
-                        ) : (
-                          <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
-                        )}
+                        <span className="inline-flex items-center gap-1">
+                          {defaultShoe ? (
+                            <MileageShoeBadge shoe={defaultShoe} testId={tid.mileageShoe} disabled={previewMode} />
+                          ) : null}
+                          {cardMileageHref ? (
+                            <MyCardSectionArrow label="러닝 기록 보기" />
+                          ) : (
+                            <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
+                          )}
+                        </span>
                       </div>
                       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                         <div>
@@ -605,17 +507,22 @@ export function MemberCard({
                       </div>
                     </>
                   );
-                  return cardMileageHref ? (
-                    <Link
-                      href={withFrom(cardMileageHref, focusFrom)}
-                      data-testid={tid.mileageLink}
-                      title="내 러닝 기록으로 이동"
-                      className="block rounded-2xl border border-blue-200 bg-blue-50/70 px-3.5 py-3 transition-colors hover:border-blue-300 hover:bg-blue-50 active:scale-[0.99]"
+                  return (
+                    <div
+                      data-testid={tid.mileageBox}
+                      className="relative rounded-2xl border border-blue-200 bg-blue-50/70 px-3.5 py-3 transition-colors hover:border-blue-300 hover:bg-blue-50"
                     >
-                      {mileageBody}
-                    </Link>
-                  ) : (
-                    <div className="rounded-2xl border border-blue-200 bg-blue-50/70 px-3.5 py-3">{mileageBody}</div>
+                      {cardMileageHref ? (
+                        <Link
+                          href={withFrom(cardMileageHref, focusFrom)}
+                          data-testid={tid.mileageLink}
+                          title="내 러닝 기록으로 이동"
+                          aria-label="내 러닝 기록 보기"
+                          className="absolute inset-0 z-0 rounded-2xl"
+                        />
+                      ) : null}
+                      <div className="pointer-events-none relative z-10">{mileageBody}</div>
+                    </div>
                   );
                 })()}
 

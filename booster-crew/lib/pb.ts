@@ -38,8 +38,8 @@ export function featuredPbValue(
   return trimmed || null;
 }
 
-/** PB 달성 대회 1건 — 대회명·달성 일시(YYYY-MM-DD) 모두 선택 */
-export type PbDetail = { race: string | null; date: string | null };
+/** PB 달성 대회 1건 — 대회명·달성 일시(YYYY-MM-DD)·신었던 신발(모두 선택 입력) */
+export type PbDetail = { race: string | null; date: string | null; shoe?: string | null };
 /** 종목별 PB 달성 대회 정보 — pb_details JSONB 구조와 동일 */
 export type PbDetails = Partial<Record<FeaturedPbKey, PbDetail>>;
 
@@ -70,8 +70,12 @@ export function normalizePbDetails(value: unknown): PbDetails {
       .slice(0, 80);
     const dateRaw = String(detail.date ?? "").trim();
     const date = DATE_RE.test(dateRaw) ? dateRaw : null;
-    if (!race && !date) continue;
-    out[key] = { race: race || null, date };
+    const shoe = String(detail.shoe ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60);
+    if (!race && !date && !shoe) continue;
+    out[key] = { race: race || null, date, shoe: shoe || null };
   }
   return out;
 }
@@ -80,8 +84,8 @@ export function normalizePbDetails(value: unknown): PbDetails {
 export function pbDetailFor(details: PbDetails | null | undefined, key: string | null | undefined): PbDetail | null {
   const id = normalizeFeaturedPb(key);
   const detail = details?.[id];
-  if (!detail || (!detail.race && !detail.date)) return null;
-  return { race: detail.race ?? null, date: detail.date ?? null };
+  if (!detail || (!detail.race && !detail.date && !detail.shoe)) return null;
+  return { race: detail.race ?? null, date: detail.date ?? null, shoe: detail.shoe ?? null };
 }
 
 /** "2026-04-12" → "2026.04.12" */

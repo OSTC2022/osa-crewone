@@ -36,9 +36,10 @@ const PB_TONE_CLASSES: Record<
 };
 
 /**
- * 대표 PB 카드 — 누르면 3D 플립(rotateY(180deg))으로 뒤집혀 달성 대회명·달성 일시가 보이고,
+ *  대표 PB 카드 — 누르면 3D 플립(rotateY(180deg))으로 뒤집혀 달성 대회명·달성 일시·신었던 신발이 보이고,
  * 다시 누르면 앞면으로 돌아온다.
  *  · 달성 대회 정보가 없으면 "달성 대회 정보 미입력 · 프로필에서 추가" 안내를 보여 준다.
+ *  · 신었던 신발(detail.shoe)은 입력돼 있을 때만 뒷면 오른쪽에 `👟 신발명` 으로 표시한다.
  *  · tone: MY CARD 꾸미기의 대표 PB 배너 톤(classic | navy | gold | midnight)
  */
 export function PbFlipCard({
@@ -53,7 +54,7 @@ export function PbFlipCard({
   label: string;
   /** 기록 시간 문자열 (예: 2:18:00) */
   value: string | null;
-  /** 달성 대회 정보 { race, date } — 없으면 null */
+  /** 달성 대회 정보 { race, date, shoe } — 없으면 null */
   detail: PbDetail | null;
   testId?: string;
   heightClass?: string;
@@ -61,7 +62,7 @@ export function PbFlipCard({
   tone?: string;
 }) {
   const [flipped, setFlipped] = useState(false);
-  const hasDetail = Boolean(detail && (detail.race || detail.date));
+  const hasDetail = Boolean(detail && (detail.race || detail.date || detail.shoe));
   const dateLabel = formatPbDate(detail?.date ?? null);
   const toneClass = PB_TONE_CLASSES[tone] ?? PB_TONE_CLASSES.classic;
 
@@ -113,7 +114,7 @@ export function PbFlipCard({
           </span>
         </span>
 
-        {/* 뒷면 — 달성 대회명 · 달성 일시 */}
+        {/* 뒷면 — 달성 대회명 · 달성 일시 · 신었던 신발 */}
         <span
           data-testid={`${testId}-back`}
           className={`pb-flip-face pb-flip-back flex flex-col justify-center rounded-2xl border px-4 py-3 text-white ${toneClass.back}`}
@@ -128,12 +129,26 @@ export function PbFlipCard({
             <>
               <span
                 data-testid={`${testId}-race`}
-                className="mt-1 truncate text-[14px] leading-snug font-extrabold text-white"
+                className="mt-0.5 truncate text-[14px] leading-snug font-extrabold text-white"
               >
                 {detail?.race ?? "대회명 미입력"}
               </span>
-              <span data-testid={`${testId}-date`} className="mt-0.5 text-[11.5px] font-bold text-sky-100">
-                {dateLabel ? `📅 ${dateLabel}` : "달성 일시 미입력"}
+              <span className="mt-0.5 flex items-center justify-between gap-2 pr-7 text-[11px] leading-snug font-bold text-sky-100">
+                <span data-testid={`${testId}-date`} className="shrink-0 whitespace-nowrap">
+                  {dateLabel ? `📅 ${dateLabel}` : "달성 일시 미입력"}
+                </span>
+                {detail?.shoe ? (
+                  <span
+                    data-testid={`${testId}-shoe`}
+                    title={`신었던 신발 · ${detail.shoe}`}
+                    className="inline-flex min-w-0 items-center gap-0.5 whitespace-nowrap"
+                  >
+                    <span aria-hidden="true" className="shrink-0">
+                      👟
+                    </span>
+                    <span className="min-w-0 truncate">{detail.shoe}</span>
+                  </span>
+                ) : null}
               </span>
             </>
           ) : (

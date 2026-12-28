@@ -229,7 +229,7 @@ export function ShoeCloset({
   return (
     <section
       className={`relative overflow-hidden rounded-[1.25rem] border border-sky-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_14px_36px_-26px_rgba(37,99,235,0.32)] ${
-        collapsed ? "px-3 py-0" : "p-3 sm:p-4"
+        collapsed ? "px-3 py-0 sm:px-4" : "p-3 sm:p-4"
       }`}
       style={{ background: "linear-gradient(180deg, #f4f9ff 0%, #ffffff 62%)" }}
       data-testid="shoe-closet"
@@ -290,18 +290,7 @@ export function ShoeCloset({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {shoes.length > 0 ? (
-              <button
-                type="button"
-                data-testid="shoe-collapse-button"
-                aria-expanded={true}
-                aria-controls="shoe-closet-body"
-                onClick={() => setExpanded(false)}
-                className="btn-ghost h-8 whitespace-nowrap !px-2 !py-0 !text-[11.5px]"
-              >
-                접기 <span aria-hidden="true" className="text-[8px]">▴</span>
-              </button>
-            ) : null}
+            {/* 펼침 상태 버튼 순서 [+ 신발 추가] → [접기 ▴] — 접힘 상태의 맨 오른쪽 `펼치기 ▾` 와 같은 우측 끝 좌표에 고정 */}
             <button
               type="button"
               data-testid="shoe-add-button"
@@ -310,6 +299,18 @@ export function ShoeCloset({
             >
               + 신발 추가
             </button>
+            {shoes.length > 0 ? (
+              <button
+                type="button"
+                data-testid="shoe-collapse-button"
+                aria-expanded={true}
+                aria-controls="shoe-closet-body"
+                onClick={() => setExpanded(false)}
+                className="btn-ghost h-8 shrink-0 whitespace-nowrap !px-2 !py-0 !text-[11.5px]"
+              >
+                접기 <span aria-hidden="true" className="text-[8px]">▴</span>
+              </button>
+            ) : null}
           </div>
         </div>
       )}
