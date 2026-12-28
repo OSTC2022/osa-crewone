@@ -158,7 +158,7 @@ export function StrengthPoseGuideModal({
     >
       <div
         data-testid="pose-guide-modal"
-        className="flex max-h-[92svh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5"
+        className="flex max-h-[92svh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5 [&>*]:shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2">
