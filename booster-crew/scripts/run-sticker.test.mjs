@@ -60,6 +60,7 @@ import {
   formatStickerWeekdayEn,
   formatStickerWeekdayFullEn,
   projectStickerRoute,
+  routeOverlayStatPairs,
   splitPaceText,
   stickerAccentById,
   stickerFileName,
@@ -89,7 +90,7 @@ const REAL_LAPS = [
   { index: 14, distanceKm: 0.225, durationSeconds: 58, paceSecPerKm: 259.65 },
 ];
 
-test("템플릿 11종 — 크루원 오리지널 미니멀 7종 + 특화 4종(스플릿 · GPS · 지도) 순서 · CREWONE 브랜드(타사 로고 없음)", () => {
+test("템플릿 12종 — 크루원 오리지널 미니멀 7종 + 특화 5종(스플릿 · GPS · 지도 · 경로 오버레이) 순서 · CREWONE 브랜드(타사 로고 없음)", () => {
   assert.deepEqual(
     STICKER_TEMPLATES.map((t) => t.id),
     [
@@ -104,9 +105,10 @@ test("템플릿 11종 — 크루원 오리지널 미니멀 7종 + 특화 4종(�
       "lapSplits",
       "route",
       "mapPoster",
+      "routeOverlay",
     ],
   );
-  assert.equal(STICKER_TEMPLATES.length, 11);
+  assert.equal(STICKER_TEMPLATES.length, 12);
   assert.equal(STICKER_TEMPLATES[0].name, "Full Vertical Stack");
   assert.equal(STICKER_TEMPLATES[1].name, "Left 3-Stat Row");
   assert.equal(STICKER_TEMPLATES[2].name, "Outline Pill Cloud");
@@ -123,15 +125,64 @@ test("템플릿 11종 — 크루원 오리지널 미니멀 7종 + 특화 4종(�
   assert.equal(STICKER_TEMPLATES[9].sub, "지도 없이 뛴 코스 선만 투명하게");
   assert.equal(STICKER_TEMPLATES[10].id, "mapPoster");
   assert.equal(STICKER_TEMPLATES[10].name, "지도 + 기록 카드");
+  assert.equal(STICKER_TEMPLATES[11].id, "routeOverlay");
+  assert.equal(STICKER_TEMPLATES[11].name, "Route Overlay");
   assert.equal(STICKER_BRAND, "CREWONE");
   assert.equal(STICKER_WIDTH, 1080);
   assert.equal(STICKER_HEIGHT, 1920);
   const all = JSON.stringify([...STICKER_TEMPLATES, ...STICKER_TEXT_THEMES, ...STICKER_ACCENTS]).toLowerCase();
   assert.ok(!all.includes("strava"), "타사 상표 문자열 금지");
+  assert.ok(!all.includes("garmin style") && !all.includes("가민 스타일"), "타사 스타일 문구 금지");
   assert.ok(!all.includes("shoe"), "타사 신발 아이콘 문자열 금지");
   // 5번(Race Pass Ticket)은 네모+지그재그 영수증 프레임을 완전히 폐기했다
   assert.ok(!all.includes("receipt"), "옛 영수증 템플릿 제거");
   assert.ok(!all.includes("지그재그") && !all.includes("톱니"));
+});
+
+test("12번 Route Overlay — 좌우 2열 지표 스택(값 있는 항목만 · 최대 4개) · GPS 없으면 안내 대신 스택으로 자동 폴백", () => {
+  const full = buildStickerViewModel(
+    buildStickerRecord({
+      id: "ro1",
+      dateKey: "2026-12-28",
+      distanceKm: 7.66,
+      durationSec: 2409,
+      avgHr: 117,
+      caloriesKcal: 455,
+      cadenceSpm: 168,
+      elevationGainM: 30,
+      activityRaw: "OUTDOOR_RUN",
+      routePoints: SAMPLE_ROUTE,
+    }),
+  );
+  assert.deepEqual(routeOverlayStatPairs(full), [
+    { label: "PACE", value: "5:14 /km" },
+    { label: "TIME", value: "40m 9s" },
+    { label: "AVG HR", value: "117 bpm" },
+    { label: "CAL", value: "455 kcal" },
+  ]);
+  // 값이 없으면 자동 생략 (가짜 0 금지) — 실내 기록은 CADENCE · ELEV 순으로 채워진다
+  const indoor = buildStickerViewModel(
+    buildStickerRecord({
+      id: "ro2",
+      dateKey: "2026-12-25",
+      distanceKm: 9.66,
+      durationSec: 2617,
+      activityRaw: "TREADMILL_RUN",
+      cadenceSpm: 156,
+      elevationGainM: 30,
+    }),
+  );
+  assert.deepEqual(routeOverlayStatPairs(indoor), [
+    { label: "PACE", value: "4:31 /km" },
+    { label: "TIME", value: "43m 37s" },
+    { label: "CADENCE", value: "156 spm" },
+    { label: "ELEV", value: "+30 m" },
+  ]);
+  // GPS 유무와 관계없이 routeOverlay 는 안내 배너를 띄우지 않는다 — 경로 선만 자동 생략
+  assert.equal(stickerTemplateNotice("routeOverlay", full), null);
+  assert.equal(stickerTemplateNotice("routeOverlay", indoor), null);
+  assert.equal(indoor.hasRoute, false);
+  assert.equal(full.hasRoute, true);
 });
 
 test("5번 Race Pass Ticket — 티켓 번호 · 3번 태그 클라우드 3줄 좌측 정렬 데이터", () => {

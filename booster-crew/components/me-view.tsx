@@ -9,6 +9,7 @@ import { BadgeCollection } from "@/components/badge-collection";
 import { BackButton } from "@/components/back-button";
 import { CrewModal } from "@/components/crew-modal";
 import { MeCardSlider } from "@/components/me-card-slider";
+import { MonthlyShareModal } from "@/components/monthly-share-modal";
 import { RunDetailCard } from "@/components/run-detail-card";
 import { RunStickerModal } from "@/components/run-sticker-modal";
 import { ShareCardStudio } from "@/components/share-card-studio";
@@ -18,6 +19,7 @@ import { EMPTY_SHOE_BOARD, type ShoeBoard } from "@/lib/member-shoes";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import { formatKstDateTime, formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { monthLabelKo } from "@/lib/me-monthly";
+import { buildMonthlyShare, monthTitleKo } from "@/lib/monthly-share";
 import { FEATURED_PB_OPTIONS, featuredPbLabel, featuredPbValue, normalizeFeaturedPb } from "@/lib/pb";
 import {
   ACTIVITY_CATEGORIES,
@@ -359,6 +361,15 @@ export function MeView({
     setShareOpen(true);
   }, []);
   const closeShare = useCallback(() => setShareOpen(false), []);
+  // 월 마일리지 공유 스튜디오 — 선택한 달(기본: 현재 KST 월) 기록을 원거리 100% 그대로 합산
+  const [monthlyShareOpen, setMonthlyShareOpen] = useState(false);
+  const openMonthlyShare = useCallback(() => setMonthlyShareOpen(true), []);
+  const closeMonthlyShare = useCallback(() => setMonthlyShareOpen(false), []);
+  const currentMonthKey = today.slice(0, 7);
+  const monthlySharePreview = useMemo(
+    () => buildMonthlyShare(records, currentMonthKey),
+    [records, currentMonthKey],
+  );
   const shareRecords: ShareRecord[] = useMemo(
     () => records.map((r) => buildShareRecord(r)),
     [records],
@@ -626,6 +637,30 @@ export function MeView({
         </p>
       )}
     </div>
+    {/* 📅 월 마일리지 공유 — 선택한 달 기록을 원거리 100% 그대로 합산한 월간 카드·투명 스티커 */}
+    <button
+      type="button"
+      data-testid="monthly-share-button"
+      onClick={openMonthlyShare}
+      title="이 달 기록으로 월 마일리지 카드 만들기"
+      className="mb-3 flex w-full items-center justify-between gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 px-3.5 py-2.5 text-left text-white shadow-[0_12px_26px_-16px_rgba(37,99,235,0.9)] transition hover:brightness-105 active:scale-[0.99]"
+    >
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-[16px] leading-none">
+          📅
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[13px] leading-tight font-extrabold">월 마일리지 공유</span>
+          <span className="mt-0.5 block truncate text-[10.5px] font-semibold text-white/85">
+            {monthTitleKo(monthlySharePreview.monthKey)} {monthlySharePreview.totalKmText}km · {monthlySharePreview.runCount}회
+            {monthlySharePreview.hasDuration ? ` · ${monthlySharePreview.durationText}` : ""}
+          </span>
+        </span>
+      </span>
+      <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-[10.5px] font-extrabold whitespace-nowrap">
+        카드 만들기 ›
+      </span>
+    </button>
     {/* 📁 파일로 기록 올리기 (.FIT / .GPX) — 연동 전 과거 기록도 파일로 바로 반영 */}
     <div className="mb-3">
       <ActivityFileUpload testId="activity-import" />
@@ -1370,6 +1405,17 @@ export function MeView({
                   🎨 오늘 러닝 공유 카드
                 </button>
               )}
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="open-monthly-share-quick"
+                  onClick={openMonthlyShare}
+                  title="이번 달 기록으로 월 마일리지 카드 만들기"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3 py-2 text-[11.5px] font-extrabold text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-sky-50 active:scale-95"
+                >
+                  📅 월 마일리지 공유
+                </button>
+              )}
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid={monthScope ? "me-summary-monthly" : "me-summary-season"}>
@@ -1673,6 +1719,17 @@ export function MeView({
         onClose={closeSticker}
         initialMode={stickerInitialMode}
       />
+
+      {/* 월 마일리지 공유 스튜디오 (투명 스티커 · 사진에 붙이기 · 공유) — 열 때마다 새로 마운트해 기본 월로 시작 */}
+      {monthlyShareOpen ? (
+        <MonthlyShareModal
+          open
+          records={records}
+          defaultMonthKey={currentMonthKey}
+          memberName={member.name}
+          onClose={closeMonthlyShare}
+        />
+      ) : null}
     </div>
   );
 }

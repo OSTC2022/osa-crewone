@@ -5,13 +5,14 @@
  *  · 사진 위에 얹는 스티커라서 사진·그라데이션 배경을 절대 칠하지 않는다.
  *  · 디자인: 크루원 오리지널 감성의 깔끔·미니멀 영문 스티커 7종(Full Vertical Stack · Left 3-Stat Row ·
  *    Outline Pill Cloud 태그 클라우드 · Classic 3-Stat + Emblem · Race Pass Ticket(좌우 펀칭 가로 패스) ·
- *    Left 3×2 Grid · Hero Big Emblem) + 특화 4종(KM Splits · Lap Splits · GPS Route · Map Poster).
+ *    Left 3×2 Grid · Hero Big Emblem) + 특화 5종(KM Splits · Lap Splits · GPS Route · Map Poster · Route Overlay).
  *  · 브랜드 마크 자리에는 크루원 엠블럼(/crewone-symbol.png)을 오프스크린 캔버스 source-in 으로
  *    테마색(화이트/블랙) 또는 포인트 컬러 단색 실루엣으로 틴팅해 그린다. (타사 상표·신발 모양 없음)
  *  · 예외: 「지도 + 기록 카드」(mapPoster)는 사진 위 스티커가 아니라 그 자체로 완성된 포스터 —
  *    OpenStreetMap 무료 표준 타일을 1080×1920 전체에 합성한다(화이트 글자=다크 지도 필터 · 블랙 글자=라이트 지도 ·
  *    타일 실패 시 테마 그라데이션 + 미세 격자로 자동 폴백).
- *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(오렌지/블루/라임) × 템플릿 11종.
+ *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(오렌지/블루/라임) × 템플릿 12종.
+ *  · Route Overlay(12번)는 포인트 컬러와 무관하게 크루원 블루 그라디언트(#2563EB → #38BDF8) 고정.
  */
 
 import {
@@ -29,6 +30,7 @@ import {
   computeStickerMapLayout,
   projectStickerRoute,
   splitPaceText,
+  routeOverlayStatPairs,
   stickerAccentById,
   stickerGridCells,
   stickerStatRows,
@@ -161,6 +163,11 @@ function getBodyFont(ctx: Ctx): string {
   }
   bodyFontCache.set(ctx, fam);
   return fam;
+}
+
+/** 캔버스 글꼴 패밀리 — 월간 공유 렌더러(monthly-share-canvas)도 같은 본문 글꼴을 쓴다 */
+export function getStickerBodyFont(ctx: Ctx): string {
+  return getBodyFont(ctx);
 }
 
 type TextOpts = {
@@ -339,6 +346,32 @@ function getTintedEmblem(color: string): HTMLCanvasElement | null {
   return off;
 }
 
+/**
+ * 크루원 ∞ 심볼 실루엣 — 테마/브랜드 색으로 틴팅해 그린다 (월간 공유 렌더러도 재사용).
+ *  · visibleWidth 는 그림이 실제로 보이는 가로 폭(px) · 엠블럼 로드 전이면 false
+ */
+export function drawEmblemSilhouette(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  visibleWidth: number,
+  color: string,
+  opts?: { shadowColor?: string; shadowBlur?: number; shadowOffsetY?: number },
+): boolean {
+  const tinted = getTintedEmblem(color);
+  if (!tinted) return false;
+  const size = visibleWidth / STICKER_EMBLEM_WIDTH_RATIO;
+  ctx.save();
+  if (opts?.shadowColor) {
+    ctx.shadowColor = opts.shadowColor;
+    ctx.shadowBlur = opts.shadowBlur ?? 14;
+    ctx.shadowOffsetY = opts.shadowOffsetY ?? 0;
+  }
+  ctx.drawImage(tinted, cx - size / 2, cy - size / 2, size, size);
+  ctx.restore();
+  return true;
+}
+
 /** 단색 실루엣 엠블럼 — visibleWidth 는 그림이 실제로 보이는 가로 폭(px) */
 function drawEmblem(
   d: Draw,
@@ -348,19 +381,11 @@ function drawEmblem(
   color: string,
   opts?: { shadow?: boolean },
 ): boolean {
-  const tinted = getTintedEmblem(color);
-  if (!tinted) return false;
-  const size = visibleWidth / STICKER_EMBLEM_WIDTH_RATIO;
-  const { ctx } = d;
-  ctx.save();
-  if (opts?.shadow !== false) {
-    ctx.shadowColor = d.shadow;
-    ctx.shadowBlur = d.theme === "white" ? 18 : 12;
-    ctx.shadowOffsetY = d.theme === "white" ? 3 : 0;
-  }
-  ctx.drawImage(tinted, cx - size / 2, cy - size / 2, size, size);
-  ctx.restore();
-  return true;
+  return drawEmblemSilhouette(d.ctx, cx, cy, visibleWidth, color, {
+    shadowColor: opts?.shadow === false ? undefined : d.shadow,
+    shadowBlur: d.theme === "white" ? 18 : 12,
+    shadowOffsetY: d.theme === "white" ? 3 : 0,
+  });
 }
 
 type InlineItem = { text: string; weight: number; size: number; color: string; spacing?: number };
@@ -922,6 +947,240 @@ function drawRoute(d: Draw): void {
   drawBrand(d, 1690, { alpha: 0.55 });
 }
 
+/* ── 템플릿 12: Route Overlay — GPS 경로 라인 배경 + 거리 하이라이트 2열 스택 ──
+ *  · 다른 템플릿의 포인트 컬러와 달리 항상 크루원 시그니처 블루(#2563EB → #38BDF8)로 고정한다.
+ *  · 경로 선은 뒤(배경 레이어), 글자는 앞 — 시작(빈 링) · 종료(찬 점) 마커 2개.
+ *  · GPS 데이터가 없는 실내/트레드밀 기록은 경로 선만 자동 생략하고 깔끔한 세로 스택으로 그린다. */
+
+const ROUTE_OVERLAY_BOX = { x: 46, y: 250, w: 988, h: 1120 } as const;
+const ROUTE_BLUE_START = "#2563EB";
+const ROUTE_BLUE_MID = "#2B8BF3";
+const ROUTE_BLUE_END = "#38BDF8";
+
+function routeBlueGradient(ctx: Ctx, x0: number, y0: number, x1: number, y1: number): CanvasGradient | string {
+  if (typeof ctx.createLinearGradient !== "function") return ROUTE_BLUE_START;
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, ROUTE_BLUE_START);
+  g.addColorStop(0.52, ROUTE_BLUE_MID);
+  g.addColorStop(1, ROUTE_BLUE_END);
+  return g;
+}
+
+function routeEmblemBlue(d: Draw): string {
+  return d.theme === "white" ? ROUTE_BLUE_END : ROUTE_BLUE_START;
+}
+
+/** 히어로 거리 — 숫자 크게 + km 단위 작게 (가운데 정렬) */
+function drawRouteHeroDistance(d: Draw, cx: number, baseline: number, maxNumWidth: number): void {
+  const { ctx } = d;
+  const kmText = d.vm.distance;
+  const numSize = fitSize(ctx, kmText, 800, 168, d.body, maxNumWidth, 80);
+  const numFont = `800 ${numSize}px ${d.body}`;
+  const unitFont = `700 54px ${d.body}`;
+  const numW = measure(ctx, kmText, numFont, 2);
+  const unitW = measure(ctx, "km", unitFont, 2);
+  const gap = 22;
+  const startX = cx - (numW + gap + unitW) / 2;
+  drawText(d, kmText, startX, baseline, { font: numFont, color: d.fg, align: "left", spacing: 2 });
+  drawText(d, "km", startX + numW + gap, baseline, {
+    font: unitFont,
+    color: alphaFg(d, 0.86),
+    align: "left",
+    spacing: 2,
+  });
+}
+
+/** 블루 → 스카이 그라디언트 짧은 강조선 */
+function drawRouteGradientDash(d: Draw, cx: number, y: number, w = 144, h = 7): void {
+  const { ctx } = d;
+  ctx.save();
+  roundRectPath(ctx, cx - w / 2, y, w, h, h / 2);
+  const g = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
+  g.addColorStop(0, ROUTE_BLUE_START);
+  g.addColorStop(1, ROUTE_BLUE_END);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** 좌우 2열 오프셋 카드리스 스택 — 홀수 항목 왼쪽 정렬 · 짝수 항목 오른쪽 정렬 */
+function drawRouteStatColumns(d: Draw, pairs: StickerStatPair[], labelYs: [number, number]): void {
+  const { ctx } = d;
+  const pad = 96;
+  const colW = (d.W - pad * 2) / 2 - 28;
+  const rowLabelY = labelYs;
+  const rowValueDy = 58;
+  pairs.forEach((s, i) => {
+    const col = i % 2;
+    const row = Math.min(1, Math.floor(i / 2));
+    const x = col === 0 ? pad : d.W - pad;
+    const align: CanvasTextAlign = col === 0 ? "left" : "right";
+    const labelY = rowLabelY[row];
+    drawText(d, s.label, x, labelY, {
+      font: `600 24px ${d.body}`,
+      color: alphaFg(d, 0.68),
+      align,
+      spacing: 6,
+    });
+    const size = fitSize(ctx, s.value, 700, 50, d.body, colW, 30);
+    drawText(d, s.value, x, labelY + rowValueDy, { font: `700 ${size}px ${d.body}`, align });
+  });
+}
+
+/** GPS 경로가 없는 기록용 — 경로 선 없이 깔끔한 세로 스택 */
+function drawRouteOverlayStackOnly(d: Draw): void {
+  const cx = d.W / 2;
+  drawEmblem(d, cx, 512, 116, routeEmblemBlue(d));
+  drawText(d, "DISTANCE", cx, 724, {
+    font: `600 26px ${d.body}`,
+    color: alphaFg(d, 0.72),
+    spacing: 12,
+  });
+  drawRouteHeroDistance(d, cx, 880, 780);
+  drawRouteGradientDash(d, cx, 914);
+  drawRouteStatColumns(d, routeOverlayStatPairs(d.vm), [1124, 1274]);
+  drawText(d, d.vm.dateDot, cx, 1446, {
+    font: `500 24px ${d.body}`,
+    color: alphaFg(d, 0.58),
+    spacing: 3,
+  });
+  drawBrand(d, 1690, { alpha: 0.55 });
+}
+
+function drawRouteOverlay(d: Draw): void {
+  const { ctx } = d;
+  const W = d.W;
+  const cx = W / 2;
+  const shape = d.vm.hasRoute ? projectStickerRoute(d.vm.routePoints, ROUTE_OVERLAY_BOX) : null;
+
+  // 0) GPS 경로 데이터가 없으면 경로 라인만 생략 — 어디에도 깨지지 않는 스택으로 렌더
+  if (!shape) {
+    drawRouteOverlayStackOnly(d);
+    return;
+  }
+
+  const pts = shape.points;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const grad = routeBlueGradient(ctx, minX, minY, maxX, maxY);
+  const glow = d.theme === "white" ? "rgba(56,189,248,0.55)" : "rgba(37,99,235,0.38)";
+  const ringHalo = d.theme === "white" ? "rgba(2,6,23,0.55)" : "rgba(255,255,255,0.96)";
+
+  // 1) 배경 레이어 — 은은한 반투명 외곽 글로우 (넓게) → 중간 헤일로 → 그라디언트 본선 → 밝은 코어
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = grad;
+  ctx.globalAlpha = 0.16;
+  ctx.lineWidth = 66;
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 70;
+  strokeRoutePath(ctx, pts);
+  ctx.restore();
+
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = grad;
+  ctx.globalAlpha = 0.3;
+  ctx.lineWidth = 30;
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 30;
+  strokeRoutePath(ctx, pts);
+  ctx.restore();
+
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 13;
+  ctx.shadowColor = d.theme === "white" ? "rgba(2,6,23,0.42)" : "rgba(255,255,255,0.65)";
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 3;
+  strokeRoutePath(ctx, pts);
+  ctx.restore();
+
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(224,242,254,0.62)";
+  ctx.lineWidth = 4;
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 10;
+  strokeRoutePath(ctx, pts);
+  ctx.restore();
+
+  // 시작 · 종료 포인트 마커 2개 — 시작: 빈 링 · 종료: 찬 점
+  const start = pts[0];
+  const end = pts[pts.length - 1];
+  ctx.save();
+  ctx.shadowColor = ringHalo;
+  ctx.shadowBlur = 10;
+  fillCircle(ctx, start.x, start.y, 20, ringHalo);
+  ctx.restore();
+  fillCircle(ctx, start.x, start.y, 15, "#FFFFFF");
+  ctx.save();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = ROUTE_BLUE_START;
+  ctx.beginPath();
+  ctx.arc(start.x, start.y, 10.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = d.theme === "white" ? "rgba(2,6,23,0.5)" : "rgba(255,255,255,0.9)";
+  ctx.shadowBlur = 14;
+  fillCircle(ctx, end.x, end.y, 19, ringHalo);
+  ctx.restore();
+  fillCircle(ctx, end.x, end.y, 14, "#0EA5E9");
+  fillCircle(ctx, end.x, end.y, 7, "#FFFFFF");
+
+  // 2) 상단 바 — 좌: 크루원 ∞ 심볼 + CREWONE (작게) · 우: 활동명
+  const topY = 170;
+  const emblemW = 52;
+  drawEmblem(d, 96 + emblemW / 2, topY - 2, emblemW, routeEmblemBlue(d));
+  drawText(d, STICKER_BRAND, 96 + emblemW + 18, topY + 8, {
+    font: `800 30px ${d.body}`,
+    color: alphaFg(d, 0.94),
+    align: "left",
+    spacing: 9,
+  });
+  const act = (d.vm.activityLabel || "RUN").toUpperCase();
+  drawText(d, act, W - 96, topY + 6, {
+    font: `600 24px ${d.body}`,
+    color: alphaFg(d, 0.72),
+    align: "right",
+    spacing: 5,
+  });
+
+  // 3) 히어로 — 상단 DISTANCE 볼드 하이라이트 + 거리 숫자
+  drawText(d, "DISTANCE", cx, 436, {
+    font: `600 28px ${d.body}`,
+    color: alphaFg(d, 0.72),
+    spacing: 12,
+  });
+  drawRouteHeroDistance(d, cx, 590, 820);
+  drawRouteGradientDash(d, cx, 630);
+
+  // 4) 지표 — 좌우 2열 오프셋 카드리스 스택
+  drawRouteStatColumns(d, routeOverlayStatPairs(d.vm), [1452, 1602]);
+
+  // 5) 하단 날짜
+  drawText(d, d.vm.dateDot, cx, 1786, {
+    font: `500 24px ${d.body}`,
+    color: alphaFg(d, 0.58),
+    spacing: 3,
+  });
+}
+
 /* ── 템플릿 9: 지도 + 기록 카드 (포스터 · 실제 지도 타일) ──────── */
 
 type StickerTileEntry = {
@@ -1231,6 +1490,9 @@ function paintRunSticker(ctx: Ctx, options: RunStickerRenderOptions): void {
     case "mapPoster":
       drawMapPoster(d);
       break;
+    case "routeOverlay":
+      drawRouteOverlay(d);
+      break;
     default:
       drawFullStack(d);
       break;
@@ -1268,6 +1530,8 @@ export type RunStickerPhotoCompositeOptions = {
   sticker: RunStickerRenderOptions;
 };
 
+export type StickerPhotoCompositeBase = Omit<RunStickerPhotoCompositeOptions, "sticker">;
+
 /** 하단 가독성 스크림 — 미리보기 CSS(overlayScrimCss)와 같은 스톱 */
 export function drawOverlayScrim(ctx: Ctx, w: number, h: number): void {
   const y0 = Math.round(h * OVERLAY_SCRIM_TOP_RATIO);
@@ -1280,13 +1544,14 @@ export function drawOverlayScrim(ctx: Ctx, w: number, h: number): void {
 }
 
 /**
- * 사진 + 하단 스크림 + 스티커를 한 장의 PNG 로 합성한다 (원본 해상도 유지 · 안전 상한 긴 변 4096px / 16MP).
- *  · 미리보기와 같은 크롭·좌표·크기·음영을 사용한다.
- *  · 스티커는 박스 크기에 맞춰 좌표계를 변환한 뒤 paintRunSticker 로 그린다(출력 폭에 비례한 벡터 해상도).
+ * 사진 + 하단 스크림 + 1080×1920 논리 좌표 레이어(스티커)를 한 장의 PNG 로 합성한다.
+ *  · 스티커 박스 크기에 맞춰 좌표계를 변환한 뒤 paintLayer(ctx) 를 호출 — 글자가 벡터 해상도로 그려진다.
+ *  · 월간 공유 렌더러(monthly-share-canvas)도 이 함수를 그대로 재사용한다.
  */
-export function renderRunStickerPhotoComposite(
+export function renderStickerPhotoWithLayer(
   canvas: HTMLCanvasElement,
-  options: RunStickerPhotoCompositeOptions,
+  options: StickerPhotoCompositeBase,
+  paintLayer: (ctx: Ctx, base: StickerPhotoCompositeBase) => void,
 ): { outW: number; outH: number } {
   const out = computeOverlayOutput(options.srcW, options.srcH, options.frameRatio);
   if (out.outW <= 0 || out.outH <= 0) return { outW: 0, outH: 0 };
@@ -1310,13 +1575,27 @@ export function renderRunStickerPhotoComposite(
 
   // 3) 스티커 — 박스 중심·크기로 좌표계를 옮긴 뒤 1080×1920 논리 좌표로 그린다
   const box = computeOverlayStickerBox(out.outW, out.outH, options.placement, options.scale);
-  ensureStickerEmblem();
   ctx.save();
   ctx.translate(box.cx - box.w / 2, box.cy - box.h / 2);
   ctx.scale(box.w / STICKER_WIDTH, box.h / STICKER_HEIGHT);
-  paintRunSticker(ctx, options.sticker);
+  paintLayer(ctx, options);
   ctx.restore();
   return { outW: out.outW, outH: out.outH };
+}
+
+/**
+ * 사진 + 하단 스크림 + 스티커를 한 장의 PNG 로 합성한다 (원본 해상도 유지 · 안전 상한 긴 변 4096px / 16MP).
+ *  · 미리보기와 같은 크롭·좌표·크기·음영을 사용한다.
+ *  · 스티커는 박스 크기에 맞춰 좌표계를 변환한 뒤 paintRunSticker 로 그린다(출력 폭에 비례한 벡터 해상도).
+ */
+export function renderRunStickerPhotoComposite(
+  canvas: HTMLCanvasElement,
+  options: RunStickerPhotoCompositeOptions,
+): { outW: number; outH: number } {
+  return renderStickerPhotoWithLayer(canvas, options, (ctx) => {
+    ensureStickerEmblem();
+    paintRunSticker(ctx, options.sticker);
+  });
 }
 
 function canvasToBlobSafe(

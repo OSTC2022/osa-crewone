@@ -51,7 +51,7 @@ export type StickerRoutePoint = [number, number];
 /** 지도 위에 그릴 최대 경로 점 수 (웹훅 압축 상한과 같음 — 넘치면 균등 리샘플) */
 export const STICKER_ROUTE_MAX_POINTS = 200;
 
-/* ── 템플릿 11종 (크루원 오리지널 미니멀 7종 + 특화 4종) ─────── */
+/* ── 템플릿 12종 (크루원 오리지널 미니멀 7종 + 특화 5종) ─────── */
 
 export type StickerTemplateId =
   | "fullStack"
@@ -64,7 +64,8 @@ export type StickerTemplateId =
   | "kmSplits"
   | "lapSplits"
   | "route"
-  | "mapPoster";
+  | "mapPoster"
+  | "routeOverlay";
 
 export type StickerTemplateDef = {
   id: StickerTemplateId;
@@ -73,7 +74,7 @@ export type StickerTemplateDef = {
   sub: string;
 };
 
-/** 스와이프 순서 그대로 — 점 인디케이터 11개 (스크롤로 넘김) */
+/** 스와이프 순서 그대로 — 점 인디케이터 12개 (스크롤로 넘김) */
 export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
   { id: "fullStack", name: "Full Vertical Stack", sub: "중앙 정렬 세로 스택 — 거리·페이스·시간·칼로리·심박·케이던스" },
   { id: "leftStats", name: "Left 3-Stat Row", sub: "왼쪽 정렬 — 엠블럼 + 거리 · 페이스 · 시간 3열" },
@@ -86,6 +87,7 @@ export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
   { id: "lapSplits", name: "랩타임 스플릿", sub: "실제 워치 랩별 페이스 가로 막대 그래프" },
   { id: "route", name: "GPS 코스 라인", sub: "지도 없이 뛴 코스 선만 투명하게" },
   { id: "mapPoster", name: "지도 + 기록 카드", sub: "실제 지도 위에 코스와 기록을 9:16 포스터로" },
+  { id: "routeOverlay", name: "Route Overlay", sub: "GPS 경로 라인을 배경으로 깐 블루톤 오리지널 — 거리 하이라이트 + 2열 스택" },
 ];
 
 export function stickerTemplateById(id: StickerTemplateId): StickerTemplateDef {
@@ -1146,6 +1148,25 @@ export function stickerStatRows(vm: StickerStatSource): StickerStatPair[] {
   if (vm.avgHr != null) rows.push({ label: "Avg HR", value: `${vm.avgHr} bpm` });
   if (vm.cadenceSpm != null) rows.push({ label: "Avg Cadence", value: `${vm.cadenceSpm} spm` });
   return rows;
+}
+
+/**
+ * Route Overlay 2열 스택 지표 — 값이 있는 항목만 순서대로 고른다 (최대 4개)
+ *   [PACE, TIME, AVG HR, CAL, CADENCE, ELEV] → 좌우 2열(홀수=왼쪽 · 짝수=오른쪽)에 배치
+ *  · 값이 없으면 그 항목은 자동 생략 (가짜 0 금지) — 실내/트레드밀 기록도 스택이 깔끔하게 유지된다
+ */
+export function routeOverlayStatPairs(
+  vm: Pick<StickerViewModel, "paceColonText" | "timeCompact" | "avgHr" | "caloriesKcal" | "cadenceSpm" | "elevationGainM">,
+): StickerStatPair[] {
+  const candidates: Array<StickerStatPair | null> = [
+    vm.paceColonText && vm.paceColonText !== "-" ? { label: "PACE", value: vm.paceColonText } : null,
+    vm.timeCompact && vm.timeCompact !== "-" ? { label: "TIME", value: vm.timeCompact } : null,
+    vm.avgHr != null ? { label: "AVG HR", value: `${vm.avgHr} bpm` } : null,
+    vm.caloriesKcal != null ? { label: "CAL", value: `${vm.caloriesKcal} kcal` } : null,
+    vm.cadenceSpm != null ? { label: "CADENCE", value: `${vm.cadenceSpm} spm` } : null,
+    vm.elevationGainM != null ? { label: "ELEV", value: `+${vm.elevationGainM} m` } : null,
+  ];
+  return candidates.filter((c): c is StickerStatPair => c !== null).slice(0, 4);
 }
 
 /** 3×2 그리드 6칸 — [Distance, Pace, Avg HR, Time, Cal, Avg Cadence] (값 없는 칸은 null) */
