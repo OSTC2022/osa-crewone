@@ -365,6 +365,15 @@ test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이�
   expect(fit.stageBg, "밝은 슬레이트 스테이지").not.toBe("rgba(0, 0, 0, 0)");
   expect(fit.stageBg, "순백 아님").not.toBe("rgb(255, 255, 255)");
   expect(fit.stageRadius, "둥근 스테이지").not.toBe("0px");
+  // 스테이지 16:9 유지(세로 flex 압축 없음) · 「힘 들어가는 곳」 배지가 재생 버튼에 가리지 않음
+  const stageBox = await page.locator('[data-testid="pose-video-stage"]').boundingBox();
+  expect(stageBox && Math.abs(stageBox.width * (9 / 16) - stageBox.height), "스테이지 16:9").toBeLessThan(2);
+  const badgeBox = await page.locator('[data-testid="pose-muscle-badge"]').boundingBox();
+  const toggleBox = await page.locator('[data-testid="pose-play-toggle"]').boundingBox();
+  expect(
+    badgeBox && toggleBox && badgeBox.y + badgeBox.height <= toggleBox.y + 1,
+    "힘 들어가는 곳 배지가 재생 버튼에 가리지 않음",
+  ).toBe(true);
   await page.locator('[data-testid="pose-guide-close"]').click();
   await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
 
