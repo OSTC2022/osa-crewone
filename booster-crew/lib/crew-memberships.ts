@@ -1,11 +1,14 @@
 import { parseCardCustomization } from "@/lib/card-custom";
+import {
+  MAX_CREWS_ERROR,
+  MAX_CREWS_PER_MEMBER,
+  countMemberCrewSlots,
+  evaluateCrewApproval,
+} from "@/lib/crew-limit";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow } from "@/lib/types";
 
-/** 한 회원이 가입할 수 있는 최대 크루 수 (승인 + 승인 대기 합계) */
-export const MAX_CREWS_PER_MEMBER = 2;
-export const MAX_CREWS_ERROR = "크루는 최대 2개까지 가입할 수 있어요.";
-export const MAX_CREWS_ERROR_EN = "MAX_CREWS_REACHED";
+export { MAX_CREWS_ERROR, MAX_CREWS_ERROR_EN, MAX_CREWS_PER_MEMBER } from "@/lib/crew-limit";
 
 export type CrewMembershipRow = {
   id: string;
@@ -258,23 +261,19 @@ export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]
   return out;
 }
 
-/** 승인+대기 합계 크루 수 (대기 중인 가입 신청 포함) */
+/** 승인+대기 합계 크루 수 (대기 중인 가입 신청 포함 · 가입 신청·개설 슬롯 계산용) */
 export async function countMemberCrews(memberId: string): Promise<number> {
   const db = getDb();
   const memberships = await listMembershipsForMember(memberId);
-  const memberCrewIds = new Set(memberships.map((m) => m.crew_id));
-  let pendingApps = 0;
   const { data: apps, error } = await db
     .from("crew_join_applications")
     .select("crew_id")
     .eq("member_id", memberId)
     .eq("status", "pending");
-  if (!error) {
-    for (const app of (apps as { crew_id: string }[] | null) ?? []) {
-      if (!memberCrewIds.has(app.crew_id)) pendingApps += 1;
-    }
-  }
-  return memberships.length + pendingApps;
+  const pendingCrewIds = error
+    ? []
+    : ((apps as { crew_id: string }[] | null) ?? []).map((app) => app.crew_id);
+  return countMemberCrewSlots(memberships, pendingCrewIds);
 }
 
 /** 크루의 승인 크루원 수 (멤버십 기준) */
@@ -323,8 +322,14 @@ export async function addCrewMembership(
   const existing = await listMembershipsForMember(memberId);
   const already = existing.find((m) => m.crew_id === crewId);
   if (already) return { ok: true, membership: already, created: false };
-  if (existing.length >= MAX_CREWS_PER_MEMBER) {
-    return { ok: false, error: MAX_CREWS_ERROR, limitReached: true };
+  // 한도는 실제 가입(승인)된 크루만 센다 — pending·rejected·left 행은 제외
+  const approvalCheck = evaluateCrewApproval({
+    memberships: existing,
+    targetCrewId: crewId,
+    max: MAX_CREWS_PER_MEMBER,
+  });
+  if (!approvalCheck.allowed) {
+    return { ok: false, error: approvalCheck.error ?? MAX_CREWS_ERROR, limitReached: true };
   }
 
   const hasPrimary = existing.some((m) => m.is_primary);
