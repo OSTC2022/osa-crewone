@@ -15,6 +15,9 @@ export type StrengthPoseGuideExercise = {
   mistake: string;
   homeAlternative: string;
   frames: StrengthFrame[];
+  /** 1차 배치 실사 루프 영상 — 있으면 모달에서 즉시 무한 루프 재생, 없으면 일러스트 폴백 */
+  videoUrl?: string | null;
+  videoPosterUrl?: string | null;
   sets: number;
   reps: string;
   restSec: number;
@@ -69,6 +72,10 @@ export function StrengthPoseGuideModal({
   const [reducedMotion, setReducedMotion] = useState<boolean>(prefersReduced);
   const [playing, setPlaying] = useState<boolean>(() => !prefersReduced());
   const timerRef = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  // 영상 로드 실패 시 기존 일러스트 스톱모션으로 조용히 폴백 (에러·깜빡임 0)
+  const [videoFailed, setVideoFailed] = useState(false);
+  const showVideo = Boolean(exercise.videoUrl) && !videoFailed;
 
   useEffect(() => {
     try {
@@ -85,6 +92,19 @@ export function StrengthPoseGuideModal({
       return undefined;
     }
   }, []);
+
+  // 실사 영상 재생/일시정지 동기화 — 모달을 열면 즉시 자동 재생(무한 루프)
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !showVideo) return;
+    if (playing) {
+      v.play().catch(() => {
+        // 자동재생 차단·코덱 미지원 환경에서는 포스터만 보여 준다
+      });
+    } else {
+      v.pause();
+    }
+  }, [playing, showVideo]);
 
   // 배경 스크롤 잠금 + ESC 닫기
   useEffect(() => {
@@ -123,6 +143,9 @@ export function StrengthPoseGuideModal({
 
   const shortLabel = activeFrame ? activeFrame.label.replace(/^\d+\.\s*/, "") : "";
   const total = frames.length;
+  const videoLoadLevel: StrengthLoadLevel =
+    frames.find((f) => f.loadLevel === "peak")?.loadLevel ?? frames[0]?.loadLevel ?? "low";
+  const badgeLoadLevel: StrengthLoadLevel = showVideo ? videoLoadLevel : (activeFrame?.loadLevel ?? "low");
 
   return (
     <div
@@ -144,12 +167,21 @@ export function StrengthPoseGuideModal({
               <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
                 자세 가이드
               </span>
-              <span
-                data-testid="pose-frame-badge"
-                className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
-              >
-                {total > 0 ? `${activeIndex + 1}/${total} · ${shortLabel}` : "안내"}
-              </span>
+              {showVideo ? (
+                <span
+                  data-testid="pose-video-badge"
+                  className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-blue-700"
+                >
+                  🎬 실사 영상 · 5초 무한 반복
+                </span>
+              ) : (
+                <span
+                  data-testid="pose-frame-badge"
+                  className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
+                >
+                  {total > 0 ? `${activeIndex + 1}/${total} · ${shortLabel}` : "안내"}
+                </span>
+              )}
             </div>
             <h3 className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{exercise.name}</h3>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
@@ -170,8 +202,74 @@ export function StrengthPoseGuideModal({
           </button>
         </div>
 
-        {/* 스톱모션 프레임 — 같은 크기 박스에서 display 즉시 전환 (transition 없음) */}
-        {total > 0 ? (
+        {/* 실사 루프 영상(1차 7종) 우선 · 없으면 기존 일러스트 스톱모션으로 폴백 */}
+        {showVideo ? (
+          <>
+            <div
+              data-testid="pose-video-stage"
+              className="relative mt-3 aspect-video w-full overflow-hidden rounded-2xl border border-sky-100 bg-[#f7faff]"
+            >
+              <video
+                ref={videoRef}
+                data-testid="pose-video"
+                src={exercise.videoUrl ?? undefined}
+                poster={exercise.videoPosterUrl ?? undefined}
+                autoPlay={!reducedMotion}
+                loop
+                muted
+                playsInline
+                preload="metadata"
+                disablePictureInPicture
+                onError={() => setVideoFailed(true)}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            </div>
+
+            {/* 영상 설명 + 파란 부하 근육 배지 */}
+            <div className="mt-2 min-h-[52px] rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
+              <p data-testid="pose-video-caption" className="text-[12px] leading-relaxed font-bold break-keep text-slate-800">
+                <span className="text-blue-700">실사 시연 영상</span> · 5초 동안 정확한 동작을 천천히 반복해요. 영상과 똑같이 따라 해 보세요!
+              </p>
+              <p
+                data-testid="pose-muscle-badge"
+                data-load-level={badgeLoadLevel}
+                className={
+                  "mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] leading-none font-extrabold " +
+                  (badgeLoadLevel === "peak"
+                    ? "border-blue-300 bg-blue-50 text-blue-800"
+                    : badgeLoadLevel === "hold"
+                      ? "border-blue-200 bg-white text-blue-700"
+                      : "border-blue-100 bg-white text-blue-600")
+                }
+              >
+                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" /> 힘 들어가는 곳: {exercise.targetMuscleLabel}
+                <span className="ml-0.5 font-bold text-slate-400">({LOAD_LEVEL_SHORT[badgeLoadLevel]})</span>
+              </p>
+            </div>
+
+            {/* 컨트롤 — 재생/일시정지 (무음 · 자동 반복) */}
+            <div className="mt-2.5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                data-testid="pose-play-toggle"
+                aria-pressed={playing}
+                onClick={() => setPlaying((p) => !p)}
+                disabled={reducedMotion}
+                className="h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+              >
+                {playing ? "⏸ 일시정지" : "▶ 재생"}
+              </button>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500">
+                🔇 무음 · 자동 반복
+              </span>
+            </div>
+            {reducedMotion ? (
+              <p className="mt-1.5 text-center text-[10.5px] font-semibold text-slate-400">
+                모션 감소 설정이 켜져 있어 영상을 멈춰 두었어요 — ▶ 재생을 누르면 볼 수 있어요.
+              </p>
+            ) : null}
+          </>
+        ) : total > 0 ? (
           <>
             <div
               data-testid="pose-frame-stage"

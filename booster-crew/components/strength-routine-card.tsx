@@ -280,7 +280,25 @@ export function StrengthRoutineCard({
                     onClick={() => setGuideIndex(i)}
                     className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-sky-100 bg-white"
                   >
-                    {ex.imageUrl ? (
+                    {ex.videoUrl && ex.videoPosterUrl ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={ex.videoPosterUrl}
+                          alt={`${ex.shortName} 영상 미리보기`}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="h-full w-full object-cover"
+                        />
+                        <span
+                          data-testid={`strength-exercise-video-badge-${routine.dayDate}-${i}`}
+                          className="absolute bottom-0.5 left-0.5 rounded-md bg-blue-600/90 px-1 py-0.5 text-[8px] leading-none font-extrabold text-white"
+                        >
+                          ▶ 영상
+                        </span>
+                      </>
+                    ) : ex.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={ex.imageUrl}
@@ -369,7 +387,7 @@ export function StrengthRoutineCard({
             {allDone ? "보강 완료 ✓ (다시 누르면 해제)" : isRecovery ? "회복 루틴 완료 체크" : "보강 완료 체크"}
           </button>
           <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-            운동 이름이나 사진을 누르면 몇 컷으로 나뉜 자세 가이드가 재생돼요. 파란 부위가 그 자세에서 힘이 들어가는 곳이에요.
+            운동 이름이나 사진을 누르면 자세 가이드가 열려요. ▶ 영상 배지가 있는 운동은 5초 실사 영상이 반복 재생되고, 나머지는 몇 컷으로 나뉜 일러스트로 보여 줘요. 파란 부위가 그 자세에서 힘이 들어가는 곳이에요.
           </p>
         </div>
       ) : null}

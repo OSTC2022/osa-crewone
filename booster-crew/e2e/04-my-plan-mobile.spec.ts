@@ -76,12 +76,45 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
         .poll(async () => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 6000 })
         .toBeGreaterThan(0);
       const src = await thumb.getAttribute("src");
-      expect(src, "새 일러스트 webp 경로").toContain("/images/exercises/");
+      // 오늘 이지런 조합 A: 0 양발 카프레이즈(영상) · 1 수건 집기(일러스트) · 2 데드버그(영상) · 3 힙 서클(영상)
+      const videoIndexes = [0, 2, 3];
+      if (videoIndexes.includes(i)) {
+        // 1차 실사 영상 배치 운동 — 중간 프레임 poster + 「▶ 영상」 배지
+        expect(src, "영상 포스터 webp 경로").toContain("/strength/videos/");
+        await expect(page.locator(`[data-testid="strength-exercise-video-badge-2026-12-28-${i}"]`)).toHaveText("▶ 영상");
+      } else {
+        expect(src, "새 일러스트 webp 경로").toContain("/images/exercises/");
+        await expect(page.locator(`[data-testid="strength-exercise-video-badge-2026-12-28-${i}"]`)).toHaveCount(0);
+      }
     }
 
-    // ⑤ 새 운동 일러스트 자세 가이드 모달 — 3컷 스톱모션 · 파란 부하 부위 배지
+    // ⑤ 자세 가이드 모달 — 1차 실사 영상(양발 카프레이즈)은 <video> 즉시 자동·무한 루프 재생
     await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+    const video = page.locator('[data-testid="pose-video"]');
+    await expect(video).toBeVisible();
+    await expect(page.locator('[data-testid="pose-video-badge"]')).toContainText("실사 영상");
+    await expect(video).toHaveAttribute("src", "/strength/videos/calf-raise-straight.mp4");
+    await expect(video).toHaveAttribute("poster", "/strength/videos/calf-raise-straight.webp");
+    const videoAttrs = await video.evaluate((el) => {
+      const v = el as HTMLVideoElement;
+      return { muted: v.muted, loop: v.loop, playsInline: v.playsInline, autoPlay: v.autoplay };
+    });
+    expect(videoAttrs).toEqual({ muted: true, loop: true, playsInline: true, autoPlay: true });
+    await expect
+      .poll(async () => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 10000 })
+      .toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(async () => video.evaluate((el) => (el as HTMLVideoElement).currentTime), { timeout: 6000 })
+      .toBeGreaterThan(0);
+    await expect(page.locator('[data-testid="pose-muscle-badge"]')).toContainText("힘 들어가는 곳");
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
+
+    // ⑤-b 영상이 없는 운동(2차 이후 제작분)은 기존 3컷 일러스트 스톱모션으로 자연스럽게 폴백
+    await page.locator('[data-testid="strength-exercise-2026-12-28-1"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pose-video"]')).toHaveCount(0);
     const frame0 = page.locator('[data-testid="pose-frame-img-0"]');
     await expect(frame0).toBeVisible();
     await expect.poll(async () => frame0.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

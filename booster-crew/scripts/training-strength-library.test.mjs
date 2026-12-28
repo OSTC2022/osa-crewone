@@ -2,19 +2,20 @@
  * 크루원 「근력·보강 라이브러리」 단위 테스트
  *   실행: node --test scripts/training-strength-library.test.mjs   (booster-crew 폴더에서)
  *
- *  · 라이브러리 24~28종 · 중복 ID 0 · 필수 필드·frames(2~3컷)·targetMuscleLabel·imageUrl 누락 0
+ *  · 라이브러리 24~30종 · 중복 ID 0 · 필수 필드·frames(2~3컷)·targetMuscleLabel·imageUrl 누락 0
  *  · 모든 프레임 이미지가 public/images/exercises/ 에 실제 존재(웹 검증 대상) + 새 일러스트 스타일 가이드
  *  · 쉬운 말 원칙 · 단계별 프로그레션 · 컨디션 자동 완화 · 코치 커스텀 strength_plan 반영
  *  · [운동생리학] 주차/페이즈별 주간 근력 빈도(기초 2~3 · 강화 1~2 · 절정·테이퍼 0~1 · 대회 주간 0)
  *  · [운동생리학] 48시간 회복 간격 — 어떤 주차에서도 연속 이틀 근력 배치 0건 + 고강도 전날 보호
- *  · [로테이션] 세션 타입 × 주차 × 요일 결정론적 A/B/C/D 순환 — 28종 라이브러리 고른 활용
+ *  · [로테이션] 세션 타입 × 주차 × 요일 결정론적 A/B/C/D 순환 — 30종 라이브러리 고른 활용
+ *  · [실사 영상] 1차 배치 7종 — mp4/poster 파일 존재·초경량 용량·해석된 루틴에 videoUrl 연결·미배정 운동 null 폴백
  *  · [부위 피로 회피] 스피드/종아리/허벅지/코어·상체/전신/근육통 심함 6가지 매트릭스
  *  · [개인차] 세션 타입별 「이럴 땐 건너뛰세요」 변수 문구 존재
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -142,9 +143,9 @@ function exerciseGroups(routine) {
 /*  라이브러리 구조 · 품질                                              */
 /* ------------------------------------------------------------------ */
 
-test("라이브러리 24~28종 · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
+test("라이브러리 24~30종 · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
   const list = sl.STRENGTH_EXERCISES;
-  assert.ok(list.length >= 24 && list.length <= 28, `총 ${list.length}종`);
+  assert.ok(list.length >= 24 && list.length <= 30, `총 ${list.length}종`);
   const ids = list.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length, "중복 ID 없음");
   const counts = {};
@@ -786,4 +787,71 @@ test("검색 · 기본 목록 — 카테고리 필터와 키워드, 단계별 �
   assert.ok(runDefault.some((it) => it.exerciseId === "leg-swing"));
   assert.ok(runDefault.some((it) => it.exerciseId === "hamstring-stretch"));
   assert.deepEqual(sl.defaultStrengthPlanForDay({ phase: "taper", index: 17 }, { kind: "race", isRace: true, strength: null }), []);
+});
+
+test("스쿼트 · 스플릿 스쿼트 — 라이브러리 추가 · 회전 조합 · 허벅지 피로 회피 매트릭스", () => {
+  const squat = sl.getStrengthExerciseById("squat");
+  const split = sl.getStrengthExerciseById("split-squat");
+  assert.ok(squat && split, "squat · split-squat 존재");
+  assert.equal(squat.category, "lower");
+  assert.equal(split.category, "lower");
+  assert.ok(squat.muscleGroups.includes("quad") && squat.muscleGroups.includes("glute"));
+  assert.ok(split.muscleGroups.includes("quad") && split.muscleGroups.includes("glute"));
+  assert.ok(split.targetMuscleLabel.includes("한쪽 다리"), "편측 안정 타깃");
+  assert.ok(split.checkpoint.includes("무릎") && split.homeAlternative.includes("벽"), "무릎 보호·집 대체법");
+  // 회전 조합(롱·휴식)에 두 운동 모두 반영
+  const comboIds = new Set(sl.STRENGTH_FOCUS_COMBOS.long.flat().concat(sl.STRENGTH_FOCUS_COMBOS.rest.flat()));
+  assert.ok(comboIds.has("squat"), "롱·휴식 회전에 스쿼트");
+  assert.ok(comboIds.has("split-squat"), "롱·휴식 회전에 스플릿 스쿼트");
+  // 허벅지 피로 선택 → 두 운동 모두 제외
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "long"], strengthOn: [2] });
+  const d2 = week.days[2].date;
+  const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d2]: ["quad"] } });
+  const wed = wp.days[d2];
+  assert.ok(wed.hasStrength);
+  for (const ex of wed.routine.exercises) {
+    assert.equal(ex.exerciseId === "squat" || ex.exerciseId === "split-squat", false, `${ex.shortName} 허벅지 피로 시 제외`);
+    assert.equal(sl.getStrengthExerciseById(ex.exerciseId).muscleGroups.includes("quad"), false, `${ex.shortName} quad 제외`);
+  }
+  // 3컷 일러스트 파일까지 모두 존재
+  for (const id of ["squat", "split-squat"]) {
+    const ex = sl.getStrengthExerciseById(id);
+    assert.equal(ex.frames.length, 3);
+    for (const f of ex.frames) assert.ok(existsSync(path.join(root, "public", f.imageUrl)), f.imageUrl);
+  }
+});
+
+test("실사 루프 영상 1차 배치 7종 — 등록·mp4/poster 파일·초경량 용량·루틴 연결 · 미배정 운동은 null 폴백", async () => {
+  const sv = await import("../lib/strength-video-assets.ts");
+  const expected = ["calf-raise-straight", "squat", "split-squat", "dead-bug", "clamshell", "bird-dog", "hip-circle"];
+  assert.deepEqual([...sv.STRENGTH_VIDEO_IDS].sort(), [...expected].sort());
+  for (const id of expected) {
+    assert.ok(sl.getStrengthExerciseById(id), `[${id}] 라이브러리 존재`);
+    const asset = sv.getStrengthVideoAsset(id);
+    assert.equal(asset.src, `/strength/videos/${id}.mp4`);
+    assert.equal(asset.poster, `/strength/videos/${id}.webp`);
+    const mp4 = path.join(root, "public", asset.src);
+    const poster = path.join(root, "public", asset.poster);
+    assert.ok(existsSync(mp4), `${id}.mp4 존재`);
+    assert.ok(existsSync(poster), `${id}.webp poster 존재`);
+    const size = statSync(mp4).size;
+    assert.ok(size > 50_000 && size < 600_000, `${id}.mp4 ${size}B — 모바일 초경량(50~600KB)`);
+    const buf = readFileSync(poster);
+    assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${id}.webp RIFF`);
+    assert.ok(buf.length > 3000, `${id}.webp 포스터 용량`);
+  }
+  assert.equal(sv.hasStrengthVideo("step-down"), false, "2차 이후 운동은 영상 없음");
+  // 해석된 루틴: 영상 있는 운동은 videoUrl/poster 연결, 없는 운동은 null 폴백
+  const plan = makePlan();
+  const w1 = plan.weeks[0];
+  const routine = sl.buildStrengthRoutine({ week: w1, day: w1.days[0], condition: "good", completionRate: 0.9 });
+  const withVideo = routine.exercises.find((e) => e.exerciseId === "calf-raise-straight");
+  assert.ok(withVideo, "오늘 이지런 조합에 양발 카프레이즈 포함");
+  assert.equal(withVideo.videoUrl, "/strength/videos/calf-raise-straight.mp4");
+  assert.equal(withVideo.videoPosterUrl, "/strength/videos/calf-raise-straight.webp");
+  assert.ok(withVideo.frames.length >= 2, "일러스트 폴백 프레임은 그대로 유지");
+  const noVideo = routine.exercises.find((e) => e.exerciseId === "towel-toe-curl");
+  assert.ok(noVideo, "영상 없는 운동 포함");
+  assert.equal(noVideo.videoUrl, null);
+  assert.equal(noVideo.videoPosterUrl, null);
 });
