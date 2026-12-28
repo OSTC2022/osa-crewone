@@ -657,8 +657,8 @@ export function MeView({
           </span>
         </span>
       </span>
-      <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-[10.5px] font-extrabold whitespace-nowrap">
-        카드 만들기 ›
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-[18px] leading-none font-extrabold text-white" aria-hidden="true">
+        ›
       </span>
     </button>
     {/* 📁 파일로 기록 올리기 (.FIT / .GPX) — 연동 전 과거 기록도 파일로 바로 반영 */}

@@ -1079,10 +1079,10 @@ function drawRouteOverlay(d: Draw): void {
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.strokeStyle = grad;
-  ctx.globalAlpha = 0.16;
-  ctx.lineWidth = 66;
+  ctx.globalAlpha = 0.1;
+  ctx.lineWidth = 50;
   ctx.shadowColor = glow;
-  ctx.shadowBlur = 70;
+  ctx.shadowBlur = 48;
   strokeRoutePath(ctx, pts);
   ctx.restore();
 
@@ -1090,10 +1090,10 @@ function drawRouteOverlay(d: Draw): void {
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.strokeStyle = grad;
-  ctx.globalAlpha = 0.3;
-  ctx.lineWidth = 30;
+  ctx.globalAlpha = 0.18;
+  ctx.lineWidth = 24;
   ctx.shadowColor = glow;
-  ctx.shadowBlur = 30;
+  ctx.shadowBlur = 22;
   strokeRoutePath(ctx, pts);
   ctx.restore();
 
@@ -1101,20 +1101,20 @@ function drawRouteOverlay(d: Draw): void {
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.strokeStyle = grad;
-  ctx.lineWidth = 13;
+  ctx.lineWidth = 12;
   ctx.shadowColor = d.theme === "white" ? "rgba(2,6,23,0.42)" : "rgba(255,255,255,0.65)";
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 2;
   strokeRoutePath(ctx, pts);
   ctx.restore();
 
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(224,242,254,0.62)";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(224,242,254,0.55)";
+  ctx.lineWidth = 3.5;
   ctx.shadowColor = glow;
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 8;
   strokeRoutePath(ctx, pts);
   ctx.restore();
 

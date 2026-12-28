@@ -719,7 +719,7 @@ export function MonthlyShareModal({
         {mode === "sticker" ? (
           <div className="relative mt-2.5">
             <div
-              className="relative mx-auto aspect-[9/16] w-full max-w-[282px] overflow-hidden rounded-2xl ring-1 ring-slate-200"
+              className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-2xl ring-1 ring-slate-200"
               style={checkerStyle(theme === "white")}
               data-preview-bg={theme === "white" ? "dark" : "light"}
               data-testid="monthly-share-preview"
