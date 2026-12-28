@@ -929,3 +929,23 @@ test("신규 3종 — 시티드 카프레이즈 · 한발 힙쓰러스트 · 백
     }
   }
 });
+
+test("힙 써클 — 필라테스 매트 자세(팔꿈치 지지·두 다리 원 그리기) · 3컷 프레임 · 코어/고관절 부위", async () => {
+  const ex = sl.getStrengthExerciseById("hip-circle");
+  assert.ok(ex, "hip-circle 존재");
+  assert.ok(ex.name.includes("힙 써클") && ex.name.includes("팔꿈치"), "이름 — 팔꿈치 지지");
+  assert.equal(ex.category, "warmup");
+  assert.ok(ex.muscleGroups.includes("core") && ex.muscleGroups.includes("hip"), "코어·고관절 부위");
+  // 서서 골반 돌리기 설명이 남아 있지 않다
+  const text = [ex.name, ...ex.howTo, ex.checkpoint, ex.mistake, ex.homeAlternative, ...ex.frames.map((f) => f.caption)].join(" ");
+  assert.equal(/서서|골반 너비|골반으로/.test(text), false, "서서 하는 동작 설명 제거");
+  assert.ok(text.includes("팔꿈치") && text.includes("뒤로"), "팔꿈치를 뒤로 대고 지지");
+  assert.ok(text.includes("곧게") && text.includes("모은") && text.includes("사선"), "두 다리를 곧게 모아 사선 위로");
+  assert.ok(text.includes("원을 그리"), "두 다리로 원 그리기");
+  assert.ok(ex.checkpoint.includes("가슴") && ex.checkpoint.includes("복부"), "체크포인트 — 가슴·복부");
+  assert.ok(ex.mistake.includes("무릎") && ex.mistake.includes("반동"), "실수 — 무릎·반동");
+  assert.equal(ex.frames.length, 3, "3컷 프레임");
+  for (const f of ex.frames) assert.ok(existsSync(path.join(root, "public", f.imageUrl)), f.imageUrl);
+  const sv = await import("../lib/strength-video-assets.ts");
+  assert.ok(sv.hasStrengthVideo("hip-circle"), "실사 루프 영상 등록");
+});
