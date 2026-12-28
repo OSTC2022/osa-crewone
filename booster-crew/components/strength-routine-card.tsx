@@ -289,7 +289,7 @@ export function StrengthRoutineCard({
                           loading="lazy"
                           decoding="async"
                           draggable={false}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full bg-white object-contain"
                         />
                         <span
                           data-testid={`strength-exercise-video-badge-${routine.dayDate}-${i}`}

@@ -202,12 +202,12 @@ export function StrengthPoseGuideModal({
           </button>
         </div>
 
-        {/* 실사 루프 영상(1차 7종) 우선 · 없으면 기존 일러스트 스톱모션으로 폴백 */}
+        {/* 실사 루프 영상(1·2차 배치) 우선 · 없으면 기존 일러스트 스톱모션으로 폴백 */}
         {showVideo ? (
           <>
             <div
               data-testid="pose-video-stage"
-              className="relative mt-3 aspect-video w-full overflow-hidden rounded-2xl border border-sky-100 bg-[#f7faff]"
+              className="relative mt-3 aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-sky-100 bg-slate-50"
             >
               <video
                 ref={videoRef}
@@ -221,7 +221,7 @@ export function StrengthPoseGuideModal({
                 preload="metadata"
                 disablePictureInPicture
                 onError={() => setVideoFailed(true)}
-                className="absolute inset-0 h-full w-full object-cover"
+                className="absolute inset-0 h-full w-full object-contain"
               />
             </div>
 

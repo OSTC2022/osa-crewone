@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
@@ -16,6 +16,7 @@ import {
   formatPlanDateLong,
   formatPlanDurationLabel,
   formatPlanKm,
+  listPlanDays,
   planMonthKeys,
   type MemberAssignedPlan,
   type MemberPlannerWeek,
@@ -321,21 +322,6 @@ export function MyPlanView({
     });
   }
 
-  // 바텀시트 열림: 배경 스크롤 잠금 + ESC 닫기
-  useEffect(() => {
-    if (!selectedDate) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedDate(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [selectedDate]);
-
   const completedSet = useMemo(() => new Set(completedDates), [completedDates]);
   const progress = useMemo(
     () => computePlanProgress({ start_date: plan.startDate, race_date: plan.raceDate }, completedDates),
@@ -389,6 +375,109 @@ export function MyPlanView({
   const firstDay = plan.plan.weeks[0]?.days[0] ?? null;
 
   const selectedDay = selectedDate ? findPlanDay(plan.plan, selectedDate) : null;
+  // 날짜 상세 시트 — 카드 넘기듯 전날/다음 날 이동 (전체 플랜 날짜 순서)
+  const allPlanDays = useMemo(() => listPlanDays(plan.plan), [plan.plan]);
+  const selectedDayIndex = selectedDate ? allPlanDays.findIndex((d) => d.date === selectedDate) : -1;
+  const prevPlanDay = selectedDayIndex > 0 ? allPlanDays[selectedDayIndex - 1] : null;
+  const nextPlanDay = selectedDayIndex >= 0 && selectedDayIndex < allPlanDays.length - 1 ? allPlanDays[selectedDayIndex + 1] : null;
+  const [sheetDir, setSheetDir] = useState<1 | -1>(1);
+  const [sheetDragX, setSheetDragX] = useState(0);
+  const [sheetDragging, setSheetDragging] = useState(false);
+  const sheetDrag = useRef<{ pointerId: number; x: number; y: number; locked: "x" | "y" | null; dx: number } | null>(null);
+  const sheetSuppressClick = useRef(false);
+  const goAdjacentDay = useCallback(
+    (dir: 1 | -1) => {
+      if (!selectedDate) return;
+      const idx = allPlanDays.findIndex((d) => d.date === selectedDate);
+      const target = idx >= 0 ? allPlanDays[idx + dir] : null;
+      if (!target) return;
+      setSheetDir(dir);
+      setSelectedDate(target.date);
+    },
+    [selectedDate, allPlanDays],
+  );
+
+  // 바텀시트 열림: 배경 스크롤 잠금 + ESC 닫기 + 좌우 화살표(전날/다음 날) 이동
+  useEffect(() => {
+    if (!selectedDate) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedDate(null);
+        return;
+      }
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      // 자세 가이드 모달이 위에 떠 있으면 날짜 넘김은 잠시 멈춘다
+      if (document.querySelector('[data-testid="pose-guide-overlay"]')) return;
+      e.preventDefault();
+      goAdjacentDay(e.key === "ArrowRight" ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [selectedDate, goAdjacentDay]);
+
+  // 날짜 상세 시트 좌우 스와이프 — 카드 넘김(pointer drag) · 내부 가로 스크롤은 양보
+  function onSheetPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [data-no-swipe="1"]')) return;
+    let el: HTMLElement | null = target;
+    while (el && el !== e.currentTarget) {
+      const ox = window.getComputedStyle(el).overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return;
+      el = el.parentElement;
+    }
+    sheetDrag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, locked: null, dx: 0 };
+  }
+
+  function onSheetPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = sheetDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      // 가로가 세로보다 충분히 클 때만 카드 넘김 — 세로 스크롤은 그대로 양보
+      d.locked = Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y";
+      if (d.locked === "x") {
+        setSheetDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* 포인터 캡처 미지원 환경 무시 */
+        }
+      }
+    }
+    if (d.locked !== "x") return;
+    const atEdge = (dx < 0 && !nextPlanDay) || (dx > 0 && !prevPlanDay);
+    const next = atEdge ? dx * 0.25 : dx;
+    d.dx = next;
+    setSheetDragX(next);
+  }
+
+  function endSheetDrag(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = sheetDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    sheetDrag.current = null;
+    setSheetDragging(false);
+    setSheetDragX(0);
+    if (d.locked !== "x") return;
+    if (Math.abs(d.dx) > 10) {
+      // 스와이프 직후 카드 안 버튼 클릭으로 오인되지 않게 잠시 클릭을 막는다
+      sheetSuppressClick.current = true;
+      window.setTimeout(() => {
+        sheetSuppressClick.current = false;
+      }, 80);
+    }
+    if (d.dx < -48 && nextPlanDay) goAdjacentDay(1);
+    else if (d.dx > 48 && prevPlanDay) goAdjacentDay(-1);
+  }
   const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
   const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
@@ -1137,15 +1226,68 @@ export function MyPlanView({
         >
           <div
             data-testid="my-plan-day-sheet"
-            className="max-h-[86svh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5"
+            className={
+              "max-h-[86svh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5" +
+              (sheetDragging ? " select-none" : "")
+            }
+            style={{
+              touchAction: "pan-y",
+              transform: sheetDragX !== 0 ? `translateX(${sheetDragX}px)` : undefined,
+              transition: sheetDragging ? "none" : "transform 0.2s ease-out",
+            }}
             onClick={(e) => e.stopPropagation()}
+            onPointerDown={onSheetPointerDown}
+            onPointerMove={onSheetPointerMove}
+            onPointerUp={endSheetDrag}
+            onPointerCancel={endSheetDrag}
+            onClickCapture={(e) => {
+              if (sheetSuppressClick.current) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
           >
+            <div
+              key={selectedDate}
+              data-testid="my-plan-day-sheet-content"
+              data-slide-dir={sheetDir === 1 ? "next" : "prev"}
+              style={{
+                animation: `${sheetDir === 1 ? "plan-sheet-in-right" : "plan-sheet-in-left"} 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards`,
+              }}
+            >
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold text-blue-600 tabular-nums">
-                  {formatPlanDateLong(selectedDay.date)}
-                  {selectedWeek ? ` · ${selectedWeek.index}주차 · ${selectedWeek.phaseName}` : ""}
-                </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="my-plan-day-sheet-prev"
+                    aria-label={prevPlanDay ? `전날 스케줄 (${compactDate(prevPlanDay.date)})` : "전날 없음"}
+                    title={prevPlanDay ? `전날 · ${compactDate(prevPlanDay.date)}` : "플랜 첫날이에요"}
+                    disabled={!prevPlanDay}
+                    onClick={() => goAdjacentDay(-1)}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-[17px] leading-none font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-95 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:bg-white"
+                  >
+                    ‹
+                  </button>
+                  <p
+                    data-testid="my-plan-day-sheet-date"
+                    className="min-w-0 flex-1 text-center text-[11px] leading-snug font-bold text-blue-600 tabular-nums"
+                  >
+                    {formatPlanDateLong(selectedDay.date)}
+                    {selectedWeek ? ` · ${selectedWeek.index}주차 · ${selectedWeek.phaseName}` : ""}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="my-plan-day-sheet-next"
+                    aria-label={nextPlanDay ? `다음 날 스케줄 (${compactDate(nextPlanDay.date)})` : "다음 날 없음"}
+                    title={nextPlanDay ? `다음 날 · ${compactDate(nextPlanDay.date)}` : "플랜 마지막 날이에요"}
+                    disabled={!nextPlanDay}
+                    onClick={() => goAdjacentDay(1)}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-[17px] leading-none font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-95 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:bg-white"
+                  >
+                    ›
+                  </button>
+                </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <span
                     className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${planKindStyle(selectedDay.kind).chip}`}
@@ -1285,6 +1427,13 @@ export function MyPlanView({
               >
                 홈으로
               </Link>
+            </div>
+            <p
+              data-testid="my-plan-day-sheet-swipe-hint"
+              className="mt-2.5 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
+            >
+              ‹ › 버튼 · 좌우 스와이프 · 키보드 ← → 로 전날·다음 날을 넘겨 볼 수 있어요
+            </p>
             </div>
           </div>
         </div>

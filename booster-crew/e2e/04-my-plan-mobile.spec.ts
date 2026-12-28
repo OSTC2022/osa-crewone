@@ -270,3 +270,104 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     await expectNoHorizontalOverflow(page, "루틴 전환");
   });
 });
+
+test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이프 · 키보드 ←/→ · 넘긴 날 데이터 전환 · 영상 object-contain", async ({
+  page,
+}) => {
+  await stubPlanApis(page);
+  const issues = trackPageIssues(page);
+  await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+
+  // 12/28(월) 상세 시트 열기 — 플랜 첫날이라 ‹ 비활성, › 활성
+  await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+  const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+  await expect(sheet).toBeVisible();
+  const dateLine = page.locator('[data-testid="my-plan-day-sheet-date"]');
+  await expect(dateLine).toContainText("2026년 12월 28일");
+  await expect(page.locator('[data-testid="my-plan-day-sheet-prev"]')).toBeDisabled();
+  await expect(page.locator('[data-testid="my-plan-day-sheet-next"]')).toBeEnabled();
+  await expect(page.locator('[data-testid="my-plan-day-sheet-swipe-hint"]')).toContainText("좌우 스와이프");
+
+  // › 버튼 → 12/29(화), 시트는 닫히지 않고 내용만 카드처럼 슬라이드 전환
+  await page.locator('[data-testid="my-plan-day-sheet-next"]').click();
+  await expect(sheet).toBeVisible();
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  await expect(page.locator('[data-testid="my-plan-day-sheet-content"]')).toHaveAttribute("data-slide-dir", "next");
+  await expect(page.locator('[data-testid="my-plan-day-sheet-prev"]')).toBeEnabled();
+
+  // ‹ 버튼 → 12/28(월) 복귀
+  await page.locator('[data-testid="my-plan-day-sheet-prev"]').click();
+  await expect(dateLine).toContainText("2026년 12월 28일");
+  await expect(page.locator('[data-testid="my-plan-day-sheet-content"]')).toHaveAttribute("data-slide-dir", "prev");
+
+  // 키보드 → / ← : 12/28 → 12/29 → 12/30
+  await page.keyboard.press("ArrowRight");
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  await page.keyboard.press("ArrowRight");
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 29일");
+
+  // 좌우 스와이프(포인터 드래그) — 왼쪽으로 밀면 다음 날(12/30), 오른쪽으로 밀면 전날(12/28)
+  const dragSheet = async (dx: number) => {
+    const box = await sheet.boundingBox();
+    const h3 = await sheet.locator("h3").first().boundingBox();
+    expect(box && h3, "시트·제목 위치").toBeTruthy();
+    const sx = Math.round(h3!.x + h3!.width * 0.5);
+    const sy = Math.round(h3!.y + h3!.height / 2);
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + Math.sign(dx) * 24, sy, { steps: 4 });
+    await page.mouse.move(sx + dx, sy, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragSheet(-150);
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  await dragSheet(150);
+  await expect(dateLine).toContainText("2026년 12월 29일");
+
+  // 첫날(12/28)에서 오른쪽 스와이프 → 그대로 12/28(에지 저항)
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 28일");
+  await dragSheet(150);
+  await expect(dateLine).toContainText("2026년 12월 28일");
+
+  // 넘긴 날 데이터 전환 — 12/28 에서 →×4 → 1/1(금) 실제 기록 비교 1줄, ← → 12/31 목은 비교 없음
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press("ArrowRight");
+  await expect(dateLine).toContainText("2027년 1월 1일");
+  await expect(page.locator('[data-testid="my-plan-sheet-actual"]')).toContainText("실제 7.1km 완료");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 31일");
+  await expect(page.locator('[data-testid="my-plan-sheet-actual"]')).toHaveCount(0);
+
+  // 12/28 로 돌아와 완료 체크 버튼 라벨 확인 (해당 날짜 그대로) — 실제 저장 요청은 스텁
+  await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+  await expect(sheet).toHaveCount(0);
+  await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+  await expect(page.locator('[data-testid="my-plan-sheet-check"]')).toContainText("이 날 완료 체크");
+
+  // 영상 모달 — object-contain + 밝은 슬레이트 스테이지(전신 미잘림)
+  await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
+  await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+  const video = page.locator('[data-testid="pose-video"]');
+  await expect(video).toBeVisible();
+  const fit = await video.evaluate((el) => {
+    const v = el as HTMLVideoElement;
+    const stage = el.parentElement as HTMLElement;
+    return {
+      objectFit: getComputedStyle(v).objectFit,
+      stageBg: getComputedStyle(stage).backgroundColor,
+      stageRadius: getComputedStyle(stage).borderRadius,
+    };
+  });
+  expect(fit.objectFit, "모달 영상 object-contain").toBe("contain");
+  // Tailwind v4 는 계산된 배경색을 lab()/oklab() 로 돌려줄 수 있어 흰색·투명이 아닌 밝은 슬레이트인지만 확인
+  expect(fit.stageBg, "밝은 슬레이트 스테이지").not.toBe("rgba(0, 0, 0, 0)");
+  expect(fit.stageBg, "순백 아님").not.toBe("rgb(255, 255, 255)");
+  expect(fit.stageRadius, "둥근 스테이지").not.toBe("0px");
+  await page.locator('[data-testid="pose-guide-close"]').click();
+  await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
+
+  await expectNoHorizontalOverflow(page, "날짜 카드 넘김");
+  expectNoPageIssues(issues, "/my-plan/preview");
+});
