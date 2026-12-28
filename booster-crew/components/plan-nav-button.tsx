@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import type { PlanNavState } from "@/lib/assigned-training-plans";
@@ -60,6 +61,7 @@ export function PlanNavButton({
   //  · initialState 가 바뀌면(새 SSR props) 자동으로 그 값이 다시 우선한다.
   const [override, setOverride] = useState<{ base: PlanNavState | null; state: PlanNavState | null } | null>(null);
   const state = override && override.base === initialState ? override.state : initialState;
+  const router = useRouter();
 
   const refresh = useCallback(async () => {
     try {
@@ -95,14 +97,31 @@ export function PlanNavButton({
     };
   }, [initialState, refresh]);
 
-  // 아이콘 클릭 순간: 모든 헤더 아이콘 불을 즉시 OFF(낙관적) → 서버 읽음 처리 → 서버 판정으로 재확정
-  const markSeenOnTap = useCallback(() => {
-    emitPlanNavState("off");
-    void postPlanSeen().then((next) => {
-      if (next) setOverride({ base: initialState, state: next });
-      else void refresh(); // 실패 시 실제 서버 상태로 되돌린다
-    });
-  }, [initialState, refresh]);
+  // 아이콘 클릭 순간:
+  //  1) 모든 헤더 아이콘 불을 즉시 OFF(낙관적 — 서버 응답을 기다리지 않는다)
+  //  2) 서버 읽음 처리 POST — 성공하면 서버 판정 상태로 재확정, 실패하면 실제 상태로 복귀
+  //  3) 읽음 저장이 끝나면 /my-plan 이동 (레이아웃이 바뀌어 새로 그려지는 헤더도 이미 OFF 상태로 받는다)
+  //  · 새 탭/창 열기(Ctrl·⌘·Shift·가운데 클릭)는 브라우저 기본 동작을 그대로 둔다.
+  const markSeenOnTap = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        emitPlanNavState("off");
+        void postPlanSeen();
+        return;
+      }
+      e.preventDefault();
+      emitPlanNavState("off");
+      const saved = postPlanSeen().then((next) => {
+        if (next) setOverride({ base: initialState, state: next });
+        else void refresh(); // 실패 시 실제 서버 상태로 되돌린다
+        return next;
+      });
+      // 읽음 저장이 아주 느릴 때도 이동이 묶이지 않게 1.2초 상한
+      const cap = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200));
+      void Promise.race([saved, cap]).then(() => router.push("/my-plan"));
+    },
+    [initialState, refresh, router],
+  );
 
   if (!state) return null;
   const lit = state === "lit";

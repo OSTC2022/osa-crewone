@@ -139,9 +139,12 @@ export function MyPlanView({
 
   // /my-plan 에 들어온 순간(헤더 아이콘 클릭 또는 주소로 직접 진입) → 헤더 「오늘의 훈련」 불 즉시 OFF
   // + 서버 읽음 처리 1회(065). 완료 체크가 아니라 '읽음'으로 알림이 꺼진다.
+  //  · 레이아웃이 바뀌며 헤더 아이콘이 새로 마운트되는 경우에도 서버 응답 상태를 이벤트로 다시 알려 준다.
   useEffect(() => {
     emitPlanNavState("off");
-    void postPlanSeen();
+    void postPlanSeen().then((state) => {
+      if (state) emitPlanNavState(state);
+    });
   }, []);
 
   const initialWeekIndex = findPlanWeek(plan.plan, today)?.index ?? plan.plan.weeks[0].index;
