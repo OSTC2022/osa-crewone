@@ -180,7 +180,7 @@ export type PlannedStrengthItem = {
 };
 
 /* ------------------------------------------------------------------ */
-/*  라이브러리 (30종)                                                    */
+/*  라이브러리 (33종)                                                    */
 /* ------------------------------------------------------------------ */
 
 function frames(id: string, list: Array<[StrengthFrame["label"], string, StrengthLoadLevel]>): StrengthFrame[] {
@@ -201,7 +201,7 @@ type ExerciseSeed = Omit<StrengthExercise, "imageUrl" | "frames" | "muscleGroups
 };
 
 const SEEDS: ExerciseSeed[] = [
-  /* ---------------- A. 하체 · 무릎 보호 (8종) ---------------- */
+  /* ---------------- A. 하체 · 무릎 보호 (10종) ---------------- */
   {
     id: "step-down",
     name: "스텝다운 (계단 한 발 내려가기)",
@@ -363,6 +363,38 @@ const SEEDS: ExerciseSeed[] = [
     ],
   },
   {
+    id: "single-leg-hip-thrust",
+    name: "한발 힙쓰러스트 (한 발로 엉덩이 밀어 올리기)",
+    shortName: "한발 힙쓰러스트",
+    category: "lower",
+    bodyPart: "엉덩이 · 허벅지 뒤 · 골반",
+    targetMuscleLabel: "엉덩이 · 허벅지 뒤쪽",
+    equipment: "맨몸 (벤치·소파)",
+    difficulty: 2,
+    howTo: [
+      "등 상단을 벤치나 소파 가장자리에 기대고, 한 발은 무릎을 굽혀 발바닥을 바닥에 붙여요.",
+      "반대쪽 다리는 앞으로 쭉 뻗고, 골반이 좌우로 틀어지지 않게 수평을 유지해요.",
+      "엉덩이를 조이며 골반을 끝까지 밀어 올렸다가, 천천히 내려요. 한쪽씩 반복해요.",
+    ],
+    checkpoint: "올라갈 때 골반이 좌우로 기울지 않게 수평을 지키세요. 허리가 아니라 엉덩이와 허벅지 뒤로 밀어 올려요!",
+    mistake: "허리를 과하게 꺾어 올리거나, 골반이 한쪽으로 기울어지는 것.",
+    homeAlternative: "벤치가 없으면 침대·소파 모서리에 어깨를 걸치고, 어려우면 두 발로 하는 글루트 브릿지로 바꿔요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "12회(좌우)", restSec: 45 },
+      taper: { sets: 1, reps: "8회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "등 상단을 벤치에 기대고 한 발을 굽혀 발바닥을 붙여요.", "low"],
+      ["2. 동작", "골반을 수평으로 유지하며 엉덩이로 밀어 올려요. (엉덩이에 힘!)", "peak"],
+      ["3. 마무리", "천천히 골반을 내려요. 반대쪽도 똑같이!", "hold"],
+    ],
+  },
+  {
     id: "wall-sit",
     name: "월싯 (벽에 등 대고 의자 앉기)",
     shortName: "월싯",
@@ -458,8 +490,40 @@ const SEEDS: ExerciseSeed[] = [
       ["3. 마무리", "앞발 뒤꿈치로 바닥을 밀며 올라와요.", "hold"],
     ],
   },
+  {
+    id: "rotational-back-extension",
+    name: "백익스텐션 (엎드려 좌우로 회전하며 상체 들기)",
+    shortName: "백익스텐션 회전",
+    category: "lower",
+    bodyPart: "엉덩이 · 허벅지 뒤 · 허리",
+    targetMuscleLabel: "엉덩이 · 허벅지 뒤쪽",
+    equipment: "백익스텐션 벤치 (파트너 발목 고정)",
+    difficulty: 3,
+    howTo: [
+      "파트너가 발목을 잡아주거나 고정 장치에 발목을 건 엎드린 자세를 만들어요.",
+      "반동을 이용해 상체를 들면서 좌우로 번갈아 회전해요. (일본 육상선수들이 하는 방식!)",
+      "허리보다 엉덩이·허벅지 뒤 힘으로 올라오고, 발끝이 바닥을 보게 유지해요.",
+    ],
+    checkpoint: "발끝이 바닥을 보게 유지하세요! 허리를 꺾지 말고 엉덩이·허벅지 뒤 힘으로 올라오며 좌우로 회전해요.",
+    mistake: "허리를 과하게 꺾어 올리거나, 발끝이 바깥으로 돌아가는 것. 반동도 너무 세게 주지 마요.",
+    homeAlternative: "벤치가 없으면 바닥에 엎드려 손을 머리 옆에 두고 천천히 좌우 회전을 해 보세요. 파트너가 없으면 발목을 무거운 소파 다리 밑에 끼워 고정해도 좋아요.",
+    specs: {
+      base: { sets: 2, reps: "왕복 10~20회", restSec: 60 },
+      build: { sets: 3, reps: "왕복 10~20회", restSec: 60 },
+      peak: { sets: 3, reps: "왕복 10~30회", restSec: 60 },
+      taper: { sets: 1, reps: "왕복 10회", restSec: 60 },
+    },
+    highLoad: true,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "발목을 고정하고 엎드린 자세에서 상체를 내려 준비해요.", "low"],
+      ["2. 동작", "반동을 이용해 상체를 들며 한쪽으로 회전해요. (엉덩이·허벅지 뒤에 힘!)", "peak"],
+      ["3. 마무리", "반대쪽으로도 회전하며 발끝이 바닥을 보게 유지해요.", "hold"],
+    ],
+  },
 
-  /* ---------------- B. 발목 · 종아리 탄성 (5종) ---------------- */
+  /* ---------------- B. 발목 · 종아리 탄성 (6종) ---------------- */
   {
     id: "calf-raise-straight",
     name: "양발 카프레이즈 (서서 종아리 들기)",
@@ -554,6 +618,38 @@ const SEEDS: ExerciseSeed[] = [
       ["1. 준비", "벽을 한 손으로 짚고 한 발로 서요. 다른 무릎은 살짝 들어요.", "low"],
       ["2. 동작", "서 있는 발 뒤꿈치를 높이 들어요. (종아리에 힘!)", "peak"],
       ["3. 마무리", "천천히 뒤꿈치를 바닥 쪽으로 내려요.", "hold"],
+    ],
+  },
+  {
+    id: "seated-calf-raise",
+    name: "시티드 카프레이즈 (앉아서 종아리 들기)",
+    shortName: "시티드 카프레이즈",
+    category: "ankle",
+    bodyPart: "종아리 · 발목 안정",
+    targetMuscleLabel: "종아리 안쪽",
+    equipment: "맨몸 (의자)",
+    difficulty: 1,
+    howTo: [
+      "의자에 앉아 무릎을 90도로 굽히고 발 앞부분을 바닥에 받쳐요.",
+      "발뒤꿈치를 천천히 끝까지 높이 들어 올리며 종아리에 힘을 주세요.",
+      "2초에 걸쳐 천천히 발뒤꿈치를 내려요. 끝까지 내렸다가 다시 올려요.",
+    ],
+    checkpoint: "발 앞부분으로 바닥을 꾹 누른 채 뒤꿈치를 끝까지 올렸다가 2초에 걸쳐 천천히 내려요. 종아리 안쪽이 뻐근하면 잘하고 있어요!",
+    mistake: "무릎으로 몸을 앞뒤로 흔들거나, 뒤꿈치를 쿵 하고 떨어뜨리는 것.",
+    homeAlternative: "의자가 없으면 침대나 소파 가장자리에 앉아서 똑같이 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "12회", restSec: 45 },
+      build: { sets: 3, reps: "15회", restSec: 45 },
+      peak: { sets: 3, reps: "15회", restSec: 45 },
+      taper: { sets: 1, reps: "10회", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "의자에 앉아 무릎을 90도로 굽히고 발 앞부분을 바닥에 받쳐요.", "low"],
+      ["2. 동작", "발뒤꿈치를 천천히 끝까지 높이 들어 올려요. (종아리에 힘!)", "peak"],
+      ["3. 마무리", "2초에 걸쳐 천천히 발뒤꿈치를 내려요.", "hold"],
     ],
   },
   {
@@ -1108,10 +1204,13 @@ export const EXERCISE_MUSCLE_GROUPS: Record<string, StrengthMuscleGroup[]> = {
   squat: ["quad", "glute"],
   "split-squat": ["quad", "glute"],
   "glute-bridge": ["glute", "hamstring"],
+  "single-leg-hip-thrust": ["glute", "hamstring"],
+  "rotational-back-extension": ["hamstring", "glute", "core"],
   "wall-sit": ["quad"],
   "calf-raise-straight": ["calf"],
   "calf-raise-bent": ["calf"],
   "single-leg-calf-raise": ["calf"],
+  "seated-calf-raise": ["calf"],
   "towel-toe-curl": ["foot"],
   "pogo-hop": ["calf", "foot"],
   "dead-bug": ["core"],
@@ -1490,7 +1589,7 @@ export const STRENGTH_FOCUS_COMBOS: Record<StrengthRoutineFocus, string[][]> = {
     ["calf-raise-straight", "towel-toe-curl", "dead-bug", "hip-circle"],
     ["single-leg-calf-raise", "clamshell", "bird-dog", "ankle-circle"],
     ["calf-raise-bent", "dead-bug", "side-plank", "leg-swing"],
-    ["single-leg-calf-raise", "towel-toe-curl", "shoulder-tap-plank", "pigeon-stretch"],
+    ["seated-calf-raise", "towel-toe-curl", "shoulder-tap-plank", "pigeon-stretch"],
     ["calf-raise-straight", "clamshell", "plank", "knee-hug-stretch"],
     ["calf-raise-bent", "bird-dog", "glute-bridge", "hip-circle"],
   ],
@@ -1498,25 +1597,25 @@ export const STRENGTH_FOCUS_COMBOS: Record<StrengthRoutineFocus, string[][]> = {
   quality: [
     ["glute-bridge", "clamshell", "dead-bug", "high-knees"],
     ["glute-bridge", "bird-dog", "plank", "leg-swing"],
-    ["clamshell", "shoulder-tap-plank", "high-knees", "glute-bridge"],
-    ["glute-bridge", "dead-bug", "bird-dog", "high-knees"],
+    ["single-leg-hip-thrust", "shoulder-tap-plank", "high-knees", "glute-bridge"],
+    ["glute-bridge", "dead-bug", "single-leg-hip-thrust", "high-knees"],
   ],
   // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스텝·스플릿 스쿼트)
   long: [
     ["wall-sit", "step-down", "glute-bridge", "dead-bug"],
     ["reverse-lunge", "calf-raise-straight", "side-plank", "bird-dog"],
     ["bulgarian-split-squat", "step-down", "single-leg-calf-raise", "plank"],
-    ["squat", "wall-sit", "clamshell", "dead-bug"],
-    ["step-down", "reverse-lunge", "towel-toe-curl", "shoulder-tap-plank"],
+    ["squat", "wall-sit", "single-leg-hip-thrust", "dead-bug"],
+    ["step-down", "reverse-lunge", "rotational-back-extension", "shoulder-tap-plank"],
     ["split-squat", "calf-raise-bent", "bird-dog", "hip-circle"],
   ],
   // 휴식일: 하체·코어 기초 체력
   rest: [
     ["squat", "step-down", "dead-bug", "bird-dog"],
     ["lunge", "calf-raise-straight", "side-plank", "clamshell"],
-    ["split-squat", "single-leg-calf-raise", "plank", "hip-circle"],
-    ["wall-sit", "calf-raise-bent", "bulgarian-split-squat", "shoulder-tap-plank"],
-    ["lunge", "glute-bridge", "dead-bug", "ankle-circle"],
+    ["split-squat", "seated-calf-raise", "plank", "hip-circle"],
+    ["rotational-back-extension", "calf-raise-bent", "bulgarian-split-squat", "shoulder-tap-plank"],
+    ["lunge", "single-leg-hip-thrust", "dead-bug", "ankle-circle"],
     ["squat", "calf-raise-straight", "reverse-lunge", "plank"],
   ],
   // 테이퍼: 저부하 가동성·활성화 (고부하·점프 제외, DOMS 방지)

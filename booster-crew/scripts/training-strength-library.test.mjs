@@ -143,9 +143,9 @@ function exerciseGroups(routine) {
 /*  라이브러리 구조 · 품질                                              */
 /* ------------------------------------------------------------------ */
 
-test("라이브러리 24~30종 · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
+test("라이브러리 24~33종 · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
   const list = sl.STRENGTH_EXERCISES;
-  assert.ok(list.length >= 24 && list.length <= 30, `총 ${list.length}종`);
+  assert.ok(list.length >= 24 && list.length <= 33, `총 ${list.length}종`);
   const ids = list.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length, "중복 ID 없음");
   const counts = {};
@@ -821,9 +821,29 @@ test("스쿼트 · 스플릿 스쿼트 — 라이브러리 추가 · 회전 조�
   }
 });
 
-test("실사 루프 영상 1차 배치 7종 — 등록·mp4/poster 파일·초경량 용량·루틴 연결 · 미배정 운동은 null 폴백", async () => {
+test("실사 루프 영상 1·2차 배치 17종 — 등록·mp4/poster 파일·초경량 용량·루틴 연결 · 미배정 운동은 null 폴백", async () => {
   const sv = await import("../lib/strength-video-assets.ts");
-  const expected = ["calf-raise-straight", "squat", "split-squat", "dead-bug", "clamshell", "bird-dog", "hip-circle"];
+  const expected = [
+    // 1차 배치 7종
+    "calf-raise-straight",
+    "squat",
+    "split-squat",
+    "dead-bug",
+    "clamshell",
+    "bird-dog",
+    "hip-circle",
+    // 2차 배치 10종 (신규 3종 + 스트레칭·회복 7종)
+    "seated-calf-raise",
+    "single-leg-hip-thrust",
+    "rotational-back-extension",
+    "pigeon-stretch",
+    "hamstring-stretch",
+    "calf-stretch-wall",
+    "quad-stretch",
+    "knee-hug-stretch",
+    "foam-roller-thigh",
+    "recovery-breathing",
+  ];
   assert.deepEqual([...sv.STRENGTH_VIDEO_IDS].sort(), [...expected].sort());
   for (const id of expected) {
     assert.ok(sl.getStrengthExerciseById(id), `[${id}] 라이브러리 존재`);
@@ -854,4 +874,58 @@ test("실사 루프 영상 1차 배치 7종 — 등록·mp4/poster 파일·초�
   assert.ok(noVideo, "영상 없는 운동 포함");
   assert.equal(noVideo.videoUrl, null);
   assert.equal(noVideo.videoPosterUrl, null);
+});
+
+test("신규 3종 — 시티드 카프레이즈 · 한발 힙쓰러스트 · 백익스텐션(좌우 회전) — 부위·피로 회피·로테이션·원장님 코칭 포인트", () => {
+  const seated = sl.getStrengthExerciseById("seated-calf-raise");
+  const hip = sl.getStrengthExerciseById("single-leg-hip-thrust");
+  const back = sl.getStrengthExerciseById("rotational-back-extension");
+  assert.ok(seated && hip && back, "신규 3종 존재");
+  // 카테고리 · 부위 근육군
+  assert.equal(seated.category, "ankle");
+  assert.deepEqual(seated.muscleGroups, ["calf"]);
+  assert.equal(hip.category, "lower");
+  assert.ok(hip.muscleGroups.includes("glute") && hip.muscleGroups.includes("hamstring"));
+  assert.equal(back.category, "lower");
+  assert.ok(back.muscleGroups.includes("hamstring") && back.muscleGroups.includes("glute") && back.muscleGroups.includes("core"));
+  // 권장 세트 · 횟수 · 휴식
+  assert.deepEqual(seated.specs.peak, { sets: 3, reps: "15회", restSec: 45 });
+  assert.equal(hip.specs.peak.sets, 3);
+  assert.ok(hip.specs.peak.reps.includes("12회") && hip.specs.peak.restSec === 45);
+  assert.equal(back.specs.peak.sets, 3);
+  assert.equal(back.specs.peak.reps, "왕복 10~30회");
+  assert.equal(back.specs.peak.restSec, 60);
+  // 백익스텐션 코칭 포인트 — 엉덩이·허벅지 뒤 주도 · 발끝이 바닥을 보게 · 좌우 회전 · 반동
+  const backText = [back.name, ...back.howTo, back.checkpoint, back.mistake].join(" ");
+  assert.ok(backText.includes("발끝") && backText.includes("바닥을 보게"), "발끝이 바닥을 보게");
+  assert.ok(backText.includes("엉덩이") && backText.includes("허벅지 뒤"), "엉덩이·허벅지 뒤 주도");
+  assert.ok(backText.includes("좌우") && backText.includes("회전"), "좌우 회전");
+  assert.ok(backText.includes("반동"), "반동 이용");
+  // 3컷 프레임 + 이미지 파일 존재
+  for (const ex of [seated, hip, back]) {
+    assert.equal(ex.frames.length, 3);
+    for (const f of ex.frames) assert.ok(existsSync(path.join(root, "public", f.imageUrl)), f.imageUrl);
+  }
+  // 로테이션 조합 반영
+  const comboIds = Object.values(sl.STRENGTH_FOCUS_COMBOS).flat(2);
+  assert.ok(comboIds.includes("seated-calf-raise"), "시티드 카프레이즈 로테이션 반영");
+  assert.ok(comboIds.includes("single-leg-hip-thrust"), "한발 힙쓰러스트 로테이션 반영");
+  assert.ok(comboIds.includes("rotational-back-extension"), "백익스텐션 로테이션 반영");
+  // 피로 회피 매트릭스 — 종아리 → calf 제외 / 햄스트링 → hamstring 제외 / 코어·상체 → core 제외
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "rest"], strengthOn: [1] });
+  const d = week.days[1].date;
+  for (const [part, group] of [
+    ["calf", "calf"],
+    ["hamstring", "hamstring"],
+    ["core_upper", "core"],
+  ]) {
+    const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d]: [part] } });
+    for (const ex of wp.days[d].routine?.exercises ?? []) {
+      assert.equal(
+        sl.getStrengthExerciseById(ex.exerciseId).muscleGroups.includes(group),
+        false,
+        `${ex.shortName} — ${part} 피로 시 ${group} 제외`,
+      );
+    }
+  }
 });

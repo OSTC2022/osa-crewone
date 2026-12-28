@@ -504,6 +504,35 @@
   }
 }
 
+/* ── /my-plan 날짜 상세 시트 — 카드 넘김(전날 ↔ 다음 날) 슬라이드 인 ─────────
+   · fill-mode 는 backwards 만 (애니메이션 종료 후 transform: none 으로 돌아와
+     안쪽 자세 가이드 모달의 position: fixed 가 뷰포트 기준을 유지한다) */
+@keyframes plan-sheet-in-right {
+  from {
+    opacity: 0.45;
+    transform: translateX(44px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes plan-sheet-in-left {
+  from {
+    opacity: 0.45;
+    transform: translateX(-44px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="my-plan-day-sheet-content"] {
+    animation: none !important;
+  }
+}
+
 /* ── /home 공식 인증 PB 카드 — 메탈릭 포일 광택 ───────── */
 @keyframes official-pb-shine {
   0% {
