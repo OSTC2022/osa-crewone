@@ -87,8 +87,8 @@ export function CardCustomizer({
   ddayRaces?: { title: string; dateKey: string }[];
 }) {
   const earnedBadges = badges.filter((b) => b.earned);
-  const pickedIds = value.badgeIds.filter((id) => earnedBadges.some((b) => b.id === id));
-  const pickFull = pickedIds.length >= CARD_MAX_PICKED_BADGES;
+  // MY CARD 에는 대표 뱃지 1개만 표시 — 예전에 3개를 골라 저장한 값도 맨 앞 1개만 사용한다
+  const pickedIds = value.badgeIds.filter((id) => earnedBadges.some((b) => b.id === id)).slice(0, CARD_MAX_PICKED_BADGES);
   // 잠긴 옵션을 탭하면 그 옵션의 해금 조건 + 현재 진행률 안내 박스를 그 줄 아래에 보여 준다 (모바일 탭 대응)
   const [lockInfo, setLockInfo] = useState<{ group: "topColor" | "frame" | "pbTone"; id: string } | null>(null);
   // 잠긴 원형 프로필 테두리 — 저장하지 않고 미리보기로만 반영 + UnlockInfoBox + 저장 비활성
@@ -96,12 +96,12 @@ export function CardCustomizer({
   const avatarFrameRowRef = useRef<HTMLDivElement>(null);
 
   function toggleBadge(id: string) {
+    // 1개만 표시 — 다른 뱃지를 누르면 교체, 고른 뱃지를 다시 누르면 해제(안 고르면 상위 1개 자동)
     if (pickedIds.includes(id)) {
-      onChange({ ...value, badgeIds: pickedIds.filter((x) => x !== id) });
+      onChange({ ...value, badgeIds: [] });
       return;
     }
-    if (pickFull) return;
-    onChange({ ...value, badgeIds: [...pickedIds, id] });
+    onChange({ ...value, badgeIds: [id] });
   }
 
   // ⏳ D-Day 알약 배지 — value.dday (없으면 기본 OFF)
@@ -591,12 +591,12 @@ export function CardCustomizer({
           : null}
       </div>
 
-      {/* 5) MY CARD 대표 뱃지 선택 — 1줄 가로 슬라이드 (최대 3개) */}
+      {/* 5) MY CARD 대표 뱃지 선택 — 1줄 가로 슬라이드 (최대 1개 · 카드 뱃지 줄에 맨 앞 1개만 표시) */}
       <div className="mt-2.5">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
           <span className="text-[11.5px] font-extrabold text-slate-700">🏅 MY CARD 대표 뱃지 선택</span>
           <span className="text-[10.5px] font-semibold text-slate-400">
-            {pickedIds.length}/{CARD_MAX_PICKED_BADGES} 선택 · 안 하면 상위 3개 자동
+            {pickedIds.length}/{CARD_MAX_PICKED_BADGES} 선택 · 안 하면 상위 1개 자동
           </span>
         </div>
         {earnedBadges.length === 0 ? (
@@ -607,7 +607,6 @@ export function CardCustomizer({
           <div className={H_SLIDE_CLASS} role="group" aria-label="대표 뱃지 선택" data-testid="card-badge-row">
             {earnedBadges.map((b) => {
               const active = pickedIds.includes(b.id);
-              const disabled = !active && pickFull;
               return (
                 <button
                   key={b.id}
@@ -615,14 +614,11 @@ export function CardCustomizer({
                   data-testid={`card-badge-pick-${b.id}`}
                   data-selected={active ? "true" : "false"}
                   aria-pressed={active}
-                  disabled={disabled}
                   onClick={() => toggleBadge(b.id)}
                   className={`inline-flex shrink-0 snap-start items-center gap-1 rounded-full border py-0.5 pr-2 pl-1 text-[10.5px] font-extrabold transition-colors ${
                     active
                       ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : disabled
-                        ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
-                        : "border-sky-100 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                      : "border-sky-100 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
                   }`}
                   title={`${b.name} · ${b.requirement}`}
                 >

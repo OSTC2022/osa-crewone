@@ -9,7 +9,7 @@ import { CardCustomizer } from "@/components/card-customizer";
 import { CrewModal } from "@/components/crew-modal";
 import { compressCoverImage, compressSquareImage } from "@/components/image-uploader";
 import { MemberAvatar } from "@/components/member-avatar";
-import { MemberCard, type MemberCardVdot } from "@/components/member-card";
+import { MemberCard, type MemberCardCrew, type MemberCardVdot } from "@/components/member-card";
 import { PHOTO_DELETE_BTN_CLASS, PHOTO_UPLOAD_BTN_CLASS } from "@/components/photo-action-btn";
 import { normalizeInstagramHandle } from "@/lib/account";
 import type { MemberBadgeResult } from "@/lib/badges";
@@ -41,8 +41,8 @@ export type MemberCardPreviewData = {
   social?: { likeCount: number; likedByMe: boolean; subscriberCount: number };
   /** 표시 항목 — 최근 러닝 요약 */
   recentRun?: MyCardRecentRun | null;
-  /** 표시 항목 — 소속 크루명 */
-  crewName?: string | null;
+  /** 표시 항목 — 대표 크루 (뱃지 줄 맨 앞 엠블럼) */
+  crew?: MemberCardCrew | null;
   /** 표시 항목 — 대표 신발 이름 */
   defaultShoeName?: string | null;
 };
@@ -388,7 +388,7 @@ export function MemberSettingsGear({
                   cardCustomization={previewCardCustomization}
                   social={previewData.social}
                   recentRun={previewData.recentRun ?? null}
-                  crewName={previewData.crewName ?? null}
+                  crew={previewData.crew ?? null}
                   defaultShoeName={previewData.defaultShoeName ?? null}
                   recordsPublic={recordsPublicState}
                   mileageHref={null}

@@ -9,7 +9,7 @@ import { CrewCompetitionPanel, type CompetitionCrewItem } from "@/components/cre
 import { CrewModal } from "@/components/crew-modal";
 import { HChipStrip } from "@/components/h-scroll-chips";
 import { compressCoverImage } from "@/components/image-uploader";
-import { MemberCard, type MemberCardVdot } from "@/components/member-card";
+import { MemberCard, type MemberCardCrew, type MemberCardVdot } from "@/components/member-card";
 import { MemberAvatar } from "@/components/member-avatar";
 import {
   ACCOUNT_TAB_KEYS,
@@ -88,9 +88,9 @@ type Props = {
     badges: MemberBadgeResult[];
     cardCustomization: MemberCardCustomization;
     cardStats: CardUnlockStats;
-    /** MY CARD 표시 항목 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 */
+    /** MY CARD 표시 항목 — 최근 러닝 요약 · 대표 크루 · 대표 신발 */
     recentRun?: MyCardRecentRun | null;
-    crewName?: string | null;
+    crew?: MemberCardCrew | null;
     defaultShoeName?: string | null;
     social: { likeCount: number; likedByMe: boolean; subscriberCount: number };
     team: { name: string; color: string } | null;
@@ -661,7 +661,7 @@ export function AccountView({
       social={card.social}
       recordsPublic={recordsPublic}
       recentRun={card.recentRun ?? null}
-      crewName={card.crewName ?? null}
+      crew={card.crew ?? null}
       defaultShoeName={card.defaultShoeName ?? null}
       coverUploadHref="#cover-photo"
       nameHref="/ranking"

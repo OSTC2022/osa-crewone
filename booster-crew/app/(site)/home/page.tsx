@@ -16,6 +16,7 @@ import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { buildMyCardRecentRun, pickMyCardShoeName } from "@/lib/my-card-items";
 import { approvedMemberships, canCreateCrewNow, getSession, isApprovedMember } from "@/lib/auth";
 import { countMemberCrews } from "@/lib/crew-memberships";
+import { pickProfileCrewMembership } from "@/lib/member-profile-crew";
 import { getCrewDirectory } from "@/lib/crew-directory";
 import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/crew-monthly-target";
 import { getCurrentSeason, getMembersByCrew, getTeamsByCrew } from "@/lib/data";
@@ -271,11 +272,20 @@ export default async function HomePage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const myCardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), myCardStats);
-  // MY CARD 새 표시 항목 3종 데이터 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 (없으면 카드에서 숨김)
+  // MY CARD 표시 항목 데이터 — 최근 러닝 요약 · 대표 크루 엠블럼 · 대표 신발 (없으면 카드에서 숨김)
   const myCardRecentRun = buildMyCardRecentRun(
     (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
   );
   const myCardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
+  // MY CARD 대표 크루 엠블럼 — 크루가 2개 이상이면 대표 크루 1개만 (⭐ 대항전 대표 → 주 크루 → 먼저 가입한 승인 크루)
+  const myCardCrewMembership = pickProfileCrewMembership(approvedList);
+  const myCardCrew = myCardCrewMembership
+    ? {
+        name: myCardCrewMembership.crew.name,
+        color: myCardCrewMembership.crew.color,
+        avatarUrl: myCardCrewMembership.crew.avatar_url ?? null,
+      }
+    : null;
 
   const season = current?.season ?? null;
   const phase = current?.phase ?? null;
@@ -484,7 +494,7 @@ export default async function HomePage({
           cardCustomization={myCardCustomization}
           recordsPublic={member.records_public !== false}
           recentRun={myCardRecentRun}
-          crewName={crew.name}
+          crew={myCardCrew}
           defaultShoeName={myCardDefaultShoeName}
           social={{
             likeCount: mySocial.likeCount,

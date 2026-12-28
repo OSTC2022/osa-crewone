@@ -824,6 +824,31 @@ export function pickTopEarnedBadges(badges: MemberBadgeResult[], max = 3): Membe
     .slice(0, max);
 }
 
+/**
+ * 미니 뱃지 줄에 표시할 뱃지 목록.
+ *  · 고른 대표 뱃지(pickedIds, 선택 순서) 중 획득한 뱃지를 먼저 채우고, 남는 자리는 상위 등급 획득 뱃지로 채운다.
+ *  · MY CARD(max=1): 대표 뱃지 1순위 1개(고른 뱃지가 없으면 상위 등급 1개)
+ *  · 프로필 모달(max=3): 대표 뱃지 최대 3개 — 고른 뱃지가 1개뿐이어도 나머지 자리는 상위 등급으로 채운다
+ */
+export function pickMiniRowBadges(
+  badges: MemberBadgeResult[],
+  max = 3,
+  pickedIds?: readonly string[] | null,
+): MemberBadgeResult[] {
+  if (max <= 0) return [];
+  const earned = badges.filter((b) => b.earned);
+  if (earned.length === 0) return [];
+  const picked: MemberBadgeResult[] = [];
+  for (const id of pickedIds ?? []) {
+    const hit = earned.find((b) => b.id === id);
+    if (hit && !picked.includes(hit)) picked.push(hit);
+    if (picked.length >= max) break;
+  }
+  const chosen = picked.slice(0, max);
+  const auto = pickTopEarnedBadges(badges, earned.length).filter((b) => !chosen.includes(b));
+  return [...chosen, ...auto].slice(0, max);
+}
+
 export function countEarnedBadges(badges: MemberBadgeResult[]): number {
   return badges.filter((b) => b.earned).length;
 }

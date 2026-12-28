@@ -7,6 +7,7 @@ import { MyJoinApplications } from "@/components/my-join-applications";
 import { normalizeAccountTab } from "@/lib/account";
 import { getSession, isApprovedMember } from "@/lib/auth";
 import { countMemberCrews, MAX_CREWS_PER_MEMBER } from "@/lib/crew-memberships";
+import { pickProfileCrewMembership } from "@/lib/member-profile-crew";
 import { loadMemberBadges } from "@/lib/badges-server";
 import { getBlockedMembers } from "@/lib/blocks";
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
@@ -159,11 +160,22 @@ export default async function AccountPage({
     attendanceCount: badgeTask.community.attendanceCount,
   });
   const cardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), cardStats);
-  // MY CARD 새 표시 항목 3종 데이터 — 최근 러닝 요약 · 소속 크루명 · 대표 신발 (없으면 카드에서 숨김)
+  // MY CARD 표시 항목 데이터 — 최근 러닝 요약 · 대표 크루 엠블럼 · 대표 신발 (없으면 카드에서 숨김)
   const cardRecentRun = buildMyCardRecentRun(
     (latestLogRes.data as { activity_date?: string | null; distance_km?: number | string | null; duration_seconds?: number | string | null } | null) ?? null,
   );
   const cardDefaultShoeName = pickMyCardShoeName(shoeBoard.shoes);
+  // MY CARD 대표 크루 엠블럼 — 크루가 2개 이상이면 대표 크루 1개만 (⭐ 대항전 대표 → 주 크루 → 먼저 가입한 승인 크루)
+  const myCardCrewMembership = pickProfileCrewMembership(
+    session.memberships.filter((m) => (m.joinStatus ?? "approved") === "approved"),
+  );
+  const myCardCrew = myCardCrewMembership
+    ? {
+        name: myCardCrewMembership.crew.name,
+        color: myCardCrewMembership.crew.color,
+        avatarUrl: myCardCrewMembership.crew.avatar_url ?? null,
+      }
+    : null;
 
   const todayLogs = (todayLogsRes.data as { distance_km: number | string }[] | null) ?? [];
   const todayCount = todayLogs.length;
@@ -285,7 +297,7 @@ export default async function AccountPage({
           cardCustomization,
           cardStats,
           recentRun: cardRecentRun,
-          crewName: approvedCrew && crew ? crew.name : null,
+          crew: myCardCrew,
           defaultShoeName: cardDefaultShoeName,
           social: {
             likeCount: social.likeCount,

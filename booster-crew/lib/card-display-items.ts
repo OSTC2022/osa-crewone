@@ -5,7 +5,8 @@
  *         + 최근 러닝 · 소속 크루 · 대표 신발 (신규 3종)
  *  · 저장은 crew_members.card_customization.hidden[] (끈 항목 id 목록) + displayVersion (DB 스키마 변경 없음)
  *  · 하위호환: displayVersion 이 없는 기존 저장값에는 새 3종 기본값을 한 번 적용한다
- *      → 기존 6종 ON 유지 · `최근 러닝`만 ON · `소속 크루`·`대표 신발`은 기본 OFF (MY CARD 가 갑자기 길어지지 않게)
+ *      → 기존 6종 ON 유지 · `최근 러닝` ON · `소속 크루` ON(뱃지 줄 맨 앞 대표 크루 엠블럼 1개 — 새 줄을 차지하지 않아 기본 ON)
+ *        · `대표 신발`은 기본 OFF (MY CARD 가 갑자기 길어지지 않게)
  */
 
 export const CARD_DISPLAY_ITEMS = [
@@ -27,8 +28,8 @@ export const CARD_DISPLAY_IDS: readonly string[] = CARD_DISPLAY_ITEMS.map((i) =>
 /** 표시 항목 스키마 버전 2 — 최근 러닝·소속 크루·대표 신발 3종 추가 */
 export const CARD_DISPLAY_SCHEMA_VERSION = 2;
 
-/** 새 3종 중 기본 OFF 항목 (최근 러닝만 기본 ON) */
-export const CARD_DISPLAY_DEFAULT_HIDDEN: readonly CardDisplayItemId[] = ["crew", "shoe"];
+/** 새 3종 중 기본 OFF 항목 — `대표 신발`만 OFF · `최근 러닝`·`소속 크루`(뱃지 줄 맨 앞 대표 크루 엠블럼)는 기본 ON */
+export const CARD_DISPLAY_DEFAULT_HIDDEN: readonly CardDisplayItemId[] = ["shoe"];
 
 export type CardDisplayState = {
   hidden?: string[] | null;

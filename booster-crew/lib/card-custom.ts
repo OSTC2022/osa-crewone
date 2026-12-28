@@ -197,7 +197,7 @@ export type MemberCardCustomization = {
   pbTone: string;
   /** 개인 원형 프로필 테두리 프리셋 id (lib/avatar-frames.ts — 기본 default, 업적 해금 10종) */
   avatarFrame: string;
-  /** MY CARD 대표 뱃지 최대 3개 (획득한 개인 뱃지 id) */
+  /** MY CARD 대표 뱃지 최대 1개 (획득한 개인 뱃지 id — 예전 최대 3개 저장값은 맨 앞 1개만 사용) */
   badgeIds: string[];
   /** 숨긴 표시 항목 id 목록 (CARD_DISPLAY_ITEMS 중 끈 것) */
   hidden: string[];
@@ -220,7 +220,8 @@ export const DEFAULT_CARD_CUSTOMIZATION: MemberCardCustomization = {
   hidden: [],
 };
 
-export const CARD_MAX_PICKED_BADGES = 3;
+/** MY CARD 에 표시하는 대표 뱃지 수 — 카드 뱃지 줄에는 맨 앞(1순위) 1개만 보인다 (저장 하위호환: 예전 배열은 맨 앞 1개만 유지) */
+export const CARD_MAX_PICKED_BADGES = 1;
 
 /** 티어 해금 여부 — 운영자 전체 해금(unlockAll)이면 모든 티어 해제 */
 export function isCardTierUnlocked(tier: CardTier, stats: CardUnlockStats): boolean {
