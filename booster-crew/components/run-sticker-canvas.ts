@@ -11,8 +11,9 @@
  *  · 예외: 「지도 + 기록 카드」(mapPoster)는 사진 위 스티커가 아니라 그 자체로 완성된 포스터 —
  *    OpenStreetMap 무료 표준 타일을 1080×1920 전체에 합성한다(화이트 글자=다크 지도 필터 · 블랙 글자=라이트 지도 ·
  *    타일 실패 시 테마 그라데이션 + 미세 격자로 자동 폴백).
- *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(오렌지/블루/라임) × 템플릿 12종.
- *  · Route Overlay(12번)는 포인트 컬러와 무관하게 크루원 블루 그라디언트(#2563EB → #38BDF8) 고정.
+ *  · 텍스트 테마(화이트/블랙) × 포인트 컬러(블루/오렌지/라임) × 템플릿 12종.
+ *  · Route Overlay(12번)도 선택한 포인트 컬러 그라디언트로 경로 라인 · 외곽 글로우 · 시작/종료 마커 ·
+ *    거리 아래 강조선 · ∞ 심볼이 함께 바뀐다 (기본 블루).
  */
 
 import {
@@ -32,10 +33,12 @@ import {
   splitPaceText,
   routeOverlayStatPairs,
   stickerAccentById,
+  stickerAccentForTheme,
   stickerGridCells,
   stickerStatRows,
   stickerTagCloudRows,
   stickerThemeById,
+  type StickerAccentDef,
   type StickerAccentId,
   type StickerRunRecord,
   type StickerStatPair,
@@ -86,6 +89,7 @@ type Draw = {
   panelStroke: string;
   accent: string;
   onAccent: string;
+  accentDef: StickerAccentDef;
   theme: StickerTextThemeId;
 };
 
@@ -948,26 +952,24 @@ function drawRoute(d: Draw): void {
 }
 
 /* ── 템플릿 12: Route Overlay — GPS 경로 라인 배경 + 거리 하이라이트 2열 스택 ──
- *  · 다른 템플릿의 포인트 컬러와 달리 항상 크루원 시그니처 블루(#2563EB → #38BDF8)로 고정한다.
+ *  · 포인트 컬러(블루 기본 · 오렌지 · 라임)의 그라디언트가 경로 라인 · 외곽 글로우 · 시작/종료 마커 ·
+ *    거리 아래 강조선 · ∞ 심볼에 그대로 반영된다.
  *  · 경로 선은 뒤(배경 레이어), 글자는 앞 — 시작(빈 링) · 종료(찬 점) 마커 2개.
  *  · GPS 데이터가 없는 실내/트레드밀 기록은 경로 선만 자동 생략하고 깔끔한 세로 스택으로 그린다. */
 
 const ROUTE_OVERLAY_BOX = { x: 46, y: 250, w: 988, h: 1120 } as const;
-const ROUTE_BLUE_START = "#2563EB";
-const ROUTE_BLUE_MID = "#2B8BF3";
-const ROUTE_BLUE_END = "#38BDF8";
 
-function routeBlueGradient(ctx: Ctx, x0: number, y0: number, x1: number, y1: number): CanvasGradient | string {
-  if (typeof ctx.createLinearGradient !== "function") return ROUTE_BLUE_START;
+function routeAccentGradient(ctx: Ctx, pal: { start: string; mid: string; end: string }, x0: number, y0: number, x1: number, y1: number): CanvasGradient | string {
+  if (typeof ctx.createLinearGradient !== "function") return pal.start;
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, ROUTE_BLUE_START);
-  g.addColorStop(0.52, ROUTE_BLUE_MID);
-  g.addColorStop(1, ROUTE_BLUE_END);
+  g.addColorStop(0, pal.start);
+  g.addColorStop(0.52, pal.mid);
+  g.addColorStop(1, pal.end);
   return g;
 }
 
-function routeEmblemBlue(d: Draw): string {
-  return d.theme === "white" ? ROUTE_BLUE_END : ROUTE_BLUE_START;
+function routeEmblemColor(d: Draw): string {
+  return stickerAccentForTheme(d.accentDef, d.theme).emblem;
 }
 
 /** 히어로 거리 — 숫자 크게 + km 단위 작게 (가운데 정렬) */
@@ -990,15 +992,20 @@ function drawRouteHeroDistance(d: Draw, cx: number, baseline: number, maxNumWidt
   });
 }
 
-/** 블루 → 스카이 그라디언트 짧은 강조선 */
+/** 포인트 컬러 그라디언트 짧은 강조선 */
 function drawRouteGradientDash(d: Draw, cx: number, y: number, w = 144, h = 7): void {
   const { ctx } = d;
+  const pal = stickerAccentForTheme(d.accentDef, d.theme);
   ctx.save();
   roundRectPath(ctx, cx - w / 2, y, w, h, h / 2);
-  const g = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
-  g.addColorStop(0, ROUTE_BLUE_START);
-  g.addColorStop(1, ROUTE_BLUE_END);
-  ctx.fillStyle = g;
+  if (typeof ctx.createLinearGradient === "function") {
+    const g = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
+    g.addColorStop(0, pal.start);
+    g.addColorStop(1, pal.end);
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = pal.start;
+  }
   ctx.fill();
   ctx.restore();
 }
@@ -1030,7 +1037,7 @@ function drawRouteStatColumns(d: Draw, pairs: StickerStatPair[], labelYs: [numbe
 /** GPS 경로가 없는 기록용 — 경로 선 없이 깔끔한 세로 스택 */
 function drawRouteOverlayStackOnly(d: Draw): void {
   const cx = d.W / 2;
-  drawEmblem(d, cx, 512, 116, routeEmblemBlue(d));
+  drawEmblem(d, cx, 512, 116, routeEmblemColor(d));
   drawText(d, "DISTANCE", cx, 724, {
     font: `600 26px ${d.body}`,
     color: alphaFg(d, 0.72),
@@ -1070,8 +1077,9 @@ function drawRouteOverlay(d: Draw): void {
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const grad = routeBlueGradient(ctx, minX, minY, maxX, maxY);
-  const glow = d.theme === "white" ? "rgba(56,189,248,0.55)" : "rgba(37,99,235,0.38)";
+  const pal = stickerAccentForTheme(d.accentDef, d.theme);
+  const grad = routeAccentGradient(ctx, pal, minX, minY, maxX, maxY);
+  const glow = pal.glow;
   const ringHalo = d.theme === "white" ? "rgba(2,6,23,0.55)" : "rgba(255,255,255,0.96)";
 
   // 1) 배경 레이어 — 은은한 반투명 외곽 글로우 (넓게) → 중간 헤일로 → 그라디언트 본선 → 밝은 코어
@@ -1111,7 +1119,7 @@ function drawRouteOverlay(d: Draw): void {
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(224,242,254,0.55)";
+  ctx.strokeStyle = pal.core;
   ctx.lineWidth = 3.5;
   ctx.shadowColor = glow;
   ctx.shadowBlur = 8;
@@ -1129,7 +1137,7 @@ function drawRouteOverlay(d: Draw): void {
   fillCircle(ctx, start.x, start.y, 15, "#FFFFFF");
   ctx.save();
   ctx.lineWidth = 6;
-  ctx.strokeStyle = ROUTE_BLUE_START;
+  ctx.strokeStyle = pal.start;
   ctx.beginPath();
   ctx.arc(start.x, start.y, 10.5, 0, Math.PI * 2);
   ctx.stroke();
@@ -1140,13 +1148,13 @@ function drawRouteOverlay(d: Draw): void {
   ctx.shadowBlur = 14;
   fillCircle(ctx, end.x, end.y, 19, ringHalo);
   ctx.restore();
-  fillCircle(ctx, end.x, end.y, 14, "#0EA5E9");
+  fillCircle(ctx, end.x, end.y, 14, pal.endDot);
   fillCircle(ctx, end.x, end.y, 7, "#FFFFFF");
 
   // 2) 상단 바 — 좌: 크루원 ∞ 심볼 + CREWONE (작게) · 우: 활동명
   const topY = 170;
   const emblemW = 52;
-  drawEmblem(d, 96 + emblemW / 2, topY - 2, emblemW, routeEmblemBlue(d));
+  drawEmblem(d, 96 + emblemW / 2, topY - 2, emblemW, routeEmblemColor(d));
   drawText(d, STICKER_BRAND, 96 + emblemW + 18, topY + 8, {
     font: `800 30px ${d.body}`,
     color: alphaFg(d, 0.94),
@@ -1450,6 +1458,7 @@ function paintRunSticker(ctx: Ctx, options: RunStickerRenderOptions): void {
     panelStroke: theme.panelStroke,
     accent: accent.color,
     onAccent: accent.onColor,
+    accentDef: accent,
     theme: options.theme,
   };
 

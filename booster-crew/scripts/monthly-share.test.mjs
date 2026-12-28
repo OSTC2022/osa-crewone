@@ -4,6 +4,9 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import {
   MONTHLY_SHARE_TEMPLATES,
@@ -21,8 +24,8 @@ import {
   monthlyRecordDistanceKm,
   monthlyShareFileName,
   monthlyShareTemplateById,
+  monthlySummaryLine,
   neighborShareMonths,
-  normalizeMonthlyRoutePoints,
 } from "../lib/monthly-share.ts";
 
 const ROUTE_A = [
@@ -90,34 +93,19 @@ test("월간 합계 — 라벨(영문 월 · 2026.12 · 한글 제목) · 빈 �
   assert.equal(empty.durationText, "-");
   assert.equal(empty.avgPaceSecPerKm, null);
   assert.equal(empty.paceText, null);
-  assert.equal(empty.hasRoute, false);
-  assert.deepEqual(empty.routePoints, []);
   assert.equal(empty.periodText, "SEP 2026");
 });
 
-test("월간 경로 — 이 달 GPS 기록 중 가장 긴 코스 선택 · 잘못된 좌표는 무시 · 최대 200점 리샘플", () => {
+test("월간 요약 — 기존 월/기록 경로 필드 없음 · Big Number 한 줄 요약", () => {
   const dec = buildMonthlyShare(sampleRecords(), "2026-12");
-  assert.equal(dec.hasRoute, true);
-  assert.equal(dec.routeDateKey, "2026-12-28");
-  assert.equal(dec.routeDistanceKm, 30);
-  assert.deepEqual(dec.routePoints, ROUTE_B);
-
-  // 11월은 d(10km, ROUTE_B) 만
-  const nov = buildMonthlyShare(sampleRecords(), "2026-11");
-  assert.equal(nov.totalKm, 10);
-  assert.equal(nov.runCount, 1);
-  assert.equal(nov.hasRoute, true);
-  assert.equal(nov.routeDistanceKm, 10);
-  assert.equal(nov.periodText, "NOV 30, 2026");
-
-  // 잘못된 점 · 2점 미만은 빈 배열
-  assert.deepEqual(normalizeMonthlyRoutePoints([[999, 0], [37.15, 127.07]]), []);
-  assert.deepEqual(normalizeMonthlyRoutePoints("nope"), []);
-  const many = Array.from({ length: 500 }, (_, i) => [37.15 + i * 0.0001, 127.07 + i * 0.0001]);
-  const resampled = normalizeMonthlyRoutePoints(many);
-  assert.equal(resampled.length, 200);
-  assert.deepEqual(resampled[0], many[0].map((n) => Math.round(n * 1e5) / 1e5));
-  assert.deepEqual(resampled[199], many[499].map((n) => Math.round(n * 1e5) / 1e5));
+  assert.equal("hasRoute" in dec, false);
+  assert.equal("routePoints" in dec, false);
+  assert.equal(monthlySummaryLine(dec), "4 RUNS · 3h 50m · 4'19\"/km");
+  assert.equal(
+    monthlySummaryLine({ runCount: 32, hasDuration: true, durationText: "24h 35m", paceText: "4'53\" /km" }),
+    "32 RUNS · 24h 35m · 4'53\"/km",
+  );
+  assert.equal(monthlySummaryLine({ runCount: 3, hasDuration: false, durationText: "-", paceText: null }), "3 RUNS");
 });
 
 test("데이터 있는 월 목록(최신 순) · includeMonthKey · 이전/다음 달 이동", () => {
@@ -134,7 +122,7 @@ test("데이터 있는 월 목록(최신 순) · includeMonthKey · 이전/다�
   assert.deepEqual(neighborShareMonths(months, "2026-10"), { older: null, newer: "2026-11" });
 });
 
-test("포맷 — km · 시간 · 페이스 · 파일명 · 템플릿 2종(타사 명칭 금지)", () => {
+test("포맷 — km · 시간 · 페이스 · 파일명 · 월간 템플릿 4종(경로 배경 없음 · 타사 명칭 금지)", () => {
   assert.equal(formatMonthlyKm(302.0), "302");
   assert.equal(formatMonthlyKm(302.4), "302.4");
   assert.equal(formatMonthlyKm(302.46), "302.5");
@@ -156,11 +144,18 @@ test("포맷 — km · 시간 · 페이스 · 파일명 · 템플릿 2종(타사
   assert.equal(isValidMonthKey("2026-13"), false);
   assert.equal(isValidMonthKey("bad"), false);
 
-  assert.deepEqual(MONTHLY_SHARE_TEMPLATES.map((t) => t.id), ["monthStack", "routeMonth"]);
+  assert.deepEqual(MONTHLY_SHARE_TEMPLATES.map((t) => t.id), ["monthStack", "bigNumber", "arcRing", "storyBar"]);
   assert.equal(MONTHLY_SHARE_TEMPLATES[0].name, "Month Stack");
-  assert.equal(MONTHLY_SHARE_TEMPLATES[1].name, "Route Month");
-  assert.equal(monthlyShareTemplateById("routeMonth").id, "routeMonth");
+  assert.equal(MONTHLY_SHARE_TEMPLATES[1].name, "Big Number");
+  assert.equal(MONTHLY_SHARE_TEMPLATES[2].name, "Arc Ring");
+  assert.equal(MONTHLY_SHARE_TEMPLATES[3].name, "Story Bar");
+  assert.equal(monthlyShareTemplateById("bigNumber").id, "bigNumber");
+  assert.equal(monthlyShareTemplateById("arcRing").id, "arcRing");
+  assert.equal(monthlyShareTemplateById("storyBar").id, "storyBar");
   assert.equal(monthlyShareTemplateById("nope").id, "monthStack");
+  assert.equal(monthlyShareTemplateById("routeMonth").id, "monthStack", "Route Month 제거");
+  assert.ok(!JSON.stringify(MONTHLY_SHARE_TEMPLATES).includes("Route Month"));
+  assert.ok(!JSON.stringify(MONTHLY_SHARE_TEMPLATES).toLowerCase().includes("gps"));
   const all = JSON.stringify(MONTHLY_SHARE_TEMPLATES).toLowerCase();
   assert.ok(!all.includes("strava") && !all.includes("가민") && !all.includes("garmin"), "타사 명칭 금지");
 });
@@ -170,4 +165,34 @@ test("개인 거리 규칙 — distance_km 우선 · 없으면 credited_km · 0/
   assert.equal(monthlyRecordDistanceKm({ distance_km: 0, credited_km: 4.5 }), 4.5);
   assert.equal(monthlyRecordDistanceKm({ distance_km: "2.5", credited_km: "9" }), 2.5);
   assert.equal(monthlyRecordDistanceKm({ distance_km: null, credited_km: null }), 0);
+});
+
+test("월간 렌더러·모달 — 4종 템플릿 렌더 · 포인트 컬러 연동 · Route Month/GPS 경로 제거 · 반응형 모달 스크롤 구조", () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const canvas = readFileSync(path.join(ROOT, "components/monthly-share-canvas.ts"), "utf8");
+  const modal = readFileSync(path.join(ROOT, "components/monthly-share-modal.tsx"), "utf8");
+  const stickerModal = readFileSync(path.join(ROOT, "components/run-sticker-modal.tsx"), "utf8");
+  const studio = readFileSync(path.join(ROOT, "components/share-card-studio.tsx"), "utf8");
+  for (const fn of ["drawMonthStack", "drawBigNumber", "drawArcRing", "drawStoryBar"]) {
+    assert.ok(canvas.includes(`function ${fn}(`), fn);
+  }
+  assert.ok(canvas.includes("stickerAccentForTheme") && canvas.includes("accentGradient"));
+  assert.ok(canvas.includes("stickerAccentById(options.accent"));
+  assert.ok(!canvas.includes("routeMonth") && !canvas.includes("drawRouteMonth") && !canvas.includes("projectStickerRoute"));
+  assert.ok(canvas.includes("monthlySummaryLine"));
+  // 모달: 4종 세그먼트 탭 · 포인트 컬러 3종 · 테마 2종
+  assert.ok(modal.includes("monthly-template-grid") && modal.includes("MONTHLY_SHARE_TEMPLATES.map"));
+  assert.ok(modal.includes("STICKER_ACCENTS.map") && modal.includes("monthly-accent-"));
+  assert.ok(modal.includes("STICKER_TEXT_THEMES.map"));
+  assert.ok(!modal.includes("routeMonth") && !modal.includes("showRouteNote"));
+  // 모달 바깥 스크롤 구조: dvh · 스크롤 영역 · 고정 액션 바
+  for (const src of [modal, stickerModal]) {
+    assert.ok(src.includes("max-h-[95dvh]") && src.includes("overflow-hidden") && src.includes("flex-col"));
+    assert.ok(src.includes("min-h-0 flex-1 overflow-y-auto"));
+    assert.ok(src.includes("action-bar") && src.includes("shrink-0 border-t"));
+  }
+  assert.ok(stickerModal.includes("max-h-[calc(95dvh_-_365px)]"));
+  assert.ok(modal.includes("max-h-[calc(95dvh_-_405px)]"));
+  assert.ok(studio.includes("max-h-[94dvh]") && studio.includes("overflow-y-auto"));
+  assert.ok(studio.includes("safe-area-inset-bottom"));
 });

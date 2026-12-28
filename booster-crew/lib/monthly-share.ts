@@ -6,10 +6,9 @@
  *    (일일 20km 상한 · 주말 가중치 · 시즌 룰 등은 일절 적용하지 않는다)
  *  · 브라우저 Canvas 렌더러(components/monthly-share-canvas.ts)가 이 요약만 보고
  *    1080×1920 투명 PNG(또는 사진 위 오버레이)를 그린다.
+ *  · 월간 합계에는 단일 코스 경로를 쓰지 않는다 — 순수 월간 마일리지 전용 투명 스티커 4종.
  *  · `@/` 별칭 import 없이 단독으로 동작하게 둔다 (node --test 타입 스트리핑 단위 테스트용).
  */
-
-export const MONTHLY_SHARE_MAX_ROUTE_POINTS = 200;
 
 export const SHARE_MONTHS_FULL = [
   "JANUARY",
@@ -41,12 +40,12 @@ export const SHARE_MONTHS_SHORT = [
   "DEC",
 ] as const;
 
-/** 월간 템플릿 — 모두 투명 PNG 스티커(1080×1920 · 전부 영문) */
-export type MonthlyShareTemplateId = "monthStack" | "routeMonth";
+/** 월간 템플릿 — 모두 투명 PNG 스티커(1080×1920 · 전부 영문) 4종 */
+export type MonthlyShareTemplateId = "monthStack" | "bigNumber" | "arcRing" | "storyBar";
 
 export type MonthlyShareTemplateDef = {
   id: MonthlyShareTemplateId;
-  /** 템플릿 타일/캔버스에 보이는 영문 이름 */
+  /** 템플릿 탭/캔버스에 보이는 영문 이름 */
   name: string;
   /** 한 줄 소개 (한글) */
   sub: string;
@@ -56,12 +55,22 @@ export const MONTHLY_SHARE_TEMPLATES: readonly MonthlyShareTemplateDef[] = [
   {
     id: "monthStack",
     name: "Month Stack",
-    sub: "월간 합계 미니멀 세로 스택 — 총 거리 · 활동 · 시간 · 평균 페이스",
+    sub: "월간 합계 미니멀 세로 스택 — 거리·활동·시간·페이스",
   },
   {
-    id: "routeMonth",
-    name: "Route Month",
-    sub: "이 달 최장 야외 러닝 GPS 경로 라인을 배경으로 깐 블루톤 스택",
+    id: "bigNumber",
+    name: "Big Number",
+    sub: "에디토리얼 초대형 거리 숫자 + 강조선 + 한 줄 요약",
+  },
+  {
+    id: "arcRing",
+    name: "Arc Ring",
+    sub: "포인트 컬러 원형 링 — 중앙 거리 · RUNS/TIME · PACE",
+  },
+  {
+    id: "storyBar",
+    name: "Story Bar",
+    sub: "사진 옆 여백에 얹는 슬림 좌측 정렬 스토리 컬럼",
   },
 ];
 
@@ -76,11 +85,7 @@ export type MonthlyShareRecordLike = {
   distance_km?: number | string | null;
   credited_km?: number | string | null;
   duration_seconds?: number | string | null;
-  route_points?: unknown;
 };
-
-/** [위도, 경도] — 가민 활동 상세 raw_payload.routePoints 와 같은 [lat, lng][] 튜플 */
-export type MonthlyShareRoutePoint = [number, number];
 
 export type MonthlyShareSummary = {
   /** "2026-12" */
@@ -113,12 +118,15 @@ export type MonthlyShareSummary = {
   lastDateKey: string | null;
   /** "DEC 1 – 28, 2026" */
   periodText: string;
-  /** 이 달 GPS 경로가 있는 기록 중 가장 긴 기록의 코스 */
-  hasRoute: boolean;
-  routePoints: MonthlyShareRoutePoint[];
-  routeDateKey: string | null;
-  routeDistanceKm: number | null;
 };
+
+/** Big Number 하단 한 줄 요약 — "32 RUNS · 24h 35m · 4'53\"/km" (값 없는 항목은 자동 생략) */
+export function monthlySummaryLine(s: Pick<MonthlyShareSummary, "runCount" | "hasDuration" | "durationText" | "paceText">): string {
+  const parts: string[] = [`${s.runCount} RUNS`];
+  if (s.hasDuration) parts.push(s.durationText);
+  if (s.paceText) parts.push(s.paceText.replace(" /km", "/km"));
+  return parts.join(" · ");
+}
 
 /* ── 월 키 파싱 · 라벨 ───────────────────────────────────────── */
 
@@ -217,32 +225,6 @@ export function monthlyRecordDistanceKm(log: Pick<MonthlyShareRecordLike, "dista
   return 0;
 }
 
-function isValidRoutePoint(p: unknown): p is [unknown, unknown] {
-  if (!Array.isArray(p) || p.length < 2) return false;
-  const lat = Number(p[0]);
-  const lng = Number(p[1]);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-  return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
-}
-
-/** [lat, lng] 배열 검증 · 5자리 반올림 · 최대 200점 균등 리샘플 (점 2개 미만이면 빈 배열) */
-export function normalizeMonthlyRoutePoints(input: unknown): MonthlyShareRoutePoint[] {
-  if (!Array.isArray(input)) return [];
-  const valid: MonthlyShareRoutePoint[] = [];
-  for (const item of input) {
-    if (!isValidRoutePoint(item)) continue;
-    valid.push([Math.round(Number(item[0]) * 1e5) / 1e5, Math.round(Number(item[1]) * 1e5) / 1e5]);
-  }
-  if (valid.length < 2) return [];
-  if (valid.length <= MONTHLY_SHARE_MAX_ROUTE_POINTS) return valid;
-  const out: MonthlyShareRoutePoint[] = [];
-  for (let i = 0; i < MONTHLY_SHARE_MAX_ROUTE_POINTS; i += 1) {
-    const idx = Math.round((i * (valid.length - 1)) / (MONTHLY_SHARE_MAX_ROUTE_POINTS - 1));
-    out.push(valid[idx]);
-  }
-  return out;
-}
-
 /* ── 월간 집계 ─────────────────────────────────────────────── */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -261,9 +243,6 @@ export function buildMonthlyShare(
   let timedKm = 0;
   let firstDateKey: string | null = null;
   let lastDateKey: string | null = null;
-  let routePoints: MonthlyShareRoutePoint[] = [];
-  let routeDateKey: string | null = null;
-  let routeDistanceKm: number | null = null;
 
   for (const log of records ?? []) {
     const dateKey = String(log?.activity_date ?? "").slice(0, 10);
@@ -280,20 +259,6 @@ export function buildMonthlyShare(
     if (Number.isFinite(dur) && dur > 0) {
       totalSeconds += dur;
       timedKm += km;
-    }
-
-    const pts = normalizeMonthlyRoutePoints(log.route_points);
-    if (pts.length >= 2) {
-      // 이 달 GPS 경로가 있는 기록 중 가장 긴 거리 — 같으면 더 최근 기록
-      const better =
-        routeDistanceKm === null ||
-        km > routeDistanceKm ||
-        (km === routeDistanceKm && (!routeDateKey || dateKey > routeDateKey));
-      if (better) {
-        routePoints = pts;
-        routeDateKey = dateKey;
-        routeDistanceKm = round2(km);
-      }
     }
   }
 
@@ -324,10 +289,6 @@ export function buildMonthlyShare(
     firstDateKey,
     lastDateKey,
     periodText,
-    hasRoute: routePoints.length >= 2,
-    routePoints,
-    routeDateKey,
-    routeDistanceKm,
   };
 }
 

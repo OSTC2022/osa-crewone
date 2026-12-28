@@ -87,7 +87,7 @@ export const STICKER_TEMPLATES: readonly StickerTemplateDef[] = [
   { id: "lapSplits", name: "랩타임 스플릿", sub: "실제 워치 랩별 페이스 가로 막대 그래프" },
   { id: "route", name: "GPS 코스 라인", sub: "지도 없이 뛴 코스 선만 투명하게" },
   { id: "mapPoster", name: "지도 + 기록 카드", sub: "실제 지도 위에 코스와 기록을 9:16 포스터로" },
-  { id: "routeOverlay", name: "Route Overlay", sub: "GPS 경로 라인을 배경으로 깐 블루톤 오리지널 — 거리 하이라이트 + 2열 스택" },
+  { id: "routeOverlay", name: "Route Overlay", sub: "GPS 경로 배경 + 거리·2열 지표" },
 ];
 
 export function stickerTemplateById(id: StickerTemplateId): StickerTemplateDef {
@@ -149,19 +149,75 @@ export type StickerAccentDef = {
   color: string;
   /** 포인트 컬러 위에 얹는 글자색 */
   onColor: string;
+  /** 포인트 컬러 그라디언트 [진한 시작, 중간, 밝은 끝] — 경로 라인 · 강조선 · 원형 링 */
+  gradient: readonly [string, string, string];
+  /** 어두운 사진(화이트 글자) 위 외곽 글로우 rgba */
+  glowWhite: string;
+  /** 밝은 사진(블랙 글자) 위 외곽 글로우 rgba */
+  glowBlack: string;
+  /** 경로 위에 얹는 밝은 코어 스트로크 rgba */
+  core: string;
+  /** 경로 종료 마커의 찬 점 색 */
+  endDot: string;
 };
 
 /** 기본 포인트 컬러 — 크루원 브랜드 블루 (배열 1번째 = 기본값) */
 export const STICKER_DEFAULT_ACCENT: StickerAccentId = "blue";
 
 export const STICKER_ACCENTS: readonly StickerAccentDef[] = [
-  { id: "blue", name: "블루", color: "#2563EB", onColor: "#FFFFFF" },
-  { id: "orange", name: "오렌지", color: "#F95D1F", onColor: "#FFFFFF" },
-  { id: "lime", name: "라임", color: "#A3E635", onColor: "#0F172A" },
+  {
+    id: "blue",
+    name: "블루",
+    color: "#2563EB",
+    onColor: "#FFFFFF",
+    gradient: ["#2563EB", "#2B8BF3", "#38BDF8"],
+    glowWhite: "rgba(56,189,248,0.55)",
+    glowBlack: "rgba(37,99,235,0.38)",
+    core: "rgba(224,242,254,0.55)",
+    endDot: "#0EA5E9",
+  },
+  {
+    id: "orange",
+    name: "오렌지",
+    color: "#F95D1F",
+    onColor: "#FFFFFF",
+    gradient: ["#EA4C0F", "#F95D1F", "#FDBA74"],
+    glowWhite: "rgba(253,140,60,0.55)",
+    glowBlack: "rgba(234,76,15,0.4)",
+    core: "rgba(255,237,213,0.6)",
+    endDot: "#FB923C",
+  },
+  {
+    id: "lime",
+    name: "라임",
+    color: "#A3E635",
+    onColor: "#0F172A",
+    gradient: ["#65A30D", "#A3E635", "#D9F99D"],
+    glowWhite: "rgba(190,242,100,0.55)",
+    glowBlack: "rgba(101,163,13,0.35)",
+    core: "rgba(236,252,203,0.6)",
+    endDot: "#84CC16",
+  },
 ];
 
 export function stickerAccentById(id: StickerAccentId): StickerAccentDef {
   return STICKER_ACCENTS.find((a) => a.id === id) ?? STICKER_ACCENTS[0];
+}
+
+/** 테마별 포인트 컬러 파생값 — 글자 테마(화이트/블랙)에 맞는 외곽 글로우·엠블럼 색 */
+export function stickerAccentForTheme(
+  accent: StickerAccentDef,
+  theme: StickerTextThemeId,
+): { start: string; mid: string; end: string; glow: string; core: string; endDot: string; emblem: string } {
+  return {
+    start: accent.gradient[0],
+    mid: accent.gradient[1],
+    end: accent.gradient[2],
+    glow: theme === "white" ? accent.glowWhite : accent.glowBlack,
+    core: accent.core,
+    endDot: accent.endDot,
+    emblem: theme === "white" ? accent.gradient[2] : accent.gradient[0],
+  };
 }
 
 /* ── 랩 · 스플릿 ───────────────────────────────────────────── */

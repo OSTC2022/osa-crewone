@@ -25,9 +25,12 @@ import {
   type MonthlyShareTemplateId,
 } from "@/lib/monthly-share";
 import {
+  STICKER_ACCENTS,
+  STICKER_DEFAULT_ACCENT,
   STICKER_HEIGHT,
   STICKER_TEXT_THEMES,
   STICKER_WIDTH,
+  type StickerAccentId,
   type StickerTextThemeId,
 } from "@/lib/run-sticker";
 import {
@@ -145,7 +148,8 @@ type ShareMode = "sticker" | "overlay";
 /**
  * /me — 월 마일리지 공유 스튜디오 (모달)
  *  · 선택한 월(기본: 현재 KST 월)의 개인 러닝 기록을 원거리 100% 그대로 합산한 월간 카드·투명 스티커.
- *  · 템플릿 2종(Month Stack · Route Month) × 텍스트 테마(화이트/블랙) × 이전/다음 달(데이터 있는 달) 전환.
+ *  · 템플릿 4종(Month Stack · Big Number · Arc Ring · Story Bar) × 텍스트 테마(화이트/블랙) ×
+ *    포인트 컬러(블루 기본 · 오렌지 · 라임) × 이전/다음 달(데이터 있는 달) 전환.
  *  · 투명 PNG 저장(1080×1920) · 클립보드 복사 · Web Share 공유 · 사진에 붙이기(오버레이) 합성.
  */
 export function MonthlyShareModal({
@@ -166,6 +170,7 @@ export function MonthlyShareModal({
   const [mode, setMode] = useState<ShareMode>("sticker");
   const [template, setTemplate] = useState<MonthlyShareTemplateId>("monthStack");
   const [theme, setTheme] = useState<StickerTextThemeId>("white");
+  const [accent, setAccent] = useState<StickerAccentId>(STICKER_DEFAULT_ACCENT);
   const [busy, setBusy] = useState<null | "download" | "copy" | "share" | "photo-download" | "photo-share">(null);
   const [message, setMessage] = useState<string | null>(null);
   // 사진에 붙이기 상태 (100% 클라이언트 Canvas · 업로드 없음)
@@ -255,14 +260,14 @@ export function MonthlyShareModal({
     if (!open || mode !== "sticker") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderMonthlyShareSticker(canvas, { summary, template, theme });
+    renderMonthlyShareSticker(canvas, { summary, template, theme, accent });
     if (!emblemReadyRef.current) {
       void preloadRunStickerEmblem().then(() => {
         emblemReadyRef.current = true;
         setEmblemVersion((v) => v + 1);
       });
     }
-  }, [open, mode, summary, template, theme, emblemVersion]);
+  }, [open, mode, summary, template, theme, accent, emblemVersion]);
 
   // 사진에 붙이기 — 무대 실측 크기
   useEffect(() => {
@@ -286,18 +291,18 @@ export function MonthlyShareModal({
     if (!open || mode !== "overlay" || !hasPhoto) return;
     const canvas = overlayStickerRef.current;
     if (!canvas) return;
-    renderMonthlyShareSticker(canvas, { summary, template, theme });
+    renderMonthlyShareSticker(canvas, { summary, template, theme, accent });
     if (!emblemReadyRef.current) {
       void preloadRunStickerEmblem().then(() => {
         emblemReadyRef.current = true;
         setEmblemVersion((v) => v + 1);
       });
     }
-  }, [open, mode, hasPhoto, summary, template, theme, emblemVersion]);
+  }, [open, mode, hasPhoto, summary, template, theme, accent, emblemVersion]);
 
   const stickerOptions = useCallback(
-    (): MonthlyShareRenderOptions => ({ summary, template, theme }),
-    [summary, template, theme],
+    (): MonthlyShareRenderOptions => ({ summary, template, theme, accent }),
+    [summary, template, theme, accent],
   );
 
   const buildBlob = useCallback(async (): Promise<{ blob: Blob; fileName: string } | null> => {
@@ -604,7 +609,6 @@ export function MonthlyShareModal({
   const overlayOut = photo ? computeOverlayOutput(photo.width, photo.height, frameRatio) : null;
   const scrimStyle = overlayScrimCss();
   const ratioLabel = overlayFrameRatioById(frameRatio).label;
-  const showRouteNote = template === "routeMonth" && !summary.hasRoute;
 
   return createPortal(
     <div
@@ -618,12 +622,13 @@ export function MonthlyShareModal({
         aria-modal="true"
         aria-label="월 마일리지 공유"
         data-testid="monthly-share-dialog"
-        className="max-h-[95vh] w-full max-w-[420px] overflow-y-auto rounded-3xl bg-white p-3.5 shadow-2xl"
+        className="flex max-h-[95dvh] w-full max-w-[420px] flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+      <div data-testid="monthly-share-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-[16px] leading-tight font-extrabold tracking-tight text-slate-900">
+            <h2 className="text-[15px] leading-tight font-extrabold tracking-tight text-slate-900">
               📅 월 마일리지 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-slate-500">
@@ -634,7 +639,7 @@ export function MonthlyShareModal({
             type="button"
             data-testid="monthly-share-close"
             aria-label="닫기"
-            className="shrink-0 rounded-xl px-2.5 py-1 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
+            className="shrink-0 rounded-xl px-2.5 py-0.5 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
             onClick={onClose}
           >
             ×
@@ -644,7 +649,7 @@ export function MonthlyShareModal({
         {/* 월 전환 — 데이터 있는 달만 이동 */}
         <div
           data-testid="monthly-share-month-nav"
-          className="mt-2.5 grid grid-cols-[40px_1fr_40px] items-center gap-1 rounded-2xl bg-sky-50 p-1"
+          className="mt-2 grid grid-cols-[38px_1fr_38px] items-center gap-1 rounded-2xl bg-sky-50 p-1"
         >
           <button
             type="button"
@@ -652,15 +657,15 @@ export function MonthlyShareModal({
             aria-label="이전 달"
             disabled={!nav.older}
             onClick={() => switchMonth(nav.older)}
-            className="h-10 rounded-xl bg-white text-[18px] leading-none font-extrabold text-blue-700 shadow-sm ring-1 ring-sky-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="h-9 rounded-xl bg-white text-[18px] leading-none font-extrabold text-blue-700 shadow-sm ring-1 ring-sky-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
             ‹
           </button>
           <div className="min-w-0 text-center">
-            <div data-testid="monthly-share-month-label" className="text-[14px] leading-tight font-extrabold text-slate-900">
+            <div data-testid="monthly-share-month-label" className="text-[13.5px] leading-tight font-extrabold text-slate-900">
               {summary.titleKo}
             </div>
-            <div data-testid="monthly-share-summary" className="truncate text-[10.5px] font-semibold text-slate-500">
+            <div data-testid="monthly-share-summary" className="truncate text-[10.5px] leading-snug font-semibold text-slate-500">
               {summary.totalKmText}km · {summary.runCount}회
               {summary.hasDuration ? ` · ${summary.durationText}` : ""}
               {summary.paceText ? ` · ${summary.paceText}` : ""}
@@ -672,7 +677,7 @@ export function MonthlyShareModal({
             aria-label="다음 달"
             disabled={!nav.newer}
             onClick={() => switchMonth(nav.newer)}
-            className="h-10 rounded-xl bg-white text-[18px] leading-none font-extrabold text-blue-700 shadow-sm ring-1 ring-sky-100 disabled:cursor-not-allowed disabled:opacity-35"
+            className="h-9 rounded-xl bg-white text-[18px] leading-none font-extrabold text-blue-700 shadow-sm ring-1 ring-sky-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
             ›
           </button>
@@ -683,7 +688,7 @@ export function MonthlyShareModal({
           role="tablist"
           aria-label="월간 공유 모드"
           data-testid="monthly-mode-tabs"
-          className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-sky-50 p-1"
+          className="mt-1.5 grid grid-cols-2 gap-1 rounded-2xl bg-sky-50 p-1"
         >
           <button
             type="button"
@@ -717,9 +722,9 @@ export function MonthlyShareModal({
 
         {/* 미리보기 */}
         {mode === "sticker" ? (
-          <div className="relative mt-2.5">
+          <div className="relative mt-2 flex items-center justify-center">
             <div
-              className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-2xl ring-1 ring-slate-200"
+              className="relative aspect-[9/16] h-[min(42dvh,480px)] max-h-[calc(95dvh_-_405px)] w-auto max-w-full overflow-hidden rounded-2xl ring-1 ring-slate-200"
               style={checkerStyle(theme === "white")}
               data-preview-bg={theme === "white" ? "dark" : "light"}
               data-testid="monthly-share-preview"
@@ -735,12 +740,12 @@ export function MonthlyShareModal({
             </div>
           </div>
         ) : (
-          <div className="mt-2.5">
+          <div className="mt-2">
             <div
               ref={stageWrapRef}
               data-testid="monthly-overlay-stage-wrap"
               className="relative mx-auto flex w-full items-center justify-center"
-              style={{ height: "min(46vh, 420px)" }}
+              style={{ height: "min(40dvh, 380px)" }}
             >
               {photo ? (
                 <div
@@ -812,49 +817,46 @@ export function MonthlyShareModal({
           </div>
         )}
 
-        {/* 템플릿 선택 — 2종 */}
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5" data-testid="monthly-template-grid">
+        {/* 템플릿 선택 — 4종 컴팩트 세그먼트 탭 */}
+        <div
+          className="mt-2 grid grid-cols-4 gap-1 rounded-2xl bg-sky-50 p-1"
+          data-testid="monthly-template-grid"
+          role="tablist"
+          aria-label="월간 템플릿 4종"
+        >
           {MONTHLY_SHARE_TEMPLATES.map((t) => {
             const selected = template === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
+                role="tab"
                 data-testid={`monthly-template-${t.id}`}
-                aria-pressed={selected}
+                aria-selected={selected}
                 onClick={() => {
                   setTemplate(t.id);
                   setMessage(null);
                 }}
-                className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                className={`rounded-xl px-1 py-1.5 text-[10.5px] leading-tight font-extrabold whitespace-nowrap transition-colors ${
                   selected
-                    ? "border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-200"
-                    : "border-sky-100 bg-white text-slate-600 hover:border-blue-200"
+                    ? "bg-white text-blue-700 shadow-sm ring-1 ring-sky-100"
+                    : "text-slate-500 hover:text-slate-700"
                 }`}
               >
-                <span className="block text-[11.5px] leading-tight font-extrabold">{t.name}</span>
-                <span className="mt-0.5 block text-[9.5px] leading-snug font-semibold text-slate-500">
-                  {t.id === "routeMonth" ? "GPS 경로 배경" : "세로 스택"}
-                </span>
+                {t.name}
               </button>
             );
           })}
         </div>
-        <div className="mt-1.5 text-center">
-          <div className="text-[12px] font-extrabold text-slate-800" data-testid="monthly-template-name">
+        <div className="mt-1 text-center">
+          <div className="text-[12px] leading-tight font-extrabold text-slate-800" data-testid="monthly-template-name">
             {tplDef.name}
           </div>
-          <div className="text-[10.5px] font-semibold text-slate-500">{tplDef.sub}</div>
+          <div className="text-[10.5px] leading-snug font-semibold text-slate-500" data-testid="monthly-template-sub">
+            {tplDef.sub}
+          </div>
         </div>
 
-        {showRouteNote ? (
-          <p
-            data-testid="monthly-route-note"
-            className="mt-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] leading-snug font-bold text-sky-800"
-          >
-            이 달엔 GPS 경로가 있는 야외 러닝이 없어 경로 선 없이 깔끔한 스택으로 그려드려요.
-          </p>
-        ) : null}
         {!canExport ? (
           <p
             data-testid="monthly-empty-note"
@@ -967,7 +969,7 @@ export function MonthlyShareModal({
         ) : null}
 
         {/* 텍스트 테마 — 화이트(어두운 사진) / 블랙(밝은 사진) */}
-        <div className="mt-2.5 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">텍스트</span>
           <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
             {STICKER_TEXT_THEMES.map((t) => {
@@ -1001,11 +1003,45 @@ export function MonthlyShareModal({
           </div>
         </div>
 
-        {/* 하단 고정 액션 바 */}
-        <div
-          data-testid="monthly-action-bar"
-          className="sticky bottom-0 z-10 -mx-3.5 -mb-3.5 mt-3 rounded-b-3xl border-t border-sky-100 bg-white px-3.5 pt-2 pb-2.5"
-        >
+        {/* 포인트 컬러 — 블루(기본) / 오렌지 / 라임 */}
+        <div className="mt-1.5 flex items-center gap-2" data-testid="monthly-accent-row">
+          <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">포인트</span>
+          <div className="grid min-w-0 flex-1 grid-cols-3 gap-1.5">
+            {STICKER_ACCENTS.map((a) => {
+              const on = accent === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  data-testid={`monthly-accent-${a.id}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    setAccent(a.id);
+                    setMessage(null);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[12px] font-extrabold transition-colors ${
+                    on
+                      ? "border-blue-500 bg-blue-50 text-blue-700"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-blue-200"
+                  }`}
+                >
+                  <span
+                    className="inline-block h-3 w-3 rounded-full ring-1 ring-black/10"
+                    style={{ backgroundColor: a.color }}
+                  />
+                  {a.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 하단 고정 액션 바 — 스크롤 영역 밖에 고정되어 어떤 높이에서도 저장·복사·공유 버튼이 보인다 */}
+      <div
+        data-testid="monthly-action-bar"
+        className="shrink-0 border-t border-sky-100 bg-white px-3.5 pt-2 pb-2.5"
+      >
           {mode === "sticker" ? (
             <div className="grid grid-cols-3 gap-1.5">
               <button

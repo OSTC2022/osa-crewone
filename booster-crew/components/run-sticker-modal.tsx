@@ -853,12 +853,13 @@ export function RunStickerModal({
         aria-modal="true"
         aria-label="러닝 스티커 공유"
         data-testid="run-sticker-dialog"
-        className="max-h-[95vh] w-full max-w-[420px] overflow-y-auto rounded-3xl bg-white p-3.5 shadow-2xl"
+        className="flex max-h-[95dvh] w-full max-w-[420px] flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+      <div data-testid="run-sticker-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-[16px] leading-tight font-extrabold tracking-tight text-slate-900">
+            <h2 className="text-[15px] leading-tight font-extrabold tracking-tight text-slate-900">
               📸 스티커 공유
             </h2>
             <p className="mt-0.5 text-[11px] leading-snug font-semibold text-slate-500">
@@ -871,7 +872,7 @@ export function RunStickerModal({
             type="button"
             data-testid="run-sticker-close"
             aria-label="닫기"
-            className="shrink-0 rounded-xl px-2.5 py-1 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
+            className="shrink-0 rounded-xl px-2.5 py-0.5 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
             onClick={onClose}
           >
             ×
@@ -883,7 +884,7 @@ export function RunStickerModal({
           role="tablist"
           aria-label="스티커 모드"
           data-testid="sticker-mode-tabs"
-          className="mt-2.5 grid grid-cols-2 gap-1 rounded-2xl bg-sky-50 p-1"
+          className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-sky-50 p-1"
         >
           <button
             type="button"
@@ -918,7 +919,7 @@ export function RunStickerModal({
         {mode === "sticker" ? (
         <>
         {/* 체크보드 미리보기 + 좌우 스와이프 캐러셀 */}
-        <div className="relative mt-2.5">
+        <div className="relative mt-2">
           <div
             ref={scrollerRef}
             onScroll={onScroll}
@@ -936,7 +937,7 @@ export function RunStickerModal({
                   className="w-full shrink-0 snap-center px-0.5"
                 >
                   <div
-                    className="relative mx-auto aspect-[9/16] w-full max-w-[282px] overflow-hidden rounded-2xl ring-1 ring-slate-200"
+                    className="relative mx-auto aspect-[9/16] h-[min(45dvh,520px)] max-h-[calc(95dvh_-_365px)] w-auto max-w-full overflow-hidden rounded-2xl ring-1 ring-slate-200"
                     style={checkerStyle(theme === "white")}
                     data-preview-bg={theme === "white" ? "dark" : "light"}
                     data-testid={s.isClone ? `sticker-clone-preview-${t.id}` : `sticker-preview-${t.id}`}
@@ -978,13 +979,13 @@ export function RunStickerModal({
         </div>
         </>
         ) : (
-        <div className="mt-2.5">
+        <div className="mt-2">
           {/* 사진에 붙이기 — 사진 미리보기 무대 (스티커를 끌어서 옮긴다) */}
           <div
             ref={stageWrapRef}
             data-testid="overlay-stage-wrap"
             className="relative mx-auto flex w-full items-center justify-center"
-            style={{ height: "min(46vh, 420px)" }}
+            style={{ height: "min(42dvh, 400px)" }}
           >
             {photo ? (
               <div
@@ -1057,7 +1058,7 @@ export function RunStickerModal({
         )}
 
         {/* 하단 점 인디케이터 ●○○○○○○○○ */}
-        <div className="mt-2 flex items-center justify-center gap-1.5" data-testid="sticker-dots">
+        <div className="mt-1.5 flex items-center justify-center gap-1.5" data-testid="sticker-dots">
           {STICKER_TEMPLATES.map((t, i) => (
             <button
               key={t.id}
@@ -1073,7 +1074,7 @@ export function RunStickerModal({
           ))}
         </div>
 
-        <div className="mt-1.5">
+        <div className="mt-1">
           {mode === "overlay" ? (
             <div className="flex items-center gap-2" data-testid="overlay-template-nav">
               <button
@@ -1230,7 +1231,7 @@ export function RunStickerModal({
         ) : null}
 
         {/* 스타일 토글 — 텍스트 테마 */}
-        <div className="mt-2.5 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           <span className="w-[44px] shrink-0 text-[11px] font-extrabold text-slate-700">텍스트</span>
           <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
             {STICKER_TEXT_THEMES.map((t) => {
@@ -1297,11 +1298,13 @@ export function RunStickerModal({
           </div>
         </div>
 
-        {/* 하단 고정 액션 바 — 스크롤해도 저장·공유 버튼이 항상 보인다 */}
-        <div
-          data-testid="sticker-action-bar"
-          className="sticky bottom-0 z-10 -mx-3.5 -mb-3.5 mt-3 rounded-b-3xl border-t border-sky-100 bg-white px-3.5 pt-2 pb-2.5"
-        >
+        {/* 하단 고정 액션 바 — 스크롤 영역 밖에 고정되어 저장·공유 버튼이 항상 보인다 */}
+      </div>
+
+      <div
+        data-testid="sticker-action-bar"
+        className="shrink-0 border-t border-sky-100 bg-white px-3.5 pt-2 pb-2.5"
+      >
         {/* 액션 — 투명 스티커: 3종 / 사진에 붙이기: 사진 저장·공유 */}
         {mode === "sticker" ? (
           <div className="grid grid-cols-3 gap-1.5">

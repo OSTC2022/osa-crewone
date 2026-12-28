@@ -4,6 +4,9 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import {
   STICKER_ACCENTS,
@@ -63,6 +66,7 @@ import {
   routeOverlayStatPairs,
   splitPaceText,
   stickerAccentById,
+  stickerAccentForTheme,
   stickerFileName,
   stickerGridCells,
   stickerMapStyle,
@@ -127,6 +131,7 @@ test("템플릿 12종 — 크루원 오리지널 미니멀 7종 + 특화 5종(�
   assert.equal(STICKER_TEMPLATES[10].name, "지도 + 기록 카드");
   assert.equal(STICKER_TEMPLATES[11].id, "routeOverlay");
   assert.equal(STICKER_TEMPLATES[11].name, "Route Overlay");
+  assert.equal(STICKER_TEMPLATES[11].sub, "GPS 경로 배경 + 거리·2열 지표");
   assert.equal(STICKER_BRAND, "CREWONE");
   assert.equal(STICKER_WIDTH, 1080);
   assert.equal(STICKER_HEIGHT, 1920);
@@ -137,6 +142,47 @@ test("템플릿 12종 — 크루원 오리지널 미니멀 7종 + 특화 5종(�
   // 5번(Race Pass Ticket)은 네모+지그재그 영수증 프레임을 완전히 폐기했다
   assert.ok(!all.includes("receipt"), "옛 영수증 템플릿 제거");
   assert.ok(!all.includes("지그재그") && !all.includes("톱니"));
+});
+
+test("포인트 컬러 팔레트 — 블루(기본)/오렌지/라임 모두 그라디언트 · 글로우 · 코어 · 엔드닷을 갖고 테마별로 파생", () => {
+  assert.equal(STICKER_DEFAULT_ACCENT, "blue");
+  assert.deepEqual(STICKER_ACCENTS.map((a) => a.id), ["blue", "orange", "lime"]);
+  for (const a of STICKER_ACCENTS) {
+    assert.equal(a.gradient.length, 3);
+    assert.match(a.gradient[0], /^#[0-9A-F]{6}$/i);
+    assert.match(a.gradient[2], /^#[0-9A-F]{6}$/i);
+    assert.ok(a.glowWhite.includes("rgba") && a.glowBlack.includes("rgba"));
+    assert.ok(a.core.includes("rgba"));
+    assert.match(a.endDot, /^#[0-9A-F]{6}$/i);
+    const w = stickerAccentForTheme(a, "white");
+    const b = stickerAccentForTheme(a, "black");
+    assert.equal(w.emblem, a.gradient[2]);
+    assert.equal(b.emblem, a.gradient[0]);
+    assert.equal(w.glow, a.glowWhite);
+    assert.equal(b.glow, a.glowBlack);
+    assert.equal(w.start, b.start);
+    assert.equal(w.end, b.end);
+  }
+  // 오렌지/라임은 블루와 다른 색이어야 실제로 색이 바뀐다
+  assert.notDeepEqual(STICKER_ACCENTS[1].gradient, STICKER_ACCENTS[0].gradient);
+  assert.notDeepEqual(STICKER_ACCENTS[2].gradient, STICKER_ACCENTS[0].gradient);
+  assert.notEqual(STICKER_ACCENTS[1].endDot, STICKER_ACCENTS[0].endDot);
+  assert.notEqual(STICKER_ACCENTS[2].endDot, STICKER_ACCENTS[0].endDot);
+});
+
+test("Route Overlay 렌더러 — 포인트 컬러 고정 블루 상수를 쓰지 않고 선택한 포인트 컬러 팔레트를 따른다", () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const src = readFileSync(path.join(ROOT, "components/run-sticker-canvas.ts"), "utf8");
+  const start = src.indexOf("function drawRouteOverlay(");
+  assert.ok(start > 0, "drawRouteOverlay 존재");
+  const block = src.slice(start, src.indexOf("/* ── 템플릿 9", start));
+  assert.ok(block.includes("stickerAccentForTheme"));
+  assert.ok(block.includes("routeAccentGradient"));
+  assert.ok(!block.includes("ROUTE_BLUE"));
+  assert.ok(!block.includes("#0EA5E9"));
+  assert.ok(!block.includes("rgba(56,189,248"));
+  assert.ok(block.includes("pal.endDot") && block.includes("pal.core") && block.includes("pal.glow"));
+  assert.ok(src.includes("accentDef: accent"));
 });
 
 test("12번 Route Overlay — 좌우 2열 지표 스택(값 있는 항목만 · 최대 4개) · GPS 없으면 안내 대신 스택으로 자동 폴백", () => {

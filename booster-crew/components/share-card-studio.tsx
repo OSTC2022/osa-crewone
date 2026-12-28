@@ -363,7 +363,7 @@ export function ShareCardStudio({
         aria-modal="true"
         aria-label="러닝 공유 카드 스튜디오"
         data-testid="share-card-studio"
-        className="panel max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-t-3xl p-4 shadow-2xl sm:rounded-3xl sm:p-5"
+        className="panel max-h-[94dvh] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -371,7 +371,7 @@ export function ShareCardStudio({
             <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900 sm:text-[18px]">
               🎨 러닝 공유 카드 스튜디오
             </h2>
-            <p className="mt-0.5 hidden text-[11.5px] leading-relaxed text-slate-500 sm:block">
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-500 sm:text-[11.5px] sm:leading-relaxed">
               사진을 올리고 템플릿을 골라 러닝 감성 카드로 자랑해 보세요. 사진은 브라우저에서만 처리되고 저장되지
               않습니다.
             </p>
@@ -380,7 +380,7 @@ export function ShareCardStudio({
             type="button"
             data-testid="share-card-close"
             aria-label="닫기"
-            className="shrink-0 rounded-xl px-2.5 py-1 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
+            className="shrink-0 rounded-xl px-2.5 py-0.5 text-[20px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
             onClick={onClose}
           >
             ×
@@ -390,7 +390,7 @@ export function ShareCardStudio({
         {!record ? (
           <p className="py-10 text-center text-[13px] text-slate-500">공유할 러닝 기록이 없습니다.</p>
         ) : (
-          <div className="mt-2.5 grid gap-2.5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-4">
+          <div className="mt-2 grid gap-2 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-4">
             {/* 좌: 기록 선택 + 미리보기 + 저장/공유 */}
             <div className="flex flex-col items-center gap-2 lg:gap-2.5">
               {/* 기록 선택 — 미리보기 위 컴팩트 1줄 */}
@@ -432,7 +432,7 @@ export function ShareCardStudio({
                   ref={canvasRef}
                   data-testid="share-card-canvas"
                   aria-label="공유 카드 미리보기"
-                  className="h-auto max-h-[35vh] w-auto max-w-full rounded-2xl shadow-[0_18px_50px_-18px_rgba(15,23,42,0.55)] sm:max-h-[52vh] lg:max-h-[56vh]"
+                  className="h-auto max-h-[30dvh] w-auto max-w-full rounded-2xl shadow-[0_18px_50px_-18px_rgba(15,23,42,0.55)] sm:max-h-[52vh] lg:max-h-[56vh]"
                 />
                 {locked && (
                   <span className="absolute top-4 left-4 rounded-full bg-slate-900/85 px-3 py-1 text-[10.5px] font-extrabold text-white">
