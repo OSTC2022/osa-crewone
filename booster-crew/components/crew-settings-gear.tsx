@@ -704,6 +704,39 @@ export function CrewSettingsGear({
 
           {/* 2) 컴팩트 가로 슬라이드 바 순서 — 포인트 색상 → 원형 크루 엠블럼 테두리 → 테두리·글로우 → 마일리지 창 색상 → 대표 뱃지 … */}
           <section className="rounded-2xl border border-sky-100 bg-white p-3" data-testid={`${testIdPrefix}-style-section`}>
+            {/* 2-0) 👁 카드에 표시할 항목 — 포인트 색상 · 상단 바 바로 위 (개인 카드 설정과 동일한 순서 · 켜고 끄기, 끄면 미리보기·실제 카드에서 숨김) */}
+            <div className="mb-2.5 border-b border-sky-50 pb-2.5" data-testid={`${testIdPrefix}-display-section`}>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <span className="text-[11.5px] font-extrabold text-slate-700">👁️ 카드에 표시할 항목</span>
+                <span className="text-[10.5px] font-semibold text-slate-400">
+                  {CREW_CARD_DISPLAY_ITEMS.length - resolved.hidden.length}/{CREW_CARD_DISPLAY_ITEMS.length} 표시 · 끄면 카드에서 숨김
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="카드 표시 항목" data-testid={`${testIdPrefix}-display-row`}>
+                {CREW_CARD_DISPLAY_ITEMS.map((it) => {
+                  const on = !resolved.hidden.includes(it.id);
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      data-testid={`${testIdPrefix}-display-${it.id}`}
+                      data-on={on ? "true" : "false"}
+                      aria-pressed={on}
+                      onClick={() => toggleHiddenItem(it.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition-colors ${
+                        on
+                          ? "border-blue-500 bg-blue-50 text-blue-700"
+                          : "border-slate-200 bg-slate-50 text-slate-400 line-through"
+                      }`}
+                    >
+                      <span aria-hidden="true">{on ? "✓" : "✕"}</span>
+                      {it.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* 2-1) 포인트 색상 · 상단 바 — 컴팩트 가로 슬라이드 바 (해금 먼저 · 잠김 뒤) */}
             <div data-testid={`${testIdPrefix}-topcolor-section`}>
               <div className="mb-1.5 flex items-center justify-between">
@@ -1070,39 +1103,6 @@ export function CrewSettingsGear({
                   })}
                 </div>
               )}
-            </div>
-
-            {/* 카드에 표시할 항목 — 켜고 끄기 (끄면 미리보기·실제 카드에서 숨김) */}
-            <div className="mt-2">
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                <span className="text-[11.5px] font-extrabold text-slate-700">👁️ 카드에 표시할 항목</span>
-                <span className="text-[10.5px] font-semibold text-slate-400">
-                  {CREW_CARD_DISPLAY_ITEMS.length - resolved.hidden.length}/{CREW_CARD_DISPLAY_ITEMS.length} 표시 · 끄면 카드에서 숨김
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="카드 표시 항목" data-testid={`${testIdPrefix}-display-row`}>
-                {CREW_CARD_DISPLAY_ITEMS.map((it) => {
-                  const on = !resolved.hidden.includes(it.id);
-                  return (
-                    <button
-                      key={it.id}
-                      type="button"
-                      data-testid={`${testIdPrefix}-display-${it.id}`}
-                      data-on={on ? "true" : "false"}
-                      aria-pressed={on}
-                      onClick={() => toggleHiddenItem(it.id)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition-colors ${
-                        on
-                          ? "border-blue-500 bg-blue-50 text-blue-700"
-                          : "border-slate-200 bg-slate-50 text-slate-400 line-through"
-                      }`}
-                    >
-                      <span aria-hidden="true">{on ? "✓" : "✕"}</span>
-                      {it.label}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* 크루원 정보 공개 범위 — 카드 · 광장 상세 모달 · 공개 API 응답에 반영 */}
