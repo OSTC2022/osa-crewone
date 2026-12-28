@@ -12,6 +12,7 @@
  *
  *  순수 모듈(부수효과·DB·네트워크 없음) — 서버·클라이언트·단위 테스트 공용.
  */
+import { getStrengthVideoAsset } from "@/lib/strength-video-assets";
 import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
 /* ------------------------------------------------------------------ */
@@ -179,7 +180,7 @@ export type PlannedStrengthItem = {
 };
 
 /* ------------------------------------------------------------------ */
-/*  라이브러리 (28종)                                                    */
+/*  라이브러리 (30종)                                                    */
 /* ------------------------------------------------------------------ */
 
 function frames(id: string, list: Array<[StrengthFrame["label"], string, StrengthLoadLevel]>): StrengthFrame[] {
@@ -200,7 +201,7 @@ type ExerciseSeed = Omit<StrengthExercise, "imageUrl" | "frames" | "muscleGroups
 };
 
 const SEEDS: ExerciseSeed[] = [
-  /* ---------------- A. 하체 · 무릎 보호 (6종) ---------------- */
+  /* ---------------- A. 하체 · 무릎 보호 (8종) ---------------- */
   {
     id: "step-down",
     name: "스텝다운 (계단 한 발 내려가기)",
@@ -300,7 +301,7 @@ const SEEDS: ExerciseSeed[] = [
   {
     id: "bulgarian-split-squat",
     name: "의자에 뒷발 올린 스플릿 스쿼트",
-    shortName: "스플릿 스쿼트",
+    shortName: "불가리안 스쿼트",
     category: "lower",
     bodyPart: "허벅지 · 엉덩이",
     targetMuscleLabel: "앞허벅지 · 엉덩이",
@@ -391,6 +392,70 @@ const SEEDS: ExerciseSeed[] = [
       ["1. 준비", "벽에 등을 붙이고 서서 발을 한 뼘 앞으로 옮겨요.", "low"],
       ["2. 동작", "벽을 따라 내려가 무릎 90도로 앉아요. (앞허벅지에 힘!)", "peak"],
       ["3. 마무리", "등을 벽에 붙인 채 천천히 일어나요.", "hold"],
+    ],
+  },
+  {
+    id: "squat",
+    name: "스쿼트 (제자리 앉았다 일어나기)",
+    shortName: "스쿼트",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이",
+    targetMuscleLabel: "앞허벅지 · 엉덩이",
+    equipment: "맨몸",
+    difficulty: 1,
+    howTo: [
+      "두 발을 어깨너비로 벌리고 서서 팔을 앞으로 나란히 뻗어요.",
+      "엉덩이를 뒤로 빼며 무릎과 엉덩이를 굽혀 의자에 앉을 때처럼 내려가요. (허벅지가 바닥과 수평 가까이)",
+      "발뒤꿈치로 바닥을 밀며 천천히 일어나요.",
+    ],
+    checkpoint: "무릎이 발끝과 같은 방향을 보게 하세요. 뒤꿈치가 들리지 않게 배와 허리를 곧게 세워요!",
+    mistake: "무릎이 안쪽으로 모이거나 뒤꿈치가 들리는 것. 아랫배에 힘을 주고 천천히!",
+    homeAlternative: "깊게 내려가기 힘들면 의자 앞에서 의자에 살짝 닿을 만큼만 앉았다 일어나요.",
+    specs: {
+      base: { sets: 2, reps: "10회", restSec: 45 },
+      build: { sets: 3, reps: "12회", restSec: 45 },
+      peak: { sets: 3, reps: "15회", restSec: 45 },
+      taper: { sets: 2, reps: "8회", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "두 발을 어깨너비로 벌리고 서서 팔을 앞으로 나란히 뻗어요.", "low"],
+      ["2. 동작", "엉덩이를 뒤로 빼며 앉을 때처럼 내려가요. (앞허벅지·엉덩이에 힘!)", "peak"],
+      ["3. 마무리", "발뒤꿈치로 바닥을 밀며 천천히 일어나요.", "hold"],
+    ],
+  },
+  {
+    id: "split-squat",
+    name: "스플릿 스쿼트 (한 발 앞뒤로 서서 내려가기)",
+    shortName: "스플릿 스쿼트",
+    category: "lower",
+    bodyPart: "허벅지 · 엉덩이 · 한쪽 다리 안정",
+    targetMuscleLabel: "앞허벅지 · 엉덩이 (한쪽 다리 안정)",
+    equipment: "맨몸",
+    difficulty: 2,
+    howTo: [
+      "한 발을 앞에, 반대 발을 뒤에 두고 좌우로 넓게 선 스플릿 자세를 만들어요. (두 발 모두 바닥에)",
+      "상체를 곧게 세운 채 두 무릎을 굽혀 수직으로 천천히 내려가요. 앞무릎은 90도까지.",
+      "앞발 뒤꿈치로 바닥을 밀며 처음 자세로 올라와요. 한쪽이 끝나면 반대쪽도 반복해요.",
+    ],
+    checkpoint: "앞무릎이 안쪽으로 무너지지 않게 발끝 방향을 보세요. 앞허벅지와 엉덩이에 힘이 들어가면 잘한 거예요!",
+    mistake: "뒷발에 힘을 다 싣거나 상체가 앞으로 푹 숙여지는 것. 앞다리로 밀어 올라와요.",
+    homeAlternative: "균형이 어려우면 벽·의자를 한 손으로 잡고, 내려가는 깊이를 절반만 해 보세요.",
+    specs: {
+      base: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+      build: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      peak: { sets: 3, reps: "10회(좌우)", restSec: 45 },
+      taper: { sets: 2, reps: "8회(좌우)", restSec: 45 },
+    },
+    highLoad: false,
+    jump: false,
+    timing: "any",
+    frameSeeds: [
+      ["1. 준비", "한 발 앞, 한 발 뒤로 서서 상체를 곧게 세워요.", "low"],
+      ["2. 동작", "두 무릎을 굽혀 수직으로 내려가요. 앞무릎은 발끝 방향!", "peak"],
+      ["3. 마무리", "앞발 뒤꿈치로 바닥을 밀며 올라와요.", "hold"],
     ],
   },
 
@@ -1040,6 +1105,8 @@ export const EXERCISE_MUSCLE_GROUPS: Record<string, StrengthMuscleGroup[]> = {
   lunge: ["quad", "glute"],
   "reverse-lunge": ["quad", "glute"],
   "bulgarian-split-squat": ["quad", "glute"],
+  squat: ["quad", "glute"],
+  "split-squat": ["quad", "glute"],
   "glute-bridge": ["glute", "hamstring"],
   "wall-sit": ["quad"],
   "calf-raise-straight": ["calf"],
@@ -1274,6 +1341,9 @@ export type ResolvedRoutineExercise = PlannedStrengthItem & {
   timing: "before" | "after" | "any";
   frames: StrengthFrame[];
   imageUrl: string | null;
+  /** 실사 루프 영상 (1차 배치 7종) — 없으면 기존 일러스트 스톱모션으로 폴백 */
+  videoUrl: string | null;
+  videoPosterUrl: string | null;
   isCustom: boolean;
   /** 이 운동의 `힘 들어가는 곳` 배지 */
   loadBadgeLabel: string;
@@ -1316,6 +1386,7 @@ function routineMinutes(items: Array<{ sets: number; restSec: number }>, extraMi
 function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
   const lib = getStrengthExerciseById(item.exerciseId);
   if (lib) {
+    const video = getStrengthVideoAsset(lib.id);
     return {
       ...item,
       name: item.name || lib.name,
@@ -1329,6 +1400,8 @@ function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
       timing: lib.timing,
       frames: lib.frames,
       imageUrl: lib.imageUrl,
+      videoUrl: video?.src ?? null,
+      videoPosterUrl: video?.poster ?? null,
       isCustom: false,
       loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel || lib.targetMuscleLabel}`,
     };
@@ -1349,6 +1422,8 @@ function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
     timing: "any",
     frames: [],
     imageUrl: null,
+    videoUrl: null,
+    videoPosterUrl: null,
     isCustom: true,
     loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel}`,
   };
@@ -1426,23 +1501,23 @@ export const STRENGTH_FOCUS_COMBOS: Record<StrengthRoutineFocus, string[][]> = {
     ["clamshell", "shoulder-tap-plank", "high-knees", "glute-bridge"],
     ["glute-bridge", "dead-bug", "bird-dog", "high-knees"],
   ],
-  // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스텝)
+  // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스텝·스플릿 스쿼트)
   long: [
     ["wall-sit", "step-down", "glute-bridge", "dead-bug"],
     ["reverse-lunge", "calf-raise-straight", "side-plank", "bird-dog"],
     ["bulgarian-split-squat", "step-down", "single-leg-calf-raise", "plank"],
-    ["lunge", "wall-sit", "clamshell", "dead-bug"],
+    ["squat", "wall-sit", "clamshell", "dead-bug"],
     ["step-down", "reverse-lunge", "towel-toe-curl", "shoulder-tap-plank"],
-    ["bulgarian-split-squat", "calf-raise-bent", "bird-dog", "hip-circle"],
+    ["split-squat", "calf-raise-bent", "bird-dog", "hip-circle"],
   ],
   // 휴식일: 하체·코어 기초 체력
   rest: [
-    ["glute-bridge", "step-down", "dead-bug", "bird-dog"],
+    ["squat", "step-down", "dead-bug", "bird-dog"],
     ["lunge", "calf-raise-straight", "side-plank", "clamshell"],
-    ["reverse-lunge", "single-leg-calf-raise", "plank", "hip-circle"],
+    ["split-squat", "single-leg-calf-raise", "plank", "hip-circle"],
     ["wall-sit", "calf-raise-bent", "bulgarian-split-squat", "shoulder-tap-plank"],
     ["lunge", "glute-bridge", "dead-bug", "ankle-circle"],
-    ["wall-sit", "calf-raise-straight", "reverse-lunge", "plank"],
+    ["squat", "calf-raise-straight", "reverse-lunge", "plank"],
   ],
   // 테이퍼: 저부하 가동성·활성화 (고부하·점프 제외, DOMS 방지)
   taper: [
