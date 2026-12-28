@@ -26,8 +26,23 @@ import {
   summarizeWeekCompletion,
   type MemberCondition,
 } from "@/lib/training-planner-adaptive";
-import { buildStrengthRoutine, type StrengthRoutine } from "@/lib/training-strength-library";
-import type { PlannerDay } from "@/lib/training-planner";
+import {
+  buildWeekStrengthPlan,
+  type SorePartKey,
+  type StrengthDayPlan,
+  type StrengthRoutine,
+  type WeekStrengthPlan,
+} from "@/lib/training-strength-library";
+import {
+  compactActualKm,
+  comparePlanVsActual,
+  formatDurationKorean,
+  formatPacePerKm,
+  formatPlanActualLine,
+  type ActualDaySummary,
+} from "@/lib/plan-actual-match";
+import { nutritionTipForDay } from "@/lib/session-nutrition-tips";
+import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
 function compactDate(dateKey: string): string {
   const [, mm, dd] = dateKey.split("-");
@@ -41,63 +56,106 @@ function compactKm(v: number): string {
 
 const WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"];
 
-/** 달력 셀 — 초간결 3줄(날짜 · 종류 · 거리) 파스텔 색 + 오늘 링 + 완료 ✓ */
+/** 날짜 숫자 — 월이 바뀔 때(또는 매달 1일)만 M/D 로 짧게 */
+function dayNumberLabel(dateKey: string, prevDateKey: string | null): string {
+  const [, mm, dd] = dateKey.split("-");
+  const month = Number(mm);
+  const day = Number(dd);
+  const monthChanged = day === 1 || (prevDateKey !== null && prevDateKey.slice(0, 7) !== dateKey.slice(0, 7));
+  return monthChanged ? `${month}/${day}` : `${day}`;
+}
+
+/** 달력 셀 — 깔끔한 3단(날짜 · 종류 · 거리) + 겹침 없는 인라인 아이콘 + 실제 기록 점 */
 function CalendarDayCell({
   day,
+  dateLabel,
   isToday,
   completed,
   compact = false,
   hasStrength = false,
+  actual,
   onOpen,
 }: {
   day: PlannerDay;
+  dateLabel: string;
   isToday: boolean;
   completed: boolean;
   compact?: boolean;
   hasStrength?: boolean;
+  actual?: ActualDaySummary | null;
   onOpen: (dateKey: string) => void;
 }) {
   const style = planKindStyle(day.kind);
+  const actualKm = actual && actual.distanceKm > 0 ? actual.distanceKm : null;
   return (
     <button
       type="button"
       data-testid={`plan-day-${day.date}`}
       data-completed={completed ? "1" : "0"}
       data-strength={hasStrength ? "1" : "0"}
-      aria-label={`${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}${completed ? " 완료" : ""}${hasStrength ? " 보강 있음" : ""}`}
+      data-actual={actualKm ? "1" : "0"}
+      aria-label={
+        `${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}` +
+        (day.kind !== "rest" ? ` ${formatPlanKm(day.distanceKm)}` : "") +
+        (completed ? " 완료" : "") +
+        (hasStrength ? " 근력 있음" : "") +
+        (actualKm ? ` 실제 ${compactActualKm(actualKm)}` : "")
+      }
       onClick={() => onOpen(day.date)}
       className={
-        "relative flex min-w-0 flex-col items-stretch overflow-hidden rounded-lg border px-1 py-1 text-left transition hover:shadow-sm active:scale-[0.98] " +
+        "relative flex min-w-0 flex-col items-stretch overflow-hidden rounded-lg border px-1 pt-1 pb-1 text-left transition hover:shadow-sm active:scale-[0.98] " +
         style.cell +
         (compact ? " min-h-[54px]" : " min-h-[64px]") +
         (isToday ? " ring-2 ring-blue-500 ring-offset-1" : "")
       }
     >
-      <span className="truncate text-[9.5px] leading-none font-bold tabular-nums opacity-70">
-        {compactDate(day.date)}
+      {/* 1단: 날짜 + 우측 상태(실제 기록 점 · 완료 ✓) — 인라인이라 겹침 없음 */}
+      <span className="flex w-full items-center justify-between gap-0.5 leading-none">
+        <span className="min-w-0 truncate text-[10px] font-bold tabular-nums opacity-75">{dateLabel}</span>
+        <span className="flex shrink-0 items-center gap-0.5">
+          {actualKm ? (
+            <span
+              data-testid={`plan-day-actual-${day.date}`}
+              className="h-1.5 w-1.5 rounded-full bg-blue-600"
+              aria-hidden="true"
+              title={`실제 ${compactActualKm(actualKm)}`}
+            />
+          ) : null}
+          {completed ? (
+            <span
+              data-testid={`plan-day-done-${day.date}`}
+              className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white"
+            >
+              ✓
+            </span>
+          ) : null}
+        </span>
       </span>
-      <span className="mt-0.5 truncate text-[9.5px] leading-none font-extrabold">
+      {/* 2단: 종류 라벨 (한 줄 고정) */}
+      <span className="mt-1 block truncate text-[9.5px] leading-none font-extrabold whitespace-nowrap">
         {planKindShortLabel(day.kind, day.kindLabel)}
       </span>
-      <span className="mt-0.5 truncate text-[9.5px] leading-none font-bold tabular-nums opacity-90">
-        {day.isRace ? "RACE" : day.kind === "rest" ? "—" : compactKm(day.distanceKm)}
+      {/* 3단: 거리 + 아주 작은 근력 표시 (인라인 · 겹침 0) */}
+      <span className="mt-auto flex w-full items-center justify-between gap-0.5 pt-1 leading-none">
+        <span className="min-w-0 truncate text-[10px] font-bold tabular-nums whitespace-nowrap opacity-90">
+          {day.isRace ? "RACE" : day.kind === "rest" ? "—" : compactKm(day.distanceKm)}
+        </span>
+        <span className="flex shrink-0 items-center gap-0.5">
+          {day.isKey && !day.isRace ? (
+            <span className="h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" title="포인트" />
+          ) : null}
+          {hasStrength ? (
+            <span
+              data-testid={`plan-day-strength-${day.date}`}
+              className="shrink-0 text-[8px] leading-none"
+              aria-hidden="true"
+              title="근력·보강 있음"
+            >
+              💪
+            </span>
+          ) : null}
+        </span>
       </span>
-      {day.isKey && !day.isRace ? (
-        <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" />
-      ) : null}
-      {hasStrength ? (
-        <span className="absolute bottom-0.5 left-0.5 text-[8px] leading-none" aria-hidden="true" title="근력·보강 있음">
-          💪
-        </span>
-      ) : null}
-      {completed ? (
-        <span
-          data-testid={`plan-day-done-${day.date}`}
-          className="absolute right-0.5 bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-[8px] leading-none font-extrabold text-white"
-        >
-          ✓
-        </span>
-      ) : null}
     </button>
   );
 }
@@ -126,10 +184,13 @@ export function MyPlanView({
   plan,
   today,
   memberName,
+  actualsByDate = {},
 }: {
   plan: MemberAssignedPlan;
   today: string;
   memberName: string;
+  /** 날짜(KST)별 실제 러닝 기록 요약 — crew_mileage_logs 읽기 전용 조인 결과 */
+  actualsByDate?: Record<string, ActualDaySummary>;
 }) {
   const [completedDates, setCompletedDates] = useState<string[]>(plan.completedDates);
   const [savingDate, setSavingDate] = useState<string | null>(null);
@@ -206,6 +267,60 @@ export function MyPlanView({
     return map;
   }, [strengthDone]);
 
+  // ── 오늘 뻐근한 부위 (1탭 칩) — 날짜별 선택 · localStorage 유지 · 즉시 루틴 전환 ──
+  const SORE_PARTS_KEY = `crewone:sore-parts:${plan.id}`;
+  const [sorePartsByDate, setSorePartsByDate] = useState<Record<string, SorePartKey[]>>({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SORE_PARTS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setSorePartsByDate(parsed as Record<string, SorePartKey[]>);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [SORE_PARTS_KEY]);
+
+  function persistSoreParts(next: Record<string, SorePartKey[]>) {
+    try {
+      window.localStorage.setItem(SORE_PARTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota / private mode
+    }
+  }
+
+  function toggleSorePart(dateKey: string, key: SorePartKey) {
+    setSorePartsByDate((prev) => {
+      const cur = prev[dateKey] ?? [];
+      let nextList: SorePartKey[];
+      if (cur.includes(key)) {
+        nextList = cur.filter((k) => k !== key);
+      } else if (key === "sore_all") {
+        nextList = ["sore_all"];
+      } else {
+        nextList = [...cur.filter((k) => k !== "sore_all"), key];
+      }
+      const next = { ...prev };
+      if (nextList.length === 0) delete next[dateKey];
+      else next[dateKey] = nextList;
+      persistSoreParts(next);
+      return next;
+    });
+  }
+
+  function clearSoreParts(dateKey: string) {
+    setSorePartsByDate((prev) => {
+      if (!(dateKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[dateKey];
+      persistSoreParts(next);
+      return next;
+    });
+  }
+
   // 바텀시트 열림: 배경 스크롤 잠금 + ESC 닫기
   useEffect(() => {
     if (!selectedDate) return;
@@ -232,24 +347,34 @@ export function MyPlanView({
     return map;
   }, [plan.plan]);
 
-  // 하루치 근력·보강 루틴 — 주차 단계 + 그 주차 회원 컨디션/완료율로 자동 완화 (조정본 strength_plan 반영)
-  const routinesByDate = useMemo(() => {
-    const map = new Map<string, StrengthRoutine>();
+  // 주간 근력·보강 일정 엔진 (운동생리학 빈도·48시간·고강도 전날 보호·부위 피로 회피·로테이션)
+  //  · 주차를 순서대로 이어 계산해 직전 주 마지막 배치일과도 48시간 간격을 보장한다.
+  const strengthByDate = useMemo(() => {
+    const map = new Map<string, { weekPlan: WeekStrengthPlan; dayPlan: StrengthDayPlan }>();
+    const weekPlanByIndex = new Map<number, WeekStrengthPlan>();
+    let prevLast: string | null = null;
+    let prevKinds: PlannerDayKind[] = [];
     for (const w of plan.plan.weeks) {
       const condition = feedbackByWeek[w.index]?.condition ?? null;
-      const rate = summarizeWeekCompletion(w.days, completedSet).completionRate;
+      // 수행률 기반 완화는 이미 지나간 주차에만 — 이번 주 첫날에 0% 를 적용해「피곤」으로 보이지 않게
+      const rate = w.endDate < today ? summarizeWeekCompletion(w.days, completedSet).completionRate : null;
+      const weekPlan = buildWeekStrengthPlan(w as unknown as PlannerWeek, {
+        condition,
+        completionRate: rate,
+        sorePartsByDate,
+        prevLastStrengthDate: prevLast,
+        prevDayKinds: prevKinds,
+      });
+      weekPlanByIndex.set(w.index, weekPlan);
       for (const d of w.days) {
-        const routine = buildStrengthRoutine({
-          week: w,
-          day: d as PlannerDay & { strength_plan?: unknown },
-          condition,
-          completionRate: rate,
-        });
-        if (routine) map.set(d.date, routine);
+        const dayPlan = weekPlan.days[d.date];
+        if (dayPlan) map.set(d.date, { weekPlan, dayPlan });
       }
+      prevLast = weekPlan.lastStrengthDate;
+      prevKinds = w.days.slice(-3).map((d) => d.kind);
     }
-    return map;
-  }, [plan.plan, feedbackByWeek, completedSet]);
+    return { byDate: map, weekPlanByIndex };
+  }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate]);
 
   const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
   const monthGrid = useMemo(
@@ -266,10 +391,25 @@ export function MyPlanView({
   const selectedDay = selectedDate ? findPlanDay(plan.plan, selectedDate) : null;
   const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
-  const todayRoutine = routinesByDate.get(today) ?? null;
-  const selectedRoutine = selectedDate ? (routinesByDate.get(selectedDate) ?? null) : null;
+  const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
+  const todayRoutine = todayStrength?.routine ?? null;
+  const todayOffNotice = todayStrength && !todayStrength.routine ? todayStrength.offNotice : null;
+  const selectedStrength = selectedDate ? (strengthByDate.byDate.get(selectedDate)?.dayPlan ?? null) : null;
+  const selectedRoutine = selectedStrength?.routine ?? null;
+  const selectedOffNotice = selectedStrength && !selectedStrength.routine ? selectedStrength.offNotice : null;
+  const weekStrengthPlan = strengthByDate.weekPlanByIndex.get(week.index) ?? null;
   const todayDoneKeys = doneKeysByDate.get(today) ?? new Set<string>();
   const selectedDoneKeys = selectedDate ? (doneKeysByDate.get(selectedDate) ?? new Set<string>()) : new Set<string>();
+
+  // 전날 실제 기록 (오늘 매칭용) + 선택 날짜 비교
+  const todayActual = actualsByDate[today] ?? null;
+  const todayComparison = todayDay ? comparePlanVsActual(todayDay, todayActual) : null;
+  const selectedActual = selectedDate ? (actualsByDate[selectedDate] ?? null) : null;
+  const selectedComparison = selectedDay ? comparePlanVsActual(selectedDay, selectedActual) : null;
+
+  // 스포츠영양학 기반 오늘의 영양 팁 (세션 타입별 1줄 + 펼치기)
+  const [nutritionOpen, setNutritionOpen] = useState(false);
+  const todayNutritionTip = todayDay ? nutritionTipForDay(todayDay, todayWeek?.phase ?? plan.plan.weeks[0]?.phase ?? null) : null;
 
   async function submitFeedback() {
     if (!feedbackCondition || feedbackBusy) return;
@@ -364,20 +504,28 @@ export function MyPlanView({
               )}
               <span className="text-[11px] font-semibold text-slate-400">{memberName} 님</span>
             </div>
-            <h1 className="mt-2 text-xl leading-snug font-extrabold tracking-tight break-keep text-slate-900 sm:text-2xl">
-              {plan.title}
-            </h1>
+            <div className="mt-2 flex items-start justify-between gap-2">
+              <h1 className="min-w-0 text-xl leading-snug font-extrabold tracking-tight break-keep text-slate-900 sm:text-2xl">
+                {plan.title}
+              </h1>
+              <span
+                data-testid="my-plan-dday"
+                className="mt-0.5 shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[12.5px] leading-none font-extrabold text-white shadow-sm"
+              >
+                {plan.phase === "upcoming" ? `시작 ${plan.startDdayLabel}` : plan.ddayLabel}
+              </span>
+            </div>
             <p className="mt-1 text-[11.5px] font-semibold text-slate-500 tabular-nums">
               {formatPlanDateLabel(plan.startDate)} ~ {formatPlanDateLabel(plan.raceDate)} · {plan.weeks}주
             </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span
-              data-testid="my-plan-dday"
-              className="rounded-full bg-blue-600 px-3 py-1.5 text-[12.5px] leading-none font-extrabold text-white shadow-sm"
-            >
-              {plan.phase === "upcoming" ? `시작 ${plan.startDdayLabel}` : plan.ddayLabel}
-            </span>
+            {todayWeek ? (
+              <p
+                data-testid="my-plan-header-week"
+                className="mt-1.5 inline-flex items-center rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700"
+              >
+                {todayWeek.index}주차 · {todayWeek.phaseName} {todayWeek.phaseWeek}/{todayWeek.phaseWeeks}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="mt-3">
@@ -406,17 +554,6 @@ export function MyPlanView({
             📋 오늘의 훈련
           </span>
           <span className="text-[11.5px] font-bold text-slate-500">{formatPlanDateLong(today)}</span>
-          <span
-            data-testid="my-plan-today-dday"
-            className="rounded-full border border-blue-200 bg-white px-2.5 py-1 text-[11px] leading-none font-extrabold text-blue-700"
-          >
-            {plan.phase === "upcoming" ? `시작 ${plan.startDdayLabel}` : plan.ddayLabel}
-          </span>
-          {todayWeek ? (
-            <span className="text-[11px] font-semibold text-slate-400">
-              {todayWeek.index}주차 · {todayWeek.phaseName} {todayWeek.phaseWeek}/{todayWeek.phaseWeeks}
-            </span>
-          ) : null}
         </div>
 
         {plan.phase === "upcoming" ? (
@@ -486,14 +623,93 @@ export function MyPlanView({
               {todayDay.hrText ? <MetricChip tone="rose">심박 {todayDay.hrText}</MetricChip> : null}
             </div>
 
-            {todayDay.strength ? (
-              <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-emerald-800">
-                보강 · {todayDay.strength}
-              </p>
+            {/* 계획 vs 실제 — 오늘 실제 기록(crew_mileage_logs 읽기 전용 조인)이 있으면 매칭 배지 */}
+            {todayComparison ? (
+              <div
+                data-testid="my-plan-today-actual"
+                className="mt-2.5 rounded-xl border border-blue-200 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+                    실제 기록
+                  </span>
+                  <span
+                    data-testid="my-plan-today-actual-line"
+                    className="text-[12.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums"
+                  >
+                    {formatPlanActualLine(todayComparison)}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
+                  {[
+                    formatDurationKorean(todayComparison.durationSec),
+                    formatPacePerKm(todayComparison.avgPaceSecPerKm),
+                    todayComparison.runCount > 1 ? `${todayComparison.runCount}건 합산` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
             ) : null}
+
             {todayDay.note ? (
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-500">※ {todayDay.note}</p>
             ) : null}
+
+            {/* 통합 근력·보강 섹션 — 완료 체크 버튼 위에 한 번만 (중복 제거 · 참고 웨이트 가이드는 카드 안 1줄 접기) */}
+            <div className="mt-3" data-testid="my-plan-strength-section">
+              {todayRoutine ? (
+                <StrengthRoutineCard
+                  routine={todayRoutine}
+                  doneKeys={todayDoneKeys}
+                  onToggleExercise={(key) => toggleStrengthDone(today, key)}
+                  coachMemo={todayStrength?.hasStrength ? todayDay.strength : null}
+                  soreParts={sorePartsByDate[today] ?? []}
+                  onToggleSorePart={(key) => toggleSorePart(today, key)}
+                  onClearSoreParts={() => clearSoreParts(today)}
+                />
+              ) : todayOffNotice ? (
+                <div
+                  data-testid="my-plan-strength-off"
+                  className="rounded-2xl border border-slate-200 bg-white/85 px-3 py-2.5"
+                >
+                  <div className="flex items-start gap-2">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"
+                      aria-hidden="true"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+                        <path
+                          d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        data-testid="my-plan-strength-off-title"
+                        className="text-[12px] leading-snug font-extrabold text-slate-700"
+                      >
+                        {todayOffNotice.title}
+                      </p>
+                      <p
+                        data-testid="my-plan-strength-off-detail"
+                        className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
+                      >
+                        {todayOffNotice.detail}
+                      </p>
+                      {todayOffNotice.optional ? (
+                        <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                          {todayOffNotice.optional}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <button
@@ -513,13 +729,52 @@ export function MyPlanView({
               </button>
             </div>
 
-            {todayRoutine ? (
-              <div className="mt-3.5">
-                <StrengthRoutineCard
-                  routine={todayRoutine}
-                  doneKeys={todayDoneKeys}
-                  onToggleExercise={(key) => toggleStrengthDone(today, key)}
-                />
+            {/* 스포츠영양학 기반 오늘의 영양 팁 — 1줄 요약 + 펼치기 근거 */}
+            {todayNutritionTip ? (
+              <div
+                data-testid="my-plan-nutrition-tip"
+                className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 px-3 py-2"
+              >
+                <button
+                  type="button"
+                  data-testid="my-plan-nutrition-toggle"
+                  aria-expanded={nutritionOpen}
+                  onClick={() => setNutritionOpen((v) => !v)}
+                  className="flex w-full items-start gap-2 text-left"
+                >
+                  <span className="mt-0.5 text-[15px] leading-none" aria-hidden="true">
+                    🥗
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] leading-none font-extrabold text-emerald-700">오늘의 영양 팁</span>
+                      <span className="text-[10px] leading-none font-bold text-emerald-600/80">
+                        {todayNutritionTip.title}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-[11px] leading-snug font-semibold break-keep text-slate-700">
+                      {todayNutritionTip.headline}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700">
+                    {nutritionOpen ? "접기 ▴" : "펼치기 ▾"}
+                  </span>
+                </button>
+                {nutritionOpen ? (
+                  <div className="mt-2 border-t border-emerald-100 pt-2" data-testid="my-plan-nutrition-details">
+                    <ul className="space-y-1">
+                      {todayNutritionTip.details.map((line, i) => (
+                        <li key={i} className="flex gap-1.5 text-[10.5px] leading-relaxed text-slate-600">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
+                          <span className="min-w-0 break-keep">{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1.5 rounded-lg bg-white/70 px-2 py-1 text-[10px] leading-relaxed font-semibold text-emerald-800">
+                      ℹ️ {todayNutritionTip.note}
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -640,15 +895,27 @@ export function MyPlanView({
                 </button>
               </div>
 
+              {/* 주간 근력 빈도 · 운동생리학 근거 1줄 */}
+              {weekStrengthPlan ? (
+                <p
+                  data-testid="my-plan-week-why"
+                  className="mt-2 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-1.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-600"
+                >
+                  🧪 {weekStrengthPlan.whyLine}
+                </p>
+              ) : null}
+
               <div className="mt-2 grid grid-cols-7 gap-1" data-testid="my-plan-week-grid">
                 {week.days.map((day, i) => (
                   <div key={day.date} className="min-w-0">
                     <p className="mb-1 text-center text-[9.5px] font-bold text-slate-400">{WEEKDAYS_KO[i] ?? day.weekday}</p>
                     <CalendarDayCell
                       day={day}
+                      dateLabel={dayNumberLabel(day.date, i > 0 ? week.days[i - 1].date : null)}
                       isToday={day.date === today}
                       completed={completedSet.has(day.date)}
-                      hasStrength={routinesByDate.has(day.date)}
+                      hasStrength={Boolean(strengthByDate.byDate.get(day.date)?.dayPlan.hasStrength)}
+                      actual={actualsByDate[day.date] ?? null}
                       onOpen={openDay}
                     />
                   </div>
@@ -701,10 +968,12 @@ export function MyPlanView({
                         <CalendarDayCell
                           key={cell.dateKey}
                           day={cell.day}
+                          dateLabel={dayNumberLabel(cell.dateKey, null)}
                           compact
                           isToday={cell.dateKey === today}
                           completed={completedSet.has(cell.dateKey)}
-                          hasStrength={routinesByDate.has(cell.dateKey)}
+                          hasStrength={Boolean(strengthByDate.byDate.get(cell.dateKey)?.dayPlan.hasStrength)}
+                          actual={actualsByDate[cell.dateKey] ?? null}
                           onOpen={openDay}
                         />
                       ) : cell.inMonth ? (
@@ -741,9 +1010,13 @@ export function MyPlanView({
               완료
             </span>
             <span className="inline-flex items-center gap-1">💪 보강 있음</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+              실제 기록
+            </span>
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-            날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요.
+            날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요.
           </p>
         </section>
 
@@ -921,6 +1194,27 @@ export function MyPlanView({
               {selectedDay.hrText ? <MetricChip tone="rose">심박 {selectedDay.hrText}</MetricChip> : null}
             </div>
 
+            {/* 계획 vs 실제 1줄 비교 (읽기 전용) */}
+            {selectedComparison ? (
+              <div
+                data-testid="my-plan-sheet-actual"
+                className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2"
+              >
+                <p className="text-[11.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums">
+                  {formatPlanActualLine(selectedComparison)}
+                </p>
+                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
+                  {[
+                    formatDurationKorean(selectedComparison.durationSec),
+                    formatPacePerKm(selectedComparison.avgPaceSecPerKm),
+                    selectedComparison.runCount > 1 ? `${selectedComparison.runCount}건 합산` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+            ) : null}
+
             {selectedRoutine ? (
               <div className="mt-2.5">
                 <StrengthRoutineCard
@@ -928,7 +1222,26 @@ export function MyPlanView({
                   doneKeys={selectedDoneKeys}
                   onToggleExercise={(key) => toggleStrengthDone(selectedDate, key)}
                   defaultOpen
+                  coachMemo={selectedStrength?.hasStrength ? selectedDay.strength : null}
+                  soreParts={sorePartsByDate[selectedDate] ?? []}
+                  onToggleSorePart={(key) => toggleSorePart(selectedDate, key)}
+                  onClearSoreParts={() => clearSoreParts(selectedDate)}
                 />
+              </div>
+            ) : selectedOffNotice ? (
+              <div
+                data-testid="my-plan-sheet-strength-off"
+                className="mt-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-2.5"
+              >
+                <p className="text-[12px] leading-snug font-extrabold text-slate-700">{selectedOffNotice.title}</p>
+                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+                  {selectedOffNotice.detail}
+                </p>
+                {selectedOffNotice.optional ? (
+                  <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                    {selectedOffNotice.optional}
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {selectedDay.note ? (

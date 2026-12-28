@@ -3,11 +3,13 @@
  *   실행: node --test scripts/training-strength-library.test.mjs   (booster-crew 폴더에서)
  *
  *  · 라이브러리 24~28종 · 중복 ID 0 · 필수 필드·frames(2~3컷)·targetMuscleLabel·imageUrl 누락 0
- *  · 모든 프레임 이미지가 public/images/exercises/ 에 실제 존재(HTTP 200 대상)
- *  · 쉬운 말 원칙(헬스장 전문 용어 금지) · 프레임별 loadLevel(low|peak|hold)
- *  · 단계별 프로그레션(기반 → 빌드 → 피크: 세트×횟수 볼륨 비감소) · 카테고리 균형
- *  · 컨디션 자동 완화: pain(고부하·점프 제외) / tired·수행률<70%(세트 -1) / 테이퍼(가동성·코어 위주, 증량 없음)
- *  · 관리자 커스텀 strength_plan 덮어쓰기(추가·수정·제외) 반영
+ *  · 모든 프레임 이미지가 public/images/exercises/ 에 실제 존재(웹 검증 대상) + 새 일러스트 스타일 가이드
+ *  · 쉬운 말 원칙 · 단계별 프로그레션 · 컨디션 자동 완화 · 코치 커스텀 strength_plan 반영
+ *  · [운동생리학] 주차/페이즈별 주간 근력 빈도(기초 2~3 · 강화 1~2 · 절정·테이퍼 0~1 · 대회 주간 0)
+ *  · [운동생리학] 48시간 회복 간격 — 어떤 주차에서도 연속 이틀 근력 배치 0건 + 고강도 전날 보호
+ *  · [로테이션] 세션 타입 × 주차 × 요일 결정론적 A/B/C/D 순환 — 28종 라이브러리 고른 활용
+ *  · [부위 피로 회피] 스피드/종아리/허벅지/코어·상체/전신/근육통 심함 6가지 매트릭스
+ *  · [개인차] 세션 타입별 「이럴 땐 건너뛰세요」 변수 문구 존재
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -32,7 +34,7 @@ registerHooks({
 const sl = await import("../lib/training-strength-library.ts");
 const tp = await import("../lib/training-planner.ts");
 
-function makePlan(startDate = "2026-12-28", duration = "4m") {
+function makePlan(opts = {}) {
   return tp.buildTrainingPlan({
     athleteName: "테스트회원",
     goalDistance: "full",
@@ -50,9 +52,28 @@ function makePlan(startDate = "2026-12-28", duration = "4m") {
     age: null,
     bodyFatPct: null,
     maxHr: null,
-    duration,
-    startDate,
+    duration: "4m",
+    startDate: "2026-12-28",
+    ...opts,
   });
+}
+
+/** 전체 주차 일정을 이어서(직전 주 마지막 배치일 전달) 계산 */
+function buildAllWeekPlans(plan, opts = {}) {
+  const out = [];
+  let prevLast = null;
+  let prevKinds = [];
+  for (const w of plan.weeks) {
+    const wp = sl.buildWeekStrengthPlan(w, { ...opts, prevLastStrengthDate: prevLast, prevDayKinds: prevKinds });
+    out.push({ week: w, plan: wp });
+    prevLast = wp.lastStrengthDate;
+    prevKinds = w.days.slice(-3).map((d) => d.kind);
+  }
+  return out;
+}
+
+function dateDiff(a, b) {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 }
 
 function volume(spec) {
@@ -60,11 +81,68 @@ function volume(spec) {
   return (Number.isFinite(n) ? n : 0) * spec.sets;
 }
 
+/** 결정론적 합성 주차 — 특정 세션 종류 배열로 로테이션·피로 매트릭스만 떼어 검증 */
+let synthStart = Date.parse("2027-03-01T00:00:00Z");
+function syntheticWeek({ phase = "base", kinds, strengthOn = [] }) {
+  const labels = { rest: "휴식", recovery: "회복 조깅", easy: "이지런", hills: "언덕", tempo: "템포", threshold: "역치", interval: "인터벌", speed: "스피드", long: "LSD·거리주", race: "레이스" };
+  const weekdays = ["월", "화", "수", "목", "금", "토", "일"];
+  const startMs = synthStart;
+  synthStart += 7 * 86400000;
+  const days = kinds.map((kind, i) => {
+    const date = new Date(startMs + i * 86400000).toISOString().slice(0, 10);
+    return {
+      date,
+      weekday: weekdays[i],
+      kind,
+      kindLabel: labels[kind],
+      isKey: ["hills", "tempo", "threshold", "interval", "speed", "long", "race"].includes(kind),
+      isRace: kind === "race",
+      title: `${labels[kind]} 세션`,
+      main: [],
+      paceText: null,
+      hrText: null,
+      distanceKm: kind === "rest" ? 0 : 8,
+      durationMin: kind === "rest" ? null : 45,
+      note: null,
+      strength: strengthOn.includes(i) ? "근력: 테스트" : null,
+    };
+  });
+  return {
+    index: 1,
+    phase,
+    phaseName: phase,
+    phaseWeek: 1,
+    phaseWeeks: 3,
+    isDeload: false,
+    isRaceWeek: kinds.includes("race"),
+    startDate: days[0].date,
+    endDate: days[6].date,
+    theme: "테스트",
+    focus: "",
+    totalKm: 50,
+    trainingKm: 50,
+    keySession: "",
+    weightKg: 70,
+    vdot: 50,
+    days,
+  };
+}
+
+/** 그날 배치된 모든 근력 운동의 부하 근육군 */
+function exerciseGroups(routine) {
+  const groups = new Set();
+  for (const ex of routine.exercises) {
+    const lib = sl.getStrengthExerciseById(ex.exerciseId);
+    for (const g of lib?.muscleGroups ?? []) groups.add(g);
+  }
+  return groups;
+}
+
 /* ------------------------------------------------------------------ */
 /*  라이브러리 구조 · 품질                                              */
 /* ------------------------------------------------------------------ */
 
-test("라이브러리 24~28종 · 중복 ID 0 · 카테고리 균형", () => {
+test("라이브러리 24~28종 · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
   const list = sl.STRENGTH_EXERCISES;
   assert.ok(list.length >= 24 && list.length <= 28, `총 ${list.length}종`);
   const ids = list.map((e) => e.id);
@@ -76,9 +154,19 @@ test("라이브러리 24~28종 · 중복 ID 0 · 카테고리 균형", () => {
   assert.ok((counts.core ?? 0) >= 5, "코어 5종 이상");
   assert.ok((counts.warmup ?? 0) >= 4, "워밍업 4종 이상");
   assert.ok((counts.stretch ?? 0) >= 5, "스트레칭·회복 5종 이상");
+  for (const ex of list) {
+    assert.ok(Array.isArray(ex.muscleGroups), `[${ex.id}] muscleGroups 배열`);
+    for (const g of ex.muscleGroups) assert.ok(sl.STRENGTH_MUSCLE_GROUP_LABELS[g], `[${ex.id}] 알 수 없는 근육군 ${g}`);
+  }
+  // 회전 조합·복구 조합의 모든 운동 id 가 라이브러리에 존재
+  for (const [focus, combos] of Object.entries(sl.STRENGTH_FOCUS_COMBOS)) {
+    for (const combo of combos) {
+      for (const id of combo) assert.ok(sl.getStrengthExerciseById(id), `${focus} 조합의 ${id} 가 라이브러리에 없음`);
+    }
+  }
 });
 
-test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 빨간 부하 근육 메타 누락 0", () => {
+test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 부하 근육 메타 누락 0 · 이미지 파일 존재", () => {
   const requiredCategories = new Set(sl.STRENGTH_CATEGORIES);
   for (const ex of sl.STRENGTH_EXERCISES) {
     const tag = `[${ex.id}]`;
@@ -109,7 +197,6 @@ test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 빨간 
       assert.equal(f.imageUrl, `/images/exercises/${ex.id}-${i + 1}.webp`, `${tag} frame imageUrl`);
       assert.equal(seenUrls.has(f.imageUrl), false, `${tag} 같은 그림 반복 금지`);
       seenUrls.add(f.imageUrl);
-      // 실제 정적 파일 존재 + 용량 확인 (깨짐 0)
       const abs = path.join(root, "public", f.imageUrl);
       assert.ok(existsSync(abs), `${tag} 이미지 파일 존재: ${f.imageUrl}`);
       assert.ok(statSync(abs).size > 3000, `${tag} 이미지 용량: ${f.imageUrl}`);
@@ -121,9 +208,20 @@ test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 빨간 
       assert.ok(spec.restSec >= 0 && spec.restSec <= 300, `${tag} ${phase} restSec`);
     }
   }
-  // 모든 프레임 URL 중복 없음
   const allUrls = sl.allStrengthFrameUrls();
   assert.equal(new Set(allUrls).size, allUrls.length);
+});
+
+test("새 운동 일러스트 스타일 가이드 — 모든 프레임 webp 960×720(4:3) · 8KB 이상", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const url of sl.allStrengthFrameUrls()) {
+    const abs = path.join(root, "public", url);
+    const buf = readFileSync(abs);
+    // WebP RIFF 헤더 확인
+    assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${url} WebP RIFF`);
+    assert.equal(buf.subarray(8, 12).toString("ascii"), "WEBP", `${url} WEBP`);
+    assert.ok(buf.length > 8000, `${url} 용량 ${buf.length}B — 새 플랫 일러스트 기준(8KB+)`);
+  }
 });
 
 test("쉬운 말 원칙 — 헬스장 전문 용어(RDL/RPE/중둔근/대퇴사두근…) 단독 표기 0", () => {
@@ -155,7 +253,6 @@ test("단계별 프로그레션 — 기반 ≤ 빌드 ≤ 피크 (세트×횟수
   for (const ex of sl.STRENGTH_EXERCISES) {
     if (!["lower", "ankle", "core"].includes(ex.category)) continue;
     if (ex.id === "pogo-hop") {
-      // 고급 플라이오 — 피크에서만 강해짐
       assert.ok(volume(ex.specs.peak) >= volume(ex.specs.build));
       continue;
     }
@@ -167,8 +264,6 @@ test("단계별 프로그레션 — 기반 ≤ 빌드 ≤ 피크 (세트×횟수
     if (u > b || p > u) strictBumps += 1;
   }
   assert.ok(strictBumps >= 12, "대부분 운동이 단계별로 실제 올라간다");
-
-  // 워밍업·스트레칭은 전 단계 동일(피로 유발하지 않음)
   for (const ex of sl.STRENGTH_EXERCISES.filter((e) => ["warmup", "stretch"].includes(e.category))) {
     assert.deepEqual(ex.specs.base, ex.specs.peak, `[${ex.id}] 워밍업·스트레칭은 고정`);
   }
@@ -185,123 +280,395 @@ test("phase → 근력 주기화 매핑 (base → 기반 / hills·endurance → 
 });
 
 /* ------------------------------------------------------------------ */
-/*  루틴 해석 · 컨디션 자동 완화                                         */
+/*  [운동생리학] 주간 빈도 · 48시간 회복 간격                            */
 /* ------------------------------------------------------------------ */
 
-function findDays(plan) {
-  const strengthDay = plan.weeks.flatMap((w) => w.days.map((d) => ({ week: w, day: d }))).find(({ day }) => day.strength && !day.isRace);
-  const runningDay = plan.weeks.flatMap((w) => w.days.map((d) => ({ week: w, day: d }))).find(({ day }) => day.kind !== "rest" && !day.isRace && !day.strength);
-  const restDay = plan.weeks.flatMap((w) => w.days.map((d) => ({ week: w, day: d }))).find(({ day }) => day.kind === "rest" && !day.strength);
-  const raceDay = plan.weeks.flatMap((w) => w.days.map((d) => ({ week: w, day: d }))).find(({ day }) => day.isRace);
-  const taperWeek = plan.weeks.find((w) => w.phase === "taper" && w.days.some((d) => d.strength));
-  return { strengthDay, runningDay, restDay, raceDay, taperWeek };
-}
-
-test("buildStrengthRoutine — 근력 배정일 메인 루틴 · 러닝일 워밍업/스트레칭 · 휴식·레이스는 없음", () => {
-  const plan = makePlan("2026-12-28", "4m");
-  const { strengthDay, runningDay, restDay, raceDay } = findDays(plan);
-  assert.ok(strengthDay && runningDay && restDay && raceDay, "표본 날짜가 모두 있어야 함");
-
-  const main = sl.buildStrengthRoutine({ week: strengthDay.week, day: strengthDay.day });
-  assert.ok(main);
-  assert.equal(main.kind, "main");
-  assert.equal(main.adjustedKind, "normal");
-  assert.ok(main.exercises.length >= 4);
-  assert.equal(main.dayDate, strengthDay.day.date);
-  assert.ok(main.totalMin >= 10);
-  for (const ex of main.exercises) {
-    assert.ok(ex.frames.length >= 2, `${ex.shortName} frames`);
-    assert.equal(ex.isCustom, false);
-    assert.ok(ex.imageUrl && ex.imageUrl.startsWith("/images/exercises/"));
-    assert.ok(ex.loadBadgeLabel.includes("힘 들어가는 곳"));
-    assert.ok(ex.sets >= 1 && ex.reps && ex.restSec >= 0);
+test("주간 근력 빈도 — 기초 2~3회 · 강화 1~2회 · 절정·테이퍼 0~1회 · 대회 주간 0회", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan);
+  const seenPhases = new Set();
+  for (const { week, plan: wp } of all) {
+    const pg = sl.phaseGroupForPhase(week.phase);
+    seenPhases.add(pg);
+    const count = wp.placedCount;
+    if (week.isRaceWeek || week.days.some((d) => d.isRace)) {
+      assert.equal(count, 0, `W${week.index} 대회 주간은 근력 0회`);
+      continue;
+    }
+    if (pg === "base") assert.ok(count >= 2 && count <= 3, `W${week.index} 기초 ${count}회 (2~3회)`);
+    else if (pg === "build") assert.ok(count >= 1 && count <= 2, `W${week.index} 강화 ${count}회 (1~2회)`);
+    else assert.ok(count >= 0 && count <= 1, `W${week.index} ${pg} ${count}회 (0~1회)`);
+    assert.ok(count >= wp.frequencyMin && count <= wp.frequencyMax, `W${week.index} 범위 준수`);
   }
-
-  const warm = sl.buildStrengthRoutine({ week: runningDay.week, day: runningDay.day });
-  assert.ok(warm);
-  assert.equal(warm.kind, "warmup_cooldown");
-  assert.ok(warm.title.includes("워밍업"));
-  assert.ok(warm.exercises.some((e) => e.timing === "before"));
-  assert.ok(warm.exercises.some((e) => e.timing === "after"));
-
-  assert.equal(sl.buildStrengthRoutine({ week: restDay.week, day: restDay.day }), null);
-  assert.equal(sl.buildStrengthRoutine({ week: raceDay.week, day: raceDay.day }), null);
+  for (const pg of ["base", "build", "peak", "taper"]) assert.ok(seenPhases.has(pg), `${pg} 단계 표본`);
 });
 
-test("컨디션 pain → 고부하·점프 제외, 가벼운 스트레칭·회복 호흡으로 자동 완화", () => {
-  const plan = makePlan("2026-12-28", "4m");
-  const { strengthDay, runningDay } = findDays(plan);
-  for (const target of [strengthDay, runningDay]) {
-    const routine = sl.buildStrengthRoutine({ week: target.week, day: target.day, condition: "pain" });
-    assert.ok(routine);
-    assert.equal(routine.adjustedKind, "pain_recovery");
-    assert.ok(routine.adjustedLabel && routine.adjustedLabel.includes("통증"));
-    assert.ok(routine.exercises.length >= 2);
-    assert.ok(routine.exercises.every((e) => e.category === "stretch"), "스트레칭·회복만");
-    for (const ex of routine.exercises) {
-      const lib = sl.getStrengthExerciseById(ex.exerciseId);
-      assert.ok(lib);
-      assert.equal(lib.highLoad, false, `${lib.id} 고부하 제외`);
-      assert.equal(lib.jump, false, `${lib.id} 점프 제외`);
+test("고강도(LT·인터벌) 세션이 많은 주간은 빈도가 줄어든다 (강화 1~2회 · 3포인트 주간)", () => {
+  const plan = makePlan({ daysPerWeek: 6, pointDays: ["화", "목", "일"] });
+  const all = buildAllWeekPlans(plan);
+  let checkedHardWeeks = 0;
+  for (const { week, plan: wp } of all) {
+    const pg = sl.phaseGroupForPhase(week.phase);
+    const qualityCount = week.days.filter((d) => ["hills", "tempo", "threshold", "interval", "speed"].includes(d.kind)).length;
+    if (week.isRaceWeek) continue;
+    if (pg === "build") {
+      assert.ok(wp.placedCount >= 1 && wp.placedCount <= 2, `W${week.index} 강화 ${wp.placedCount}회`);
+      if (qualityCount >= 2) {
+        assert.ok(wp.placedCount <= 1, `W${week.index} 고강도 2회 주간은 1회로 축소`);
+        assert.ok(wp.whyLine.includes("고강도") || wp.whyLine.includes("강화기"), "고강도 주간 근거 문구");
+        checkedHardWeeks += 1;
+      }
+    }
+  }
+  assert.ok(checkedHardWeeks >= 1, "고강도 2회 주간 표본이 있어야 함");
+});
+
+test("48시간 회복 간격 — 어떤 주차에서도 연속 이틀 근력 0건 (주 경계 포함) · 고강도 전날 보호", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan);
+  const strengthDates = [];
+  for (const { week, plan: wp } of all) {
+    for (const d of week.days) {
+      const dp = wp.days[d.date];
+      if (dp.hasStrength) strengthDates.push(d.date);
+      // 고강도(인터벌·LT·템포·스피드·언덕·레이스) 전날에는 근력 배치 금지
+      const idx = week.days.findIndex((x) => x.date === d.date);
+      const next = week.days[idx + 1];
+      if (dp.hasStrength && next && ["hills", "tempo", "threshold", "interval", "speed", "race"].includes(next.kind)) {
+        assert.fail(`${d.date} 근력 배치가 고강도 전날(${next.kind})에 놓임`);
+      }
+    }
+  }
+  strengthDates.sort();
+  assert.ok(strengthDates.length >= 12, "전체 기간 근력 배치 충분");
+  for (let i = 1; i < strengthDates.length; i += 1) {
+    const gap = dateDiff(strengthDates[i - 1], strengthDates[i]);
+    assert.ok(gap >= 2, `연속 배치: ${strengthDates[i - 1]} -> ${strengthDates[i]} (${gap}일)`);
+  }
+});
+
+test("근력 없는 날은 「오늘 근력 휴식 (근육 회복 중)」 안내 + 5분 가동성(선택), 💪 표시 없음", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan);
+  let offDays = 0;
+  for (const { week, plan: wp } of all) {
+    for (const d of week.days) {
+      const dp = wp.days[d.date];
+      if (dp.hasStrength) {
+        assert.ok(dp.routine, "근력일 루틴 존재");
+        assert.equal(dp.offNotice, null);
+        continue;
+      }
+      if (d.isRace) continue;
+      offDays += 1;
+      assert.equal(dp.hasStrength, false);
+      assert.equal(dp.status === "strength", false);
+      if (dp.status === "off") {
+        assert.ok(dp.offNotice, `${d.date} 휴식 안내`);
+        assert.equal(dp.offNotice.title, "오늘 근력 휴식 (근육 회복 중)");
+        assert.ok(dp.offNotice.optional.includes("5분"));
+        assert.ok(dp.offNotice.detail.length > 4);
+      }
+    }
+  }
+  assert.ok(offDays > 0, "근력 OFF 날 표본");
+  // 1주차(기초) 는 3일만 💪 — 나머지 4일은 미표시
+  const w1 = all[0].plan;
+  assert.equal(Object.values(w1.days).filter((d) => d.hasStrength).length, 3);
+  assert.ok(w1.whyLine.includes("기초 적응기") && w1.whyLine.includes("48시간 회복"));
+});
+
+test("테이퍼 주간 — 주 0~1회 저부하 활성화만 · 고부하·점프 제외 · 대회 주간 0회", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan);
+  const taperWeeks = all.filter(({ week }) => sl.phaseGroupForPhase(week.phase) === "taper");
+  assert.ok(taperWeeks.length >= 2, "테이퍼 주차 존재");
+  for (const { week, plan: wp } of taperWeeks) {
+    assert.ok(wp.placedCount <= 1, `W${week.index} 테이퍼 ${wp.placedCount}회`);
+    assert.ok(wp.whyLine.includes("테이퍼") || wp.whyLine.includes("대회 주간"), "테이퍼 근거 문구");
+    for (const dp of Object.values(wp.days)) {
+      if (!dp.routine) continue;
+      assert.ok(dp.routine.title.includes("테이퍼") || dp.routine.phaseGroup === "taper");
+      assert.equal(dp.routine.adjustedKind, "taper_light");
+      for (const ex of dp.routine.exercises) {
+        const lib = sl.getStrengthExerciseById(ex.exerciseId);
+        assert.equal(lib.highLoad, false, `${ex.shortName} 고부하 제외`);
+        assert.equal(lib.jump, false, `${ex.shortName} 점프 제외`);
+      }
+      assert.ok(dp.routine.caution && dp.routine.caution.includes("대회"), "테이퍼 변수 문구");
+    }
+  }
+  const raceWeek = all.find(({ week }) => week.isRaceWeek);
+  assert.equal(raceWeek.plan.placedCount, 0);
+  assert.ok(raceWeek.plan.whyLine.includes("대회 주간"));
+});
+
+/* ------------------------------------------------------------------ */
+/*  [로테이션] 세션 타입 × 주차 × 요일 — 28종 고른 활용                  */
+/* ------------------------------------------------------------------ */
+
+test("로테이션 — 같은 주차라도 세션 타입이 다르면 다른 조합, 주차가 바뀌면 A→B→C→D 순환", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan);
+  const firstThree = all.slice(0, 3);
+  // W1 월요일(easy) 조합 = A, W2 첫 배치일 = B, W3 첫 배치일 = C
+  const combos = firstThree.map(({ plan: wp }) => {
+    const d = Object.values(wp.days).find((x) => x.hasStrength);
+    return d.routine.comboKey;
+  });
+  assert.deepEqual(combos, ["A", "B", "C"], `주차별 첫 조합: ${combos.join(",")}`);
+  // W1 금요일(스피드 다음날)은 보완 조합이 달라야 함
+  const w1 = all[0];
+  const w1Placed = Object.values(w1.plan.days).filter((d) => d.hasStrength);
+  assert.equal(w1Placed.length, 3);
+  const w1ExKeys = w1Placed.map((d) => d.routine.exercises.map((e) => e.exerciseId).join(","));
+  assert.notEqual(w1ExKeys[0], w1ExKeys[1], "같은 주 안에서도 다른 조합");
+
+  // 전체 기간 28종 라이브러리를 고르게 활용 (18종 이상 등장)
+  const used = new Set();
+  for (const { plan: wp } of all) {
+    for (const dp of Object.values(wp.days)) {
+      if (!dp.routine) continue;
+      for (const ex of dp.routine.exercises) if (ex.exerciseId) used.add(ex.exerciseId);
+    }
+  }
+  assert.ok(used.size >= 18, `기간 내 활용 운동 ${used.size}종 (18종 이상)`);
+});
+
+test("세션 타입별 초점 라벨 · 결정론적(같은 입력 = 같은 결과)", () => {
+  // 이지런 / 회복 / LSD / 휴식 / 스피드(당일) / 테이퍼 초점이 각각 매핑된다
+  const easyWeek = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [0] });
+  const p1 = sl.buildWeekStrengthPlan(easyWeek);
+  const monday = p1.days[easyWeek.days[0].date];
+  assert.ok(monday.hasStrength);
+  assert.equal(monday.focus, "easy");
+  assert.ok(monday.routine.focusLabel.includes("이지런 날"));
+  assert.ok(monday.routine.caution.includes("무릎"));
+  const p1b = sl.buildWeekStrengthPlan(easyWeek);
+  assert.deepEqual(
+    Object.values(p1b.days).map((d) => d.routine?.exercises.map((e) => e.exerciseId).join(",") ?? null),
+    Object.values(p1.days).map((d) => d.routine?.exercises.map((e) => e.exerciseId).join(",") ?? null),
+    "결정론적",
+  );
+
+  // 품질 세션 당일 → quality 초점 + 고부하 제외
+  const qualityWeek = syntheticWeek({ phase: "hills", kinds: ["easy", "rest", "easy", "speed", "easy", "rest", "long"], strengthOn: [3] });
+  const pq = sl.buildWeekStrengthPlan(qualityWeek, { prevLastStrengthDate: "2000-01-01", prevDayKinds: [] });
+  const thu = pq.days[qualityWeek.days[3].date];
+  assert.ok(thu.hasStrength, "스피드 당일 배치(플래너 힌트)");
+  assert.equal(thu.focus, "quality");
+  for (const ex of thu.routine.exercises) {
+    assert.equal(sl.getStrengthExerciseById(ex.exerciseId).highLoad, false, "품질 초점 고부하 금지");
+  }
+  assert.ok(thu.routine.caution.includes("햄스트링"));
+
+  // LSD 당일 → long 초점
+  const longWeek = syntheticWeek({ phase: "endurance", kinds: ["easy", "rest", "easy", "tempo", "easy", "rest", "long"], strengthOn: [6] });
+  const pl = sl.buildWeekStrengthPlan(longWeek);
+  const sun = pl.days[longWeek.days[6].date];
+  assert.ok(sun.hasStrength, "LSD 당일 배치");
+  assert.equal(sun.focus, "long");
+  assert.ok(sun.routine.caution.includes("LSD") && sun.routine.caution.includes("아킬레스"));
+
+  // 휴식일 배치 → rest 초점
+  const restWeek = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [1] });
+  const pr = sl.buildWeekStrengthPlan(restWeek, { prevLastStrengthDate: "2000-01-01" });
+  const tue = pr.days[restWeek.days[1].date];
+  assert.ok(tue.hasStrength);
+  assert.equal(tue.focus, "rest");
+  assert.ok(tue.routine.caution.includes("수면"));
+
+  // 테이퍼 → taper 초점
+  const taperWeek = syntheticWeek({ phase: "taper", kinds: ["easy", "rest", "easy", "interval", "easy", "rest", "long"], strengthOn: [0] });
+  const pt = sl.buildWeekStrengthPlan(taperWeek);
+  const mon = pt.days[taperWeek.days[0].date];
+  assert.ok(mon.hasStrength);
+  assert.equal(mon.focus, "taper");
+  assert.ok(mon.routine.caution.includes("대회"));
+});
+
+/* ------------------------------------------------------------------ */
+/*  [부위 피로 회피] 부하 분산 매트릭스                                  */
+/* ------------------------------------------------------------------ */
+
+test("피로 회피 ①: 스피드·인터벌 직후 → 햄스트링·종아리 제외, 코어·상체 위주", () => {
+  assert.ok(sl.isQualitySessionKind("speed"));
+  assert.ok(sl.isQualitySessionKind("interval"));
+  // 스피드 훈련 당일 / 다음날의 자동 피로
+  const own = sl.fatiguedGroupsFromRecentSessions([{ daysAgo: 0, kind: "speed" }]);
+  assert.ok(own.includes("hamstring") && own.includes("calf"), "스피드 → 햄스트링·종아리 피로");
+  const after = sl.fatiguedGroupsFromRecentSessions([{ daysAgo: 1, kind: "speed" }, { daysAgo: 0, kind: "easy" }]);
+  assert.ok(after.includes("hamstring") && after.includes("calf"));
+
+  const week = syntheticWeek({ phase: "endurance", kinds: ["easy", "rest", "easy", "speed", "easy", "rest", "long"], strengthOn: [4] });
+  const wp = sl.buildWeekStrengthPlan(week, { prevLastStrengthDate: "2000-01-01" });
+  const fri = wp.days[week.days[4].date];
+  assert.ok(fri.hasStrength);
+  assert.ok(fri.avoidedGroups.includes("hamstring") && fri.avoidedGroups.includes("calf"), "스피드 다음날 햄스트링·종아리 제외");
+  const groups = exerciseGroups(fri.routine);
+  assert.equal(groups.has("hamstring"), false);
+  assert.equal(groups.has("calf"), false);
+  assert.ok(groups.has("core"), "코어 보완");
+  assert.ok(groups.has("upper"), "상체(어깨) 보완");
+  assert.ok(fri.routine.whyLine.includes("스피드") && fri.routine.whyLine.includes("코어·상체"), `이유: ${fri.routine.whyLine}`);
+});
+
+test("피로 회피 ②: 종아리 선택 → 종아리·발바닥 운동 제외, 코어·둔근·상체·고관절", () => {
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [0] });
+  const d0 = week.days[0].date;
+  const wp = sl.buildWeekStrengthPlan(week, { scale: 1, sorePartsByDate: { [d0]: ["calf"] }, prevLastStrengthDate: "2000-01-01" });
+  const mon = wp.days[d0];
+  assert.ok(mon.hasStrength);
+  assert.ok(mon.avoidedGroups.includes("calf") && mon.avoidedGroups.includes("foot"));
+  const groups = exerciseGroups(mon.routine);
+  assert.equal(groups.has("calf"), false, "종아리 운동 제외");
+  assert.equal(groups.has("foot"), false, "발바닥 운동 제외");
+  assert.ok(groups.has("core") || groups.has("upper") || groups.has("glute") || groups.has("hip"), "보완 부위");
+  assert.ok(mon.routine.whyLine.startsWith("종아리 피로 반영"), mon.routine.whyLine);
+  assert.ok(mon.routine.whyLine.includes("바꿨어요"));
+});
+
+test("피로 회피 ③: 허벅지 선택 → 허벅지 앞 운동 제외, 종아리·코어", () => {
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "long"], strengthOn: [2] });
+  const d2 = week.days[2].date;
+  const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d2]: ["quad"] } });
+  const wed = wp.days[d2];
+  assert.ok(wed.hasStrength);
+  const groups = exerciseGroups(wed.routine);
+  assert.equal(groups.has("quad"), false, "허벅지 제외");
+  assert.ok(groups.has("calf") || groups.has("core"), "종아리·코어 보완");
+  assert.ok(wed.routine.whyLine.includes("허벅지 피로 반영"));
+});
+
+test("피로 회피 ④: 코어/상체 선택 → 코어·상체 운동 제외, 고관절·하체 안정", () => {
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [0] });
+  const d0 = week.days[0].date;
+  const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d0]: ["core_upper"] } });
+  const mon = wp.days[d0];
+  assert.ok(mon.hasStrength);
+  const groups = exerciseGroups(mon.routine);
+  assert.equal(groups.has("core"), false, "코어 제외");
+  assert.equal(groups.has("upper"), false, "상체 제외");
+  assert.ok(groups.has("hip") || groups.has("glute") || groups.has("calf") || groups.has("quad"), "하체·고관절 보완");
+  assert.ok(mon.routine.whyLine.includes("코어/상체 피로 반영"));
+});
+
+test("피로 회피 ⑤: 상체·코어·하체 전반 피로 → 고관절 가동성·안정화 중심", () => {
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [0] });
+  const d0 = week.days[0].date;
+  const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d0]: ["calf", "quad", "hamstring", "core_upper"] } });
+  const mon = wp.days[d0];
+  assert.ok(mon.hasStrength);
+  assert.ok(mon.routine.title.includes("고관절 가동성"));
+  assert.ok(mon.routine.whyLine.includes("고관절 가동성"));
+  const allowed = new Set(["hip", "glute"]);
+  for (const ex of mon.routine.exercises) {
+    for (const g of sl.getStrengthExerciseById(ex.exerciseId).muscleGroups) {
+      assert.ok(allowed.has(g), `${ex.shortName} 근육군 ${g} 는 고관절·둔근 범위 밖`);
     }
   }
 });
 
-test("컨디션 tired 또는 수행률 < 70% → 세트 수 -1 완화 (기본 루틴 대비)", () => {
-  const plan = makePlan("2026-12-28", "4m");
-  const { strengthDay } = findDays(plan);
-  const base = sl.buildStrengthRoutine({ week: strengthDay.week, day: strengthDay.day, condition: "good", completionRate: 0.95 });
-  const tired = sl.buildStrengthRoutine({ week: strengthDay.week, day: strengthDay.day, condition: "tired", completionRate: 0.95 });
-  const lowRate = sl.buildStrengthRoutine({ week: strengthDay.week, day: strengthDay.day, condition: "normal", completionRate: 0.5 });
-  assert.ok(base && tired && lowRate);
-  assert.equal(base.adjustedKind, "normal");
-  assert.equal(tired.adjustedKind, "tired_reduced");
-  assert.equal(lowRate.adjustedKind, "tired_reduced");
-  assert.ok(tired.adjustedLabel.includes("세트"));
-  for (let i = 0; i < base.exercises.length; i += 1) {
-    assert.equal(tired.exercises[i].exerciseId, base.exercises[i].exerciseId);
-    assert.equal(tired.exercises[i].sets, Math.max(1, base.exercises[i].sets - 1));
-    assert.equal(lowRate.exercises[i].sets, Math.max(1, base.exercises[i].sets - 1));
-  }
-  assert.ok(tired.totalMin <= base.totalMin);
-  // 70% 이상이면 완화하지 않는다
-  const okRate = sl.buildStrengthRoutine({ week: strengthDay.week, day: strengthDay.day, condition: "normal", completionRate: 0.7 });
-  assert.equal(okRate.adjustedKind, "normal");
-});
-
-test("테이퍼 주간 → 하체 고강도 제외, 가동성·코어·스트레칭 위주 (증량 없음)", () => {
-  const plan = makePlan("2026-12-28", "4m");
-  const { taperWeek } = findDays(plan);
-  assert.ok(taperWeek, "테이퍼 주차 exists");
-  const dayWithStrength = taperWeek.days.find((d) => d.strength) ?? taperWeek.days.find((d) => d.kind !== "rest" && !d.isRace);
-  const routine = sl.buildStrengthRoutine({ week: taperWeek, day: dayWithStrength });
-  assert.ok(routine);
-  assert.equal(routine.phaseGroup, "taper");
-  assert.equal(routine.adjustedKind, "taper_light");
-  assert.ok(routine.title.includes("테이퍼"));
-  for (const ex of routine.exercises) {
+test("피로 회피 ⑥: 근육통 심함 → 근력 자동 스킵 · 마사지·폼롤러·스트레칭 회복 루틴(💪 미표시)", () => {
+  const week = syntheticWeek({ phase: "base", kinds: ["easy", "rest", "easy", "easy", "easy", "rest", "easy"], strengthOn: [0] });
+  const d0 = week.days[0].date;
+  const wp = sl.buildWeekStrengthPlan(week, { sorePartsByDate: { [d0]: ["sore_all"] } });
+  const mon = wp.days[d0];
+  assert.equal(mon.status, "recovery_only");
+  assert.equal(mon.hasStrength, false, "💪 미표시");
+  assert.ok(mon.routine);
+  assert.equal(mon.routine.kind, "recovery");
+  assert.equal(mon.routine.adjustedKind, "sore_recovery");
+  assert.ok(mon.routine.adjustedLabel.includes("근육통 심함"));
+  assert.ok(mon.routine.exercises.length >= 3);
+  for (const ex of mon.routine.exercises) {
     const lib = sl.getStrengthExerciseById(ex.exerciseId);
-    assert.ok(lib);
-    assert.equal(lib.highLoad, false, `${lib.id} 는 테이퍼에서 제외`);
+    assert.equal(lib.category, "stretch", `${ex.shortName} 스트레칭·회복만`);
+    assert.equal(lib.highLoad, false);
     assert.equal(lib.jump, false);
   }
-  // 테이퍼 메인 템플릿에 하체 고부하(스쿼트·런지·월싯 등)가 없다
-  const taperIds = sl.MAIN_STRENGTH_TEMPLATES.taper.exerciseIds;
-  assert.ok(!taperIds.includes("wall-sit"));
-  assert.ok(!taperIds.includes("bulgarian-split-squat"));
-  assert.ok(!taperIds.includes("pogo-hop"));
-  // 기본 근력 목록도 테이퍼에선 가볍다
-  const defaults = sl.defaultStrengthPlanForDay({ phase: "taper", index: 1 }, { kind: "easy", isRace: false, strength: "x" });
-  assert.ok(defaults.length >= 3);
-  assert.ok(defaults.every((it) => {
-    const lib = sl.getStrengthExerciseById(it.exerciseId);
-    return lib && !lib.highLoad && !lib.jump;
-  }));
+  assert.ok(mon.routine.title.includes("회복"));
+  assert.ok(mon.routine.caution && mon.routine.caution.length > 5, "회복 변수 문구");
+});
+
+test("자동 피로 매트릭스 — LSD 후 허벅지·햄스트링 피로 → 다음날 종아리·코어 보완", () => {
+  const afterLong = sl.fatiguedGroupsFromRecentSessions([{ daysAgo: 1, kind: "long" }, { daysAgo: 0, kind: "rest" }]);
+  assert.ok(afterLong.includes("quad") && afterLong.includes("hamstring"), "LSD → 허벅지·햄스트링");
+  assert.equal(afterLong.includes("calf"), false, "종아리는 보완 가능");
+  const week = syntheticWeek({ phase: "endurance", kinds: ["easy", "rest", "easy", "tempo", "easy", "rest", "long"], strengthOn: [0] });
+  const wp = sl.buildWeekStrengthPlan(week, {
+    prevLastStrengthDate: "2000-01-01",
+    prevDayKinds: ["easy", "rest", "long"],
+  });
+  const mon = wp.days[week.days[0].date];
+  assert.ok(mon.hasStrength);
+  assert.ok(mon.avoidedGroups.includes("quad") && mon.avoidedGroups.includes("hamstring"));
+  const groups = exerciseGroups(mon.routine);
+  assert.equal(groups.has("quad"), false);
+  assert.ok(groups.has("calf") && groups.has("core"), "종아리·코어 보완");
+  assert.ok(mon.routine.whyLine.includes("LSD"));
+});
+
+/* ------------------------------------------------------------------ */
+/*  컨디션 자동 완화 · 커스텀 · 하위호환                                 */
+/* ------------------------------------------------------------------ */
+
+test("컨디션 pain → 고부하·점프 제외, 가벼운 스트레칭·회복 호흡으로 자동 완화", () => {
+  const plan = makePlan();
+  const all = buildAllWeekPlans(plan, { condition: "pain" });
+  let checked = 0;
+  for (const { week, plan: wp } of all) {
+    for (const d of week.days) {
+      const dp = wp.days[d.date];
+      if (!dp.routine) continue;
+      checked += 1;
+      assert.equal(dp.hasStrength, false);
+      assert.equal(dp.routine.adjustedKind, "pain_recovery");
+      assert.ok(dp.routine.adjustedLabel && dp.routine.adjustedLabel.includes("통증"));
+      assert.ok(dp.routine.exercises.length >= 2);
+      for (const ex of dp.routine.exercises) {
+        const lib = sl.getStrengthExerciseById(ex.exerciseId);
+        assert.equal(lib.category, "stretch", `${ex.shortName} 스트레칭·회복만`);
+        assert.equal(lib.highLoad, false);
+        assert.equal(lib.jump, false);
+      }
+    }
+  }
+  assert.ok(checked > 0, "통증 완화 루틴 표본");
+});
+
+test("컨디션 tired 또는 수행률 < 70% → 세트 수 -1 완화 (기본 루틴 대비)", () => {
+  const plan = makePlan();
+  const w1 = plan.weeks[0];
+  const base = sl.buildWeekStrengthPlan(w1, { condition: "good", completionRate: 0.95 });
+  const tired = sl.buildWeekStrengthPlan(w1, { condition: "tired", completionRate: 0.95 });
+  const lowRate = sl.buildWeekStrengthPlan(w1, { condition: "normal", completionRate: 0.5 });
+  const d0 = Object.values(base.days).find((d) => d.hasStrength)?.date;
+  assert.ok(d0);
+  const b = base.days[d0].routine;
+  const t = tired.days[d0].routine;
+  const l = lowRate.days[d0].routine;
+  assert.ok(b && t && l);
+  assert.equal(b.adjustedKind, "normal");
+  assert.equal(t.adjustedKind, "tired_reduced");
+  assert.equal(l.adjustedKind, "tired_reduced");
+  assert.ok(t.adjustedLabel.includes("세트"));
+  assert.equal(t.exercises.length, b.exercises.length);
+  for (let i = 0; i < b.exercises.length; i += 1) {
+    assert.equal(t.exercises[i].exerciseId, b.exercises[i].exerciseId, "같은 운동 구성");
+    assert.equal(t.exercises[i].sets, Math.max(1, b.exercises[i].sets - 1));
+    assert.equal(l.exercises[i].sets, Math.max(1, b.exercises[i].sets - 1));
+  }
+  assert.ok(t.totalMin <= b.totalMin);
+  const okRate = sl.buildWeekStrengthPlan(w1, { condition: "normal", completionRate: 0.7 });
+  assert.equal(okRate.days[d0].routine.adjustedKind, "normal");
 });
 
 test("관리자 커스텀 strength_plan — 추가·수정·제외가 그대로 반영, [] 이면 보강 없음", () => {
-  const plan = makePlan("2026-12-28", "4m");
-  const { strengthDay, restDay } = findDays(plan);
+  const plan = makePlan();
+  const w1 = plan.weeks[0];
+  const placedDay = w1.days[0]; // 월요일 배치일
+  const storedDefault = sl.defaultStrengthPlanForDay({ phase: w1.phase, index: w1.index }, placedDay);
   const customPlan = [
     {
       exerciseId: "step-down",
@@ -326,41 +693,73 @@ test("관리자 커스텀 strength_plan — 추가·수정·제외가 그대로 
       tip: "무릎에 통증 오면 바로 멈추기",
     },
   ];
-  const overridden = sl.buildStrengthRoutine({
-    week: strengthDay.week,
-    day: { ...strengthDay.day, strength_plan: customPlan },
-    condition: "pain", // 코치가 직접 발행한 목록은 그대로 사용
-    completionRate: 0.1,
-  });
-  assert.ok(overridden);
-  assert.equal(overridden.kind, "custom");
-  assert.equal(overridden.isCustom, true);
-  assert.equal(overridden.exercises.length, 2);
-  assert.equal(overridden.exercises[0].sets, 4);
-  assert.equal(overridden.exercises[0].tip, "오늘은 천천히 3초로!");
-  assert.equal(overridden.exercises[0].frames.length, 3);
-  assert.equal(overridden.exercises[1].isCustom, true);
-  assert.equal(overridden.exercises[1].frames.length, 0);
-  assert.equal(overridden.exercises[1].imageUrl, null);
-  assert.equal(overridden.exercises[1].checkpoint.length > 5, true);
+  const customDay = { ...placedDay, strength_plan: customPlan };
+  const weekCustom = { ...w1, days: w1.days.map((d) => (d.date === placedDay.date ? customDay : d)) };
+  const wpCustom = sl.buildWeekStrengthPlan(weekCustom, { condition: "pain", completionRate: 0.1 });
+  const dp = wpCustom.days[placedDay.date];
+  assert.ok(dp.routine);
+  assert.equal(dp.routine.kind, "custom");
+  assert.equal(dp.routine.isCustom, true);
+  assert.equal(dp.routine.exercises.length, 2);
+  assert.equal(dp.routine.exercises[0].sets, 4);
+  assert.equal(dp.routine.exercises[0].tip, "오늘은 천천히 3초로!");
+  assert.equal(dp.routine.exercises[0].frames.length, 3);
+  assert.equal(dp.routine.exercises[1].isCustom, true);
+  assert.equal(dp.routine.exercises[1].frames.length, 0);
+  assert.equal(dp.routine.exercises[1].imageUrl, null);
+  assert.equal(dp.routine.exercises[1].checkpoint.length > 5, true);
 
-  // 코치가 전부 제외([]) → 카드 없음 (휴식일이어도)
-  assert.equal(
-    sl.buildStrengthRoutine({ week: restDay.week, day: { ...restDay.day, strength_plan: [] } }),
-    null,
-  );
-  // 휴식일이어도 코치가 운동을 넣으면 카드가 보인다
-  const addedToRest = sl.buildStrengthRoutine({
-    week: restDay.week,
-    day: { ...restDay.day, strength_plan: [customPlan[1]] },
-  });
-  assert.ok(addedToRest);
-  assert.equal(addedToRest.exercises.length, 1);
+  // 예전 기본값과 같은 strength_plan 은 덮어쓰기로 치지 않고 새 로테이션을 따른다
+  assert.ok(storedDefault.length > 0);
+  const weekLegacy = { ...w1, days: w1.days.map((d) => (d.date === placedDay.date ? { ...d, strength_plan: storedDefault } : d)) };
+  const wpLegacy = sl.buildWeekStrengthPlan(weekLegacy);
+  assert.equal(wpLegacy.days[placedDay.date].routine.kind, "main", "예전 기본값은 자동 로테이션 유지");
+
+  // 플래너 근력일에서 [] → 코치가 전부 제외 → 그날은 보강 없음
+  const weekRemoved = { ...w1, days: w1.days.map((d) => (d.date === placedDay.date ? { ...d, strength_plan: [] } : d)) };
+  const wpRemoved = sl.buildWeekStrengthPlan(weekRemoved);
+  assert.equal(wpRemoved.days[placedDay.date].routine, null);
+  assert.equal(wpRemoved.days[placedDay.date].hasStrength, false);
 
   // 잘못된 항목은 정규화에서 걸러진다
   assert.deepEqual(sl.normalizeStrengthPlan([{ name: "" }, { foo: 1 }, customPlan[1]]).length, 1);
   assert.equal(sl.normalizeStrengthPlan(undefined), null);
   assert.equal(sl.normalizeStrengthPlan("not json"), null);
+});
+
+test("buildStrengthRoutine 하위호환 래퍼 — 배치일 루틴 · 비배치일/레이스 null", () => {
+  const plan = makePlan();
+  const w1 = plan.weeks[0];
+  const mon = w1.days[0];
+  const routine = sl.buildStrengthRoutine({ week: w1, day: mon, condition: "good", completionRate: 0.9 });
+  assert.ok(routine, "월요일은 배치일");
+  assert.ok(routine.exercises.length >= 3 && routine.exercises.length <= 4);
+  assert.ok(routine.totalMin >= 5);
+  assert.ok(routine.caution && routine.caution.length > 5);
+  assert.equal(routine.focus, "easy");
+  for (const ex of routine.exercises) {
+    assert.ok(ex.frames.length >= 2, `${ex.shortName} frames`);
+    assert.equal(ex.isCustom, false);
+    assert.ok(ex.imageUrl && ex.imageUrl.startsWith("/images/exercises/"));
+    assert.ok(ex.loadBadgeLabel.includes("힘 들어가는 곳"));
+  }
+  const tue = w1.days[1]; // 화요일 휴식 — 배치일 아님
+  assert.equal(sl.buildStrengthRoutine({ week: w1, day: tue }), null);
+  const race = plan.weeks[plan.weeks.length - 1].days.find((d) => d.isRace);
+  assert.equal(sl.buildStrengthRoutine({ week: plan.weeks[plan.weeks.length - 1], day: race }), null);
+});
+
+test("개인차·부상 예방 변수 문구 — 모든 초점(이지·품질·장거리·휴식·테이퍼·회복)에 존재", () => {
+  for (const key of ["easy", "quality", "long", "rest", "taper", "recovery"]) {
+    const text = sl.STRENGTH_FOCUS_CAUTIONS[key];
+    assert.ok(typeof text === "string" && text.length >= 20, `${key} 변수 문구`);
+  }
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.long.includes("아킬레스"));
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.quality.includes("햄스트링"));
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.easy.includes("무릎"));
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.rest.includes("수면"));
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.taper.includes("대회"));
+  assert.ok(sl.STRENGTH_FOCUS_CAUTIONS.recovery.includes("통증"));
 });
 
 test("검색 · 기본 목록 — 카테고리 필터와 키워드, 단계별 기본 스펙", () => {
@@ -377,16 +776,14 @@ test("검색 · 기본 목록 — 카테고리 필터와 키워드, 단계별 �
   assert.equal(sl.getStrengthExerciseById("step-down").id, "step-down");
   assert.equal(sl.getStrengthExerciseById("nope"), null);
 
-  // 기반 → 피크로 갈수록 기본 세트/횟수가 올라간다 (스텝다운)
   const baseItem = sl.makeDefaultItem("step-down", "base");
   const peakItem = sl.makeDefaultItem("step-down", "peak");
   assert.ok(volume(peakItem) >= volume(baseItem));
 
-  // 러닝일 기본 워밍업·스트레칭 목록
+  // 관리자 모달 기본값(레거시) — 러닝일 워밍업·스트레칭 목록 / 레이스 데이 없음
   const runDefault = sl.defaultStrengthPlanForDay({ phase: "endurance", index: 5 }, { kind: "easy", isRace: false, strength: null });
   assert.ok(runDefault.length >= 4);
   assert.ok(runDefault.some((it) => it.exerciseId === "leg-swing"));
   assert.ok(runDefault.some((it) => it.exerciseId === "hamstring-stretch"));
-  // 레이스 데이는 기본 목록 없음
   assert.deepEqual(sl.defaultStrengthPlanForDay({ phase: "taper", index: 17 }, { kind: "race", isRace: true, strength: null }), []);
 });
