@@ -142,7 +142,7 @@ export function StrengthPoseGuideModal({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
-                🔴 자세 가이드
+                자세 가이드
               </span>
               <span
                 data-testid="pose-frame-badge"
@@ -206,13 +206,13 @@ export function StrengthPoseGuideModal({
                 className={
                   "mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] leading-none font-extrabold " +
                   (activeFrame?.loadLevel === "peak"
-                    ? "border-rose-300 bg-rose-50 text-rose-700"
+                    ? "border-blue-300 bg-blue-50 text-blue-800"
                     : activeFrame?.loadLevel === "hold"
-                      ? "border-rose-200 bg-white text-rose-600"
-                      : "border-rose-100 bg-white text-rose-500")
+                      ? "border-blue-200 bg-white text-blue-700"
+                      : "border-blue-100 bg-white text-blue-600")
                 }
               >
-                <span aria-hidden="true">🔴</span> 힘 들어가는 곳: {exercise.targetMuscleLabel}
+                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" /> 힘 들어가는 곳: {exercise.targetMuscleLabel}
                 <span className="ml-0.5 font-bold text-slate-400">
                   ({activeFrame ? LOAD_LEVEL_SHORT[activeFrame.loadLevel] : ""})
                 </span>

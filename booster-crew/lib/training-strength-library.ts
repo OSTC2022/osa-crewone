@@ -12,7 +12,7 @@
  *
  *  순수 모듈(부수효과·DB·네트워크 없음) — 서버·클라이언트·단위 테스트 공용.
  */
-import type { PlannerDay, PlannerWeek } from "@/lib/training-planner";
+import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
 /* ------------------------------------------------------------------ */
 /*  타입 · 상수                                                         */
@@ -49,6 +49,60 @@ export const STRENGTH_PHASE_LABELS: Record<StrengthPhaseGroup, string> = {
 };
 
 export type StrengthLoadLevel = "low" | "peak" | "hold";
+
+/** 부위별 피로(근육군) — 세션 부하·회원 선택(뻐근한 부위)에 따라 운동을 자동 회피·보완한다 */
+export type StrengthMuscleGroup =
+  | "quad"
+  | "hamstring"
+  | "calf"
+  | "foot"
+  | "glute"
+  | "hip"
+  | "core"
+  | "upper";
+
+export const STRENGTH_MUSCLE_GROUP_LABELS: Record<StrengthMuscleGroup, string> = {
+  quad: "허벅지 앞",
+  hamstring: "허벅지 뒤",
+  calf: "종아리",
+  foot: "발바닥",
+  glute: "엉덩이",
+  hip: "고관절",
+  core: "코어",
+  upper: "상체(어깨)",
+};
+
+/** 회원 1탭 「오늘 뻐근한 부위」 선택지 */
+export type SorePartKey = "calf" | "quad" | "hamstring" | "core_upper" | "sore_all";
+
+export const SORE_PART_OPTIONS: Array<{ key: SorePartKey; label: string; avoid: StrengthMuscleGroup[] }> = [
+  { key: "calf", label: "종아리", avoid: ["calf", "foot"] },
+  { key: "quad", label: "허벅지", avoid: ["quad"] },
+  { key: "hamstring", label: "햄스트링", avoid: ["hamstring"] },
+  { key: "core_upper", label: "코어/상체", avoid: ["core", "upper"] },
+  { key: "sore_all", label: "근육통 심함", avoid: ["quad", "hamstring", "calf", "foot", "glute", "hip", "core", "upper"] },
+];
+
+/** 루틴 초점 — 오늘 달리기 세션 타입 */
+export type StrengthRoutineFocus = "easy" | "quality" | "long" | "rest" | "taper";
+
+export const STRENGTH_FOCUS_LABELS: Record<StrengthRoutineFocus, string> = {
+  easy: "이지런 날 · 발목·종아리 안정 + 코어·고관절 모빌리티 중심",
+  quality: "스피드·템포 날 · 둔근 활성 + 스트라이드 파워 중심",
+  long: "LSD·장거리 날 · 하체 버티기 + 무릎 보호 중심",
+  rest: "휴식일 · 하체·코어 기초 체력 중심",
+  taper: "테이퍼 · 저부하 가동성·활성화 중심",
+};
+
+/** 루틴별 개인차·부상 예방 변수 1줄 — 이럴 땐 건너뛰세요 */
+export const STRENGTH_FOCUS_CAUTIONS: Record<StrengthRoutineFocus | "recovery", string> = {
+  easy: "무릎 앞쪽이 불편하거나 수면이 부족하고 계단 내려갈 때 뻐근하면 세트 수를 절반으로 줄이거나 쉬어 가세요.",
+  quality: "햄스트링 뒤쪽이 뻣뻣하거나 찌릿하면 하체 보강을 건너뛰고 회복 루틴으로 전환하세요.",
+  long: "일반 러너에겐 LSD도 종아리·아킬레스건 부담이 클 수 있어요. 종아리가 당기거나 묵직하면 종아리 보강은 생략하고 폼롤러·스트레칭만 하세요.",
+  rest: "수면이 부족하거나 몸이 무거우면 세트 수를 절반으로 줄이거나 5분 가동성으로 가볍게 바꾸세요.",
+  taper: "대회 1~3주 전엔 새로운 동작·무리한 세트 금지. 근육통이 남으면 바로 가동성·호흡으로 낮추세요.",
+  recovery: "찌릿한 통증·붓기가 있으면 스트레칭도 멈추고 진료를 먼저 받으세요. 가벼운 호흡만 해도 충분해요.",
+};
 export const STRENGTH_LOAD_LEVEL_LABELS: Record<StrengthLoadLevel, string> = {
   low: "준비 — 근육이 살짝 긴장되는 자세",
   peak: "최대 부하 — 가장 힘이 들어가는 자세",
@@ -105,6 +159,8 @@ export type StrengthExercise = {
   jump: boolean;
   /** 러닝 전(before) / 러닝 후(after) / 아무 때나(any) */
   timing: "before" | "after" | "any";
+  /** 이 운동이 부하를 주는 근육군 — 피로 회피(로드 밸런싱) 판단에 쓴다 */
+  muscleGroups: StrengthMuscleGroup[];
 };
 
 /** 한 주차 일정(adjusted_days_json)의 day.strength_plan 에 저장되는 한 줄 */
@@ -139,7 +195,7 @@ function same(spec: StrengthSpec): Record<StrengthPhaseGroup, StrengthSpec> {
   return { base: spec, build: spec, peak: spec, taper: spec };
 }
 
-type ExerciseSeed = Omit<StrengthExercise, "imageUrl" | "frames"> & {
+type ExerciseSeed = Omit<StrengthExercise, "imageUrl" | "frames" | "muscleGroups"> & {
   frameSeeds: Array<[StrengthFrame["label"], string, StrengthLoadLevel]>;
 };
 
@@ -978,6 +1034,38 @@ const SEEDS: ExerciseSeed[] = [
   },
 ];
 
+/** 운동 id → 부하 근육군 (부위별 피로 분산·회피 매트릭스의 기준) */
+export const EXERCISE_MUSCLE_GROUPS: Record<string, StrengthMuscleGroup[]> = {
+  "step-down": ["quad", "glute"],
+  lunge: ["quad", "glute"],
+  "reverse-lunge": ["quad", "glute"],
+  "bulgarian-split-squat": ["quad", "glute"],
+  "glute-bridge": ["glute", "hamstring"],
+  "wall-sit": ["quad"],
+  "calf-raise-straight": ["calf"],
+  "calf-raise-bent": ["calf"],
+  "single-leg-calf-raise": ["calf"],
+  "towel-toe-curl": ["foot"],
+  "pogo-hop": ["calf", "foot"],
+  "dead-bug": ["core"],
+  "side-plank": ["core"],
+  "bird-dog": ["core", "glute"],
+  plank: ["core", "upper"],
+  clamshell: ["glute", "hip"],
+  "shoulder-tap-plank": ["core", "upper"],
+  "leg-swing": ["hip", "hamstring"],
+  "ankle-circle": ["foot"],
+  "hip-circle": ["hip"],
+  "high-knees": ["quad", "calf", "hip"],
+  "hamstring-stretch": ["hamstring"],
+  "calf-stretch-wall": ["calf"],
+  "quad-stretch": ["quad"],
+  "pigeon-stretch": ["glute", "hip"],
+  "knee-hug-stretch": ["hip", "glute"],
+  "foam-roller-thigh": ["quad"],
+  "recovery-breathing": [],
+};
+
 export const STRENGTH_EXERCISES: StrengthExercise[] = SEEDS.map((seed) => {
   const { frameSeeds, ...rest } = seed;
   const fs = frames(seed.id, frameSeeds);
@@ -985,6 +1073,7 @@ export const STRENGTH_EXERCISES: StrengthExercise[] = SEEDS.map((seed) => {
     ...rest,
     frames: fs,
     imageUrl: fs[0]?.imageUrl ?? `/images/exercises/${seed.id}-1.webp`,
+    muscleGroups: EXERCISE_MUSCLE_GROUPS[seed.id] ?? [],
   };
 });
 
@@ -1190,7 +1279,7 @@ export type ResolvedRoutineExercise = PlannedStrengthItem & {
   loadBadgeLabel: string;
 };
 
-export type StrengthRoutineAdjustedKind = "normal" | "tired_reduced" | "pain_recovery" | "taper_light" | "custom";
+export type StrengthRoutineAdjustedKind = "normal" | "tired_reduced" | "pain_recovery" | "sore_recovery" | "taper_light" | "custom";
 
 export type StrengthRoutine = {
   dayDate: string;
@@ -1205,6 +1294,18 @@ export type StrengthRoutine = {
   adjustedLabel: string | null;
   isCustom: boolean;
   exercises: ResolvedRoutineExercise[];
+  /** 오늘 루틴 초점(세션 타입) — 라이브러리 회전·피로 회피로 정해진다 */
+  focus?: StrengthRoutineFocus | null;
+  /** 왜 오늘 이 루틴인지 1줄 */
+  focusLabel?: string | null;
+  /** 부위 피로 회피 반영 등 실제 변경 이유 1줄 (없으면 null) */
+  whyLine?: string | null;
+  /** 개인차·부상 예방 변수 1줄 (이럴 땐 건너뛰세요) */
+  caution?: string | null;
+  /** 이번 로테이션 조합(A·B·C·D) */
+  comboKey?: string | null;
+  /** 피로로 제외한 근육군 */
+  avoidedGroups?: StrengthMuscleGroup[];
 };
 
 function routineMinutes(items: Array<{ sets: number; restSec: number }>, extraMin = 2): number {
@@ -1254,109 +1355,823 @@ function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
 }
 
 export type BuildStrengthRoutineArgs = {
-  week: Pick<PlannerWeek, "phase" | "index">;
+  week: Pick<PlannerWeek, "phase" | "index"> & Partial<Pick<PlannerWeek, "phaseName" | "isRaceWeek" | "days">>;
   day: PlannerDay & { strength_plan?: unknown };
   /** 회원 컨디션(그 주차 피드백) */
   condition?: RoutineCondition;
   /** 그 주차 완료율(0~1) — 0.7 미만이면 세트 -1 */
   completionRate?: number | null;
+  /** 회원이 고른 오늘 뻐근한 부위 */
+  soreParts?: SorePartKey[];
+  /** 직전 주 마지막 근력 배치일 (48시간 간격 유지용) */
+  prevLastStrengthDate?: string | null;
+  /** 직전 주 마지막 최대 3일 세션 종류 (월요일 피로 계산용) */
+  prevDayKinds?: PlannerDayKind[];
 };
 
-/**
- * 하루치 근력·보강 루틴 해석.
- *  1) 코치가 발행한 day.strength_plan 이 있으면 그대로 사용 ([] 이면 코치가 전부 제외 → null)
- *  2) 없으면 기본 템플릿 사용 + 회원 컨디션/수행률/테이퍼 자동 완화
- */
-export function buildStrengthRoutine(args: BuildStrengthRoutineArgs): StrengthRoutine | null {
-  const { week, day } = args;
-  if (!day || day.isRace || day.kind === "race") return null;
+/* ------------------------------------------------------------------ */
+/*  세션 타입 · 회전 조합 · 부위별 피로 회피 엔진                         */
+/* ------------------------------------------------------------------ */
+
+const QUALITY_KINDS: PlannerDayKind[] = ["hills", "tempo", "threshold", "interval", "speed"];
+const HIGH_INTENSITY_OR_RACE_KINDS: PlannerDayKind[] = [...QUALITY_KINDS, "race"];
+
+const DAY_KIND_KO: Record<PlannerDayKind, string> = {
+  rest: "휴식",
+  recovery: "회복 조깅",
+  easy: "이지런",
+  hills: "언덕",
+  tempo: "템포",
+  threshold: "역치(LT)",
+  interval: "인터벌",
+  speed: "스피드",
+  long: "LSD",
+  race: "레이스",
+};
+
+export function isQualitySessionKind(kind: PlannerDayKind | null | undefined): boolean {
+  return Boolean(kind && QUALITY_KINDS.includes(kind));
+}
+
+const FOCUS_BY_DAY_KIND: Record<PlannerDayKind, StrengthRoutineFocus> = {
+  rest: "rest",
+  recovery: "easy",
+  easy: "easy",
+  long: "long",
+  hills: "quality",
+  tempo: "quality",
+  threshold: "quality",
+  interval: "quality",
+  speed: "quality",
+  race: "quality",
+};
+
+const COMBO_KEYS = ["A", "B", "C", "D", "E", "F"] as const;
+
+/** 세션 타입별 회전 조합 — [A~F] 각 4개 운동 (주차·배치 순서로 결정론적 순환) */
+export const STRENGTH_FOCUS_COMBOS: Record<StrengthRoutineFocus, string[][]> = {
+  // 이지런·회복: 발목·종아리 안정화 + 코어 + 고관절 모빌리티
+  easy: [
+    ["calf-raise-straight", "towel-toe-curl", "dead-bug", "hip-circle"],
+    ["single-leg-calf-raise", "clamshell", "bird-dog", "ankle-circle"],
+    ["calf-raise-bent", "dead-bug", "side-plank", "leg-swing"],
+    ["single-leg-calf-raise", "towel-toe-curl", "shoulder-tap-plank", "pigeon-stretch"],
+    ["calf-raise-straight", "clamshell", "plank", "knee-hug-stretch"],
+    ["calf-raise-bent", "bird-dog", "glute-bridge", "hip-circle"],
+  ],
+  // 템포·스피드·인터벌: 둔근 활성 + 힙 힌지 + 스트라이드 파워 (과부하 금지 — 고부하 제외)
+  quality: [
+    ["glute-bridge", "clamshell", "dead-bug", "high-knees"],
+    ["glute-bridge", "bird-dog", "plank", "leg-swing"],
+    ["clamshell", "shoulder-tap-plank", "high-knees", "glute-bridge"],
+    ["glute-bridge", "dead-bug", "bird-dog", "high-knees"],
+  ],
+  // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스텝)
+  long: [
+    ["wall-sit", "step-down", "glute-bridge", "dead-bug"],
+    ["reverse-lunge", "calf-raise-straight", "side-plank", "bird-dog"],
+    ["bulgarian-split-squat", "step-down", "single-leg-calf-raise", "plank"],
+    ["lunge", "wall-sit", "clamshell", "dead-bug"],
+    ["step-down", "reverse-lunge", "towel-toe-curl", "shoulder-tap-plank"],
+    ["bulgarian-split-squat", "calf-raise-bent", "bird-dog", "hip-circle"],
+  ],
+  // 휴식일: 하체·코어 기초 체력
+  rest: [
+    ["glute-bridge", "step-down", "dead-bug", "bird-dog"],
+    ["lunge", "calf-raise-straight", "side-plank", "clamshell"],
+    ["reverse-lunge", "single-leg-calf-raise", "plank", "hip-circle"],
+    ["wall-sit", "calf-raise-bent", "bulgarian-split-squat", "shoulder-tap-plank"],
+    ["lunge", "glute-bridge", "dead-bug", "ankle-circle"],
+    ["wall-sit", "calf-raise-straight", "reverse-lunge", "plank"],
+  ],
+  // 테이퍼: 저부하 가동성·활성화 (고부하·점프 제외, DOMS 방지)
+  taper: [
+    ["leg-swing", "bird-dog", "clamshell", "foam-roller-thigh"],
+    ["hip-circle", "ankle-circle", "dead-bug", "calf-stretch-wall"],
+    ["leg-swing", "glute-bridge", "bird-dog", "recovery-breathing"],
+    ["hip-circle", "clamshell", "ankle-circle", "pigeon-stretch"],
+    ["foam-roller-thigh", "knee-hug-stretch", "dead-bug", "quad-stretch"],
+    ["hamstring-stretch", "hip-circle", "bird-dog", "recovery-breathing"],
+  ],
+};
+
+/** 조합이 피로 회피로 3개 미만이 될 때 채우는 같은 초점 대체 풀 */
+const FOCUS_FALLBACK_POOLS: Record<StrengthRoutineFocus, string[]> = {
+  easy: ["dead-bug", "side-plank", "bird-dog", "clamshell", "plank", "shoulder-tap-plank", "hip-circle", "glute-bridge", "pigeon-stretch", "knee-hug-stretch", "recovery-breathing"],
+  quality: ["dead-bug", "side-plank", "plank", "shoulder-tap-plank", "bird-dog", "clamshell", "glute-bridge", "hip-circle", "leg-swing", "recovery-breathing"],
+  long: ["calf-raise-straight", "dead-bug", "bird-dog", "side-plank", "plank", "clamshell", "glute-bridge", "hip-circle", "shoulder-tap-plank", "recovery-breathing"],
+  rest: ["dead-bug", "bird-dog", "side-plank", "plank", "shoulder-tap-plank", "clamshell", "glute-bridge", "hip-circle", "calf-raise-straight", "towel-toe-curl", "recovery-breathing"],
+  taper: ["hip-circle", "ankle-circle", "dead-bug", "clamshell", "foam-roller-thigh", "leg-swing", "recovery-breathing", "glute-bridge", "pigeon-stretch"],
+};
+
+/** 스피드·인터벌 후(햄스트링·종아리 제외) → 코어·상체 우선 보완 순서 */
+const CORE_UPPER_PRIORITY = ["plank", "shoulder-tap-plank", "side-plank", "dead-bug", "bird-dog"];
+const HIP_MOBILITY_POOL = ["hip-circle", "clamshell", "pigeon-stretch", "knee-hug-stretch", "ankle-circle", "glute-bridge", "recovery-breathing"];
+
+/** 근육통 심함·통증 → 근력 스킵 · 마사지·폼롤러·부드러운 스트레칭 회복 */
+const RECOVERY_COMBOS: string[][] = [
+  ["foam-roller-thigh", "hamstring-stretch", "calf-stretch-wall", "recovery-breathing"],
+  ["foam-roller-thigh", "quad-stretch", "pigeon-stretch", "recovery-breathing"],
+  ["knee-hug-stretch", "hamstring-stretch", "calf-stretch-wall", "recovery-breathing"],
+  ["foam-roller-thigh", "quad-stretch", "calf-stretch-wall", "recovery-breathing"],
+];
+
+const FOCUS_TITLES: Record<StrengthRoutineFocus, string> = {
+  easy: "발목·코어 안정 루틴 (이지런 날)",
+  quality: "둔근 활성·스트라이드 파워 루틴",
+  long: "하체 버티기·무릎 보호 루틴 (LSD·장거리 날)",
+  rest: "하체·코어 기초 체력 루틴 (휴식일)",
+  taper: "테이퍼 — 저부하 가동성·활성화 루틴",
+};
+
+/** 세션 타입별 부하 근육군 — 최근 3일 감쇠(1 · 0.75 · 0.45 · 0.2) 합산 */
+export const SESSION_FATIGUE_LOAD: Record<PlannerDayKind, Partial<Record<StrengthMuscleGroup, number>>> = {
+  interval: { hamstring: 1.2, calf: 1.0, quad: 0.5 },
+  speed: { hamstring: 1.2, calf: 1.0, quad: 0.5 },
+  hills: { quad: 1.1, calf: 1.0, hamstring: 0.6 },
+  threshold: { hamstring: 1.1, calf: 1.0, quad: 0.9 },
+  tempo: { hamstring: 1.0, calf: 0.9, quad: 0.9 },
+  long: { quad: 1.0, hamstring: 1.0, calf: 0.3 },
+  easy: { calf: 0.3, quad: 0.25 },
+  recovery: { calf: 0.2, quad: 0.15 },
+  rest: {},
+  race: { quad: 1.3, hamstring: 1.2, calf: 1.1 },
+};
+
+const FATIGUE_DECAY = [1, 0.75, 0.45, 0.2];
+export const FATIGUE_THRESHOLD = 0.75;
+const MAJOR_GROUPS: StrengthMuscleGroup[] = ["quad", "hamstring", "calf", "core", "upper"];
+const ALL_GROUPS: StrengthMuscleGroup[] = ["quad", "hamstring", "calf", "foot", "glute", "hip", "core", "upper"];
+
+function emptyFatigue(): Record<StrengthMuscleGroup, number> {
+  return { quad: 0, hamstring: 0, calf: 0, foot: 0, glute: 0, hip: 0, core: 0, upper: 0 };
+}
+
+/** 회원 선택(뻐근한 부위) → 회피 근육군 */
+export function sorePartsToAvoidGroups(parts: SorePartKey[] | null | undefined): StrengthMuscleGroup[] {
+  const avoid = new Set<StrengthMuscleGroup>();
+  for (const p of parts ?? []) {
+    const opt = SORE_PART_OPTIONS.find((o) => o.key === p);
+    if (opt) for (const g of opt.avoid) avoid.add(g);
+  }
+  return Array.from(avoid);
+}
+
+/** 최근 세션(0=오늘, 1=어제 …) 부하를 감쇠 합산한 근육군별 피로도 */
+export function computeFatigueWeights(
+  recentSessions: Array<{ daysAgo: number; kind: PlannerDayKind }>,
+): Record<StrengthMuscleGroup, number> {
+  const weights = emptyFatigue();
+  for (const s of recentSessions) {
+    if (s.daysAgo < 0 || s.daysAgo >= FATIGUE_DECAY.length) continue;
+    const load = SESSION_FATIGUE_LOAD[s.kind] ?? {};
+    const decay = FATIGUE_DECAY[s.daysAgo];
+    for (const g of ALL_GROUPS) weights[g] += (load[g] ?? 0) * decay;
+  }
+  return weights;
+}
+
+/** 피로 임계값(0.6) 이상인 근육군 */
+export function fatiguedGroupsFromRecentSessions(
+  recentSessions: Array<{ daysAgo: number; kind: PlannerDayKind }>,
+): StrengthMuscleGroup[] {
+  const w = computeFatigueWeights(recentSessions);
+  return ALL_GROUPS.filter((g) => w[g] >= FATIGUE_THRESHOLD);
+}
+
+/** 날짜 문자열 YYYY-MM-DD 차이(일) */
+function dateDiffDays(from: string, to: string): number {
+  const a = Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(to).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 99;
+  return Math.round((b - a) / 86400000);
+}
+
+function rotateArray<T>(list: T[], offset: number): T[] {
+  const n = list.length;
+  if (n === 0) return [];
+  const k = ((offset % n) + n) % n;
+  return [...list.slice(k), ...list.slice(0, k)];
+}
+
+function exerciseAllowedForFocus(id: string, focus: StrengthRoutineFocus, avoid: Set<StrengthMuscleGroup>): boolean {
+  const ex = getStrengthExerciseById(id);
+  if (!ex) return false;
+  if (ex.muscleGroups.some((g) => avoid.has(g))) return false;
+  if (focus === "taper" && (ex.highLoad || ex.jump)) return false;
+  if (focus === "quality" && ex.highLoad) return false;
+  return true;
+}
+
+function avoidGroupNamesText(avoid: StrengthMuscleGroup[]): string {
+  const order: StrengthMuscleGroup[] = ["quad", "hamstring", "calf", "foot", "glute", "hip", "core", "upper"];
+  const short: Record<StrengthMuscleGroup, string> = {
+    quad: "허벅지",
+    hamstring: "햄스트링",
+    calf: "종아리",
+    foot: "발바닥",
+    glute: "둔근",
+    hip: "고관절",
+    core: "코어",
+    upper: "상체",
+  };
+  return order.filter((g) => avoid.includes(g)).map((g) => short[g]).join("·");
+}
+
+/** 실제 선택된 운동의 주 부하 부위로 보완 초점 문구를 만든다 (예: 코어·상체, 종아리·코어, 고관절) */
+function selectedTargetText(ids: string[]): string {
+  const count: Record<string, number> = {};
+  for (const id of ids) {
+    const ex = getStrengthExerciseById(id);
+    if (!ex) continue;
+    for (const g of ex.muscleGroups) count[g] = (count[g] ?? 0) + 1;
+  }
+  const parts: string[] = [];
+  if ((count.core ?? 0) > 0) parts.push("코어");
+  if ((count.upper ?? 0) > 0) parts.push("상체");
+  if ((count.calf ?? 0) > 0 || (count.foot ?? 0) > 0) parts.push("종아리");
+  if ((count.quad ?? 0) > 0) parts.push("허벅지");
+  if ((count.hamstring ?? 0) > 0 || (count.glute ?? 0) > 0) parts.push("둔근");
+  if ((count.hip ?? 0) > 0) parts.push("고관절");
+  if (parts.length === 0) return "가벼운 가동성";
+  return parts.slice(0, 2).join("·");
+}
+
+
+export type StrengthDayStatus = "strength" | "recovery_only" | "off";
+
+/** 하루치 근력·보강 계획 (주간 일정 엔진 결과) */
+export type StrengthDayPlan = {
+  date: string;
+  weekday: number;
+  status: StrengthDayStatus;
+  /** 진짜 근력이 들어간 날(달력 💪 표시 기준) — 회복 전용일은 false */
+  hasStrength: boolean;
+  routine: StrengthRoutine | null;
+  /** 근력 없는 날 표시 — "오늘 근력 휴식 (근육 회복 중)" + 이유 + 선택 가동성 */
+  offNotice: { title: string; detail: string; optional: string | null } | null;
+  /** 왜 오늘 이 루틴인지 / 왜 쉬는지 1줄 */
+  reason: string;
+  focus: StrengthRoutineFocus | null;
+  avoidedGroups: StrengthMuscleGroup[];
+};
+
+export type WeekStrengthPlan = {
+  weekIndex: number;
+  phaseGroup: StrengthPhaseGroup;
+  phaseLabel: string;
+  /** 이번 주 실제 근력 배치 횟수 */
+  placedCount: number;
+  frequencyMin: number;
+  frequencyMax: number;
+  /** 코치 과학 근거 1줄 */
+  whyLine: string;
+  days: Record<string, StrengthDayPlan>;
+  lastStrengthDate: string | null;
+};
+
+export type WeekStrengthPlanOptions = {
+  condition?: RoutineCondition;
+  completionRate?: number | null;
+  sorePartsByDate?: Record<string, SorePartKey[]>;
+  prevLastStrengthDate?: string | null;
+  prevDayKinds?: PlannerDayKind[];
+};
+
+/** 주차/페이즈별 주간 근력 빈도 — 기초 2~3 / 강화 1~2 / 절정·테이퍼 0~1 / 대회 주간 0 */
+export function strengthFrequencyForWeek(
+  week: Pick<PlannerWeek, "phase" | "days"> & { isRaceWeek?: boolean },
+): { min: number; max: number; target: number; hasRace: boolean; qualityCount: number } {
+  const qualityCount = week.days.filter((d) => QUALITY_KINDS.includes(d.kind)).length;
+  const hasRace = Boolean(week.isRaceWeek) || week.days.some((d) => d.isRace || d.kind === "race");
   const phaseGroup = phaseGroupForPhase(week.phase);
-  const condition = args.condition ?? null;
-  const completionRate = args.completionRate ?? null;
-
-  const override = normalizeStrengthPlan(day.strength_plan);
-  if (override !== null) {
-    if (override.length === 0) return null;
-    const exercises = override.map(resolveItem);
-    return {
-      dayDate: String(day.date).slice(0, 10),
-      phaseGroup,
-      phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
-      kind: "custom",
-      title: "코치님이 편성한 근력·보강",
-      summary: "코치님이 이번 주에 맞춰 직접 고른 근력·보강이에요. 운동 이름을 누르면 자세를 볼 수 있어요.",
-      bodyParts: Array.from(new Set(exercises.map((e) => e.bodyPart))).slice(0, 4),
-      totalMin: routineMinutes(exercises),
-      adjustedKind: "custom",
-      adjustedLabel: null,
-      isCustom: true,
-      exercises,
-    };
+  if (hasRace) return { min: 0, max: 0, target: 0, hasRace, qualityCount };
+  if (phaseGroup === "base") {
+    const target = qualityCount >= 2 ? 2 : 3;
+    return { min: 2, max: 3, target, hasRace, qualityCount };
   }
-
-  // 기본 템플릿 결정
-  let template: StrengthTemplate | null = null;
-  if (day.strength) template = MAIN_STRENGTH_TEMPLATES[phaseGroup];
-  else if (day.kind !== "rest") template = WARMUP_COOLDOWN_TEMPLATE;
-  if (!template) return null;
-
-  let adjustedKind: StrengthRoutineAdjustedKind = "normal";
-  let adjustedLabel: string | null = null;
-  let useTemplate = template;
-
-  // 통증 → 고부하·점프 제외, 회복 스트레칭·호흡만
-  if (condition === "pain") {
-    useTemplate = RECOVERY_STRETCH_TEMPLATE;
-    adjustedKind = "pain_recovery";
-    adjustedLabel = "🩹 통증 → 고부하·점프 제외 · 부담 없는 가벼운 스트레칭·회복 호흡으로 자동 완화";
-  } else if (phaseGroup === "taper" && template.kind === "main") {
-    adjustedKind = "taper_light";
-    adjustedLabel = "🏁 테이퍼 주간 → 하체 고강도 제외 · 가동성·코어·스트레칭 위주";
+  if (phaseGroup === "build") {
+    const target = qualityCount >= 2 ? 1 : 2;
+    return { min: 1, max: 2, target, hasRace, qualityCount };
   }
+  if (phaseGroup === "peak") return { min: 0, max: 1, target: 1, hasRace, qualityCount };
+  return { min: 0, max: 1, target: 1, hasRace, qualityCount };
+}
 
-  const tired = condition === "tired" || (completionRate != null && Number.isFinite(completionRate) && completionRate < 0.7);
-  if (tired && adjustedKind !== "pain_recovery") {
-    adjustedKind = "tired_reduced";
-    adjustedLabel = "😓 피곤·수행률 70% 미만 → 세트를 1개씩 줄인 간편 버전";
+function dayPreferenceCost(day: PlannerDay): number {
+  if (day.strength) return 0; // 플래너가 원래 근력을 배치했던 날 우선
+  if (day.kind === "rest") return 0.5;
+  if (day.kind === "easy" || day.kind === "recovery") return 1.5;
+  if (day.kind === "long") return 2.5;
+  return 4; // 고강도 훈련일 자체 — 당일 가벼운 활성화만
+}
+
+function sameStrengthPlan(a: PlannedStrengthItem[], b: PlannedStrengthItem[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if ((a[i].exerciseId ?? "") !== (b[i].exerciseId ?? "") && a[i].name !== b[i].name) return false;
   }
+  return true;
+}
 
-  const items: PlannedStrengthItem[] = useTemplate.exerciseIds
+function resolveDefaultItems(ids: string[], phaseGroup: StrengthPhaseGroup): PlannedStrengthItem[] {
+  return ids
     .map((id) => makeDefaultItem(id, phaseGroup))
     .filter((v): v is PlannedStrengthItem => Boolean(v));
+}
 
-  const exercises = items.map((item) => {
+function buildExerciseList(
+  items: PlannedStrengthItem[],
+  opts: { reduceSets: boolean; capSets2: boolean },
+): ResolvedRoutineExercise[] {
+  const out: ResolvedRoutineExercise[] = [];
+  for (const item of items) {
     let next = item;
-    if (useTemplate.kind === "recovery") {
-      // 회복 템플릿은 고부하 운동을 절대 포함하지 않는다(안전 가드)
-      const lib = getStrengthExerciseById(item.exerciseId);
-      if (lib && (lib.highLoad || lib.jump)) return null;
-      next = { ...item, sets: Math.min(2, item.sets) };
-    }
-    if (tired && adjustedKind !== "pain_recovery" && condition !== "pain") {
-      next = { ...next, sets: Math.max(1, next.sets - 1) };
-    }
-    if (adjustedKind === "pain_recovery") {
-      next = { ...next, sets: Math.min(2, next.sets) };
-    }
-    return resolveItem(next);
-  }).filter((v): v is ResolvedRoutineExercise => Boolean(v));
+    if (opts.capSets2) next = { ...next, sets: Math.min(2, next.sets) };
+    if (opts.reduceSets) next = { ...next, sets: Math.max(1, next.sets - 1) };
+    const lib = getStrengthExerciseById(next.exerciseId);
+    if (opts.capSets2 && lib && (lib.highLoad || lib.jump)) continue;
+    out.push(resolveItem(next));
+  }
+  return out;
+}
 
-  if (exercises.length === 0) return null;
-
+function buildCustomRoutine(day: PlannerDay, phaseGroup: StrengthPhaseGroup, items: PlannedStrengthItem[]): StrengthRoutine {
+  const exercises = items.map(resolveItem);
   return {
     dayDate: String(day.date).slice(0, 10),
     phaseGroup,
     phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
-    kind: useTemplate.kind,
-    title: useTemplate.title,
-    summary: useTemplate.summary,
-    bodyParts: useTemplate.bodyParts,
+    kind: "custom",
+    title: "코치님이 편성한 근력·보강",
+    summary: "코치님이 이번 주에 맞춰 직접 고른 근력·보강이에요. 운동 이름을 누르면 자세를 볼 수 있어요.",
+    bodyParts: Array.from(new Set(exercises.map((e) => e.bodyPart))).slice(0, 4),
+    totalMin: routineMinutes(exercises),
+    adjustedKind: "custom",
+    adjustedLabel: null,
+    isCustom: true,
+    exercises,
+    focus: null,
+    focusLabel: "코치 편성 루틴",
+    whyLine: null,
+    caution: null,
+    comboKey: "코치",
+    avoidedGroups: [],
+  };
+}
+
+function buildRecoveryRoutine(args: {
+  day: PlannerDay;
+  phaseGroup: StrengthPhaseGroup;
+  comboIndex: number;
+  pain: boolean;
+}): StrengthRoutine {
+  const { day, phaseGroup, comboIndex, pain } = args;
+  const combo = RECOVERY_COMBOS[comboIndex % RECOVERY_COMBOS.length];
+  const items = resolveDefaultItems(combo, phaseGroup).map((it) => ({ ...it, sets: Math.min(2, it.sets) }));
+  const exercises = items.map(resolveItem);
+  const adjustedLabel = pain
+    ? "🩹 통증 → 고부하·점프 제외 · 부담 없는 가벼운 스트레칭·회복 호흡으로 자동 완화"
+    : "😮‍💨 근육통 심함 선택 → 근력은 자동 건너뛰고 마사지·폼롤러·부드러운 스트레칭 회복으로 전환했어요";
+  return {
+    dayDate: String(day.date).slice(0, 10),
+    phaseGroup,
+    phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
+    kind: "recovery",
+    title: pain ? "통증 회복 — 부담 없는 가벼운 스트레칭·호흡" : "근육통 회복 — 마사지·폼롤러·부드러운 스트레칭",
+    summary: "고부하·점프 없이 부담 없는 스트레칭·폼롤러·호흡으로 근육을 풀어 주는 회복 루틴이에요. 오늘은 근력은 쉬어 가요.",
+    bodyParts: ["회복", "이완"],
+    totalMin: routineMinutes(exercises),
+    adjustedKind: pain ? "pain_recovery" : "sore_recovery",
+    adjustedLabel,
+    isCustom: false,
+    exercises,
+    focus: null,
+    focusLabel: "회복 · 마사지·폼롤러·부드러운 스트레칭",
+    whyLine: pain ? null : "근육통 심함 선택 반영 · 근력 자동 스킵 → 회복 루틴으로 전환했어요",
+    caution: STRENGTH_FOCUS_CAUTIONS.recovery,
+    comboKey: "R",
+    avoidedGroups: [],
+  };
+}
+
+function buildScheduledRoutine(args: {
+  day: PlannerDay;
+  phaseGroup: StrengthPhaseGroup;
+  focus: StrengthRoutineFocus;
+  comboIndex: number;
+  condition: RoutineCondition;
+  completionRate: number | null;
+  soreParts: SorePartKey[];
+  autoAvoid: StrengthMuscleGroup[];
+  autoCauseKind: PlannerDayKind | null;
+  customItems: PlannedStrengthItem[] | null;
+}): { routine: StrengthRoutine | null; hasStrength: boolean; reason: string; avoidedGroups: StrengthMuscleGroup[] } {
+  const { day, phaseGroup, focus, comboIndex, condition, completionRate, soreParts, autoAvoid, autoCauseKind, customItems } = args;
+  if (customItems) {
+    const routine = buildCustomRoutine(day, phaseGroup, customItems);
+    return { routine, hasStrength: true, reason: "코치님이 직접 편성한 근력·보강", avoidedGroups: [] };
+  }
+  const pain = condition === "pain";
+  const soreAll = (soreParts ?? []).includes("sore_all");
+  if (pain || soreAll) {
+    const routine = buildRecoveryRoutine({ day, phaseGroup, comboIndex, pain });
+    return { routine, hasStrength: false, reason: routine.whyLine ?? routine.focusLabel ?? "회복 루틴", avoidedGroups: [] };
+  }
+
+  const soreAvoid = sorePartsToAvoidGroups(soreParts);
+  const avoid = new Set<StrengthMuscleGroup>([...autoAvoid, ...soreAvoid]);
+  const userPicked = soreAvoid.length > 0;
+  const allMajorAvoided = MAJOR_GROUPS.every((g) => avoid.has(g));
+  const focusKey: StrengthRoutineFocus = phaseGroup === "taper" ? "taper" : focus;
+
+  let ids: string[] = [];
+  let comboKey: string = COMBO_KEYS[comboIndex % COMBO_KEYS.length];
+  let hipMode = allMajorAvoided;
+  if (!hipMode) {
+    const combos = STRENGTH_FOCUS_COMBOS[focusKey];
+    const combo = combos[comboIndex % combos.length];
+    comboKey = COMBO_KEYS[comboIndex % combos.length];
+    const allow = (id: string) => exerciseAllowedForFocus(id, focusKey, avoid);
+    ids = combo.filter(allow);
+    if (ids.length < 4) {
+      const avoidCalfOrHam = avoid.has("calf") || avoid.has("hamstring") || avoid.has("foot");
+      const fillOrder = avoidCalfOrHam && !(avoid.has("core") || avoid.has("upper"))
+        ? [...CORE_UPPER_PRIORITY, ...rotateArray(FOCUS_FALLBACK_POOLS[focusKey], comboIndex)]
+        : rotateArray(FOCUS_FALLBACK_POOLS[focusKey], comboIndex);
+      for (const id of fillOrder) {
+        if (ids.length >= 4) break;
+        if (!ids.includes(id) && allow(id)) ids.push(id);
+      }
+    }
+    if (ids.length < 2) {
+      hipMode = true;
+      for (const id of rotateArray(HIP_MOBILITY_POOL, comboIndex)) {
+        if (ids.length >= 4) break;
+        if (!ids.includes(id) && allow(id)) ids.push(id);
+      }
+    }
+  } else {
+    const allow = (id: string) => exerciseAllowedForFocus(id, "taper", avoid);
+    for (const id of rotateArray(HIP_MOBILITY_POOL, comboIndex)) {
+      if (ids.length >= 4) break;
+      if (allow(id) && !ids.includes(id)) ids.push(id);
+    }
+  }
+  ids = ids.slice(0, 4);
+  if (ids.length === 0) return { routine: null, hasStrength: false, reason: "오늘은 회복에 집중하세요", avoidedGroups: Array.from(avoid) };
+
+  const tired = condition === "tired" || (completionRate != null && Number.isFinite(completionRate) && completionRate < 0.7);
+  const items = resolveDefaultItems(ids, phaseGroup);
+  const exercises = items.map((item) => {
+    let next = item;
+    if (phaseGroup === "taper") next = { ...next, sets: Math.min(2, next.sets) };
+    if (tired) next = { ...next, sets: Math.max(1, next.sets - 1) };
+    return resolveItem(next);
+  });
+  if (exercises.length === 0) return { routine: null, hasStrength: false, reason: "오늘은 회복에 집중하세요", avoidedGroups: Array.from(avoid) };
+
+  let adjustedKind: StrengthRoutineAdjustedKind = "normal";
+  let adjustedLabel: string | null = null;
+  if (phaseGroup === "taper") {
+    adjustedKind = "taper_light";
+    adjustedLabel = "🏁 테이퍼 주간 → 하체 고강도 제외 · 가동성·코어·스트레칭 위주로 가볍게";
+  } else if (tired) {
+    adjustedKind = "tired_reduced";
+    adjustedLabel = "😓 피곤·수행률 70% 미만 → 세트를 1개씩 줄인 간편 버전";
+  }
+
+  const avoidedList = hipMode ? MAJOR_GROUPS.filter((g) => avoid.has(g)) : Array.from(avoid);
+  const baseFocusLabel = STRENGTH_FOCUS_LABELS[focusKey];
+  let whyLine: string | null = null;
+  if (hipMode) {
+    whyLine = userPicked
+      ? "선택 반영 · 전신 피로 → 고관절 가동성·안정화 위주로 바꿨어요"
+      : "전신 누적 피로 반영 → 고관절 가동성·안정화 위주로 바꿨어요";
+  } else if (avoidedList.length > 0) {
+    const suffix = `${avoidGroupNamesText(avoidedList)} 제외, ${selectedTargetText(ids)} 위주로 바꿨어요`;
+    if (userPicked) {
+      const labels = (soreParts ?? [])
+        .map((k) => SORE_PART_OPTIONS.find((o) => o.key === k)?.label)
+        .filter((v): v is string => Boolean(v));
+      whyLine = `${labels.join("·")} 피로 반영 · ${suffix}`;
+    } else {
+      const cause = autoCauseKind && autoCauseKind !== "rest"
+        ? `${autoCauseKind === day.kind ? "오늘" : "어제"} ${DAY_KIND_KO[autoCauseKind]} 여파 · `
+        : "최근 훈련 여파 · ";      whyLine = `${cause}${suffix}`;
+    }
+  }
+
+  const title = hipMode ? "고관절 가동성·안정화 루틴" : FOCUS_TITLES[focusKey];
+  const routine: StrengthRoutine = {
+    dayDate: String(day.date).slice(0, 10),
+    phaseGroup,
+    phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
+    kind: "main",
+    title,
+    summary: baseFocusLabel,
+    bodyParts: Array.from(new Set(exercises.map((e) => e.bodyPart))).slice(0, 4),
     totalMin: routineMinutes(exercises),
     adjustedKind,
     adjustedLabel,
     isCustom: false,
     exercises,
+    focus: focusKey,
+    focusLabel: hipMode ? "전신 피로 · 고관절 가동성·안정화 중심" : baseFocusLabel,
+    whyLine,
+    caution: STRENGTH_FOCUS_CAUTIONS[phaseGroup === "taper" ? "taper" : focusKey],
+    comboKey,
+    avoidedGroups: avoidedList,
   };
+  const reason = whyLine ?? baseFocusLabel;
+  return { routine, hasStrength: true, reason, avoidedGroups: avoidedList };
+}
+
+function offNoticeForDay(args: {
+  day: PlannerDay;
+  dayIndex: number;
+  days: PlannerDay[];
+  chosenDates: Set<string>;
+  phaseGroup: StrengthPhaseGroup;
+  phaseLabel: string;
+  placedCount: number;
+  hasRace: boolean;
+  forcedOff: boolean;
+}): { title: string; detail: string; optional: string | null } | null {
+  const { day, dayIndex, days, chosenDates, phaseGroup, phaseLabel, placedCount, hasRace, forcedOff } = args;
+  if (day.isRace || day.kind === "race") return null;
+  const next = days[dayIndex + 1] ?? null;
+  const prev = days[dayIndex - 1] ?? null;
+  const prevIsStrength = Boolean(prev && chosenDates.has(prev.date));
+  const nextIsStrength = Boolean(next && chosenDates.has(next.date));
+  const nextIsQuality = Boolean(next && HIGH_INTENSITY_OR_RACE_KINDS.includes(next.kind));
+  const optional = "5분 폼롤러/가동성 회복(선택)";
+  let detail: string;
+  if (forcedOff) {
+    detail = "코치님이 이번 주 근력에서 제외한 날이에요.";
+  } else if (hasRace || phaseGroup === "taper" && placedCount === 0) {
+    detail = hasRace ? "대회 주간 · 근력 OFF — 가동성·스트레칭으로 몸을 가볍게" : "테이퍼 주간 · 근력은 저부하 1회만 배치했어요";
+  } else if (nextIsQuality) {
+    detail = `내일 ${DAY_KIND_KO[next!.kind]} 전날 · 하체 피로를 남기지 않도록 오늘은 근력 OFF`;
+  } else if (prevIsStrength) {
+    detail = "어제 근력 후 48시간 근육 회복일이에요";
+  } else if (nextIsStrength) {
+    detail = "내일 근력 예정 · 오늘은 회복 (48시간 간격 유지)";
+  } else if (placedCount > 0) {
+    detail = `${phaseLabel} · 이번 주 근력 ${placedCount}회 배치 완료 — 남은 날은 근육 회복`;
+  } else {
+    detail = `${phaseLabel} · 이번 주는 근력 OFF (가동성·회복 위주)`;
+  }
+  return { title: "오늘 근력 휴식 (근육 회복 중)", detail, optional };
+}
+
+/**
+ * 주간 근력·보강 일정 — 운동생리학 규칙(빈도·48시간·고강도 전날 보호·부위 피로 회피)으로
+ * 7일 전체를 결정론적으로 배치한다.
+ *   · 기초 2~3회 / 강화 1~2회 / 절정·테이퍼 0~1회 / 대회 주간 0회
+ *   · 연속 이틀 금지 (직전 주 마지막 배치일과도 48시간 간격)
+ *   · 고강도(인터벌·LT·템포·스피드·언덕·레이스) 전날 금지
+ *   · 코치가 직접 수정한 strength_plan 만 덮어쓰기로 인정 (예전 기본값과 같으면 자동 로테이션)
+ */
+export function buildWeekStrengthPlan(
+  week: Pick<PlannerWeek, "index" | "phase" | "phaseName" | "isRaceWeek" | "days">,
+  opts: WeekStrengthPlanOptions = {},
+): WeekStrengthPlan {
+  const days = [...week.days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const phaseGroup = phaseGroupForPhase(week.phase);
+  const phaseLabel = STRENGTH_PHASE_LABELS[phaseGroup];
+  const freq = strengthFrequencyForWeek({ phase: week.phase, days, isRaceWeek: week.isRaceWeek });
+  const condition = opts.condition ?? null;
+  const completionRate = opts.completionRate ?? null;
+  const prevLast = opts.prevLastStrengthDate ?? null;
+
+  // 1) 코치 커스텀 strength_plan / 강제 제외 판별
+  const forcedCustom = new Map<string, PlannedStrengthItem[]>();
+  const forcedOff = new Set<string>();
+  for (const d of days) {
+    const extra = d as PlannerDay & { strength_plan?: unknown };
+    const stored = normalizeStrengthPlan(extra.strength_plan);
+    if (stored === null) continue;
+    const legacy = defaultStrengthPlanForDay({ phase: week.phase, index: week.index }, d);
+    if (stored.length === 0) {
+      if (legacy.length > 0) forcedOff.add(d.date);
+      continue;
+    }
+    if (sameStrengthPlan(stored, legacy)) continue;
+    forcedCustom.set(d.date, stored);
+  }
+
+  const forcedIdx: number[] = [];
+  days.forEach((d, i) => {
+    if (forcedCustom.has(d.date)) forcedIdx.push(i);
+  });
+
+  // 2) 자동 배치 후보
+  const eligible: number[] = [];
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    if (d.isRace || d.kind === "race") continue;
+    if (forcedCustom.has(d.date) || forcedOff.has(d.date)) continue;
+    const next = days[i + 1];
+    if (next && HIGH_INTENSITY_OR_RACE_KINDS.includes(next.kind)) continue;
+    if (i === 0 && prevLast && dateDiffDays(prevLast, d.date) < 2) continue;
+    if (forcedIdx.some((j) => Math.abs(j - i) === 1)) continue;
+    eligible.push(i);
+  }
+
+  const targetTotal = Math.min(freq.target, freq.max);
+  const goalAdds = Math.max(0, targetTotal - forcedIdx.length);
+  let bestMask: number | null = null;
+  let bestSize = -1;
+  let bestCost = Number.POSITIVE_INFINITY;
+  const n = eligible.length;
+  if (goalAdds > 0 && n > 0) {
+    for (let mask = 0; mask < 1 << n; mask++) {
+      let size = 0;
+      let cost = 0;
+      let prev = -99;
+      let ok = true;
+      for (let k = 0; k < n; k++) {
+        if (!(mask & (1 << k))) continue;
+        const i = eligible[k];
+        if (i - prev === 1) {
+          ok = false;
+          break;
+        }
+        prev = i;
+        size += 1;
+        cost += dayPreferenceCost(days[i]);
+      }
+      if (!ok || size === 0 || size > goalAdds) continue;
+      if (
+        size > bestSize ||
+        (size === bestSize && cost < bestCost) ||
+        (size === bestSize && cost === bestCost && (bestMask === null || mask < bestMask))
+      ) {
+        bestMask = mask;
+        bestSize = size;
+        bestCost = cost;
+      }
+    }
+  }
+
+  const chosenIdx = new Set<number>(forcedIdx);
+  if (bestMask !== null) {
+    for (let k = 0; k < n; k++) if (bestMask & (1 << k)) chosenIdx.add(eligible[k]);
+  }
+  const chosenDates = new Set(days.filter((_, i) => chosenIdx.has(i)).map((d) => d.date));
+  const placedCount = chosenIdx.size;
+
+  // 3) 각 배치일 루틴
+  const sortedChosen = Array.from(chosenIdx).sort((a, b) => a - b);
+  const slotOf = new Map<number, number>();
+  sortedChosen.forEach((i, slot) => slotOf.set(i, slot));
+
+  const daysOut: Record<string, StrengthDayPlan> = {};
+  const prevKindsTail = (opts.prevDayKinds ?? []).slice(-3);
+
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    const dateKey = String(d.date).slice(0, 10);
+    const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+    const wdNum = Math.max(0, weekdays.indexOf(d.weekday));
+    const isChosen = chosenIdx.has(i);
+
+    if (!isChosen) {
+      const notice = offNoticeForDay({
+        day: d,
+        dayIndex: i,
+        days,
+        chosenDates,
+        phaseGroup,
+        phaseLabel,
+        placedCount,
+        hasRace: freq.hasRace,
+        forcedOff: forcedOff.has(dateKey),
+      });
+      daysOut[dateKey] = {
+        date: dateKey,
+        weekday: wdNum,
+        status: "off",
+        hasStrength: false,
+        routine: null,
+        offNotice: notice,
+        reason: notice ? notice.detail : d.isRace ? "레이스 데이" : "오늘은 근력 휴식",
+        focus: null,
+        avoidedGroups: [],
+      };
+      continue;
+    }
+
+    const slot = slotOf.get(i) ?? 0;
+    const focus: StrengthRoutineFocus = phaseGroup === "taper" ? "taper" : (FOCUS_BY_DAY_KIND[d.kind] ?? "easy");
+    const comboLen = STRENGTH_FOCUS_COMBOS[focus].length;
+    const comboIndex = (week.index - 1 + slot) % comboLen; // 주차가 바뀌면 다른 조합부터 순환
+    const recent: Array<{ daysAgo: number; kind: PlannerDayKind }> = [];
+    for (let k = 0; k < prevKindsTail.length; k++) {
+      const daysAgo = prevKindsTail.length - k + i;
+      if (daysAgo < 4) recent.push({ daysAgo, kind: prevKindsTail[k] });
+    }
+    for (let j = Math.max(0, i - 3); j <= i; j++) recent.push({ daysAgo: i - j, kind: days[j].kind });
+    const autoAvoid = fatiguedGroupsFromRecentSessions(recent);
+    // 피로의 주 원인 세션 (같은 날 품질·장거리 > 어제 품질·장거리 > 같은 날 기타 > 어제 기타 > 직전 주 마지막)
+    const causeCandidates: Array<PlannerDayKind | null> = [
+      d.kind,
+      i > 0 ? days[i - 1].kind : null,
+      prevKindsTail.length > 0 ? prevKindsTail[prevKindsTail.length - 1] : null,
+    ];
+    const autoCauseKind =
+      causeCandidates.find((k): k is PlannerDayKind => Boolean(k && k !== "rest" && isQualityOrLong(k))) ??
+      causeCandidates.find((k): k is PlannerDayKind => Boolean(k && k !== "rest")) ??
+      null;
+    const soreParts = opts.sorePartsByDate?.[dateKey] ?? [];
+    const built = buildScheduledRoutine({
+      day: d,
+      phaseGroup,
+      focus,
+      comboIndex,
+      condition,
+      completionRate,
+      soreParts,
+      autoAvoid,
+      autoCauseKind,
+      customItems: forcedCustom.get(dateKey) ?? null,
+    });
+    daysOut[dateKey] = {
+      date: dateKey,
+      weekday: wdNum,
+      status: built.hasStrength ? "strength" : built.routine ? "recovery_only" : "off",
+      hasStrength: built.hasStrength,
+      routine: built.routine,
+      offNotice: null,
+      reason: built.reason,
+      focus: built.hasStrength ? focus : null,
+      avoidedGroups: built.avoidedGroups,
+    };
+  }
+
+  const lastStrengthDate = sortedChosen.length > 0 ? days[sortedChosen[sortedChosen.length - 1]].date : null;
+
+  const freqWord = `주 ${placedCount}회`;
+  let whyLine: string;
+  if (freq.hasRace) {
+    whyLine = "대회 주간 · 근력 OFF — 가동성·스트레칭으로 몸을 가볍게";
+  } else if (phaseGroup === "base") {
+    whyLine = `기초 적응기 · 조깅 비중이 높은 주간이라 근력은 ${freqWord} 배치했어요 (48시간 회복 확보)`;
+  } else if (phaseGroup === "build") {
+    whyLine = freq.qualityCount >= 2
+      ? `강화기 · 고강도(LT/인터벌) 주간이라 근력은 ${freqWord}만 배치했어요 (48시간 회복 확보)`
+      : `강화기 · 근력은 ${freqWord} 배치했어요 (48시간 회복 확보)`;
+  } else if (phaseGroup === "peak") {
+    whyLine = `절정기 · 대회 1~3주 전이라 근력은 ${freqWord} 가볍게만 배치했어요 (DOMS 방지)`;
+  } else {
+    whyLine = `테이퍼기 · 근력은 ${freqWord} 저부하 활성화만 배치했어요 (DOMS 방지)`;
+  }
+
+  return {
+    weekIndex: week.index,
+    phaseGroup,
+    phaseLabel,
+    placedCount,
+    frequencyMin: freq.min,
+    frequencyMax: freq.max,
+    whyLine,
+    days: daysOut,
+    lastStrengthDate,
+  };
+}
+
+function isQualityOrLong(kind: PlannerDayKind): boolean {
+  return kind === "long" || QUALITY_KINDS.includes(kind);
+}
+
+/**
+ * 하루치 근력·보강 루틴 해석 (하위호환 래퍼).
+ *  · 주간 일정 엔진(buildWeekStrengthPlan)의 그날 결과를 돌려준다.
+ *  · 근력 배치일이 아니거나 레이스 데이면 null.
+ *  · 통증·근육통 심함 → 회복 스트레칭 루틴(hasStrength=false) 반환.
+ */
+export function buildStrengthRoutine(args: BuildStrengthRoutineArgs): StrengthRoutine | null {
+  const { week, day } = args;
+  if (!day || day.isRace || day.kind === "race") return null;
+  const days = week.days && week.days.length > 0 ? week.days : [day];
+  const plan = buildWeekStrengthPlan(
+    {
+      index: week.index,
+      phase: week.phase,
+      phaseName: week.phaseName ?? "",
+      isRaceWeek: week.isRaceWeek ?? days.some((d) => d.isRace),
+      days,
+    },
+    {
+      condition: args.condition,
+      completionRate: args.completionRate,
+      sorePartsByDate: args.soreParts ? { [String(day.date).slice(0, 10)]: args.soreParts } : undefined,
+      prevLastStrengthDate: args.prevLastStrengthDate,
+      prevDayKinds: args.prevDayKinds,
+    },
+  );
+  return plan.days[String(day.date).slice(0, 10)]?.routine ?? null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,0 +1,239 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
+
+/**
+ * 2단계 QA — ④ /my-plan 맞춤 훈련 390×844 모바일 E2E (결정론적 미리보기 라우트 · 실DB 0)
+ *
+ *  · CI(로컬 next start · VERCEL_ENV 미설정)에서만 열리는 /my-plan/preview 를 검증한다 (Vercel production 은 404).
+ *  · 중복 배지 제거(D-118 · 1주차는 상단 요약에만) · 통합 근력·보강 섹션(완료 체크 위)
+ *  · 주간 달력 7칸 3단 가독성(줄바꿈·겹침·가로 넘침 0) · 계획 vs 실제 매칭 배지
+ *  · 근력 로테이션(오늘 이지런 / 1/1 스피드 다음날 / 1/3 LSD → 서로 다른 루틴)
+ *  · 뻐근한 부위 1탭 칩 → 즉시 루틴 전환 · 근육통 심함 → 회복 루틴
+ *  · 새 운동 일러스트 썸네일 + 자세 가이드 모달(img 3컷) · 이럴 땐 건너뛰세요 · 영양 팁
+ */
+
+async function stubPlanApis(page: Page) {
+  // 미리보기(비로그인)에서는 읽음/상태 API 가 401 이므로 네트워크 단에서 안전하게 응답한다 (쓰기 0)
+  await page.route("**/api/training-plans/me/seen", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, state: "off" }) });
+  });
+  await page.route("**/api/training-plans/me/state", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, state: null }) });
+  });
+}
+
+test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
+  test("상단 요약·중복 배지 제거·통합 근력 카드·계획 vs 실제·영양 팁 — 390px 넘침/에러 0", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+
+    // ③ 중복 배지 다이어트 — D-118 · 주차 배지는 상단 요약 카드에만, 오늘의 훈련 카드는 비운다
+    await expect(page.locator('[data-testid="my-plan-dday"]')).toHaveText("D-118");
+    await expect(page.locator('[data-testid="my-plan-header-week"]')).toContainText("1주차 · 기초 적응");
+    const todayCard = page.locator('[data-testid="my-plan-today-card"]');
+    await expect(todayCard.locator('[data-testid="my-plan-today-dday"]')).toHaveCount(0);
+    await expect(todayCard).not.toContainText("D-118");
+    await expect(todayCard.locator("text=1주차 · 기초 적응")).toHaveCount(0);
+
+    // ④ 계획 vs 실제 매칭 배지 — 실제 7.66km · 계획 9km (85%) + 시간·평균 페이스
+    const actualLine = page.locator('[data-testid="my-plan-today-actual-line"]');
+    await expect(actualLine).toHaveText("실제 7.66km 완료 · 계획 9km (85%)");
+    await expect(page.locator('[data-testid="my-plan-today-actual"]')).toContainText("45분 30초");
+    await expect(page.locator('[data-testid="my-plan-today-actual"]')).toContainText("5'56\"/km");
+
+    // ① 통합 근력·보강 카드 — 오늘의 훈련 카드 안, 완료 체크 버튼 위, 카드 1개만 (중복 박스 0)
+    const card = page.locator('[data-testid="strength-routine-card-2026-12-28"]');
+    await expect(card).toBeVisible();
+    await expect(todayCard.locator('[data-testid^="strength-routine-card-"]')).toHaveCount(1);
+    const checkBtn = page.locator('[data-testid="my-plan-today-check"]');
+    const cardBox = await card.boundingBox();
+    const btnBox = await checkBtn.boundingBox();
+    expect(cardBox && btnBox && cardBox.y + cardBox.height <= btnBox.y + 1, "근력 카드는 완료 체크 버튼 위에 있어야 함").toBe(
+      true,
+    );
+    // 기존 초록 자유 텍스트 박스("보강 · 근력: …")는 단독 박스로 남지 않는다
+    await expect(todayCard.locator("p", { hasText: /^보강 · / })).toHaveCount(0);
+
+    // 펼치기 → 초점 라벨 · 참고 웨이트 가이드(접힘) · 썸네일 4개 · 이럴 땐 건너뛰세요
+    await page.locator('[data-testid="strength-routine-toggle-2026-12-28"]').click();
+    await expect(page.locator('[data-testid="strength-routine-body-2026-12-28"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-focus-2026-12-28"]')).toContainText("이지런 날");
+    await expect(page.locator('[data-testid="coach-memo-2026-12-28"]')).toContainText("참고 웨이트 가이드");
+    await expect(card).toContainText("오늘의");
+    await expect(card).toContainText("완료 0/4");
+    await expect(page.locator('[data-testid="strength-routine-body-2026-12-28"]')).not.toContainText("피곤");
+    await expect(page.locator('[data-testid="strength-caution-2026-12-28"]')).toContainText("이럴 땐 건너뛰세요");
+    await expect(page.locator('[data-testid="strength-caution-2026-12-28"]')).toContainText("무릎");
+    for (let i = 0; i < 4; i += 1) {
+      const thumb = page.locator(`[data-testid="strength-exercise-thumb-2026-12-28-${i}"] img`);
+      await expect(thumb).toBeVisible();
+      await expect
+        .poll(async () => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 6000 })
+        .toBeGreaterThan(0);
+      const src = await thumb.getAttribute("src");
+      expect(src, "새 일러스트 webp 경로").toContain("/images/exercises/");
+    }
+
+    // ⑤ 새 운동 일러스트 자세 가이드 모달 — 3컷 스톱모션 · 파란 부하 부위 배지
+    await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+    const frame0 = page.locator('[data-testid="pose-frame-img-0"]');
+    await expect(frame0).toBeVisible();
+    await expect.poll(async () => frame0.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await page.locator('[data-testid="pose-frame-btn-1"]').click();
+    await expect(page.locator('[data-testid="pose-frame-img-1"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pose-muscle-badge"]')).toContainText("힘 들어가는 곳");
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
+
+    // 영양 팁 — 1줄 요약 + 펼치기 근거(한국식 메뉴)
+    const tip = page.locator('[data-testid="my-plan-nutrition-tip"]');
+    await expect(tip).toContainText("오늘의 영양 팁");
+    await expect(tip).toContainText("이지런 · 회복");
+    await expect(tip).toContainText("집밥");
+    await page.locator('[data-testid="my-plan-nutrition-toggle"]').click();
+    await expect(page.locator('[data-testid="my-plan-nutrition-details"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-nutrition-details"]')).toContainText("보리차");
+
+    await expectNoHorizontalOverflow(page, "/my-plan/preview");
+    expectNoPageIssues(issues, "/my-plan/preview");
+  });
+
+  test("주간 달력 7칸 — 3단(날짜·종류·거리) 줄바꿈/겹침 0 · 월 바뀜 1/1 · 실제 기록 점 · 💪는 진짜 근력일만", async ({
+    page,
+  }) => {
+    await stubPlanApis(page);
+    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    const grid = page.locator('[data-testid="my-plan-week-grid"]');
+    await grid.scrollIntoViewIfNeeded();
+    await expect(grid).toBeVisible();
+
+    // 주간 운동생리학 근거 1줄
+    await expect(page.locator('[data-testid="my-plan-week-why"]')).toContainText("기초 적응기");
+    await expect(page.locator('[data-testid="my-plan-week-why"]')).toContainText("주 3회");
+
+    const cells = grid.locator('button[data-testid^="plan-day-"]');
+    await expect(cells).toHaveCount(7);
+    const dates = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"];
+    for (const d of dates) {
+      const cell = page.locator(`[data-testid="plan-day-${d}"]`);
+      await expect(cell).toBeVisible();
+      const metrics = await cell.evaluate((el) => {
+        const spans = Array.from(el.querySelectorAll("span")).filter((s) => s.children.length === 0);
+        return {
+          w: el.clientWidth,
+          scrollW: el.scrollWidth,
+          scrollH: el.scrollHeight,
+          clientH: el.clientHeight,
+          labels: spans.map((s) => ({ text: (s.textContent ?? "").trim(), ws: getComputedStyle(s).whiteSpace })),
+        };
+      });
+      expect(metrics.scrollW, `${d} 셀 가로 넘침 없음`).toBeLessThanOrEqual(metrics.w + 1);
+      expect(metrics.scrollH, `${d} 셀 세로 넘침(줄바꿈) 없음`).toBeLessThanOrEqual(metrics.clientH + 1);
+      const kindSpan = metrics.labels.find((l) => ["이지", "휴식", "스피드", "LSD"].includes(l.text));
+      expect(kindSpan, `${d} 종류 한 줄 라벨`).toBeTruthy();
+      expect(kindSpan?.ws, `${d} whitespace-nowrap`).toBe("nowrap");
+    }
+
+    // 1단 날짜 숫자 — 월이 바뀌는 1/1 만 "1/1", 나머지는 숫자만
+    await expect(page.locator('[data-testid="plan-day-2026-12-28"]')).toContainText("28");
+    await expect(page.locator('[data-testid="plan-day-2027-01-01"]')).toContainText("1/1");
+    await expect(page.locator('[data-testid="plan-day-2027-01-03"]')).toContainText("LSD");
+    await expect(page.locator('[data-testid="plan-day-2027-01-03"]')).toContainText("14k");
+
+    // ② 48시간 규칙 — 연속 이틀 💪 0건 (월·금·일만 💪)
+    const strengthFlags = {
+      "2026-12-28": "1",
+      "2026-12-29": "0",
+      "2026-12-30": "0",
+      "2026-12-31": "0",
+      "2027-01-01": "1",
+      "2027-01-02": "0",
+      "2027-01-03": "1",
+    };
+    for (const [d, flag] of Object.entries(strengthFlags)) {
+      await expect(page.locator(`[data-testid="plan-day-${d}"]`)).toHaveAttribute("data-strength", flag);
+    }
+    // ④ 실제 기록 점 — 12/28 · 1/1만
+    await expect(page.locator('[data-testid="plan-day-actual-2026-12-28"]')).toBeVisible();
+    await expect(page.locator('[data-testid="plan-day-actual-2027-01-01"]')).toBeVisible();
+    await expect(page.locator('[data-testid="plan-day-actual-2026-12-29"]')).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page, "주간 달력");
+  });
+
+  test("근력 로테이션 · 뻐근한 부위 1탭 전환 · 다른 세션(스피드 다음날/LSD) 선택 시 다른 루틴", async ({ page }) => {
+    await stubPlanApis(page);
+    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+
+    // 오늘(월·이지런) 루틴 펼치기
+    await page.locator('[data-testid="strength-routine-toggle-2026-12-28"]').click();
+    const body = page.locator('[data-testid="strength-routine-body-2026-12-28"]');
+    await expect(body).toBeVisible();
+    const todayText = (await body.innerText()).replace(/\s+/g, " ");
+
+    // 뻐근한 부위: 종아리 선택 → 즉시 루틴 교체 + 이유 1줄
+    await page.locator('[data-testid="sore-chip-2026-12-28-calf"]').click();
+    await expect(page.locator('[data-testid="strength-why-2026-12-28"]')).toContainText("종아리 피로 반영");
+    await expect(page.locator('[data-testid="strength-why-2026-12-28"]')).toContainText("바꿨어요");
+    const afterCalf = await body.innerText();
+    expect(afterCalf).not.toContain("카프레이즈");
+    expect(afterCalf).toContain("괜찮음(자동)");
+
+    // 근육통 심함 → 근력 자동 스킵 · 회복 루틴 (💪 아님)
+    await page.locator('[data-testid="sore-chip-2026-12-28-sore_all"]').click();
+    const recoveryCard = page.locator('[data-testid="strength-routine-card-2026-12-28"]');
+    await expect(recoveryCard).toHaveAttribute("data-routine-kind", "recovery");
+    await expect(recoveryCard).toContainText("오늘의 회복 루틴");
+    await expect(recoveryCard).toContainText("근육통 심함");
+    // 달력 💪 도 꺼진다
+    await expect(page.locator('[data-testid="plan-day-2026-12-28"]')).toHaveAttribute("data-strength", "0");
+    await expect(page.locator('[data-testid="plan-day-2026-12-28"]')).toHaveAttribute("data-actual", "1");
+
+    // 괜찮음(자동) 으로 되돌리기
+    await page.locator('[data-testid="sore-chip-2026-12-28-auto"]').click();
+    await expect(page.locator('[data-testid="strength-routine-card-2026-12-28"]')).toHaveAttribute("data-routine-kind", "strength");
+    await expect(page.locator('[data-testid="plan-day-2026-12-28"]')).toHaveAttribute("data-strength", "1");
+
+    // 스피드 다음날(1/1 금) — 햄스트링·종아리 제외 · 코어·상체 위주로 바뀐 루틴
+    await page.locator('[data-testid="plan-day-2027-01-01"]').click();
+    const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+    await expect(sheet).toBeVisible();
+    const friCard = page.locator('[data-testid="strength-routine-card-2027-01-01"]');
+    await expect(friCard).toBeVisible();
+    await expect(page.locator('[data-testid="strength-why-2027-01-01"]')).toContainText("스피드");
+    await expect(page.locator('[data-testid="strength-why-2027-01-01"]')).toContainText("코어·상체");
+    const friText = await friCard.innerText();
+    expect(friText).not.toContain("카프레이즈");
+    // 1/1 실제 기록 비교 1줄 (계획 vs 실제)
+    await expect(page.locator('[data-testid="my-plan-sheet-actual"]')).toContainText("실제 7.1km 완료");
+    await expect(page.locator('[data-testid="my-plan-sheet-actual"]')).toContainText("계획 8km (89%)");
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+    await expect(sheet).toHaveCount(0);
+
+    // LSD 날(1/3 일) — 오늘(이지런)과 다른 초점·다른 운동 구성
+    await page.locator('[data-testid="plan-day-2027-01-03"]').click();
+    await expect(sheet).toBeVisible();
+    const sunCard = page.locator('[data-testid="strength-routine-card-2027-01-03"]');
+    await expect(sunCard).toBeVisible();
+    await expect(sunCard).toContainText("LSD");
+    await expect(page.locator('[data-testid="strength-caution-2027-01-03"]')).toContainText("아킬레스");
+    await expect(page.locator('[data-testid="strength-why-2027-01-03"]')).toContainText("LSD");
+    const sunText = (await sunCard.innerText()).replace(/\s+/g, " ");
+    expect(sunText).not.toEqual(todayText);
+
+    // 48시간 회복일(12/30 수·토) — 「오늘 근력 휴식 (근육 회복 중)」 안내
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+    await page.locator('[data-testid="plan-day-2026-12-30"]').click();
+    await expect(page.locator('[data-testid="my-plan-sheet-strength-off"]')).toContainText("오늘 근력 휴식 (근육 회복 중)");
+    await expect(page.locator('[data-testid="my-plan-sheet-strength-off"]')).toContainText("스피드 전날");
+    await expect(page.locator('[data-testid="my-plan-sheet-strength-off"]')).toContainText("5분 폼롤러/가동성 회복(선택)");
+
+    await expectNoHorizontalOverflow(page, "루틴 전환");
+  });
+});

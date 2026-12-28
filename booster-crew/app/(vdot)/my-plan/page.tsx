@@ -3,9 +3,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { MyPlanView } from "@/components/my-plan-view";
-import { loadMemberAssignedPlan } from "@/lib/assigned-training-plans-server";
+import { loadMemberAssignedPlan, loadMemberMileageLogsForRange } from "@/lib/assigned-training-plans-server";
 import { getSession } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
+import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,14 @@ export default async function MyPlanPage() {
   if (!session) redirect("/login?next=/my-plan");
 
   const today = todayKstDateKey();
-  const plan = await loadMemberAssignedPlan(getDb(), session.member.id, today);
+  const db = getDb();
+  const plan = await loadMemberAssignedPlan(db, session.member.id, today);
+
+  // 계획 vs 실제 — 회원 mileage 로그 읽기 전용 조인 (KST activity_date · 자동 완료 덮어쓰기 없음)
+  const mileageLogs = plan
+    ? await loadMemberMileageLogsForRange(db, session.member.id, plan.startDate, plan.raceDate)
+    : [];
+  const actualsByDate = summarizeActualLogs(mileageLogs);
 
   if (!plan) {
     return (
@@ -56,5 +64,12 @@ export default async function MyPlanPage() {
     );
   }
 
-  return <MyPlanView plan={plan} today={today} memberName={session.member.name} />;
+  return (
+    <MyPlanView
+      plan={plan}
+      today={today}
+      memberName={session.member.name}
+      actualsByDate={actualsByDate}
+    />
+  );
 }

@@ -230,6 +230,44 @@ export async function loadMemberAssignedPlan(
   return buildMemberAssignedPlan(row, todayKst, { reviews });
 }
 
+/* ------------------------------------------------------------------ */
+/*  계획 vs 실제 — 회원 crew_mileage_logs (읽기 전용 · KST activity_date) */
+/* ------------------------------------------------------------------ */
+
+export type PlanMileageLogLite = {
+  activity_date: string;
+  distance_km: number | string | null;
+  duration_seconds: number | null;
+  activity_type: string | null;
+  source: string | null;
+};
+
+/**
+ * 회원의 플랜 기간 mileage 로그 — 가민 자동 연동 · 원스텝 자동 팬아웃 · .FIT/.GPX 업로드 포함.
+ *  · 읽기 전용(select only) · 실패 시 빈 배열로 안전 폴백(화면은 계획만 보여 준다).
+ */
+export async function loadMemberMileageLogsForRange(
+  db: SupabaseClient,
+  memberId: string,
+  startDate: string,
+  endDate: string,
+): Promise<PlanMileageLogLite[]> {
+  try {
+    const { data, error } = await db
+      .from("crew_mileage_logs")
+      .select("activity_date, distance_km, duration_seconds, activity_type, source")
+      .eq("member_id", memberId)
+      .gte("activity_date", startDate)
+      .lte("activity_date", endDate)
+      .order("activity_date", { ascending: true })
+      .limit(1000);
+    if (error || !Array.isArray(data)) return [];
+    return data as PlanMileageLogLite[];
+  } catch {
+    return [];
+  }
+}
+
 export type CheckToggleServerResult =
   | { ok: true; completedDates: string[]; completed: boolean; progress: { done: number; total: number; percent: number } }
   | { ok: false; status: number; error: string };
