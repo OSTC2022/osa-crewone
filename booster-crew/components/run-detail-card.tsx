@@ -126,16 +126,11 @@ export function RunDetailCard({
       data-testid="run-detail-card"
       className="rounded-2xl border border-sky-100 bg-gradient-to-b from-white to-sky-50/50 p-3 shadow-[0_22px_48px_-36px_rgba(37,99,235,0.6)]"
     >
-      <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-1.5">
-          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-400 text-white">
-            <IconActivity className="h-3.5 w-3.5" />
-          </span>
-          <h3 className="text-[14px] font-extrabold tracking-tight text-slate-900">최근 러닝</h3>
-        </div>
-        <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[9.5px] font-extrabold text-blue-700 ring-1 ring-sky-100">
-          가민 스타일 상세 카드
+      <div className="mb-2 flex items-center gap-1.5 px-0.5">
+        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-400 text-white">
+          <IconActivity className="h-3.5 w-3.5" />
         </span>
+        <h3 className="text-[14px] font-extrabold tracking-tight text-slate-900">최근 러닝</h3>
       </div>
 
       {/* 기록 선택 칩 — 최근 기록부터 가로 스크롤 */}

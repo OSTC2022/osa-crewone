@@ -372,7 +372,7 @@ export function ShareCardStudio({
               🎨 러닝 공유 카드 스튜디오
             </h2>
             <p className="mt-0.5 hidden text-[11.5px] leading-relaxed text-slate-500 sm:block">
-              사진을 올리고 템플릿을 골라 스트라바 감성 카드로 자랑해 보세요. 사진은 브라우저에서만 처리되고 저장되지
+              사진을 올리고 템플릿을 골라 러닝 감성 카드로 자랑해 보세요. 사진은 브라우저에서만 처리되고 저장되지
               않습니다.
             </p>
           </div>

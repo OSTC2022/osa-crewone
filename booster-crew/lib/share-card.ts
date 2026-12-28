@@ -55,14 +55,14 @@ export const SHARE_TEMPLATES: readonly ShareTemplateDef[] = [
   {
     id: "clean",
     name: "트랜스페어런트 클린",
-    sub: "스트라바 시그니처 · 사진 위 화이트 타이포",
+    sub: "사진 위 화이트 타이포 · 미니멀 클린",
     kind: "free",
     swatch: "linear-gradient(135deg,#0f172a 0%,#334155 55%,#64748b 100%)",
     accent: "#ffffff",
   },
   {
     id: "classic",
-    name: "스트라바 클래식",
+    name: "클래식 지표 바",
     sub: "오렌지 × 로열 블루 3단 지표 바",
     kind: "free",
     swatch: "linear-gradient(135deg,#1e3a8a 0%,#1d4ed8 58%,#f95d1f 100%)",
