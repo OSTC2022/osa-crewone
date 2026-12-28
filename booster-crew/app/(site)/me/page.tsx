@@ -9,6 +9,7 @@ import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { getCurrentSeason, getSeasonLogs, getTeamsByCrew } from "@/lib/data";
 import { diffDateKeys, formatKoreanDate, todayKstDateKey } from "@/lib/kst";
 import { resolveRules } from "@/lib/rules";
+import { isSharedScopeToken } from "@/lib/shared-marathon-scope";
 import { resolveReturnTo } from "@/lib/return-to";
 import { extractAvgHrFromRaw, extractLapsFromRaw, extractMaxHrFromRaw, type ShareLap } from "@/lib/share-card";
 import { extractRoutePointsFromRaw, extractStickerMetricsFromRaw } from "@/lib/run-sticker";
@@ -471,7 +472,7 @@ export default async function MePage({
         dateLabel: dateKey ? formatKoreanDate(dateKey) : "날짜 미정",
         region: ev.region ?? null,
         location: ev.location_label ?? null,
-        distances: (s.distances ?? []).map(distanceLabel),
+        distances: (s.distances ?? []).filter((d) => !isSharedScopeToken(d)).map(distanceLabel),
         status: past ? "past" : (ev.status ?? "upcoming"),
         ddayLabel,
         detailUrl: ev.detail_url ?? ev.homepage_url ?? ev.registration_url ?? null,

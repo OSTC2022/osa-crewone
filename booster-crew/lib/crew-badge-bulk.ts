@@ -8,6 +8,8 @@ import {
 import { getAllApprovedMemberships } from "@/lib/crew-memberships";
 import { getEndedSeasons, getSeasonLogs } from "@/lib/data";
 import { rankCrewStats } from "@/lib/season-ranking";
+import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
+import { resolveSharedSignupScope } from "@/lib/shared-marathon-scope";
 import { buildCrewStats } from "@/lib/stats";
 import type { CrewMemberRow, CrewRow, CrewSeasonEntryRow } from "@/lib/types";
 
@@ -58,6 +60,9 @@ export async function loadCrewBadgeStatsBulk(
     const crewIds = crews.map((c) => c.id);
     if (crewIds.length === 0) return out;
 
+    const hasCrewColumn = await sharedSignupHasCrewColumn();
+    const sharedSignupSelect = hasCrewColumn ? "event_id, member_id, crew_id" : "event_id, member_id, distances";
+
     const memberIds = members.map((m) => m.id);
     const crewIdsByMember = new Map<string, string[]>();
     for (const m of members) {
@@ -83,7 +88,7 @@ export async function loadCrewBadgeStatsBulk(
         .lte("schedule_date", today),
       db.from("crew_attendance_records").select("crew_id").eq("status", "attended"),
       memberIds.length > 0
-        ? db.from("crew_shared_marathon_signups").select("event_id, member_id").in("member_id", memberIds)
+        ? db.from("crew_shared_marathon_signups").select(sharedSignupSelect).in("member_id", memberIds)
         : Promise.resolve({ data: [] as { event_id: string; member_id: string }[] }),
       db.from("crew_marathon_signups").select("crew_id, event_id, member_id"),
       memberIds.length > 0
@@ -135,9 +140,12 @@ export async function loadCrewBadgeStatsBulk(
       byEvent.set(eventId, set);
       raceSetsByCrew.set(crewId, byEvent);
     };
-    for (const row of (sharedSignupsRes.data as { event_id: string; member_id: string }[] | null) ?? []) {
+    for (const row of (sharedSignupsRes.data as { event_id: string; member_id: string; crew_id?: string | null; distances?: unknown }[] | null) ?? []) {
       if (!row.event_id || !row.member_id) continue;
-      for (const cid of crewIdsByMember.get(row.member_id) ?? []) addRace(cid, row.event_id, row.member_id);
+      // 이 참여가 속한 스코프 크루에만 — 다른 크루·광장 참여는 이 크루 뱃지에 세지 않는다
+      const scopeCrewId = resolveSharedSignupScope(row, null);
+      if (!scopeCrewId) continue;
+      addRace(scopeCrewId, row.event_id, row.member_id);
     }
     for (const row of (crewSignupsRes.data as { crew_id: string; event_id: string; member_id: string }[] | null) ?? []) {
       if (!row.crew_id || !row.event_id || !row.member_id) continue;

@@ -53,3 +53,28 @@ test.describe("공개 API · 공개 라우트 (390×844)", () => {
     });
   }
 });
+
+/**
+ * 2단계 QA — 광장 대회 일정(/lounge?tab=marathon) 비로그인 공개 보기
+ *  · 전국 대회 일정은 누구나 보고, 참여 명단·카운트는 로그인한 회원에게만 보인다
+ */
+test.describe("광장 대회 일정 공개 보기 (390×844)", () => {
+  test("/lounge?tab=marathon — 비로그인 200 · 전국 일정 공개 · 내 참여/명단 영역 비노출 · 가로 넘침 0", async ({
+    page,
+  }) => {
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/lounge?tab=marathon", { waitUntil: "networkidle" });
+    expect(res?.status(), "/lounge?tab=marathon HTTP 200 (비로그인)").toBe(200);
+
+    await expect(page.locator('[data-testid="shared-marathon-board"]')).toBeVisible();
+    await expect(page.locator('[data-testid="shared-marathon-header"]')).toContainText("전국 마라톤 대회 일정");
+    await expect(page.locator('[data-testid="shared-marathon-header"]')).toContainText("누구나 볼 수 있어요");
+    // 비로그인 — 참여 현황 스코프 칩·내 참여 카운트 비노출
+    await expect(page.locator('[data-testid="shared-marathon-viewer-scope"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="shared-marathon-header"]')).not.toContainText("내 참여");
+
+    await expectNoHorizontalOverflow(page, "/lounge?tab=marathon");
+    expectNoPageIssues(issues, "/lounge?tab=marathon");
+  });
+});

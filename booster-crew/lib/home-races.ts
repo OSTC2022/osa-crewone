@@ -1,5 +1,6 @@
 import { diffDateKeys, formatKoreanDate } from "@/lib/kst";
 import { formatRecordTime, officialDistanceLabel } from "@/lib/official-records";
+import { isSharedScopeToken } from "@/lib/shared-marathon-scope";
 
 /**
  * /home 카드 아래 "최근 참가 대회 · 시즌" 바 + 상세 모달용 데이터 모델/판별.
@@ -102,6 +103,8 @@ export function kindLabelOf(kind: HomeRaceKind): string {
 }
 
 export function prettyDistance(raw: string): string {
+  // 참여 스코프 토큰(@crew:<id> · @square)은 종목이 아니다
+  if (isSharedScopeToken(raw)) return "";
   const t = String(raw ?? "").trim();
   const l = t.toLowerCase();
   if (["full", "풀", "풀마라톤", "42km", "42.195km", "42k"].includes(l)) return "Full";

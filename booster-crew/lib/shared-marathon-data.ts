@@ -10,9 +10,20 @@ import {
   sharedMarathonWeekdayLabel,
   type SharedMarathonBundle,
   type SharedMarathonEventView,
+  type SharedMarathonScopedSignup,
   type SharedMarathonSignupView,
   type SharedMarathonStatus,
 } from "@/lib/shared-marathon";
+import {
+  SHARED_SCOPE_SQUARE_VALUE,
+  defaultLoungeSignupCrewId,
+  filterSignupsForViewer,
+  resolveSharedSignupScope,
+  visibleScopePolicy,
+  withSharedScopeToken,
+  type SharedScopeViewer,
+  type SharedViewerCrew,
+} from "@/lib/shared-marathon-scope";
 import { getDb } from "@/lib/supabase";
 import { todayKstDateKey } from "@/lib/kst";
 import type { CrewMemberRow, CrewRow, CrewSharedMarathonRow, CrewSharedMarathonSignupRow } from "@/lib/types";
@@ -21,13 +32,73 @@ export type SharedMarathonResult<T = Record<string, unknown>> =
   | ({ ok: true } & T)
   | { ok: false; error: string };
 
+type SharedMemberJoin = { name: string; crew_id: string | null } | { name: string; crew_id: string | null }[] | null;
+
 type SignupJoinRow = CrewSharedMarathonSignupRow & {
-  member: { name: string; crew_id: string | null } | { name: string; crew_id: string | null }[] | null;
+  /** 마이그레이션 067 이후에만 select 된다 — 없으면 undefined(토큰 호환 모드) */
+  crew_id?: string | null;
+  member: SharedMemberJoin;
 };
 
-function memberOf(raw: SignupJoinRow["member"]): { name: string; crew_id: string | null } | null {
+/** 스코프까지 확정한 내부 신청 행 — 화면용 뷰는 toSignupView 로 만든다 */
+type ResolvedSignup = SharedMarathonScopedSignup & { id: string; event_id: string };
+
+const SIGNUP_SELECT_BASE = "id, event_id, member_id, distances, created_at, updated_at, member:crew_members(name, crew_id)";
+const SIGNUP_SELECT_WITH_CREW = "id, event_id, member_id, crew_id, distances, created_at, updated_at, member:crew_members(name, crew_id)";
+
+function signupSelect(hasCrewColumn: boolean): string {
+  return hasCrewColumn ? SIGNUP_SELECT_WITH_CREW : SIGNUP_SELECT_BASE;
+}
+
+let sharedSignupCrewColumnAvailable: boolean | null = null;
+
+/**
+ * `crew_shared_marathon_signups.crew_id` 컬럼(마이그레이션 067)이 있는지 프로세스당 한 번 확인한다.
+ *  · 있으면 crew_id 컬럼으로 참여 스코프(크루방 / 광장·무소속)를 읽고 쓴다.
+ *  · 아직 없으면 기존 distances text[] 에 스코프 토큰(@crew:<id> · @square)을 함께 저장하는 호환 모드.
+ */
+export async function sharedSignupHasCrewColumn(): Promise<boolean> {
+  if (sharedSignupCrewColumnAvailable !== null) return sharedSignupCrewColumnAvailable;
+  const db = getDb();
+  const { error } = await db.from("crew_shared_marathon_signups").select("crew_id").limit(1);
+  if (!error) {
+    sharedSignupCrewColumnAvailable = true;
+    return true;
+  }
+  if (error.code === "42703" || error.code === "PGRST204" || /crew_id/i.test(error.message ?? "")) {
+    sharedSignupCrewColumnAvailable = false;
+    return false;
+  }
+  // 일시적 오류일 수 있으니 캐시하지 않고 호환 모드로 진행한다
+  console.error("[shared-marathon] crew_id column probe", error.message);
+  return false;
+}
+
+function memberOf(raw: SharedMemberJoin): { name: string; crew_id: string | null } | null {
   if (!raw) return null;
   return Array.isArray(raw) ? (raw[0] ?? null) : raw;
+}
+
+function resolveSignupRow(row: SignupJoinRow): ResolvedSignup {
+  const member = memberOf(row.member);
+  const scopeCrewId = resolveSharedSignupScope(row, member?.crew_id ?? null);
+  return {
+    id: row.id,
+    event_id: row.event_id,
+    member_id: row.member_id,
+    member_name: member?.name?.trim() || "크루원",
+    crew_id: scopeCrewId,
+    crew_name: null,
+    crew_color: null,
+    scope_crew_id: scopeCrewId,
+    signed_at: row.created_at,
+    distances: normalizeSharedDistances(row.distances),
+  };
+}
+
+function toSignupView(row: ResolvedSignup, crewLookup: Map<string, { name: string; color: string }>): ResolvedSignup {
+  const crew = row.scope_crew_id ? crewLookup.get(row.scope_crew_id) ?? null : null;
+  return { ...row, crew_name: crew?.name ?? null, crew_color: crew?.color ?? null };
 }
 
 async function fetchCrewLookup(): Promise<Map<string, { name: string; color: string }>> {
@@ -36,33 +107,31 @@ async function fetchCrewLookup(): Promise<Map<string, { name: string; color: str
   return new Map(((data as { id: string; name: string; color: string }[]) ?? []).map((c) => [c.id, c]));
 }
 
-async function fetchEventSignups(
+function scopeLabel(crewId: string | null, crewLookup: Map<string, { name: string; color: string }>): string {
+  if (!crewId) return "광장(무소속)";
+  return crewLookup.get(crewId)?.name ?? "다른 크루";
+}
+
+/** 이벤트 하나의 신청 행을 지금 보는 스코프(크루방 / 광장 뷰어)로 걸러 돌려준다 */
+async function fetchEventSignupsForViewer(
   eventId: string,
+  viewScope: SharedScopeViewer,
   crewLookup: Map<string, { name: string; color: string }>,
+  hasCrewColumn: boolean,
 ): Promise<SharedMarathonSignupView[]> {
   const db = getDb();
   const { data, error } = await db
     .from("crew_shared_marathon_signups")
-    .select("id, event_id, member_id, distances, created_at, updated_at, member:crew_members(name, crew_id)")
+    .select(signupSelect(hasCrewColumn))
     .eq("event_id", eventId)
     .order("created_at", { ascending: true });
   if (error) {
     console.error("[shared-marathon] fetchEventSignups", error.message);
     return [];
   }
-  return ((data ?? []) as SignupJoinRow[]).map((row) => {
-    const member = memberOf(row.member);
-    const crew = member?.crew_id ? crewLookup.get(member.crew_id) ?? null : null;
-    return {
-      member_id: row.member_id,
-      member_name: member?.name ?? "크루원",
-      crew_id: member?.crew_id ?? null,
-      crew_name: crew?.name ?? null,
-      crew_color: crew?.color ?? null,
-      signed_at: row.created_at,
-      distances: normalizeSharedDistances(row.distances),
-    };
-  });
+  return filterSignupsForViewer(((data ?? []) as unknown as SignupJoinRow[]).map(resolveSignupRow), viewScope).map((row) =>
+    toSignupView(row, crewLookup),
+  );
 }
 
 function normalizeStatus(value: string | null | undefined): SharedMarathonStatus {
@@ -71,23 +140,31 @@ function normalizeStatus(value: string | null | undefined): SharedMarathonStatus
 }
 
 /**
- * 전역 공용 마라톤 대회 일정 불러오기
- * · mode = "crew" : 크루 내부 대회 일정 탭 (크루 고정 대회 우선 정렬 + 크루장·운영진 고정 가능)
- * · mode = "lounge" : 광장 대회 일정 탭 (모든 회원·비회원 조회 가능)
+ * 전역 공용 마라톤 대회 일정 불러오기 — 참여 명단·카운트는 보는 범위로 격리한다.
+ * · mode = "crew"   : 크루방 대회 일정 탭 — 그 크루(crew.id) 스코프 참여자만
+ * · mode = "lounge" : 광장 대회 일정 탭 — 로그인 회원의 승인 크루(최대 2개) 참여자만,
+ *                     무소속 회원은 광장(무소속) 참여자만, 비로그인은 명단·카운트 비노출
  */
 export async function loadSharedMarathonBundle(
   viewer: CrewMemberRow | null,
   crew: CrewRow | null,
+  viewerCrews: SharedViewerCrew[] = [],
 ): Promise<SharedMarathonBundle> {
   const db = getDb();
   const todayKey = todayKstDateKey();
   const mode: "crew" | "lounge" = crew ? "crew" : "lounge";
+  const hasCrewColumn = await sharedSignupHasCrewColumn();
+  const viewerScope: SharedScopeViewer = crew
+    ? { kind: "crew", crewId: crew.id }
+    : viewer
+      ? { kind: "lounge", crewIds: viewerCrews.map((c) => c.id) }
+      : { kind: "guest" };
 
   const [eventsRes, signupsRes, pinsRes, crewsData, alertsRes] = await Promise.all([
     db.from("crew_shared_marathons").select("*").eq("is_hidden", false).order("event_date", { ascending: true }),
     db
       .from("crew_shared_marathon_signups")
-      .select("id, event_id, member_id, distances, created_at, updated_at, member:crew_members(name, crew_id)")
+      .select(signupSelect(hasCrewColumn))
       .order("created_at", { ascending: true }),
     crew
       ? db.from("crew_pinned_marathons").select("event_id").eq("crew_id", crew.id)
@@ -108,20 +185,11 @@ export async function loadSharedMarathonBundle(
   const pinnedIds = new Set(((pinsRes.data as { event_id: string }[]) ?? []).map((p) => p.event_id));
   const alertIds = new Set(((alertsRes.data as { event_id: string }[]) ?? []).map((a) => a.event_id));
 
-  const signupsByEvent = new Map<string, SharedMarathonSignupView[]>();
-  for (const row of (signupsRes.data ?? []) as SignupJoinRow[]) {
-    const member = memberOf(row.member);
-    const memberCrew = member?.crew_id ? crewLookup.get(member.crew_id) ?? null : null;
+  // 모든 신청 행에 스코프를 확정해 이벤트별로 묶는다 (실제 노출은 아래에서 보는 범위로 걸러낸다)
+  const signupsByEvent = new Map<string, ResolvedSignup[]>();
+  for (const row of ((signupsRes.data ?? []) as unknown as SignupJoinRow[])) {
     const list = signupsByEvent.get(row.event_id) ?? [];
-    list.push({
-      member_id: row.member_id,
-      member_name: member?.name ?? "크루원",
-      crew_id: member?.crew_id ?? null,
-      crew_name: memberCrew?.name ?? null,
-      crew_color: memberCrew?.color ?? null,
-      signed_at: row.created_at,
-      distances: normalizeSharedDistances(row.distances),
-    });
+    list.push(toSignupView(resolveSignupRow(row), crewLookup));
     signupsByEvent.set(row.event_id, list);
   }
 
@@ -138,8 +206,10 @@ export async function loadSharedMarathonBundle(
     .map((row) => {
       const eventDate = String(row.event_date).slice(0, 10);
       const { day_label, days_until } = formatSharedMarathonDayLabel(eventDate, todayKey);
-      const signups = signupsByEvent.get(row.id) ?? [];
-      const mine = viewer ? signups.find((s) => s.member_id === viewer.id) : undefined;
+      const allSignups = signupsByEvent.get(row.id) ?? [];
+      const signups = filterSignupsForViewer(allSignups, viewerScope);
+      const mineVisible = viewer ? signups.find((s) => s.member_id === viewer.id) : undefined;
+      const mineAny = viewer ? allSignups.find((s) => s.member_id === viewer.id) : undefined;
       const distances = resolveSharedDistanceOptions(row.distances);
       const registrationUrl = row.registration_url?.trim() || row.homepage_url?.trim() || "";
       const infoUrl = row.detail_url?.trim() || "";
@@ -167,8 +237,12 @@ export async function loadSharedMarathonBundle(
         is_crew_pinned: mode === "crew" && pinnedIds.has(row.id),
         signup_count: signups.length,
         signups,
-        is_signed_up: Boolean(mine),
-        my_distances: mine?.distances ?? [],
+        is_signed_up: Boolean(mineVisible),
+        my_distances: mineVisible?.distances ?? [],
+        my_signup_scope_crew_id: mineAny ? mineAny.scope_crew_id : null,
+        my_signup_scope_crew_name: mineAny ? scopeLabel(mineAny.scope_crew_id, crewLookup) : null,
+        my_other_scope_crew_name:
+          mineAny && !mineVisible ? scopeLabel(mineAny.scope_crew_id, crewLookup) : null,
         is_alert_subscribed: alertIds.has(row.id),
       };
     })
@@ -177,15 +251,20 @@ export async function loadSharedMarathonBundle(
   const canPinCrew = Boolean(
     crew && viewer && viewer.crew_id === crew.id && isCrewManager(viewer),
   );
+  const primaryViewerCrew = viewerCrews.find((c) => c.isPrimary) ?? null;
 
   return {
     mode,
     crewId: crew?.id ?? null,
     crewName: crew?.name ?? null,
+    crewColor: crew?.color ?? null,
     viewerMemberId: viewer?.id ?? null,
     viewerName: viewer?.name ?? null,
-    viewerCrewId: viewer?.crew_id ?? null,
-    viewerCrewName: viewer && viewer.crew_id ? crewLookup.get(viewer.crew_id)?.name ?? null : null,
+    viewerCrewId: primaryViewerCrew?.id ?? viewer?.crew_id ?? null,
+    viewerCrewName: primaryViewerCrew?.name ?? (viewer?.crew_id ? crewLookup.get(viewer.crew_id)?.name ?? null : null),
+    viewerCrews,
+    viewerScopeKind: viewerScope.kind,
+    canViewSignups: visibleScopePolicy(viewerScope).canView,
     isLoggedIn: Boolean(viewer),
     canPinCrew,
     events,
@@ -215,10 +294,23 @@ function validateDistancesForEvent(
   return { ok: true, distances: picked };
 }
 
+/** 참여 신청(취소) 요청 컨텍스트 — 어디서 누른 참여인지(크루방 / 광장·선택 크루) */
+export type SharedMarathonSignupContext = {
+  /** 응답으로 돌려줄 명단의 노출 스코프 (크루방 = 그 크루, 광장 = 내 승인 크루 전부 또는 무소속) */
+  viewScope: SharedScopeViewer;
+  /** 크루방 안에서 눌렀으면 그 크루 id(강제 스코프), 광장이면 null */
+  roomCrewId: string | null;
+  /** 광장에서 선택한 스코프 원문 — 크루 uuid | "square" | ""(기본=대표 크루) */
+  requestedScope: string;
+  /** 로그인 회원의 승인 크루 목록 */
+  viewerCrews: SharedViewerCrew[];
+};
+
 export async function toggleSharedMarathonSignup(
   actor: CrewMemberRow,
   eventId: string,
-  distancesInput?: unknown,
+  distancesInput: unknown,
+  ctx: SharedMarathonSignupContext,
 ): Promise<
   SharedMarathonResult<{
     signedUp: boolean;
@@ -227,6 +319,8 @@ export async function toggleSharedMarathonSignup(
     signups: SharedMarathonSignupView[];
     memberId: string;
     memberName: string;
+    movedFromCrewId: string | null;
+    movedFromCrewName: string | null;
   }>
 > {
   const db = getDb();
@@ -236,18 +330,42 @@ export async function toggleSharedMarathonSignup(
     return { ok: false, error: "참여할 수 없는 대회입니다." };
   }
 
+  const hasCrewColumn = await sharedSignupHasCrewColumn();
   const crewLookup = await fetchCrewLookup();
-  const { data: existing } = await db
+
+  // 이 회원의 이 대회 신청(스코프 무관 · 회원·대회당 활성 참여 1건)
+  const { data: myRows } = await db
     .from("crew_shared_marathon_signups")
-    .select("id")
+    .select(signupSelect(hasCrewColumn))
     .eq("event_id", event.id)
     .eq("member_id", actor.id)
-    .maybeSingle();
+    .order("created_at", { ascending: true });
+  const existing = ((myRows ?? []) as unknown as SignupJoinRow[]).map(resolveSignupRow)[0] ?? null;
 
-  if (existing?.id) {
+  // 이번 요청의 참여 스코프 확정 — 크루방이면 그 크루, 광장이면 선택(없으면 대표 크루 / 무소속은 광장)
+  let targetCrewId: string | null;
+  if (ctx.roomCrewId) {
+    targetCrewId = ctx.roomCrewId;
+  } else {
+    const raw = (ctx.requestedScope ?? "").trim();
+    if (!raw) {
+      targetCrewId = defaultLoungeSignupCrewId(ctx.viewerCrews);
+    } else if (raw === SHARED_SCOPE_SQUARE_VALUE) {
+      // 무소속 회원의 광장 참여, 또는 이미 광장(무소속) 참여인 자기 신청을 취소하는 경우
+      if (ctx.viewerCrews.length === 0 || (existing && existing.scope_crew_id === null)) targetCrewId = null;
+      else return { ok: false, error: "크루 소속 회원은 소속 크루로 참여해 주세요." };
+    } else if (ctx.viewerCrews.some((c) => c.id === raw)) {
+      targetCrewId = raw;
+    } else {
+      return { ok: false, error: "내 소속 크루로만 참여할 수 있어요." };
+    }
+  }
+
+  if (existing && existing.scope_crew_id === targetCrewId) {
+    // 같은 스코프에서 다시 누름 → 참여 취소
     const { error } = await db.from("crew_shared_marathon_signups").delete().eq("id", existing.id);
     if (error) return { ok: false, error: "참여 취소에 실패했습니다." };
-    const signups = await fetchEventSignups(event.id, crewLookup);
+    const signups = await fetchEventSignupsForViewer(event.id, ctx.viewScope, crewLookup, hasCrewColumn);
     return {
       ok: true,
       signedUp: false,
@@ -256,21 +374,48 @@ export async function toggleSharedMarathonSignup(
       signups,
       memberId: actor.id,
       memberName: actor.name,
+      movedFromCrewId: null,
+      movedFromCrewName: null,
     };
   }
 
   const validated = validateDistancesForEvent(event, distancesInput);
   if (!validated.ok) return { ok: false, error: validated.error };
-  const { error: insertError } = await db.from("crew_shared_marathon_signups").insert({
-    event_id: event.id,
-    member_id: actor.id,
-    distances: validated.distances,
-  });
+  const now = new Date().toISOString();
+
+  if (existing) {
+    // 다른 스코프(다른 크루 / 광장)의 참여가 이미 있음 → 이번 스코프 참여로 옮긴다
+    const patch = hasCrewColumn
+      ? { crew_id: targetCrewId, distances: validated.distances, updated_at: now }
+      : { distances: withSharedScopeToken(validated.distances, targetCrewId), updated_at: now };
+    const { error } = await db.from("crew_shared_marathon_signups").update(patch).eq("id", existing.id);
+    if (error) {
+      console.error("[shared-marathon] toggle move", error.message);
+      return { ok: false, error: "참여 신청에 실패했습니다." };
+    }
+    const signups = await fetchEventSignupsForViewer(event.id, ctx.viewScope, crewLookup, hasCrewColumn);
+    return {
+      ok: true,
+      signedUp: true,
+      signupCount: signups.length,
+      distances: validated.distances,
+      signups,
+      memberId: actor.id,
+      memberName: actor.name,
+      movedFromCrewId: existing.scope_crew_id,
+      movedFromCrewName: scopeLabel(existing.scope_crew_id, crewLookup),
+    };
+  }
+
+  const insertPayload: Record<string, unknown> = hasCrewColumn
+    ? { event_id: event.id, member_id: actor.id, crew_id: targetCrewId, distances: validated.distances }
+    : { event_id: event.id, member_id: actor.id, distances: withSharedScopeToken(validated.distances, targetCrewId) };
+  const { error: insertError } = await db.from("crew_shared_marathon_signups").insert(insertPayload);
   if (insertError) {
     console.error("[shared-marathon] toggle insert", insertError.message);
     return { ok: false, error: "참여 신청에 실패했습니다." };
   }
-  const signups = await fetchEventSignups(event.id, crewLookup);
+  const signups = await fetchEventSignupsForViewer(event.id, ctx.viewScope, crewLookup, hasCrewColumn);
   return {
     ok: true,
     signedUp: true,
@@ -279,6 +424,8 @@ export async function toggleSharedMarathonSignup(
     signups,
     memberId: actor.id,
     memberName: actor.name,
+    movedFromCrewId: null,
+    movedFromCrewName: null,
   };
 }
 
@@ -318,6 +465,7 @@ export async function updateSharedMarathonSignupDistances(
   actor: CrewMemberRow,
   eventId: string,
   distancesInput: unknown,
+  viewScope: SharedScopeViewer,
 ): Promise<
   SharedMarathonResult<{
     distances: string[];
@@ -331,21 +479,24 @@ export async function updateSharedMarathonSignupDistances(
   const validated = validateDistancesForEvent(event, distancesInput);
   if (!validated.ok) return { ok: false, error: validated.error };
 
-  const { data: existing } = await db
+  const hasCrewColumn = await sharedSignupHasCrewColumn();
+  const { data: myRows } = await db
     .from("crew_shared_marathon_signups")
-    .select("id")
+    .select(signupSelect(hasCrewColumn))
     .eq("event_id", event.id)
     .eq("member_id", actor.id)
-    .maybeSingle();
-  if (!existing?.id) return { ok: false, error: "먼저 참여 신청을 해주세요." };
+    .order("created_at", { ascending: true });
+  const existing = ((myRows ?? []) as unknown as SignupJoinRow[]).map(resolveSignupRow)[0] ?? null;
+  if (!existing) return { ok: false, error: "먼저 참여 신청을 해주세요." };
 
-  const { error } = await db
-    .from("crew_shared_marathon_signups")
-    .update({ distances: validated.distances, updated_at: new Date().toISOString() })
-    .eq("id", existing.id);
+  // 종목만 바꾼다 — 참여 스코프(crew_id / 스코프 토큰)는 그대로 유지
+  const patch = hasCrewColumn
+    ? { distances: validated.distances, updated_at: new Date().toISOString() }
+    : { distances: withSharedScopeToken(validated.distances, existing.scope_crew_id), updated_at: new Date().toISOString() };
+  const { error } = await db.from("crew_shared_marathon_signups").update(patch).eq("id", existing.id);
   if (error) return { ok: false, error: "종목 변경에 실패했습니다." };
   const crewLookup = await fetchCrewLookup();
-  const signups = await fetchEventSignups(event.id, crewLookup);
+  const signups = await fetchEventSignupsForViewer(event.id, viewScope, crewLookup, hasCrewColumn);
   return { ok: true, distances: validated.distances, signupCount: signups.length, signups };
 }
 

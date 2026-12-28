@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { SharedMarathonBoard } from "@/components/shared-marathon-board";
-import { getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { approvedMemberships, getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
 import { loadSharedMarathonBundle } from "@/lib/shared-marathon-data";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
@@ -57,7 +57,15 @@ export default async function CrewMarathonPage({ params }: { params: Promise<{ i
   }
 
   const viewer = scoped.member;
-  const bundle = await loadSharedMarathonBundle(viewer, crew);
+  // 내 승인 크루 목록(최대 2개) — 참여 모달의 '현재 크루방으로 참여' 안내·광장 후보에 사용
+  const viewerCrews = approvedMemberships(session).map((ms) => ({
+    id: ms.crewId,
+    name: ms.crew.name,
+    color: ms.crew.color ?? null,
+    isPrimary: ms.isPrimary,
+  }));
+  // 이 크루방의 참여 명단·카운트는 오직 이 크루(crew.id) 스코프 참여자만 보인다
+  const bundle = await loadSharedMarathonBundle(viewer, crew, viewerCrews);
 
   return (
     <div className="space-y-5">

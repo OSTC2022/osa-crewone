@@ -28,6 +28,8 @@ import {
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import { getMembersByCrew } from "@/lib/data";
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
+import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
+import { isSharedScopeToken, resolveSharedSignupScope } from "@/lib/shared-marathon-scope";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 
@@ -47,6 +49,8 @@ type SharedMarathonLite = {
 type SharedSignupJoinRow = {
   event_id: string;
   member_id: string;
+  /** 마이그레이션 067 이후에만 select 된다 — 없으면 undefined(스코프 토큰 모드) */
+  crew_id?: string | null;
   distances: string[] | null;
   event: SharedMarathonLite | SharedMarathonLite[] | null;
 };
@@ -80,6 +84,8 @@ export function normalizeCalendarDistances(value: unknown): string[] {
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") continue;
+    // 참여 스코프 토큰(@crew:<id> · @square)은 종목이 아니다
+    if (isSharedScopeToken(item)) continue;
     const key = item.trim().toLowerCase().replace(/\s+/g, "");
     if (!key) continue;
     let label = item.trim();
@@ -119,14 +125,16 @@ async function loadCrewRaceItems(
   const db = getDb();
   const memberById = new Map(members.map((m) => [m.id, m]));
   const memberIds = members.map((m) => m.id);
+  const hasCrewColumn = await sharedSignupHasCrewColumn();
+  const sharedSignupSelect = hasCrewColumn
+    ? "event_id, member_id, crew_id, distances, created_at, event:crew_shared_marathons(id, title, event_date, region, location_label, distances, status, is_hidden)"
+    : "event_id, member_id, distances, created_at, event:crew_shared_marathons(id, title, event_date, region, location_label, distances, status, is_hidden)";
 
   const [signupsRes, pinsRes, crewEventsRes] = await Promise.all([
     memberIds.length > 0
       ? db
           .from("crew_shared_marathon_signups")
-          .select(
-            "event_id, member_id, distances, created_at, event:crew_shared_marathons(id, title, event_date, region, location_label, distances, status, is_hidden)",
-          )
+          .select(sharedSignupSelect)
           .in("member_id", memberIds)
           .order("created_at", { ascending: true })
       : Promise.resolve({ data: [] as SharedSignupJoinRow[], error: null }),
@@ -178,10 +186,11 @@ async function loadCrewRaceItems(
     return item;
   };
 
-  // 1) 크루원 참가 신청 (공용 대회)
+  // 1) 크루원 참가 신청 (공용 대회) — 이 크루방 스코프로 참여한 신청만 (다른 크루·광장 참여는 이 크루 캘린더에 나오지 않는다)
   for (const row of ((signupsRes.data ?? []) as SharedSignupJoinRow[])) {
     const member = memberById.get(row.member_id);
     if (!member) continue;
+    if (resolveSharedSignupScope(row, null) !== crewId) continue;
     const ev = unwrapEvent(row.event);
     if (!ev) continue;
     const item = ensureRace(ev, "signup", false);
@@ -520,12 +529,13 @@ export type DdayMapMember = { id: string; crew_id: string | null };
 /**
  * 승인 크루 전체의 크루 카드 D-Day 를 한 번에 계산한다 (광장 크루 탐색 · 홈 다른 크루 카드).
  *  · 카드 꾸미기(crews.card_customization.ddaySetting) + 다가오는 크루 일정 · 대회 참가 · 정기런
- *  · memberCrews: 회원이 승인 소속인 크루 id 목록(다중 크루 반영). 없으면 crew_members.crew_id 만 사용
+ *  · 공용 대회 참가 D-Day 후보는 그 참여의 스코프 크루(crew_id / 스코프 토큰)에만 붙는다
+ *    — 다른 크루·광장 참여가 이 크루 카드에 섞이지 않는다 (members·memberCrews 인자는 호출부 호환용으로 유지)
  */
 export async function loadCrewDdayMap(
   crewRows: { id: string; card_customization?: unknown }[],
-  members: DdayMapMember[],
-  memberCrews?: Map<string, string[]>,
+  _members: DdayMapMember[],
+  _memberCrews?: Map<string, string[]>,
 ): Promise<Map<string, CrewDday | null>> {
   const out = new Map<string, CrewDday | null>();
   if (crewRows.length === 0) return out;
@@ -533,6 +543,10 @@ export async function loadCrewDdayMap(
     const db = getDb();
     const todayKey = todayKstDateKey();
     const crewIds = new Set(crewRows.map((c) => c.id));
+    const hasCrewColumn = await sharedSignupHasCrewColumn();
+    const ddaySignupSelect = hasCrewColumn
+      ? "event_id, member_id, crew_id, distances, event:crew_shared_marathons(id, title, event_date, status, is_hidden)"
+      : "event_id, member_id, distances, event:crew_shared_marathons(id, title, event_date, status, is_hidden)";
 
     const [eventsRes, regularRes, signupsRes, pinsRes, crewRaceRes] = await Promise.all([
       db
@@ -545,11 +559,7 @@ export async function loadCrewDdayMap(
         .eq("is_regular_run", true)
         .eq("is_hidden", false)
         .gte("schedule_date", todayKey),
-      db
-        .from("crew_shared_marathon_signups")
-        .select(
-          "event_id, member_id, event:crew_shared_marathons(id, title, event_date, status, is_hidden)",
-        ),
+      db.from("crew_shared_marathon_signups").select(ddaySignupSelect),
       db
         .from("crew_pinned_marathons")
         .select("crew_id, event_id, event:crew_shared_marathons(id, title, event_date, status, is_hidden)"),
@@ -603,12 +613,6 @@ export async function loadCrewDdayMap(
       regularByCrew.set(row.crew_id, list);
     }
 
-    const memberCrewIds = new Map<string, string[]>();
-    for (const m of members) {
-      const list = memberCrews?.get(m.id) ?? (m.crew_id ? [m.crew_id] : []);
-      memberCrewIds.set(m.id, list.filter((id) => crewIds.has(id)));
-    }
-
     const racesByCrew = new Map<string, { id: string; title: string; dateKey: string }[]>();
     const addRace = (crewId: string, race: { id: string; title: string; dateKey: string }) => {
       if (!crewIds.has(crewId)) return;
@@ -617,14 +621,15 @@ export async function loadCrewDdayMap(
       racesByCrew.set(crewId, list);
     };
 
-    for (const row of ((signupsRes.data ?? []) as SharedSignupJoinRow[])) {
+    // 대회 참가 D-Day 후보는 그 참여가 속한 스코프 크루에만 (다른 크루·광장 참여가 이 크루 카드에 섞이지 않는다)
+    for (const row of ((signupsRes.data ?? []) as unknown as SharedSignupJoinRow[])) {
       const ev = unwrapEvent(row.event);
       if (isCancelledOrHidden(ev) || !ev) continue;
       const dateKey = String(ev.event_date ?? "").slice(0, 10);
       if (dateKey < todayKey) continue;
-      for (const crewId of memberCrewIds.get(row.member_id) ?? []) {
-        addRace(crewId, { id: ev.id, title: (ev.title ?? "").trim(), dateKey });
-      }
+      const scopeCrewId = resolveSharedSignupScope(row, null);
+      if (!scopeCrewId) continue;
+      addRace(scopeCrewId, { id: ev.id, title: (ev.title ?? "").trim(), dateKey });
     }
     for (const row of ((pinsRes.data ?? []) as PinnedMarathonJoinRow[])) {
       const ev = unwrapEvent(row.event);
