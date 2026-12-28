@@ -29,3 +29,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# playwright (2단계 QA E2E 산출물 — 실패 스크린샷·트레이스·HTML 리포트)
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
