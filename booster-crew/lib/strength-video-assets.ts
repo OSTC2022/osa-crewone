@@ -24,7 +24,7 @@ const VIDEO_IDS = [
   "dead-bug", // 데드버그
   "clamshell", // 클램쉘
   "bird-dog", // 버드독
-  "hip-circle", // 힙 서클
+  "hip-circle", // 힙 써클 (팔꿈치 지지 두 다리 원 그리기)
   // 2차 배치 (10종) — 신규 3종 + 스트레칭·회복 7종
   "seated-calf-raise", // 시티드 카프레이즈 (신규)
   "single-leg-hip-thrust", // 한발 힙쓰러스트 (신규)
