@@ -55,6 +55,8 @@ export type QuickPendingPerson = {
   username: string | null;
   email: string | null;
   phone: string | null;
+  /** 가입·로그인 수단(카카오·구글·일반) — 소셜 간편가입 배지 */
+  signupMethods: QuickSignupMethod[];
   /** 신청 대상 크루 */
   crewId: string;
   crewName: string;
@@ -658,6 +660,23 @@ export function buildQuickSignupMethods(input: QuickSignupMethodInput): QuickSig
 export function formatQuickSignupMethods(methods: QuickSignupMethod[] | null | undefined): string {
   const labels = (methods ?? []).map((m) => m.label).filter(Boolean);
   return labels.length > 0 ? labels.join(" · ") : "-";
+}
+
+/**
+ * 가입 대기 카드의 계정 줄 — 아이디가 없는 소셜 간편가입 회원은 「카카오 간편가입」처럼 표시한다.
+ *  · 예: `@hong · hong@naver.com` · `카카오 간편가입 · 이메일 없음` · `아이디 없음 · 이메일 없음`
+ */
+export function formatQuickPendingIdentity(input: {
+  username?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  signupMethods?: QuickSignupMethod[] | null;
+}): string {
+  const username = String(input.username ?? "").trim();
+  const email = String(input.email ?? "").trim();
+  const social = (input.signupMethods ?? []).find((m) => m.kind === "signup");
+  const idPart = username ? `@${username}` : social ? `${social.label} 간편가입` : "아이디 없음";
+  return `${idPart} · ${email || "이메일 없음"}`;
 }
 
 /** "01012345678" → "010-1234-5678" (02 지역번호는 자릿수에 맞게) · 소셜 자리값(oauth:...)은 "" */

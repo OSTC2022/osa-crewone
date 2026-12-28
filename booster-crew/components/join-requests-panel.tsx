@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { formatQuickPhone } from "@/lib/admin-quick-access";
 import type { PendingJoinItem } from "@/lib/join-requests";
 
 function fmtDate(iso: string): string {
@@ -132,7 +133,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
                     <span className="text-[11px] text-slate-400">신청일 {fmtDate(req.createdAt)}</span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-500">
-                    {req.phone ? <span>📞 {req.phone}</span> : null}
+                    {formatQuickPhone(req.phone) ? <span>📞 {formatQuickPhone(req.phone)}</span> : null}
                     {req.username ? <span>아이디 {req.username}</span> : null}
                     {pbParts.length > 0 ? (
                       <span className="font-semibold text-slate-700">🏅 {pbParts.join(" · ")}</span>

@@ -23,6 +23,7 @@ import {
   compareQuickMembers,
   formatQuickBirth,
   formatQuickLastActive,
+  formatQuickPendingIdentity,
   formatQuickPhone,
   formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
@@ -494,4 +495,53 @@ test("가입 수단 — 네이버·모르는 provider·빈 값", () => {
   assert.deepEqual(buildQuickSignupMethods({ phone: null }), []);
   assert.equal(formatQuickSignupMethods([]), "-");
   assert.equal(formatQuickSignupMethods(null), "-");
+});
+
+test("가입 대기 카드 계정 줄 — 소셜 간편가입은 아이디 대신 · 카카오 간편가입", () => {
+  // 박희원 님 케이스 — 카카오 가입(이메일 미동의 · 아이디 없음 · 전화 자리값)
+  const kakaoMethods = buildQuickSignupMethods({
+    phone: "oauth:kakao:5297819719",
+    username: null,
+    passwordHash: null,
+    email: null,
+  });
+  assert.equal(
+    formatQuickPendingIdentity({
+      username: null,
+      email: null,
+      phone: "oauth:kakao:5297819719",
+      signupMethods: kakaoMethods,
+    }),
+    "카카오 간편가입 · 이메일 없음",
+  );
+  // 구글 간편가입에 이메일이 있으면 그대로 표시
+  assert.equal(
+    formatQuickPendingIdentity({
+      username: null,
+      email: "runner@gmail.com",
+      phone: "oauth:google:123456",
+      signupMethods: buildQuickSignupMethods({ phone: "oauth:google:123456" }),
+    }),
+    "구글 간편가입 · runner@gmail.com",
+  );
+  // 일반 가입 — 아이디·이메일 그대로
+  assert.equal(
+    formatQuickPendingIdentity({
+      username: "hong01",
+      email: "hong@naver.com",
+      phone: "01012345678",
+      signupMethods: buildQuickSignupMethods({
+        phone: "01012345678",
+        username: "hong01",
+        passwordHash: "scrypt$abc",
+        email: "hong@naver.com",
+      }),
+    }),
+    "@hong01 · hong@naver.com",
+  );
+  // 일반 가입인데 아이디·이메일이 비어 있으면 기존과 같이 「없음」
+  assert.equal(
+    formatQuickPendingIdentity({ username: null, email: null, phone: null, signupMethods: [] }),
+    "아이디 없음 · 이메일 없음",
+  );
 });

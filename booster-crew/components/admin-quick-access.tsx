@@ -31,6 +31,7 @@ import {
   buildQuickSummary,
   formatQuickBirth,
   formatQuickLastActive,
+  formatQuickPendingIdentity,
   formatQuickPhone,
   formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
@@ -1097,6 +1098,7 @@ export function AdminQuickAccessPanel({
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[15px] font-extrabold text-slate-900">{p.name}</span>
+                                  <SignupMethodBadges methods={p.signupMethods} />
                                   <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700">
                                     {QUICK_PENDING_KIND_LABEL[p.kind]}
                                   </span>
@@ -1113,7 +1115,7 @@ export function AdminQuickAccessPanel({
                                   ) : null}
                                 </div>
                                 <p className="text-[11.5px] break-all text-slate-500">
-                                  {p.username ? `@${p.username}` : "아이디 없음"} · {p.email || "이메일 없음"}
+                                  {formatQuickPendingIdentity(p)}
                                 </p>
                                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-slate-600">
                                   <span>📞 {formatQuickPhone(p.phone) || "연락처 없음"}</span>

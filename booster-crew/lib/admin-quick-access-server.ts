@@ -82,6 +82,7 @@ type PendingMemberRow = {
   phone: string | null;
   crew_id: string | null;
   created_at: string;
+  password_hash?: string | null;
 };
 
 type PendingApplicationRow = {
@@ -108,7 +109,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
   const [membersRes, appsRes, crewsRes, dir] = await Promise.all([
     db
       .from("crew_members")
-      .select("id, name, username, email, phone, crew_id, created_at")
+      .select("id, name, username, email, phone, crew_id, created_at, password_hash")
       .eq("join_status", "pending")
       .order("created_at", { ascending: true }),
     db
@@ -136,12 +137,20 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
   const applicantIds = [...new Set(appRows.map((a) => a.member_id))];
   const applicantById = new Map<
     string,
-    { id: string; name: string; username: string | null; email: string | null; phone: string | null; crew_id: string | null }
+    {
+      id: string;
+      name: string;
+      username: string | null;
+      email: string | null;
+      phone: string | null;
+      crew_id: string | null;
+      password_hash?: string | null;
+    }
   >();
   if (applicantIds.length > 0) {
     const { data: applicants, error } = await db
       .from("crew_members")
-      .select("id, name, username, email, phone, crew_id")
+      .select("id, name, username, email, phone, crew_id, password_hash")
       .in("id", applicantIds);
     if (error) console.error("[admin-quick-access] applicants", error.message);
     for (const row of (applicants as Array<{
@@ -151,10 +160,16 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       email: string | null;
       phone: string | null;
       crew_id: string | null;
+      password_hash?: string | null;
     }> | null) ?? []) {
       applicantById.set(row.id, row);
     }
   }
+  // 소셜 가입 수단 배지용 — 가입 대기 회원·추가 신청자의 crew_member_oauth provider
+  const pendingOauthByMember = await loadOauthProvidersByMember(db, [
+    ...memberRows.map((m) => m.id),
+    ...applicantIds,
+  ]);
 
   // 개설 승인 대기 크루 — 크루장 이름 + 승인 크루원 수
   const ownerIds = [...new Set(crewRows.map((c) => c.owner_member_id).filter((id): id is string => Boolean(id)))];
@@ -191,6 +206,13 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       username: m.username ?? null,
       email: m.email ?? null,
       phone: m.phone ?? null,
+      signupMethods: buildQuickSignupMethods({
+        phone: m.phone,
+        username: m.username,
+        passwordHash: m.password_hash ?? null,
+        email: m.email,
+        oauthProviders: pendingOauthByMember.get(m.id) ?? [],
+      }),
       crewId: crew.id,
       crewName: crew.name,
       crewColor: crew.color,
@@ -211,6 +233,13 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       username: applicant.username ?? null,
       email: applicant.email ?? null,
       phone: applicant.phone ?? null,
+      signupMethods: buildQuickSignupMethods({
+        phone: applicant.phone,
+        username: applicant.username,
+        passwordHash: applicant.password_hash ?? null,
+        email: applicant.email,
+        oauthProviders: pendingOauthByMember.get(applicant.id) ?? [],
+      }),
       crewId: crew.id,
       crewName: crew.name,
       crewColor: crew.color,

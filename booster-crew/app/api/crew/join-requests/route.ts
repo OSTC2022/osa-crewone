@@ -5,11 +5,11 @@ import { clearSessionCookie, isApprovedMember, isCrewAdmin, isPlatformAdmin, res
 import {
   addCrewMembership,
   countApprovedCrewMembers,
-  countMemberCrews,
   getCrewMembership,
+  listMembershipsForMember,
   MAX_CREWS_ERROR,
-  MAX_CREWS_PER_MEMBER,
 } from "@/lib/crew-memberships";
+import { evaluateCrewApproval } from "@/lib/crew-limit";
 import { CREW_APPROVAL_THRESHOLD } from "@/lib/plans";
 import { notifyCrewApproved, notifyCrewJoinDecision } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
@@ -113,6 +113,14 @@ export async function POST(request: Request) {
     if ((target as { join_status?: string }).join_status !== "pending") {
       return jsonError("이미 처리된 가입 신청입니다.", 409);
     }
+    // 승인 한도 — 실제 가입(승인)된 크루만 센다(대기 중인 신청·pending 행·이 크루 자신은 제외)
+    if (nextStatus === "approved") {
+      const approvalCheck = evaluateCrewApproval({
+        memberships: await listMembershipsForMember(id),
+        targetCrewId: actorCrew.id,
+      });
+      if (!approvalCheck.allowed) return jsonError(approvalCheck.error ?? MAX_CREWS_ERROR, 409);
+    }
     const { error } = await db
       .from("crew_members")
       .update({ join_status: nextStatus, updated_at: nowIso })
@@ -179,9 +187,14 @@ export async function POST(request: Request) {
 
   const already = await getCrewMembership(appRow.member_id, actorCrew.id);
   if (!already) {
-    const crewCount = await countMemberCrews(appRow.member_id);
-    if (crewCount >= MAX_CREWS_PER_MEMBER) {
-      return jsonError(MAX_CREWS_ERROR, 409);
+    // 승인 한도 — 실제 가입(승인)된 크루만 센다.
+    //  · 승인 대기 중인 다른 추가 크루 신청(crew_join_applications.pending)과 이 신청 자신은 세지 않는다.
+    const approvalCheck = evaluateCrewApproval({
+      memberships: await listMembershipsForMember(appRow.member_id),
+      targetCrewId: actorCrew.id,
+    });
+    if (!approvalCheck.allowed) {
+      return jsonError(approvalCheck.error ?? MAX_CREWS_ERROR, 409);
     }
     const added = await addCrewMembership({
       memberId: appRow.member_id,
