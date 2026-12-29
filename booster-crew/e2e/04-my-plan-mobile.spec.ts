@@ -379,3 +379,108 @@ test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이�
   await expectNoHorizontalOverflow(page, "날짜 카드 넘김");
   expectNoPageIssues(issues, "/my-plan/preview");
 });
+
+test.describe("066 주간 공개 게이트 · 월간 달력 숨김 (390×844)", () => {
+  test("일반 회원 — 월간 달력 제거 · 다음 주 잠금(토요일 18:00) · 날짜 넘김/스와이프/키보드로 미공개 날짜 접근 불가", async ({
+    page,
+  }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+    const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    expect(res?.status()).toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+
+    // ① 월간 달력 숨김 — 주간 달력 단일 표시, 월간 전환 버튼·월간 뷰 없음
+    await expect(page.locator('[data-testid="my-plan-cal-month"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-month-view"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-cal-week-only"]')).toHaveText("주간 달력");
+    await expect(page.locator('[data-testid="my-plan-admin-gate-note"]')).toHaveCount(0);
+
+    // ② 공개 범위 — 1주차(12/28~1/3)만 내려오고 2주차(1/4~) 날짜는 DOM 에 없다
+    await expect(page.locator('[data-testid="my-plan-week-grid"] button[data-testid^="plan-day-"]')).toHaveCount(7);
+    await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="plan-day-2027-01-10"]')).toHaveCount(0);
+
+    // ③ 다음 주 → 버튼은 잠금 상태(토요일 저녁 공개) · 탭하면 안내 · 주차는 그대로 1주차
+    const nextBtn = page.locator('[data-testid="my-plan-week-next"]');
+    await expect(nextBtn).toHaveAttribute("data-locked", "1");
+    await expect(nextBtn).toContainText("토요일 저녁 공개");
+    await nextBtn.click();
+    await expect(page.locator('[data-testid="my-plan-week-lock-notice"]')).toContainText("1월 2일 (토) 18:00");
+    await expect(page.locator('[data-testid="my-plan-week-view"]')).toContainText("1주차 · 기초 적응");
+    await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toHaveCount(0);
+
+    // 잠금 카드 문구 — 다음 주 공개 시각 안내
+    await expect(page.locator('[data-testid="my-plan-locked-next-title"]')).toContainText("2주차 훈련은 토요일 저녁 18:00에 공개돼요");
+    await expect(page.locator('[data-testid="my-plan-locked-next-detail"]')).toContainText("1월 2일 (토) 18:00");
+
+    // ④ 날짜 상세 시트 — 마지막 공개일(1/3)에서 › 비활성 · 키보드 → · 왼쪽 스와이프 모두 머문다
+    await page.locator('[data-testid="plan-day-2027-01-03"]').click();
+    const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+    await expect(sheet).toBeVisible();
+    const dateLine = page.locator('[data-testid="my-plan-day-sheet-date"]');
+    await expect(dateLine).toContainText("2027년 1월 3일");
+    await expect(page.locator('[data-testid="my-plan-day-sheet-next"]')).toBeDisabled();
+    await page.keyboard.press("ArrowRight");
+    await expect(dateLine).toContainText("2027년 1월 3일");
+    const box = await sheet.boundingBox();
+    const h3 = await sheet.locator("h3").first().boundingBox();
+    expect(box && h3, "시트·제목 위치").toBeTruthy();
+    const sx = Math.round(h3!.x + h3!.width * 0.5);
+    const sy = Math.round(h3!.y + h3!.height / 2);
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx - 24, sy, { steps: 4 });
+    await page.mouse.move(sx - 150, sy, { steps: 10 });
+    await page.mouse.up();
+    await expect(dateLine).toContainText("2027년 1월 3일");
+    await expect(sheet).not.toContainText("1월 4일");
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+    await expect(sheet).toHaveCount(0);
+
+    // ⑤ URL 파라미터(?date=미공개 날짜·?week=2)로도 미공개 주차에 접근할 수 없다(페이지는 날짜 쿼리를 읽지 않고 서버가 미공개 주차를 내려보내지 않는다)
+    const resQuery = await page.goto("/my-plan/preview?date=2027-01-05&week=2", { waitUntil: "networkidle" });
+    expect(resQuery?.status()).toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-day-sheet"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="plan-day-2027-01-05"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-week-view"]')).toContainText("1주차 · 기초 적응");
+
+    await expectNoHorizontalOverflow(page, "회원 주간 달력 잠금");
+    expectNoPageIssues(issues, "/my-plan/preview 회원");
+  });
+
+  test("관리자(?admin=1) — 월간 달력·미래 주차 전체 검수 가능", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+    const res = await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
+    expect(res?.status()).toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+
+    // 관리자 안내 · 주간/월간 전환 · 월간 달력 보임
+    await expect(page.locator('[data-testid="my-plan-admin-gate-note"]')).toContainText("회원 화면에서는 월간 달력이 숨겨지고");
+    await expect(page.locator('[data-testid="my-plan-cal-week-only"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-cal-month"]')).toBeVisible();
+
+    // 월간 달력 — 12월 → 다음 달(2027-01) 로 이동하면 미래 주차 날짜(1/4~)까지 보인다
+    await page.locator('[data-testid="my-plan-cal-month"]').click();
+    await expect(page.locator('[data-testid="my-plan-month-view"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-month-view"]')).toContainText("2026년 12월");
+    await page.locator('[data-testid="my-plan-month-next"]').click();
+    await expect(page.locator('[data-testid="my-plan-month-view"]')).toContainText("2027년 1월");
+    await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toBeVisible();
+
+    // 주간 달력 복귀 → 다음 주 → 활성 → 2주차로 이동(미래 주차 열람)
+    await page.locator('[data-testid="my-plan-cal-week"]').click();
+    await expect(page.locator('[data-testid="my-plan-week-view"]')).toBeVisible();
+    const nextBtn = page.locator('[data-testid="my-plan-week-next"]');
+    await expect(nextBtn).toBeEnabled();
+    await expect(nextBtn).not.toHaveAttribute("data-locked", "1");
+    await nextBtn.click();
+    await expect(page.locator('[data-testid="my-plan-week-view"]')).toContainText("2주차");
+    await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toBeVisible();
+
+    await expectNoHorizontalOverflow(page, "관리자 월간 달력");
+    expectNoPageIssues(issues, "/my-plan/preview?admin=1");
+  });
+});

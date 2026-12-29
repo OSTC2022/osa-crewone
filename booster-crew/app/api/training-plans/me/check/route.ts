@@ -1,5 +1,6 @@
 import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api";
 import { toggleMyPlanCompletedDate } from "@/lib/assigned-training-plans-server";
+import { isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -22,7 +23,10 @@ export async function POST(request: Request) {
 
   const body = await readJsonBody(request);
   const date = str(body.date);
-  const result = await toggleMyPlanCompletedDate(getDb(), memberId, date, todayKstDateKey());
+  const result = await toggleMyPlanCompletedDate(getDb(), memberId, date, todayKstDateKey(), {
+    isAdmin: isPlatformAdmin(auth.session.member),
+    nowMs: Date.now(),
+  });
   if (!result.ok) return jsonError(result.error, result.status);
 
   const response = jsonOk({

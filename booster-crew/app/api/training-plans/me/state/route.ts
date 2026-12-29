@@ -1,5 +1,6 @@
 import { jsonOk, requireSession } from "@/lib/api";
 import { loadPlanNavStateForMember } from "@/lib/assigned-training-plans-server";
+import { isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 
@@ -18,7 +19,9 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   const today = todayKstDateKey();
-  const state = await loadPlanNavStateForMember(getDb(), auth.session.member.id, today);
+  const state = await loadPlanNavStateForMember(getDb(), auth.session.member.id, today, {
+    isAdmin: isPlatformAdmin(auth.session.member),
+  });
   const response = jsonOk({ today, state });
   response.headers.set("Cache-Control", "no-store");
   return response;

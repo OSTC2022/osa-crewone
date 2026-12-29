@@ -29,7 +29,9 @@ export default async function MyPlanPage() {
 
   const today = todayKstDateKey();
   const db = getDb();
-  const plan = await loadMemberAssignedPlan(db, session.member.id, today);
+  const isAdmin = isPlatformAdmin(session.member);
+  // 066 — 일반 회원은 토요일 18:00 KST 공개 게이트 적용(미공개 미래 주차는 서버에서 제거·미전송), 관리자는 전체 검수
+  const plan = await loadMemberAssignedPlan(db, session.member.id, today, { isAdmin });
 
   // 계획 vs 실제 — 회원 mileage 로그 읽기 전용 조인 (KST activity_date · 자동 완료 덮어쓰기 없음)
   const mileageLogs = plan
@@ -50,7 +52,7 @@ export default async function MyPlanPage() {
           현재 배정된 맞춤 훈련이 없습니다
         </h1>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">
-          코치가 맞춤 훈련을 배정하면 이곳에서 오늘의 훈련과 전체 스케줄을 바로 확인할 수 있어요.
+          코치가 맞춤 훈련을 배정하면 이곳에서 오늘의 훈련과 공개된 주차 스케줄을 바로 확인할 수 있어요.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Link href="/home" className="btn-primary !px-5 !py-2.5 !text-[13px]">
@@ -71,7 +73,7 @@ export default async function MyPlanPage() {
       memberName={session.member.name}
       actualsByDate={actualsByDate}
       memberId={session.member.id}
-      isAdmin={isPlatformAdmin(session.member)}
+      isAdmin={isAdmin}
     />
   );
 }

@@ -26,6 +26,7 @@ import {
   formatPlanDateLong,
   formatPlanDurationLabel,
   formatPlanKm,
+  formatWeeklyReleaseLabel,
   listPlanDays,
   planMonthKeys,
   type MemberAssignedPlan,
@@ -223,6 +224,9 @@ export function MyPlanView({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"schedule" | "guide">("schedule");
   const [calView, setCalView] = useState<"week" | "month">("week");
+  // 066 — 일반 회원은 주간 달력만(월간 달력 숨김). 관리자만 주간·월간 전환을 본다.
+  const effectiveCalView = isAdmin ? calView : "week";
+  const [weekLockNotice, setWeekLockNotice] = useState<string | null>(null);
 
   // /my-plan 에 들어온 순간(헤더 아이콘 클릭 또는 주소로 직접 진입) → 헤더 「오늘의 훈련」 불 즉시 OFF
   // + 서버 읽음 처리 1회(065). 완료 체크가 아니라 '읽음'으로 알림이 꺼진다.
@@ -427,6 +431,11 @@ export function MyPlanView({
   }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate]);
 
   const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
+  const lastReleasedWeekIndex = plan.plan.weeks[plan.plan.weeks.length - 1]?.index ?? week.index;
+  const hasNextVisibleWeek = week.index < lastReleasedWeekIndex;
+  // 066 — 일반 회원: 마지막 공개 주차에서 '다음 주 →'는 잠금(토요일 저녁 18:00 공개) 안내로 바뀐다
+  const nextWeekLocked = !isAdmin && !hasNextVisibleWeek && plan.nextLockedWeek != null;
+  const nextReleaseLabel = formatWeeklyReleaseLabel(plan.nextReleaseAtMs);
   const monthGrid = useMemo(
     () => buildMonthCalendar(monthKey, dayMap, plan.startDate, plan.raceDate),
     [monthKey, dayMap, plan.startDate, plan.raceDate],
@@ -761,7 +770,7 @@ export function MyPlanView({
               </div>
             ) : null}
             <p className="text-[11.5px] leading-relaxed text-slate-500">
-              시작일이 되면 오늘의 훈련과 완료 체크가 열려요. 아래 달력에서 전체 스케줄을 미리 볼 수 있어요.
+              시작일이 되면 오늘의 훈련과 완료 체크가 열려요. 아래 달력에서 공개된 주차 스케줄을 미리 볼 수 있어요.
             </p>
           </div>
         ) : todayDay ? (
@@ -1023,33 +1032,50 @@ export function MyPlanView({
         <section className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4" data-testid="my-plan-schedule">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[13.5px] font-extrabold text-slate-900">훈련 달력</h2>
-            <div className="inline-flex rounded-lg bg-sky-100/70 p-0.5" role="group" aria-label="달력 보기">
-              <button
-                type="button"
-                data-testid="my-plan-cal-week"
-                aria-pressed={calView === "week"}
-                onClick={() => setCalView("week")}
-                className={
-                  "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
-                  (calView === "week" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
-                }
+            {isAdmin ? (
+              <div className="inline-flex rounded-lg bg-sky-100/70 p-0.5" role="group" aria-label="달력 보기">
+                <button
+                  type="button"
+                  data-testid="my-plan-cal-week"
+                  aria-pressed={calView === "week"}
+                  onClick={() => setCalView("week")}
+                  className={
+                    "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
+                    (calView === "week" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
+                  }
+                >
+                  주간 달력
+                </button>
+                <button
+                  type="button"
+                  data-testid="my-plan-cal-month"
+                  aria-pressed={calView === "month"}
+                  onClick={() => setCalView("month")}
+                  className={
+                    "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
+                    (calView === "month" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
+                  }
+                >
+                  월간 달력
+                </button>
+              </div>
+            ) : (
+              <span
+                data-testid="my-plan-cal-week-only"
+                className="inline-flex h-7 items-center rounded-lg bg-sky-50 px-2.5 text-[11px] leading-none font-bold text-sky-700"
               >
                 주간 달력
-              </button>
-              <button
-                type="button"
-                data-testid="my-plan-cal-month"
-                aria-pressed={calView === "month"}
-                onClick={() => setCalView("month")}
-                className={
-                  "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
-                  (calView === "month" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
-                }
-              >
-                월간 달력
-              </button>
-            </div>
+              </span>
+            )}
           </div>
+          {isAdmin ? (
+            <p
+              data-testid="my-plan-admin-gate-note"
+              className="mt-1.5 text-[10px] leading-snug font-semibold text-slate-400"
+            >
+              🔎 관리자 보기 — 회원 화면에서는 월간 달력이 숨겨지고, 다음 주 훈련은 토요일 18:00에 열려요.
+            </p>
+          ) : null}
 
           {week.coachNote ? (
             <div
@@ -1061,7 +1087,7 @@ export function MyPlanView({
             </div>
           ) : null}
 
-          {calView === "week" ? (
+          {effectiveCalView === "week" ? (
             <div className="mt-3" data-testid="my-plan-week-view">
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1069,7 +1095,10 @@ export function MyPlanView({
                   data-testid="my-plan-week-prev"
                   aria-label="이전 주"
                   disabled={week.index <= plan.plan.weeks[0].index}
-                  onClick={() => setWeekIndex(Math.max(plan.plan.weeks[0].index, week.index - 1))}
+                  onClick={() => {
+                    setWeekLockNotice(null);
+                    setWeekIndex(Math.max(plan.plan.weeks[0].index, week.index - 1));
+                  }}
                   className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
                 >
                   ← 이전 주
@@ -1083,17 +1112,47 @@ export function MyPlanView({
                     {week.isDeload ? " · 디로딩" : ""}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  data-testid="my-plan-week-next"
-                  aria-label="다음 주"
-                  disabled={week.index >= plan.plan.weeks[plan.plan.weeks.length - 1].index}
-                  onClick={() => setWeekIndex(Math.min(plan.plan.weeks[plan.plan.weeks.length - 1].index, week.index + 1))}
-                  className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
-                >
-                  다음 주 →
-                </button>
+                {nextWeekLocked ? (
+                  <button
+                    type="button"
+                    data-testid="my-plan-week-next"
+                    data-locked="1"
+                    aria-label="다음 주 — 토요일 저녁 18:00 공개"
+                    title="다음 주 훈련은 토요일 저녁 18:00에 공개돼요"
+                    onClick={() =>
+                      setWeekLockNotice(
+                        `다음 주 훈련은 ${nextReleaseLabel ?? "토요일 저녁 18:00"}에 공개돼요. 그때까지 이번 주 훈련에 집중해 주세요.`,
+                      )
+                    }
+                    className="h-8 shrink-0 rounded-lg border border-sky-100 bg-sky-50/70 px-1.5 text-[10px] font-extrabold whitespace-nowrap text-sky-600/90 tabular-nums"
+                  >
+                    🔒 토요일 저녁 공개
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="my-plan-week-next"
+                    aria-label="다음 주"
+                    disabled={!hasNextVisibleWeek}
+                    onClick={() => {
+                      setWeekLockNotice(null);
+                      setWeekIndex(Math.min(lastReleasedWeekIndex, week.index + 1));
+                    }}
+                    className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+                  >
+                    다음 주 →
+                  </button>
+                )}
               </div>
+
+              {weekLockNotice ? (
+                <p
+                  data-testid="my-plan-week-lock-notice"
+                  className="mt-2 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-[11px] leading-snug font-bold break-keep text-sky-800"
+                >
+                  🔒 {weekLockNotice}
+                </p>
+              ) : null}
 
               {/* 주간 근력 빈도 · 운동생리학 근거 1줄 */}
               {weekStrengthPlan ? (
@@ -1291,19 +1350,39 @@ export function MyPlanView({
           ) : null}
         </section>
 
-        {/* 다음 미공개 주차 — 잠금 카드 */}
+          {/* 다음 미공개 주차 — 잠금 카드 */}
         {plan.nextLockedWeek ? (
           <section
             data-testid="my-plan-locked-next"
             className="rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 px-4 py-4 text-center"
           >
             <span className="text-[24px]" aria-hidden="true">🔒</span>
-            <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
-              {plan.nextLockedWeek}주차 훈련은 이번 주 컨디션 반영 후 코치님이 공개해요
-            </p>
-            <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
-              지금은 {plan.releasedUntilWeek}주차까지 공개 · 남은 {plan.lockedWeeksCount}주차
-            </p>
+            {isAdmin ? (
+              <>
+                <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
+                  {plan.nextLockedWeek}주차 훈련은 이번 주 컨디션 반영 후 코치님이 공개해요
+                </p>
+                <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
+                  지금은 {plan.releasedUntilWeek}주차까지 공개 · 남은 {plan.lockedWeeksCount}주차
+                </p>
+              </>
+            ) : (
+              <>
+                <p
+                  data-testid="my-plan-locked-next-title"
+                  className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800"
+                >
+                  {plan.nextLockedWeek}주차 훈련은 토요일 저녁 18:00에 공개돼요
+                </p>
+                <p
+                  data-testid="my-plan-locked-next-detail"
+                  className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums"
+                >
+                  {nextReleaseLabel ? `${nextReleaseLabel} 공개 · ` : "토요일 18:00 공개 · "}
+                  지금은 {plan.releasedUntilWeek}주차까지 · 남은 {plan.lockedWeeksCount}주차
+                </p>
+              </>
+            )}
           </section>
         ) : null}
         </div>

@@ -26,7 +26,7 @@ export async function SiteHeader() {
         getUnreadNotificationCount(member.id),
         countMemberCrews(member.id).catch(() => session?.memberships.length ?? 0),
         getSellerByMember(member.id).catch(() => null),
-        loadPlanNavStateForMember(getDb(), member.id, todayKstDateKey()).catch(() => null),
+        loadPlanNavStateForMember(getDb(), member.id, todayKstDateKey(), { isAdmin: isPlatformAdmin(member) }).catch(() => null),
       ])
     : [0, 0, null, null];
   const canCreateCrew = canCreateCrewNow(session, crewCount);

@@ -98,6 +98,16 @@ export type PlanReleaseInfo = {
   lockedWeeksCount: number;
 };
 
+/** 066 — 회원 공개 시간 게이트: 매주 토요일 18:00 KST 에 다음 주(월요일 시작)가 열린다 */
+export const WEEKLY_RELEASE_HOUR_KST = 18;
+
+export type MemberReleaseGateOptions = {
+  /** 현재 시각(UTC ms) — 생략 시 Date.now() */
+  nowMs?: number;
+  /** 플랫폼 관리자(platform_role === 'admin') — 전체 검수용으로 시간 게이트를 적용하지 않는다 */
+  isAdmin?: boolean;
+};
+
 export type AssignedPlanPhase = "upcoming" | "ongoing" | "expired";
 
 export const ASSIGNED_PLAN_PHASE_LABELS: Record<AssignedPlanPhase, string> = {
@@ -142,6 +152,8 @@ export type TodayPlanCardModel = {
   totalWeeks: number;
   releasedUntilWeek: number;
   nextLockedWeek: number | null;
+  /** 066 — 다음 미공개 주차가 토요일 18:00 KST 에 자동 공개되는 시각(UTC ms). 관리자·마지막 주차면 null */
+  nextReleaseAtMs: number | null;
   lockedToday: boolean;
   /** 오늘이 속한(또는 공개된) 주차의 코치 메모 — 없으면 null */
   coachNote: string | null;
@@ -181,12 +193,14 @@ export type MemberAssignedPlan = {
   assignedAt: string;
   updatedAt: string;
   plan: MemberTrainingPlan;
-  /** 063 주간 공개 메타 */
+  /** 063 주간 공개 메타 — 회원에게는 066 시간 게이트(토요일 18:00 KST)가 적용된 실제 공개 범위 */
   deliveryMode: PlanDeliveryMode;
   totalWeeks: number;
   releasedUntilWeek: number;
   nextLockedWeek: number | null;
   lockedWeeksCount: number;
+  /** 066 — 다음 미공개 주차가 토요일 18:00 KST 에 자동 공개되는 시각(UTC ms). 관리자·마지막 주차면 null */
+  nextReleaseAtMs: number | null;
   weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }>;
   feedbackByWeek: Record<number, MemberWeekFeedback>;
 };
@@ -549,6 +563,104 @@ export function releaseBadgeLabel(release: Pick<PlanReleaseInfo, "deliveryMode" 
   return `전체 공개 · 총 ${release.totalWeeks}주차`;
 }
 
+/* ------------------------------------------------------------------ */
+/*  066 회원 공개 시간 게이트 — 토요일 18:00 KST 자동 공개                */
+/* ------------------------------------------------------------------ */
+
+/** "YYYY-MM-DD" 의 KST hour:00 시각(UTC ms) — KST 는 UTC+9 고정(DST 없음) */
+function kstDateTimeMs(dateKey: string, hourKst: number): number {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return Date.UTC(y, m - 1, d, hourKst - 9, 0, 0);
+}
+
+/**
+ * 주차 공개 시각(UTC ms) — 이 주차가 회원에게 열리는 토요일 18:00 KST.
+ *  · 주차 시작일(startDate) 직전(같은 날이 토요일이면 그날) 토요일 18:00 KST.
+ *    예) 2027-01-04(월) 시작 주차 → 2027-01-02(토) 18:00 KST.
+ */
+export function weeklyReleaseTimeMs(weekStartDate: string): number | null {
+  const key = String(weekStartDate ?? "").slice(0, 10);
+  if (!isDateKey(key)) return null;
+  const wd = weekdayOfDateKey(key); // 0=일 … 6=토
+  const daysBack = (wd + 1) % 7; // 토=0 · 일=1 · 월=2 … 금=6
+  return kstDateTimeMs(addDaysToDateKey(key, -daysBack), WEEKLY_RELEASE_HOUR_KST);
+}
+
+/**
+ * now(UTC ms) 기준 '토요일 18:00 KST 자동 공개'로 열려 있어야 하는 마지막 주차.
+ *  · 첫 주차(배정 직후 기본 공개되는 주차)는 항상 포함한다.
+ *  · 주차 시작일이 없거나 깨진 주차는 건너뛴다.
+ */
+export function scheduledReleasedWeek(
+  weeks: Array<{ index: number; startDate: string }> | null | undefined,
+  nowMs: number,
+): number {
+  const list = Array.isArray(weeks) ? weeks : [];
+  if (list.length === 0) return 0;
+  const firstIndex = Number(list[0]?.index);
+  let released = Number.isFinite(firstIndex) && firstIndex >= 1 ? firstIndex : 1;
+  for (const w of list) {
+    const idx = Number(w?.index);
+    if (!Number.isFinite(idx) || idx <= released) continue;
+    const at = weeklyReleaseTimeMs(String(w?.startDate ?? ""));
+    if (at != null && at <= nowMs) released = Math.max(released, idx);
+  }
+  return released;
+}
+
+/** 주간 발행 기록(assigned_plan_week_reviews.published_at)이 있는가 — 코치가 의도적으로 공개 버튼을 누른 주차 */
+function isManuallyPublishedReview(review: PlanWeekReviewLite | null | undefined): boolean {
+  const raw = review?.published_at;
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  return Number.isFinite(Date.parse(raw));
+}
+
+/**
+ * 066 회원 공개 게이트 — 일반 회원에게 보여 줄 실제 공개 범위.
+ *  · 저장된 released_until_week / delivery_mode(full 포함) 만으로 다음 주를 미리 열지 않는다.
+ *  · 공개 범위 = max(토요일 18:00 KST 자동 공개 주차, 코치가 의도적으로 발행한 주차) — 최소 1주차.
+ *  · 관리자(isAdmin)는 전체 검수용으로 저장된 공개 범위(resolvePlanRelease)를 그대로 본다.
+ */
+export function resolveEffectivePlanRelease(
+  row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
+  rawPlanWeeks: Array<{ index: number; startDate: string }>,
+  reviews: PlanWeekReviewLite[] = [],
+  opts?: MemberReleaseGateOptions,
+): PlanReleaseInfo {
+  const totalWeeks = Math.max(1, rawPlanWeeks.length || Math.floor(Number(row.weeks ?? 1)) || 1);
+  const raw = resolvePlanRelease(row, totalWeeks);
+  if (opts?.isAdmin) return raw;
+
+  const nowMs = typeof opts?.nowMs === "number" && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const autoWeek = scheduledReleasedWeek(rawPlanWeeks, nowMs);
+
+  // 코치가 '다음 주 발행' 버튼으로 공개(published_at 기록)한 주차만 저장 공개 범위 이내에서 예외 인정
+  let manualWeek = 0;
+  for (const r of reviews ?? []) {
+    if (!isManuallyPublishedReview(r)) continue;
+    const n = Number(r?.week_number);
+    if (Number.isInteger(n) && n >= 1 && n <= raw.releasedUntilWeek) manualWeek = Math.max(manualWeek, n);
+  }
+
+  const releasedUntilWeek = Math.min(totalWeeks, Math.max(1, autoWeek, manualWeek));
+  return {
+    deliveryMode: "weekly",
+    totalWeeks,
+    releasedUntilWeek,
+    nextLockedWeek: releasedUntilWeek < totalWeeks ? releasedUntilWeek + 1 : null,
+    lockedWeeksCount: totalWeeks - releasedUntilWeek,
+  };
+}
+
+/** 주간 자동 공개 시각(UTC ms) → "1월 2일 (토) 18:00" (KST) */
+export function formatWeeklyReleaseLabel(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms)) return null;
+  const kst = new Date(ms + 9 * 3_600_000);
+  if (Number.isNaN(kst.getTime())) return null;
+  const wd = ["일", "월", "화", "수", "목", "금", "토"][kst.getUTCDay()];
+  return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 (${wd}) 18:00`;
+}
+
 export type PreparedMemberPlan = {
   plan: MemberTrainingPlan;
   release: PlanReleaseInfo;
@@ -558,21 +670,24 @@ export type PreparedMemberPlan = {
   todayWeekNumber: number | null;
   /** 오늘이 아직 공개되지 않은 주차인가 */
   lockedToday: boolean;
+  /** 066 — 다음 미공개 주차가 토요일 18:00 KST 에 자동 공개되는 시각(UTC ms). 관리자면 null */
+  nextReleaseAtMs: number | null;
 };
 
 /**
- * 회원 화면용 플랜 가공 — weekly 모드에서 미공개 주차(week > released_until_week)는
+ * 회원 화면용 플랜 가공 — 미공개 주차(week > 실제 공개 범위)는
  *  · 주차 자체를 plan.weeks 에서 제거하고(상세 days 응답 제외),
  *  · 공개된 주차에 코치 조정본(adjusted_days_json)이 있으면 원본 days 대신 조정본을 넣는다.
  *  · 월간 요약·주기화 안내도 공개된 주차 범위로 잘라 큰 그림이 새지 않게 한다.
+ *  · 066 — 공개 범위는 resolveEffectivePlanRelease(토요일 18:00 KST 게이트 + 코치 수동 발행).
  */
 export function prepareMemberPlan(
   rawPlan: TrainingPlan,
   row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
   reviews: PlanWeekReviewLite[] = [],
+  opts?: MemberReleaseGateOptions,
 ): PreparedMemberPlan {
-  const totalWeeks = rawPlan.weeks.length || Math.max(1, Number(row.weeks ?? 1) || 1);
-  const release = resolvePlanRelease(row, totalWeeks);
+  const release = resolveEffectivePlanRelease(row, rawPlan.weeks, reviews, opts);
   const byWeek = new Map<number, PlanWeekReviewLite>();
   for (const r of reviews ?? []) {
     const n = Number(r?.week_number);
@@ -634,6 +749,11 @@ export function prepareMemberPlan(
     phases,
   };
 
+  const nextLockedRawWeek =
+    release.nextLockedWeek != null ? (rawPlan.weeks.find((w) => w.index === release.nextLockedWeek) ?? null) : null;
+  const nextReleaseAtMs =
+    !opts?.isAdmin && nextLockedRawWeek ? weeklyReleaseTimeMs(nextLockedRawWeek.startDate) : null;
+
   return {
     plan,
     release,
@@ -641,6 +761,7 @@ export function prepareMemberPlan(
     feedbackByWeek,
     todayWeekNumber: null,
     lockedToday: false,
+    nextReleaseAtMs,
   };
 }
 
@@ -663,8 +784,9 @@ export function prepareMemberPlanForDate(
   row: Pick<AssignedPlanRow, "delivery_mode" | "released_until_week" | "weeks">,
   reviews: PlanWeekReviewLite[],
   todayKst: string,
+  opts?: MemberReleaseGateOptions,
 ): PreparedMemberPlan {
-  const prepared = prepareMemberPlan(rawPlan, row, reviews);
+  const prepared = prepareMemberPlan(rawPlan, row, reviews, opts);
   const todayWeekNumber = findWeekNumberForDate(rawPlan.weeks, todayKst);
   const lockedToday =
     prepared.release.deliveryMode === "weekly" &&
@@ -677,12 +799,12 @@ export function prepareMemberPlanForDate(
 export function buildTodayPlanCardModel(
   row: AssignedPlanRow,
   todayKst: string,
-  opts?: { reviews?: PlanWeekReviewLite[] },
+  opts?: { reviews?: PlanWeekReviewLite[] } & MemberReleaseGateOptions,
 ): TodayPlanCardModel | null {
   if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
   const rawPlan = parseAssignedPlanJson(row.plan_json);
   if (!rawPlan) return null;
-  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst);
+  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst, opts);
   const plan = prepared.plan;
   const { release } = prepared;
   const start = rowStart(row);
@@ -719,6 +841,7 @@ export function buildTodayPlanCardModel(
     totalWeeks: release.totalWeeks,
     releasedUntilWeek: release.releasedUntilWeek,
     nextLockedWeek: release.nextLockedWeek,
+    nextReleaseAtMs: prepared.nextReleaseAtMs,
     lockedToday: prepared.lockedToday,
     coachNote: week?.coachNote ?? prepared.weekNotes[noteWeekNumber]?.note ?? null,
   };
@@ -739,13 +862,22 @@ function normalizeSeenDateKey(value: unknown): string | null {
 /**
  * 오늘(KST)의 훈련 스케줄이 회원에게 공개된 상태인가.
  *  · 플랜 기간(start_date ~ race_date) 밖(시작 전·종료 후) → false
- *  · 1주씩 공개(weekly)에서 오늘이 아직 공개되지 않은 주차 → false
+ *  · 일반 회원(066): 오늘이 속한 주차는 그 주 시작일 전 토요일 18:00 KST 에 이미 자동 공개된다 → true
+ *  · 관리자(isAdmin): 저장된 공개 범위(weekly 의 released_until_week)를 그대로 따른다
  */
-export function isTodayPlanSchedulePublished(row: PlanNavStateRow, todayKst: string): boolean {
+export function isTodayPlanSchedulePublished(
+  row: PlanNavStateRow,
+  todayKst: string,
+  opts?: { isAdmin?: boolean },
+): boolean {
   const start = String(row.start_date ?? "").slice(0, 10);
   const race = String(row.race_date ?? "").slice(0, 10);
   if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return false;
   if (todayKst < start || todayKst > race) return false;
+  if (!opts?.isAdmin) {
+    // 066 — 오늘이 플랜 기간 안이면 오늘이 속한 주차의 토요일 18:00 게이트는 이미 지났다(자동 공개)
+    return true;
+  }
   const release = resolvePlanRelease(
     {
       delivery_mode: row.delivery_mode ?? null,
@@ -774,12 +906,16 @@ export function isTodayPlanSchedulePublished(row: PlanNavStateRow, todayKst: str
  *  · 그 외(이미 확인했고 이후 신규 변경 없음) → "off".
  *  · 회원 본인의 완료 체크(completed_dates)는 알림 판정에 쓰지 않는다 — 눌러서 본 뒤 완료 체크해도 불이 다시 켜지지 않는다.
  */
-export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanNavState | null {
+export function buildPlanNavState(
+  row: PlanNavStateRow,
+  todayKst: string,
+  opts?: { isAdmin?: boolean },
+): PlanNavState | null {
   if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
   const start = String(row.start_date ?? "").slice(0, 10);
   const race = String(row.race_date ?? "").slice(0, 10);
   if (!isDateKey(start) || !isDateKey(race) || !isDateKey(todayKst)) return null;
-  if (!isTodayPlanSchedulePublished(row, todayKst)) return "off";
+  if (!isTodayPlanSchedulePublished(row, todayKst, opts)) return "off";
 
   const seenAtMs = parseTimestampMs(row.member_seen_at);
   const notifiedAtMs = parseTimestampMs(row.last_notified_at);
@@ -795,12 +931,12 @@ export function buildPlanNavState(row: PlanNavStateRow, todayKst: string): PlanN
 export function buildMemberAssignedPlan(
   row: AssignedPlanRow,
   todayKst: string,
-  opts?: { reviews?: PlanWeekReviewLite[] },
+  opts?: { reviews?: PlanWeekReviewLite[] } & MemberReleaseGateOptions,
 ): MemberAssignedPlan | null {
   if (!isAssignedPlanVisibleToMember(row, todayKst)) return null;
   const rawPlan = parseAssignedPlanJson(row.plan_json);
   if (!rawPlan) return null;
-  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst);
+  const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst, opts);
   const plan = prepared.plan;
   const { release } = prepared;
   const start = rowStart(row);
@@ -830,6 +966,7 @@ export function buildMemberAssignedPlan(
     releasedUntilWeek: release.releasedUntilWeek,
     nextLockedWeek: release.nextLockedWeek,
     lockedWeeksCount: release.lockedWeeksCount,
+    nextReleaseAtMs: prepared.nextReleaseAtMs,
     weekNotes: prepared.weekNotes,
     feedbackByWeek: prepared.feedbackByWeek,
   };

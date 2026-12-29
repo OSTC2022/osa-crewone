@@ -20,10 +20,14 @@ export const metadata: Metadata = {
  *    390px 레이아웃·근력 로테이션·계획 vs 실제·영양 팁을 검증한다.
  *  · QA 전용: `?admin=1` 을 붙이면 관리자 화면(영상 보관함 링크 · ＋ 보강운동 불러오기 피커)을,
  *    기본은 일반 회원 화면(보관함 링크·불러오기 숨김 · 루틴 영상 모달만)을 결정론적으로 보여 준다.
+ *  · 066 — 미리보기의 현재 시각은 PREVIEW_TODAY 12:00 KST 로 고정한다. 일반 회원은 토요일 18:00 KST
+ *    공개 게이트로 1주차만 열리고(다음 주는 잠김 · 월간 달력 숨김), 관리자는 전체 17주차와 월간 달력을 본다.
  */
 const PREVIEW_TODAY = "2026-12-28";
+/** 2026-12-28 12:00 KST = 2026-12-28 03:00 UTC — 2주차 공개(2027-01-02 18:00 KST) 전 */
+const PREVIEW_NOW_MS = Date.UTC(2026, 11, 28, 3, 0, 0);
 
-function buildPreviewPlan() {
+function buildPreviewPlan(isAdmin: boolean) {
   const input: PlannerInput = {
     athleteName: "테스트회원",
     goalDistance: "full",
@@ -64,7 +68,7 @@ function buildPreviewPlan() {
     created_at: "2026-12-27T00:00:00.000Z",
     updated_at: "2026-12-27T00:00:00.000Z",
   };
-  return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [] });
+  return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [], isAdmin, nowMs: PREVIEW_NOW_MS });
 }
 
 export default async function MyPlanPreviewPage({
@@ -75,7 +79,7 @@ export default async function MyPlanPreviewPage({
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
   const isAdmin = sp.admin === "1";
-  const plan = buildPreviewPlan();
+  const plan = buildPreviewPlan(isAdmin);
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },
