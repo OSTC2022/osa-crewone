@@ -8,9 +8,14 @@ import { getCurrentSeason } from "@/lib/data";
 import { getMemberSocialState } from "@/lib/social";
 import { normalizeExtraRegions } from "@/lib/regions";
 import { normalizeFeaturedPb, normalizePbDetails, FEATURED_PB_KEYS } from "@/lib/pb";
-import { categoryLabel } from "@/lib/rules";
 import { getDb } from "@/lib/supabase";
 import { todayKstDateKey } from "@/lib/kst";
+import { loadShoeBoard } from "@/lib/member-shoes-server";
+import { pickMyCardDefaultShoe } from "@/lib/my-card-items";
+import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
+import { computeVdotTrainingSummary } from "@/lib/training-vdot";
+import { getSuuntoConfig } from "@/lib/suunto";
+import { getCorosConfig } from "@/lib/coros";
 import type { CrewMemberRow, CrewMileageLogRow, CrewRow, CrewTeamRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +25,8 @@ type ProfileMember = Pick<
   | "id"
   | "crew_id"
   | "name"
+  | "email"
+  | "phone"
   | "team_id"
   | "crew_role"
   | "platform_role"
@@ -60,7 +67,7 @@ export async function GET(
   const [{ data: memberData }, session, memberships] = await Promise.all([
     db
       .from("crew_members")
-      .select("id, crew_id, name, team_id, crew_role, platform_role, bio, avatar_url, cover_photo_url, instagram_handle, pb_5k, pb_10k, pb_half, pb_full, featured_pb, pb_details, records_public, card_customization, created_at")
+      .select("id, crew_id, name, email, phone, team_id, crew_role, platform_role, bio, avatar_url, cover_photo_url, instagram_handle, pb_5k, pb_10k, pb_half, pb_full, featured_pb, pb_details, records_public, card_customization, created_at")
       .eq("id", id)
       .maybeSingle(),
     getSession(),
@@ -68,6 +75,11 @@ export async function GET(
   ]);
   if (!memberData) return jsonError("크루원을 찾을 수 없습니다.", 404);
   const member = memberData as ProfileMember;
+  // 플랫폼 관리자 여부 · 본인 여부는 응답 마스킹과 본인 전용 카드 설정 전달에만 쓴다
+  //  · 다른 회원 화면·공개 API 응답에는 platformRole:'member' + adminUnlockAll/unlockNote + settings 제거
+  const viewerIsSelfOrAdmin = Boolean(session && (session.member.id === member.id || isPlatformAdmin(session.member)));
+  const viewerIsSelf = Boolean(session && session.member.id === member.id);
+  const todayKey = todayKstDateKey();
 
   // '소속 크루' 기준 — 회원이 ⭐ 메인 크루(대항전 대표, is_competition_crew)로 고른 크루를 우선하고,
   // 없으면 주 크루(is_primary) → 승인 소속 → 옛 crew_members.crew_id 순으로 폴백한다(lib/member-profile-crew.ts).
@@ -78,7 +90,7 @@ export async function GET(
   const profileRole = mainMembership?.role ?? member.crew_role;
   const profileTeamId = mainMembership?.teamId ?? member.team_id ?? null;
 
-  const [crewRes, garminRes, logsRes, season, officialRes, teamRes, social, badgeTask] = await Promise.all([
+  const [crewRes, garminRes, logsRes, season, officialRes, teamRes, social, badgeTask, vdotSource, shoeBoard] = await Promise.all([
     profileCrewId
       ? db
           .from("crews")
@@ -116,6 +128,10 @@ export async function GET(
     })),
     // 크루원 50종 뱃지 — 병렬 조회(가민·공식기록·로그·출석·게시글·팔로워·챌린지)
     loadMemberBadges(db, { id: member.id, crew_id: profileCrewId, team_id: profileTeamId }),
+    // MY CARD 와 같은 VDOT — 가민 러닝 기록 기준(비공개 항목 아님 · 카드에 표시되는 공개 요약)
+    loadVdotGarminLogs(db, { id: member.id, name: member.name, email: member.email, phone: member.phone }),
+    // MY CARD 마일리지 박스 기본 신발 아이콘 — 내부 신발장 전체에서 공개 표시용 1켤레만 추린다
+    loadShoeBoard(db, member.id),
   ]);
 
   const crewRow = (crewRes.data as
@@ -155,44 +171,38 @@ export async function GET(
     | "mileage_counted"
   >[]) ?? [];
 
-  const monthKey = todayKstDateKey().slice(0, 7);
+  const monthKey = todayKey.slice(0, 7);
   const round2 = (n: number) => Math.round(n * 100) / 100;
   let seasonKm = 0;
   let monthKm = 0;
+  let todayKm = 0;
+  let todayCount = 0;
   let totalKm = 0;
   let totalSeconds = 0;
   let paceKm = 0;
 
   for (const log of logs) {
-    // 개인 마일리지(이번 달·누적)는 항상 실제 원거리(distance_km) 100%.
+    // 개인 마일리지(이번 달·오늘·누적)는 항상 실제 원거리(distance_km) 100% — /home MY CARD 와 같은 기준.
     // 시즌 점수(seasonKm)만 시즌/크루가 설정한 룰을 적용한 season_counted_km 를 합산한다.
     const distance = Number(log.distance_km ?? 0);
     totalKm += distance;
     if (season && log.season_id === season.season.id) seasonKm += Number(log.season_counted_km ?? 0);
-    if (String(log.activity_date).startsWith(monthKey)) monthKm += distance;
+    const dateKey = String(log.activity_date).slice(0, 10);
+    if (dateKey.startsWith(monthKey) && dateKey <= todayKey) monthKm += distance;
+    if (dateKey === todayKey) {
+      todayKm += distance;
+      todayCount += 1;
+    }
     if (log.duration_seconds && log.duration_seconds > 0 && distance > 0) {
       totalSeconds += Number(log.duration_seconds);
       paceKm += distance;
     }
   }
 
-  // 내 러닝 기록 공개 여부 — false(비공개)면 다른 회원에게 보이는 프로필 카드의 최근 러닝 기록을 서버에서 비워 내려준다.
-  // (마일리지 합계·PB·뱃지는 그대로 유지)
+  // 내 러닝 기록 공개 여부 — false(비공개)면 프로필 카드에서 개별 러닝 기록을 내려주지 않는다.
+  // · MY CARD 와 같은 개인 카드에는 최근 러닝 목록 자체가 없고(집계 마일리지·PB·뱃지만 표시),
+  //    기록 상세 진입 경로도 없앴기 때문에 응답에서도 recentLogs 를 제거했다.
   const recordsPublic = member.records_public !== false;
-  const recentLogs = recordsPublic
-    ? logs.slice(0, 10).map((l) => ({
-        id: l.id,
-        activityDate: l.activity_date,
-        distanceKm: Number(l.distance_km ?? 0),
-        creditedKm: Number(l.distance_km ?? 0),
-        durationSeconds: l.duration_seconds,
-        activityType: l.activity_type,
-        activityLabel: categoryLabel(l.activity_type),
-        source: l.source,
-        ruleNote: l.rule_note,
-        memo: l.memo,
-      }))
-    : [];
 
   // 크루원 50종 뱃지 — 공개 프로필 모달의 대표 획득 뱃지(최대 3개) + MY CARD 꾸미기 반영
   const { badges, summary: badgeSummary, community: badgeCommunity } = badgeTask;
@@ -207,13 +217,26 @@ export async function GET(
   const resolvedCard = resolveCardCustomization(parseCardCustomization(member.card_customization), cardStats);
   // 플랫폼 관리자 여부·운영자 해금 플래그는 본인 또는 플랫폼 관리자에게만 그대로 내려 준다
   //  · 다른 회원 화면·공개 API 응답에는 platformRole:'member' + adminUnlockAll/unlockNote 제거로 마스킹한다
-  const viewerIsSelfOrAdmin = Boolean(session && (session.member.id === member.id || isPlatformAdmin(session.member)));
   const cardCustomization = viewerIsSelfOrAdmin
     ? resolvedCard
     : (() => {
         const { adminUnlockAll: _adminUnlockAll, unlockNote: _unlockNote, ...publicCard } = resolvedCard;
         return publicCard;
       })();
+
+  const vdotSummary = computeVdotTrainingSummary({ garminLogs: vdotSource.logs, today: todayKey });
+  const vdot = vdotSummary
+    ? {
+        vdotLabel: vdotSummary.vdotLabel,
+        level: vdotSummary.level,
+        isFallback: vdotSummary.isFallback,
+        zones: vdotSummary.zones
+          .filter((z) => z.key === "E" || z.key === "T")
+          .map((z) => ({ key: z.key, fastPace: z.fastPace, slowPace: z.slowPace })),
+      }
+    : null;
+  // MY CARD 마일리지 박스 기본 신발 아이콘 — 공개 표시용(이름·브랜드·모델·별칭·누적 km)만 추려서 내려 준다
+  const defaultShoe = pickMyCardDefaultShoe(shoeBoard.shoes);
 
   // PB 달성 대회 정보 (pb_details) + 공식기록 폴백
   const pbDetails = normalizePbDetails(member.pb_details);
@@ -224,6 +247,63 @@ export async function GET(
     if (hit?.race_name) {
       pbDetails[key] = { race: hit.race_name, date: hit.race_date ?? null };
     }
+  }
+
+  // 본인 카드를 목록에서 눌러 열었을 때도 /home MY CARD 와 같은 ⚙ 설정·디데이 데이터를 쓸 수 있게 본인에게만 전달한다
+  let settings: Record<string, unknown> | null = null;
+  if (viewerIsSelf) {
+    const [suuntoRes, corosRes, signupsRes] = await Promise.all([
+      db
+        .from("crew_suunto_connections")
+        .select("suunto_username, connected_at")
+        .eq("member_id", member.id)
+        .maybeSingle(),
+      db
+        .from("crew_coros_connections")
+        .select("coros_open_id, connected_at")
+        .eq("member_id", member.id)
+        .maybeSingle(),
+      db
+        .from("crew_shared_marathon_signups")
+        .select(
+          "event:crew_shared_marathons!crew_shared_marathon_signups_event_id_fkey(title, event_date)",
+        )
+        .eq("member_id", member.id)
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
+    const suuntoConn = (suuntoRes.data as { suunto_username: string | null; connected_at: string | null } | null) ?? null;
+    const corosConn = (corosRes.data as { coros_open_id: string | null; connected_at: string | null } | null) ?? null;
+    const garminConn = (garminRes.data as { connected_at: string | null } | null) ?? null;
+    type SignupEventRow = { title?: string | null; event_date?: string | null };
+    const signupRows = (signupsRes.data as { event: SignupEventRow | SignupEventRow[] | null }[] | null) ?? [];
+    const ddayRaces = signupRows
+      .map((row) => {
+        const ev = Array.isArray(row.event) ? (row.event[0] ?? null) : row.event;
+        const title = String(ev?.title ?? "").trim();
+        const dateKey = String(ev?.event_date ?? "").slice(0, 10);
+        return title && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? { title, dateKey } : null;
+      })
+      .filter((r): r is { title: string; dateKey: string } => Boolean(r && r.dateKey >= todayKey))
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.title.localeCompare(b.title, "ko"))
+      .slice(0, 8);
+    settings = {
+      recordsPublic,
+      garmin: { connected: Boolean(garminRes.data), connectedAt: garminConn?.connected_at ?? null },
+      suunto: {
+        configured: getSuuntoConfig().configured,
+        connected: Boolean(suuntoConn),
+        username: suuntoConn?.suunto_username ?? null,
+        connectedAt: suuntoConn?.connected_at ?? null,
+      },
+      coros: {
+        configured: getCorosConfig().configured,
+        connected: Boolean(corosConn),
+        connectedAt: corosConn?.connected_at ?? null,
+      },
+      cardStats,
+      ddayRaces,
+    };
   }
 
   return jsonOk({
@@ -263,17 +343,24 @@ export async function GET(
       social,
       badges,
       cardCustomization,
-      /** true 공개 / false 비공개 — false 면 recentLogs 가 빈 배열로 내려온다 */
+      /** MY CARD 와 같은 VDOT 요약 (가민 러닝 기록 기준 · 없으면 null) */
+      vdot,
+      /** MY CARD 마일리지 박스 안 기본 신발 아이콘 툴팁 데이터 (없으면 null) */
+      defaultShoe,
+      /** 본인에게만 전달 — ⚙ 내 카드 설정 모달 초기값(다른 회원 응답에는 null) */
+      settings,
+      /** true 공개 / false 비공개 — 프로필 카드에는 개별 러닝 기록을 표시하지 않는다 */
       recordsPublic,
       stats: {
         seasonName: season?.season.name ?? null,
         seasonKm: round2(seasonKm),
         monthKm: round2(monthKm),
+        todayKm: round2(todayKm),
+        todayCount,
         totalKm: round2(totalKm),
         totalRuns: logs.length,
         avgPace: formatPace(totalSeconds, paceKm),
       },
-      recentLogs,
     },
   });
 }

@@ -6,12 +6,13 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from "react-dom";
 
 import { CrewCardFace, resolveCrewCardFace, type CrewCardFaceExtras } from "@/components/crew-card-face";
-import { MemberBadgeMiniRow } from "@/components/badge-collection";
+import { MemberCard, type MemberCardVdot } from "@/components/member-card";
 import { FlipPhotoBack } from "@/components/flip-photo-back";
 import { MemberAvatar } from "@/components/member-avatar";
-import { PbFlipCard } from "@/components/pb-flip-card";
+import type { MemberCardSettings } from "@/components/member-settings-gear";
 import type { MemberBadgeResult } from "@/lib/badges";
-import { cardFrameClass, getTopColor, parseCardCustomization } from "@/lib/card-custom";
+import { parseCardCustomization, type MemberCardCustomization } from "@/lib/card-custom";
+import type { MyCardDefaultShoe } from "@/lib/my-card-items";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 import {
   MEMBER_CARD_SLIDE_LABELS,
@@ -24,9 +25,7 @@ import {
   type MemberCardSlide,
 } from "@/lib/member-card-slides";
 import { regionLabel } from "@/lib/regions";
-import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import {
-  FEATURED_PB_OPTIONS,
   featuredPbLabel,
   featuredPbValue,
   normalizeFeaturedPb,
@@ -34,7 +33,6 @@ import {
   pbDetailFor,
   type PbDetails,
 } from "@/lib/pb";
-import { formatKstShort } from "@/lib/room";
 
 type Profile = {
   id: string;
@@ -76,36 +74,26 @@ type Profile = {
   };
   /** 크루원 전용 뱃지 — 대표 획득 뱃지(최대 3개) 미니 칩 */
   badges?: MemberBadgeResult[];
-  /** MY CARD 꾸미기 설정 — 상단 바 색상·테두리·대표 PB 배너 톤·대표 뱃지 선택·원형 프로필 테두리 */
-  cardCustomization?: {
-    topColor?: string;
-    frame?: string;
-    pbTone?: string;
-    avatarFrame?: string;
-    badgeIds?: string[];
-  } | null;
+  /** MY CARD 꾸미기 설정 — 상단 바 색상·테두리·대표 PB 배너 톤·대표 뱃지 선택·원형 프로필 테두리·D-Day·표시 항목 */
+  cardCustomization?: MemberCardCustomization | null;
+  /** MY CARD 와 같은 VDOT 요약(가민 러닝 기록 기준) */
+  vdot?: MemberCardVdot | null;
+  /** MY CARD 마일리지 박스 기본 신발 아이콘 데이터 */
+  defaultShoe?: MyCardDefaultShoe | null;
+  /** 본인에게만 오는 ⚙ 내 카드 설정 초기값 (다른 회원 카드에는 null) */
+  settings?: MemberCardSettings | null;
   stats: {
     seasonName: string | null;
     seasonKm: number;
     monthKm: number;
+    todayKm?: number;
+    todayCount?: number;
     totalKm: number;
     totalRuns: number;
     avgPace: string | null;
   };
-  /** 내 러닝 기록 공개 여부 — false 면 recentLogs 가 비어 있고 비공개 안내를 표시한다 */
+  /** 내 러닝 기록 공개 여부 — 개인 카드(MY CARD)에는 개별 러닝 기록이 표시되지 않는다 */
   recordsPublic?: boolean;
-  recentLogs: {
-    id: string;
-    activityDate: string;
-    distanceKm: number;
-    creditedKm: number;
-    durationSeconds: number | null;
-    activityType: string;
-    activityLabel: string;
-    source: "garmin" | "manual" | "suunto" | "coros" | "file_upload";
-    ruleNote: string | null;
-    memo: string | null;
-  }[];
 };
 
 const ROLE_LABEL: Record<string, string> = { owner: "크루장", manager: "운영진", member: "크루원" };
@@ -383,23 +371,14 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   const pbDetails = profile ? normalizePbDetails(profile.pbDetails) : {};
   const featuredDetail = pbDetailFor(pbDetails, featuredKey);
   const cardCustom = parseCardCustomization(profile?.cardCustomization ?? null);
-  const cardTopColor = getTopColor(cardCustom.topColor);
-  const cardFrame = cardFrameClass(cardCustom.frame);
-  const otherPbs = profile
-    ? FEATURED_PB_OPTIONS.filter((o) => o.id !== featuredKey).map((o) => ({
-        key: o.id,
-        label: o.label,
-        value:
-          o.id === "5k"
-            ? profile.pbs.pb5k
-            : o.id === "10k"
-              ? profile.pbs.pb10k
-              : o.id === "half"
-                ? profile.pbs.pbHalf
-                : profile.pbs.pbFull,
-        detail: pbDetailFor(pbDetails, o.id),
-      }))
-    : [];
+  const profileIsSelf = Boolean(profile?.social?.isSelf);
+  const profileRoleLabel = !profile
+    ? null
+    : profile.crewRole === "owner"
+      ? "크루장"
+      : profile.crewRole === "manager"
+        ? "운영진"
+        : null;
 
   // 개인 카드 ↔ 크루 카드 슬라이드 — 소속 크루가 없으면 개인 카드 1장 단독 (빈 크루 슬라이드 없음)
   const slideCount = memberCardSlideCount(Boolean(profile?.crew));
@@ -701,407 +680,143 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                       }}
                     >
                       {activeSlide === 0 ? (
-              <div className="space-y-4 px-4 sm:px-5" data-testid="member-profile-personal">
+                        <div className="space-y-3 px-4 sm:px-5" data-testid="member-profile-personal">
+                          {/* 개인 카드 — /home MY CARD 와 같은 컴포넌트(MemberCard)를 그대로 렌더한다.
+                              · 꾸미기(포인트 색·테두리·배경 톤·아바타 링·PB 배너 톤·대표 뱃지·D-Day·표시 항목)가 회원 설정 그대로 반영된다
+                              · 타인 카드는 viewerMode: ⚙ 설정·↻ 동기화 등 소유자 전용 버튼과 마일리지·VDOT 화살표/클릭 진입을 숨긴다 */}
+                          <div data-testid="member-profile-card-flip-wrap">
+                            <MemberCard
+                              testIdPrefix="member-profile-card"
+                              memberId={profile.id}
+                              name={profile.name}
+                              avatarUrl={profile.avatarUrl ?? null}
+                              coverPhotoUrl={profile.coverPhotoUrl ?? null}
+                              bio={profile.bio ?? null}
+                              instagramHandle={profile.instagramHandle ?? null}
+                              roleLabel={profileRoleLabel}
+                              team={profile.team ? { name: profile.team.name, color: profile.team.color } : null}
+                              featuredPb={{
+                                label: featuredPbLabel(featuredKey),
+                                value: featuredVal,
+                                detail: featuredDetail,
+                              }}
+                              monthKm={profile.stats.monthKm}
+                              todayKm={profile.stats.todayKm ?? 0}
+                              todayCount={profile.stats.todayCount ?? 0}
+                              garminConnected={profile.garminConnected}
+                              vdot={profile.vdot ?? null}
+                              badges={profile.badges ?? []}
+                              cardCustomization={cardCustom}
+                              social={{
+                                likeCount,
+                                likedByMe: liked,
+                                subscriberCount,
+                              }}
+                              crew={
+                                profile.crew
+                                  ? {
+                                      id: profile.crew.id,
+                                      name: profile.crew.name,
+                                      color: profile.crew.color,
+                                      avatarUrl: profile.crew.avatarUrl ?? null,
+                                    }
+                                  : null
+                              }
+                              defaultShoe={profile.defaultShoe ?? null}
+                              coverUploadHref="/account#cover-photo"
+                              nameHref={profileIsSelf ? "/ranking" : null}
+                              mileageHref={profileIsSelf ? "/me?tab=logs&focus=1" : null}
+                              vdotHref={profileIsSelf ? "/pace" : null}
+                              viewerMode={!profileIsSelf}
+                              crewEmblemOverlayClassName="z-[130]"
+                              settings={profile.settings ?? undefined}
+                              showSocial
+                            />
+                          </div>
 
-                {/* 회원 프로필 카드 — 카드 배경 사진(coverPhotoUrl)이 있을 때만 은은하게 깐 배경 + 우측 상단 `↻` 아이콘(기존 자리 그대로)
-                    · 누르면 모달 카드 전체가 3D 플립하며 이 사진 1장만 크게 보인다
-                    · 배경 사진이 없으면 플립 버튼 자체를 숨기고 깔끔한 블루톤 라이트 기본 배경 (프로필 원 사진은 배경·뒷면에 쓰지 않는다) */}
-                <div data-testid="member-profile-card-flip-wrap">
-                  <div
-                    data-testid="member-profile-card"
-                    data-card-top-color={cardTopColor.id}
-                    data-card-frame={cardCustom.frame}
-                    data-card-pb-tone={cardCustom.pbTone}
-                    data-card-avatar-frame={cardCustom.avatarFrame}
-                    className={`relative overflow-hidden rounded-2xl border border-sky-100 bg-white ${cardFrame}`}
-                  >
-                    <span
-                      data-testid="member-profile-card-top-bar"
-                      className="absolute inset-x-0 top-0 z-10 h-1.5"
-                      style={{ background: cardTopColor.gradient }}
-                      aria-hidden="true"
-                    />
-                    {profile.coverPhotoUrl ? (
-                      <div
-                        className="pointer-events-none absolute inset-0 overflow-hidden"
-                        aria-hidden="true"
-                        data-testid="member-profile-card-cover"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={profile.coverPhotoUrl}
-                          alt=""
-                          className="h-full w-full scale-110 object-cover object-center opacity-60 blur-[16px] saturate-125"
-                        />
-                        <div className="my-card-cover-scrim absolute inset-0" />
-                      </div>
-                    ) : (
-                      <div
-                        className="pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-br from-sky-50 via-white to-blue-50"
-                        aria-hidden="true"
-                        data-testid="member-profile-card-default-bg"
-                      >
-                        <div className="absolute -right-12 -top-14 h-36 w-36 rounded-full bg-blue-100/70 blur-3xl" />
-                      </div>
-                    )}
-                    <div
-                      className={`relative flex min-h-[112px] items-center gap-3 p-3.5 ${
-                        profile.coverPhotoUrl ? "pr-[44px]" : "pr-3.5"
-                      }`}
-                    >
-                      <MemberAvatar
-                        name={profile.name}
-                        avatarUrl={profile.avatarUrl ?? null}
-                        size={52}
-                        frame={cardCustom.avatarFrame}
-                        testId="member-profile-avatar"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[18px] font-extrabold text-slate-900">{profile.name}</span>
-                          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-slate-800">
-                            {ROLE_LABEL[profile.crewRole] ?? "크루원"}
-                          </span>
+                          {/* ❤️ 좋아요 · 🔔 팔로우 · 조용한 차단 — 카드 바깥(아래) 소셜 바 (낙관적 UI) */}
+                          <div className="rounded-2xl border border-sky-100 bg-white p-3" data-testid="member-profile-social">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                data-testid="member-profile-like"
+                                aria-pressed={liked}
+                                disabled={likeBusy}
+                                onClick={() => void toggleLike()}
+                                className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-extrabold transition-all active:scale-95 disabled:opacity-60 ${
+                                  liked
+                                    ? "border-rose-300 bg-rose-50 text-rose-600"
+                                    : "border-sky-200 bg-white text-slate-700 hover:border-rose-200 hover:bg-rose-50/60 hover:text-rose-600"
+                                }`}
+                              >
+                                <span aria-hidden="true">{liked ? "❤️" : "🤍"}</span>
+                                좋아요
+                                <span data-testid="member-profile-like-count" className="tabular-nums">
+                                  {likeCount}
+                                </span>
+                              </button>
+                              {profile.social?.isSelf ? (
+                                <span className="text-[11px] font-semibold text-slate-400">내 카드 · 받은 좋아요 {likeCount}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-testid="member-profile-subscribe"
+                                  aria-pressed={subscribed}
+                                  disabled={subBusy}
+                                  onClick={() => void toggleSubscribe()}
+                                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-extrabold transition-all active:scale-95 disabled:opacity-60 ${
+                                    subscribed
+                                      ? "border-blue-500 bg-blue-50 text-blue-700"
+                                      : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+                                  }`}
+                                >
+                                  <span aria-hidden="true">{subscribed ? "🔔" : "🔕"}</span>
+                                  {subscribed ? "팔로잉" : "팔로우"}
+                                  <span className="tabular-nums text-[11px] font-bold opacity-70">
+                                    {subscriberCount}
+                                  </span>
+                                </button>
+                              )}
+                              {!profile.social?.isSelf ? (
+                                <button
+                                  type="button"
+                                  data-testid="member-profile-block"
+                                  aria-pressed={blocked}
+                                  aria-label={blocked ? "차단 해제" : "차단하기"}
+                                  title={blocked ? "차단 해제" : "차단하기"}
+                                  disabled={blockBusy}
+                                  onClick={() => void toggleBlock()}
+                                  className={`ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95 disabled:opacity-60 ${
+                                    blocked
+                                      ? "border-rose-200 bg-rose-50 text-rose-500 hover:border-rose-300 hover:bg-rose-100 hover:text-rose-600"
+                                      : "border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500"
+                                  }`}
+                                >
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                  >
+                                    <circle cx="12" cy="12" r="9" />
+                                    <path d="M5.64 5.64l12.72 12.72" />
+                                  </svg>
+                                </button>
+                              ) : null}
+                            </div>
+                            {socialMsg ? (
+                              <p
+                                data-testid="member-profile-social-msg"
+                                className={`mt-1.5 text-[11px] font-bold ${socialMsg.type === "ok" ? "text-emerald-700" : "text-rose-600"}`}
+                              >
+                                {socialMsg.text}
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                          {profile.team && (
-                            <span
-                              className="rounded-full px-2 py-0.5"
-                              style={{ background: `${profile.team.color}22`, color: profile.team.color }}
-                            >
-                              {profile.team.name}
-                            </span>
-                          )}
-                          {profile.garminConnected ? (
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                              ⌚ 가민 연동 인증
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-slate-500">직접 입력</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    {profile.coverPhotoUrl ? (
-                      <button
-                        type="button"
-                        data-testid="member-profile-flip-button"
-                        aria-label="카드 뒤집기"
-                        title="뒤집어서 카드 배경 사진 크게 보기"
-                        onClick={() =>
-                          setPhotoFlip({
-                            memberId,
-                            target: "member",
-                            src: profile.coverPhotoUrl ?? null,
-                            flipped: true,
-                          })
-                        }
-                        className="absolute top-1.5 right-1.5 z-20 inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/80 bg-white/85 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] backdrop-blur-sm transition hover:border-blue-300 hover:bg-white hover:text-blue-700 active:scale-95"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          className="h-4 w-4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2.4}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                          <path d="M21 3v6h-6" />
-                        </svg>
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* ❤️ 좋아요 · 🔔 팔로우 · 조용한 차단 (낙관적 UI) */}
-                <div className="rounded-2xl border border-sky-100 bg-white p-3" data-testid="member-profile-social">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      data-testid="member-profile-like"
-                      aria-pressed={liked}
-                      disabled={likeBusy}
-                      onClick={() => void toggleLike()}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-extrabold transition-all active:scale-95 disabled:opacity-60 ${
-                        liked
-                          ? "border-rose-300 bg-rose-50 text-rose-600"
-                          : "border-sky-200 bg-white text-slate-700 hover:border-rose-200 hover:bg-rose-50/60 hover:text-rose-600"
-                      }`}
-                    >
-                      <span aria-hidden="true">{liked ? "❤️" : "🤍"}</span>
-                      좋아요
-                      <span data-testid="member-profile-like-count" className="tabular-nums">
-                        {likeCount}
-                      </span>
-                    </button>
-                    {profile.social?.isSelf ? (
-                      <span className="text-[11px] font-semibold text-slate-400">내 카드 · 받은 좋아요 {likeCount}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="member-profile-subscribe"
-                        aria-pressed={subscribed}
-                        disabled={subBusy}
-                        onClick={() => void toggleSubscribe()}
-                        className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-extrabold transition-all active:scale-95 disabled:opacity-60 ${
-                          subscribed
-                            ? "border-blue-500 bg-blue-50 text-blue-700"
-                            : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
-                        }`}
-                      >
-                        <span aria-hidden="true">{subscribed ? "🔔" : "🔕"}</span>
-                        {subscribed ? "팔로잉" : "팔로우"}
-                        <span className="tabular-nums text-[11px] font-bold opacity-70">
-                          {subscriberCount}
-                        </span>
-                      </button>
-                    )}
-                    {!profile.social?.isSelf ? (
-                      <button
-                        type="button"
-                        data-testid="member-profile-block"
-                        aria-pressed={blocked}
-                        aria-label={blocked ? "차단 해제" : "차단하기"}
-                        title={blocked ? "차단 해제" : "차단하기"}
-                        disabled={blockBusy}
-                        onClick={() => void toggleBlock()}
-                        className={`ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95 disabled:opacity-60 ${
-                          blocked
-                            ? "border-rose-200 bg-rose-50 text-rose-500 hover:border-rose-300 hover:bg-rose-100 hover:text-rose-600"
-                            : "border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500"
-                        }`}
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          className="h-4 w-4"
-                          aria-hidden="true"
-                        >
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M5.64 5.64l12.72 12.72" />
-                        </svg>
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-500">
-                    {profile.social?.isSelf
-                      ? `팔로워 ${subscriberCount}명 · 이 카드를 누르면 다른 크루원이 좋아요를 남길 수 있어요.`
-                      : subscribed
-                        ? "팔로잉 중인 작성자의 새 글은 헤더 🔔 알림에서 확인할 수 있어요."
-                        : "좋아요를 남기거나, 좋은 글을 쓰는 크루원을 팔로우해 새 글 알림을 받아 보세요."}
-                  </p>
-                  {socialMsg ? (
-                    <p
-                      data-testid="member-profile-social-msg"
-                      className={`mt-1.5 text-[11px] font-bold ${socialMsg.type === "ok" ? "text-emerald-700" : "text-rose-600"}`}
-                    >
-                      {socialMsg.text}
-                    </p>
-                  ) : null}
-                </div>
-
-                {/* (소속 크루 카드 — 개인 카드 중간에 끼어 있던 인라인 블록은 오른쪽 ‘크루 카드’ 슬라이드로 분리했다) */}
-
-                {profile.bio && (
-                  <p className="rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">
-                    “{profile.bio}”
-                  </p>
-                )}
-
-                {profile.instagramHandle ? (
-                  <a
-                    href={`https://www.instagram.com/${profile.instagramHandle}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="member-profile-instagram"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-pink-50 px-3 py-1.5 text-[12px] font-extrabold text-pink-600 transition-colors hover:bg-pink-100"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3.5 w-3.5" aria-hidden="true">
-                      <rect x="3" y="3" width="18" height="18" rx="5" />
-                      <circle cx="12" cy="12" r="4" />
-                      <circle cx="17.5" cy="6.5" r="0.9" fill="currentColor" stroke="none" />
-                    </svg>
-                    @{profile.instagramHandle}
-                  </a>
-                ) : null}
-
-                {/* 대표 PB 하이라이트 — 누르면 3D 플립으로 달성 대회명·일시 표시 */}
-                <PbFlipCard
-                  testId="member-profile-featured-pb"
-                  label={featuredPbLabel(featuredKey)}
-                  value={featuredVal}
-                  detail={featuredDetail}
-                  heightClass="h-[100px]"
-                  tone={cardCustom.pbTone}
-                />
-
-                {/* 나머지 PB */}
-                <div className="grid grid-cols-3 gap-2">
-                  {otherPbs.map((pb) => (
-                    <div key={pb.key} data-testid={`member-profile-pb-${pb.key}`} className="panel-soft px-2 py-2.5 text-center">
-                      <div className="text-[10px] font-bold text-slate-500">PB {pb.label}</div>
-                      <div className="mt-0.5 truncate text-[13px] font-extrabold text-blue-600">
-                        {pb.value || "-"}
-                      </div>
-                      {pb.detail?.race ? (
-                        <div className="mt-0.5 truncate text-[9.5px] font-semibold text-slate-400" title={pb.detail.race}>
-                          🏁 {pb.detail.race}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-
-                {/* 이번 달 / 누적 / 이번 시즌 마일리지 */}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <div className="panel-soft px-3 py-2.5 text-center">
-                    <div className="text-[10px] font-bold text-slate-500">이번 달</div>
-                    <div className="text-[17px] font-extrabold text-blue-600">
-                      {formatKm(profile.stats.monthKm)}km
-                    </div>
-                  </div>
-                  <div className="panel-soft px-3 py-2.5 text-center">
-                    <div className="text-[10px] font-bold text-slate-500">누적 마일리지</div>
-                    <div className="text-[17px] font-extrabold text-slate-900">
-                      {formatKm(profile.stats.totalKm)}km
-                    </div>
-                  </div>
-                  <div className="panel-soft px-3 py-2.5 text-center">
-                    <div className="text-[10px] font-bold text-slate-500">이번 시즌</div>
-                    <div className="text-[17px] font-extrabold text-sky-600">
-                      {formatKm(profile.stats.seasonKm)}km
-                    </div>
-                  </div>
-                  <div className="panel-soft px-3 py-2.5 text-center">
-                    <div className="text-[10px] font-bold text-slate-500">총 러닝</div>
-                    <div className="text-[17px] font-extrabold text-slate-900">
-                      {profile.stats.totalRuns}회
-                    </div>
-                  </div>
-                </div>
-                {profile.stats.avgPace ? (
-                  <p className="text-center text-[11px] font-semibold text-slate-500">
-                    평균 페이스 <b className="text-slate-800">{profile.stats.avgPace}</b>
-                  </p>
-                ) : null}
-
-                {/* 크루원 전용 뱃지 — MY CREW 카드처럼 박스 없이 메탈릭 뱃지 아이콘 + `+N` 원형 카운터만 */}
-                {profile.badges && (
-                  <div data-testid="member-profile-badges" className="flex items-center justify-between gap-2 px-0.5">
-                    <span className="text-[11px] font-extrabold text-slate-500">🏅 뱃지</span>
-                    <MemberBadgeMiniRow
-                      badges={profile.badges}
-                      max={3}
-                      testId="member-profile-badges-mini"
-                      pickedIds={cardCustom.badgeIds}
-                      showZero
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <div className="text-[12px] font-extrabold text-slate-900">최근 러닝 기록</div>
-                    {/* 공개/비공개 상태 배지 — 본인 카드에서는 현재 설정이 한눈에 보이고, 비공개일 때는 클릭해서 /account 로 이동 */}
-                    {profile.recordsPublic === false ? (
-                      profile.social?.isSelf ? (
-                        <Link
-                          href="/account#records-visibility"
-                          data-testid="member-profile-records-visibility-badge"
-                          data-records-public="false"
-                          title="내 러닝 기록 비공개 설정을 바꾸려면 내 계정 설정으로 이동"
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-amber-700 transition-colors hover:border-amber-300 hover:bg-amber-100"
-                        >
-                          🔒 비공개 · 나만 보임
-                          <span className="font-bold text-amber-500">· 설정 →</span>
-                        </Link>
-                      ) : (
-                        <span
-                          data-testid="member-profile-records-visibility-badge"
-                          data-records-public="false"
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-slate-600"
-                        >
-                          🔒 비공개
-                        </span>
-                      )
-                    ) : profile.social?.isSelf ? (
-                      <Link
-                        href="/account#records-visibility"
-                        data-testid="member-profile-records-visibility-badge"
-                        data-records-public="true"
-                        title="내 러닝 기록 공개 설정을 바꾸려면 내 계정 설정으로 이동"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100"
-                      >
-                        🌐 공개 중
-                        <span className="font-bold text-blue-400">· 설정 →</span>
-                      </Link>
-                    ) : null}
-                  </div>
-                  {profile.recordsPublic === false ? (
-                    <p
-                      data-testid="member-profile-records-private"
-                      className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-4 text-center text-[12px] font-semibold text-slate-500"
-                    >
-                      🔒 비공개로 설정된 기록입니다.
-                    </p>
-                  ) : profile.recentLogs.length === 0 ? (
-                    <p className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-4 text-center text-[12px] text-slate-500">
-                      아직 올라온 기록이 없습니다.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-sky-100 rounded-xl border border-sky-100 bg-sky-50 px-3">
-                      {profile.recentLogs.map((log) => (
-                        <li key={log.id} className="flex items-center gap-2 py-2 text-[12px]">
-                          <span className="w-12 shrink-0 font-bold text-slate-700">
-                            {formatKstShort(log.activityDate)}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-slate-700">
-                            {log.activityLabel}
-                            {log.durationSeconds ? ` · ${formatDuration(log.durationSeconds)}` : ""}
-                            {log.memo ? ` · ${log.memo}` : ""}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                              log.source === "garmin"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : log.source === "suunto"
-                                  ? "bg-sky-100 text-sky-700"
-                                  : log.source === "coros"
-                                    ? "bg-orange-100 text-orange-700"
-                                    : log.source === "file_upload"
-                                      ? "bg-indigo-50 text-indigo-700"
-                                      : "bg-amber-50 text-amber-600"
-                            }`}
-                          >
-                            {log.source === "garmin"
-                              ? "⌚ 가민"
-                              : log.source === "suunto"
-                                ? "⌚ 순토"
-                                : log.source === "coros"
-                                  ? "⌚ 코로스"
-                                  : log.source === "file_upload"
-                                    ? "📁 파일"
-                                    : "✍️ 직접"}
-                          </span>
-                          <span className="w-16 shrink-0 text-right font-mono font-bold text-blue-600">
-                            +{formatKm2(log.creditedKm)}km
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <p className="text-center text-[10px] text-slate-500">
-                  프로필(한 줄 소개·PB·대회 정보·대표 PB)은 본인이 계정 설정(/account)에서 수정할 수 있습니다.
-                </p>
-              </div>
                       ) : (
                         /* 크루 카드 슬라이드 — 정식 크루 카드(광장 CrewIntroModal 과 똑같은 CrewCardFace 비주얼)
                            + 하단 부수 정보(크루장·역할·멤버 수·활동 지역·활동 장소·정기런·소개) + 크루방/크루 페이지 이동 */

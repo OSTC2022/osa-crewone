@@ -27,11 +27,14 @@ export function MyCardCrewEmblem({
   size,
   testId,
   previewMode = false,
+  overlayClassName,
 }: {
   crew: MemberCardCrew;
   size: number;
   testId: string;
   previewMode?: boolean;
+  /** 크루 정보 모달(CrewIntroModal) z-index — 프로필 모달 위에서 열 때 "z-[130]" 등으로 덮어쓴다 */
+  overlayClassName?: string;
 }) {
   const [modal, setModal] = useState<CrewCardModalData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -110,6 +113,7 @@ export function MyCardCrewEmblem({
           seasonCrewCount={modal.seasonCrewCount}
           windowDays={modal.windowDays}
           viewer={viewer}
+          overlayClassName={overlayClassName}
           onClose={() => setModal(null)}
         />
       ) : null}
