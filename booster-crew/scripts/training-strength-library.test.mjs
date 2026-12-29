@@ -8,7 +8,7 @@
  *  · [운동생리학] 주차/페이즈별 주간 근력 빈도(기초 2~3 · 강화 1~2 · 절정·테이퍼 0~1 · 대회 주간 0)
  *  · [운동생리학] 48시간 회복 간격 — 어떤 주차에서도 연속 이틀 근력 배치 0건 + 고강도 전날 보호
  *  · [로테이션] 세션 타입 × 주차 × 요일 결정론적 A/B/C/D 순환 — 30종 라이브러리 고른 활용
- *  · [실사 영상] 1~4차 배치 33종 — mp4/poster 파일 존재·초경량 용량·해석된 루틴에 videoUrl 연결(전량)
+ *  · [실사 영상] 1~5차 배치 50종(기존 33 + 웨이트 17종) — mp4/poster 파일 존재·초경량 용량·해석된 루틴에 videoUrl 연결(전량)
  *  · [부위 피로 회피] 스피드/종아리/허벅지/코어·상체/전신/근육통 심함 6가지 매트릭스
  *  · [개인차] 세션 타입별 「이럴 땐 건너뛰세요」 변수 문구 존재
  */
@@ -143,9 +143,9 @@ function exerciseGroups(routine) {
 /*  라이브러리 구조 · 품질                                              */
 /* ------------------------------------------------------------------ */
 
-test("라이브러리 33종(전량) · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
+test("라이브러리 50종(전량) · 중복 ID 0 · 카테고리 균형 · 부위 근육군 메타 누락 0", () => {
   const list = sl.STRENGTH_EXERCISES;
-  assert.equal(list.length, 33, `총 ${list.length}종`);
+  assert.equal(list.length, 50, `총 ${list.length}종`);
   const ids = list.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length, "중복 ID 없음");
   const counts = {};
@@ -155,6 +155,11 @@ test("라이브러리 33종(전량) · 중복 ID 0 · 카테고리 균형 · 부
   assert.ok((counts.core ?? 0) >= 5, "코어 5종 이상");
   assert.ok((counts.warmup ?? 0) >= 4, "워밍업 4종 이상");
   assert.ok((counts.stretch ?? 0) >= 5, "스트레칭·회복 5종 이상");
+  assert.equal(counts.lower, 22, "하체 22종 (기존 10 + 웨이트 12)");
+  assert.equal(counts.ankle, 8, "발목·종아리 8종 (기존 6 + 웨이트 2)");
+  assert.equal(counts.core, 9, "코어 9종 (기존 6 + 웨이트 3)");
+  assert.equal(counts.warmup, 4, "워밍업 4종");
+  assert.equal(counts.stretch, 7, "스트레칭·회복 7종");
   for (const ex of list) {
     assert.ok(Array.isArray(ex.muscleGroups), `[${ex.id}] muscleGroups 배열`);
     for (const g of ex.muscleGroups) assert.ok(sl.STRENGTH_MUSCLE_GROUP_LABELS[g], `[${ex.id}] 알 수 없는 근육군 ${g}`);
@@ -213,15 +218,81 @@ test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 부하 
   assert.equal(new Set(allUrls).size, allUrls.length);
 });
 
-test("새 운동 일러스트 스타일 가이드 — 모든 프레임 webp 960×720(4:3) · 8KB 이상", async () => {
+test("새 운동 일러스트 스타일 가이드 — 기존 33종 프레임 webp 960×720(4:3) · 8KB 이상", async () => {
   const { readFileSync } = await import("node:fs");
+  const WEIGHT_IDS = new Set([
+    "goblet-squat",
+    "dumbbell-romanian-deadlift",
+    "single-leg-dumbbell-rdl",
+    "dumbbell-reverse-lunge",
+    "dumbbell-step-up",
+    "dumbbell-split-squat",
+    "barbell-back-squat",
+    "barbell-hip-thrust",
+    "kettlebell-swing",
+    "kettlebell-sumo-squat",
+    "leg-press",
+    "seated-leg-curl",
+    "standing-dumbbell-calf-raise",
+    "weighted-seated-calf-raise",
+    "dumbbell-russian-twist",
+    "cable-pallof-press",
+    "dumbbell-farmer-carry",
+  ]);
   for (const url of sl.allStrengthFrameUrls()) {
+    const id = url.split("/").pop().replace(/-\d+\.webp$/, "");
+    if (WEIGHT_IDS.has(id)) continue; // 웨이트 17종은 실사 영상 프레임(16:9)으로 별도 검증
     const abs = path.join(root, "public", url);
     const buf = readFileSync(abs);
     // WebP RIFF 헤더 확인
     assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${url} WebP RIFF`);
     assert.equal(buf.subarray(8, 12).toString("ascii"), "WEBP", `${url} WEBP`);
     assert.ok(buf.length > 8000, `${url} 용량 ${buf.length}B — 새 플랫 일러스트 기준(8KB+)`);
+  }
+});
+
+/** WebP(VP8 손실) 헤더에서 가로·세로 픽셀 크기를 읽는다 */
+function webpSize(buf) {
+  assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(buf.subarray(8, 12).toString("ascii"), "WEBP");
+  assert.equal(buf.subarray(12, 16).toString("ascii"), "VP8 ");
+  const w = buf.readUInt16LE(26) & 0x3fff;
+  const h = buf.readUInt16LE(28) & 0x3fff;
+  return { w, h };
+}
+
+test("웨이트 17종 폴백 3컷 프레임 — 실사 영상 컷 640×360(16:9) WebP · 3KB 이상", async () => {
+  const { readFileSync } = await import("node:fs");
+  const weightIds = [
+    "goblet-squat",
+    "dumbbell-romanian-deadlift",
+    "single-leg-dumbbell-rdl",
+    "dumbbell-reverse-lunge",
+    "dumbbell-step-up",
+    "dumbbell-split-squat",
+    "barbell-back-squat",
+    "barbell-hip-thrust",
+    "kettlebell-swing",
+    "kettlebell-sumo-squat",
+    "leg-press",
+    "seated-leg-curl",
+    "standing-dumbbell-calf-raise",
+    "weighted-seated-calf-raise",
+    "dumbbell-russian-twist",
+    "cable-pallof-press",
+    "dumbbell-farmer-carry",
+  ];
+  for (const id of weightIds) {
+    const ex = sl.getStrengthExerciseById(id);
+    assert.ok(ex, `[${id}] 라이브러리 존재`);
+    assert.equal(ex.frames.length, 3, `[${id}] 3컷 프레임`);
+    for (const f of ex.frames) {
+      const buf = readFileSync(path.join(root, "public", f.imageUrl));
+      const { w, h } = webpSize(buf);
+      assert.equal(w, 640, `${f.imageUrl} 가로 640`);
+      assert.equal(h, 360, `${f.imageUrl} 세로 360`);
+      assert.ok(buf.length > 3000, `${f.imageUrl} 용량 ${buf.length}B`);
+    }
   }
 });
 
@@ -821,7 +892,7 @@ test("스쿼트 · 스플릿 스쿼트 — 라이브러리 추가 · 회전 조�
   }
 });
 
-test("실사 루프 영상 1·2·3·4차 배치 33종(전량) — 등록·mp4/poster 파일·초경량 용량·루틴 연결", async () => {
+test("실사 루프 영상 1·2·3·4·5차 배치 50종(전량) — 등록·mp4/poster 파일·초경량 용량·루틴 연결", async () => {
   const sv = await import("../lib/strength-video-assets.ts");
   const expected = [
     // 1차 배치 7종
@@ -861,13 +932,31 @@ test("실사 루프 영상 1·2·3·4차 배치 33종(전량) — 등록·mp4/po
     "leg-swing",
     "ankle-circle",
     "high-knees",
+    // 5차 배치 17종 (웨이트 — 하체 12 + 발목·종아리 2 + 코어·밸런스 3)
+    "goblet-squat",
+    "dumbbell-romanian-deadlift",
+    "single-leg-dumbbell-rdl",
+    "dumbbell-reverse-lunge",
+    "dumbbell-step-up",
+    "dumbbell-split-squat",
+    "barbell-back-squat",
+    "barbell-hip-thrust",
+    "kettlebell-swing",
+    "kettlebell-sumo-squat",
+    "leg-press",
+    "seated-leg-curl",
+    "standing-dumbbell-calf-raise",
+    "weighted-seated-calf-raise",
+    "dumbbell-russian-twist",
+    "cable-pallof-press",
+    "dumbbell-farmer-carry",
   ];
-  assert.equal(expected.length, 33, "4차 배치까지 33종");
-  assert.equal(sl.STRENGTH_EXERCISES.length, expected.length, "라이브러리 33종 = 영상 33종 (전량)");
+  assert.equal(expected.length, 50, "5차 배치까지 50종");
+  assert.equal(sl.STRENGTH_EXERCISES.length, expected.length, "라이브러리 50종 = 영상 50종 (전량)");
   assert.deepEqual([...sv.STRENGTH_VIDEO_IDS].sort(), [...expected].sort());
   assert.ok(
     sl.STRENGTH_EXERCISES.every((ex) => sv.hasStrengthVideo(ex.id)),
-    "라이브러리 33종 전부 실사 영상 등록",
+    "라이브러리 50종 전부 실사 영상 등록",
   );
   for (const id of expected) {
     assert.ok(sl.getStrengthExerciseById(id), `[${id}] 라이브러리 존재`);
@@ -886,6 +975,8 @@ test("실사 루프 영상 1·2·3·4차 배치 33종(전량) — 등록·mp4/po
   }
   assert.equal(sv.hasStrengthVideo("step-down"), true, "3차 배치 등록 완료");
   assert.equal(sv.hasStrengthVideo("towel-toe-curl"), true, "4차 배치 등록 완료");
+  assert.equal(sv.hasStrengthVideo("goblet-squat"), true, "5차 웨이트 배치 등록 완료");
+  assert.equal(sv.hasStrengthVideo("dumbbell-farmer-carry"), true, "5차 웨이트 배치 등록 완료");
   // 해석된 루틴: 모든 운동이 videoUrl/poster 연결 (미배정 운동 null 폴백 없음 · 일러스트 프레임은 폴백용으로 유지)
   const plan = makePlan();
   const w1 = plan.weeks[0];
@@ -1017,4 +1108,56 @@ test("힙 써클 — 필라테스 매트 자세(팔꿈치 지지·두 다리 원
   for (const f of ex.frames) assert.ok(existsSync(path.join(root, "public", f.imageUrl)), f.imageUrl);
   const sv = await import("../lib/strength-video-assets.ts");
   assert.ok(sv.hasStrengthVideo("hip-circle"), "실사 루프 영상 등록");
+});
+
+test("웨이트 보강 17종 — 카테고리·근육군·영상 연결·검색 키워드(웨이트/덤벨/바벨/케틀벨/머신)", async () => {
+  const sv = await import("../lib/strength-video-assets.ts");
+  const expected = {
+    lower: [
+      "goblet-squat",
+      "dumbbell-romanian-deadlift",
+      "single-leg-dumbbell-rdl",
+      "dumbbell-reverse-lunge",
+      "dumbbell-step-up",
+      "dumbbell-split-squat",
+      "barbell-back-squat",
+      "barbell-hip-thrust",
+      "kettlebell-swing",
+      "kettlebell-sumo-squat",
+      "leg-press",
+      "seated-leg-curl",
+    ],
+    ankle: ["standing-dumbbell-calf-raise", "weighted-seated-calf-raise"],
+    core: ["dumbbell-russian-twist", "cable-pallof-press", "dumbbell-farmer-carry"],
+  };
+  for (const [category, ids] of Object.entries(expected)) {
+    for (const id of ids) {
+      const ex = sl.getStrengthExerciseById(id);
+      assert.ok(ex, `[${id}] 존재`);
+      assert.equal(ex.category, category, `[${id}] 카테고리 ${category}`);
+      assert.ok(ex.muscleGroups.length > 0, `[${id}] muscleGroups`);
+      assert.ok(sv.hasStrengthVideo(id), `[${id}] 실사 영상 등록`);
+      assert.ok(existsSync(path.join(root, "public", `/strength/videos/${id}.mp4`)), `[${id}].mp4`);
+      assert.ok(existsSync(path.join(root, "public", `/strength/videos/${id}.webp`)), `[${id}].webp`);
+      assert.equal(resolveGuide(id), true, `[${id}] 가이드 해석`);
+    }
+  }
+  function resolveGuide(id) {
+    const guide = sl.resolveLibraryExerciseForGuide(id, "base");
+    return Boolean(guide && guide.videoUrl === `/strength/videos/${id}.mp4` && guide.videoPosterUrl === `/strength/videos/${id}.webp`);
+  }
+
+  // 검색 — 장비 키워드
+  const byWeight = sl.searchStrengthExercises("웨이트", "all").map((e) => e.id);
+  assert.equal(byWeight.length, 17, "「웨이트」 검색 = 17종");
+  for (const id of [...expected.lower, ...expected.ankle, ...expected.core]) assert.ok(byWeight.includes(id), `웨이트 검색에 ${id}`);
+  assert.ok(sl.searchStrengthExercises("덤벨", "all").some((e) => e.id === "goblet-squat"));
+  assert.deepEqual(sl.searchStrengthExercises("바벨", "all").map((e) => e.id).sort(), ["barbell-back-squat", "barbell-hip-thrust"]);
+  assert.deepEqual(sl.searchStrengthExercises("케틀벨", "all").map((e) => e.id).sort(), ["goblet-squat", "kettlebell-sumo-squat", "kettlebell-swing"]);
+  assert.ok(sl.searchStrengthExercises("머신", "all").some((e) => e.id === "leg-press"));
+  assert.ok(sl.searchStrengthExercises("머신", "all").some((e) => e.id === "cable-pallof-press"));
+  // 하체 웨이트는 고부하 — 통증·테이퍼에서 제외 대상
+  for (const id of ["barbell-back-squat", "barbell-hip-thrust", "kettlebell-swing", "goblet-squat"]) {
+    assert.equal(sl.getStrengthExerciseById(id).highLoad, true, `[${id}] 고부하`);
+  }
 });

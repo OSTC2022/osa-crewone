@@ -1,8 +1,8 @@
 /**
- * 크루원 「보강운동 영상 보관함」 — 라이브러리 33종(전량 실사 루프 영상) 카드 목록 · 필터 · 검색
+ * 크루원 「보강운동 영상 보관함」 — 라이브러리 50종(전량 실사 루프 영상) 카드 목록 · 필터 · 검색
  *
  *  · 부위/카테고리 필터 칩: 전체 · 하체 · 발목/종아리 · 코어 · 워밍업 · 스트레칭/회복
- *  · 검색: 운동명 · 짧은 이름 · 부위 · 힘 들어가는 곳 · 카테고리 키워드 즉시 필터 (공백으로 여러 단어 AND)
+ *  · 검색: 운동명 · 짧은 이름 · 부위 · 힘 들어가는 곳 · 장비(웨이트·덤벨·바벨·케틀벨·머신) · 카테고리 키워드 즉시 필터 (공백으로 여러 단어 AND)
  *  · 순수 모듈 — 클라이언트 컴포넌트·단위 테스트 공용.
  *  · 보관함(/strength) · ＋ 보강운동 불러오기 피커는 관리자 전용 (lib/strength-library-access.ts).
  */
@@ -37,13 +37,22 @@ export type StrengthLibraryEntry = {
   category: StrengthCategory;
   bodyPart: string;
   targetMuscleLabel: string;
+  equipment: string;
   sets: number;
   reps: string;
   poster: string;
   videoUrl: string;
 };
 
-/** 라이브러리 33종(전량 실사 영상 등록)을 카드 목록으로 만든다 (부위 순서 유지) */
+/** 웨이트(기구·중량) 장비 키워드 — 검색어 「웨이트」로 걸러 낼 때도 함께 쓴다 */
+const WEIGHTED_EQUIPMENT_RE = /덤벨|바벨|케틀벨|머신|중량/;
+
+/** 검색용 장비 키워드 — 기구·중량 운동이면 「웨이트」도 함께 걸린다 */
+export function strengthEquipmentSearchText(equipment: string): string {
+  return WEIGHTED_EQUIPMENT_RE.test(equipment) ? `${equipment} 웨이트` : equipment;
+}
+
+/** 라이브러리 50종(전량 실사 영상 등록)을 카드 목록으로 만든다 (부위 순서 유지) */
 export function buildStrengthLibraryEntries(): StrengthLibraryEntry[] {
   const out: StrengthLibraryEntry[] = [];
   for (const ex of STRENGTH_EXERCISES) {
@@ -58,6 +67,7 @@ export function buildStrengthLibraryEntries(): StrengthLibraryEntry[] {
       category: ex.category,
       bodyPart: ex.bodyPart,
       targetMuscleLabel: ex.targetMuscleLabel,
+      equipment: ex.equipment,
       sets: spec.sets,
       reps: spec.reps,
       poster: asset.poster,
@@ -77,7 +87,8 @@ export function filterStrengthLibraryEntries(
   return entries.filter((e) => {
     if (chip !== "all" && e.category !== chip) return false;
     if (tokens.length === 0) return true;
-    const hay = `${e.name} ${e.shortName} ${e.bodyPart} ${e.targetMuscleLabel} ${CATEGORY_SEARCH_LABEL[e.category]}`.toLowerCase();
+    const hay =
+      `${e.name} ${e.shortName} ${e.bodyPart} ${e.targetMuscleLabel} ${strengthEquipmentSearchText(e.equipment)} ${CATEGORY_SEARCH_LABEL[e.category]}`.toLowerCase();
     return tokens.every((t) => hay.includes(t));
   });
 }
