@@ -284,6 +284,9 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(page.locator('[data-testid="pose-video-badge"]')).toContainText("실사 영상");
     await expect(video).toHaveAttribute("src", "/strength/videos/towel-toe-curl.mp4");
     await expect(video).toHaveAttribute("poster", "/strength/videos/towel-toe-curl.webp");
+    // 일반 회원에게는 관리자 「✏️ 글 수정」 버튼이 절대 보이지 않는다
+    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="pose-guide-edit-card"]')).toHaveCount(0);
     await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 10000 }).toBeGreaterThanOrEqual(2);
     await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).currentTime), { timeout: 6000 }).toBeGreaterThan(0);
     await page.locator('[data-testid="pose-guide-close"]').click();
@@ -353,6 +356,8 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await page.locator('[data-testid="strength-library-open-lunge"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
     await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/lunge.mp4");
+    // 관리자에게는 자세 가이드 모달에 「✏️ 글 수정」 버튼이 보인다
+    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toBeVisible();
     await expect(page.locator('[data-testid="pose-add-routine-btn"]')).toContainText("루틴에 담김");
     await page.locator('[data-testid="pose-guide-close"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
@@ -624,6 +629,141 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
 
     await expectNoHorizontalOverflow(page, "자세 가이드 카드 넘김 (피커)");
     expectNoPageIssues(issues, "/my-plan/preview?admin=1");
+  });
+
+  test("관리자 자세 가이드 글 수정 — ✏️ 글 수정 → 편집 → 저장 즉시 모달·목록 반영 → 기본값으로 되돌리기 (E2E는 PATCH/DELETE 가로채기)", async ({
+    page,
+  }) => {
+    const issues = trackPageIssues(page);
+    // E2E 환경은 더미 Supabase(실DB 없음) — 저장(PATCH)·되돌리기(DELETE) 응답만 가짜 성공으로 가로채 UI 흐름을 검증한다
+    const patchBodies: Array<{ exerciseId?: string; override?: Record<string, unknown> }> = [];
+    let deleteCount = 0;
+    await page.route("**/api/strength/guides*", async (route) => {
+      const req = route.request();
+      if (req.method() === "PATCH") {
+        const body = JSON.parse(req.postData() ?? "{}") as { exerciseId?: string; override?: Record<string, unknown> };
+        patchBodies.push(body);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true, exerciseId: body.exerciseId, override: body.override }),
+        });
+        return;
+      }
+      if (req.method() === "DELETE") {
+        deleteCount += 1;
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, exerciseId: "recovery-breathing" }) });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/strength?preview=admin", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-testid="strength-library-view"]')).toBeVisible();
+    // 복식호흡 연습(교정 문구) — 검색 1건 → 모달
+    await page.locator('[data-testid="strength-library-search"]').fill("복식호흡");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 1종 / 전체 49종");
+    const card = page.locator('[data-testid="strength-library-card-recovery-breathing"]');
+    await expect(card).toContainText("복식호흡 연습");
+    await page.locator('[data-testid="strength-library-open-recovery-breathing"]').click();
+    const modal = page.locator('[data-testid="pose-guide-modal"]');
+    await expect(modal).toBeVisible();
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toHaveText("복식호흡 연습 (엎드려 배로 숨쉬기)");
+    await expect(modal).toContainText("전신 · 호흡");
+    await expect(modal).toContainText("복부 · 횡격막 (지면 밀어내기 · 복식호흡 힘)");
+    await expect(modal).toContainText("복부 호흡근(횡격막)의 힘이 커져서");
+    await expect(modal).not.toContainText("회복 호흡");
+
+    // 관리자 — ✏️ 글 수정 버튼 → 편집 시트
+    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toBeVisible();
+    await page.locator('[data-testid="pose-guide-edit-btn"]').click();
+    const editCard = page.locator('[data-testid="pose-guide-edit-card"]');
+    await expect(editCard).toBeVisible();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
+    // 저장된 수정값이 없으므로 기본값으로 되돌리기는 비활성 · 폼은 현재 문구로 채워진다
+    await expect(page.locator('[data-testid="guide-edit-reset"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="guide-edit-name"]')).toHaveValue("복식호흡 연습 (엎드려 배로 숨쉬기)");
+    await expect(page.locator('[data-testid="guide-edit-short-name"]')).toHaveValue("복식호흡 연습");
+    await expect(page.locator('[data-testid="guide-edit-body-part"]')).toHaveValue("전신 · 호흡");
+    await expect(page.locator('[data-testid="guide-edit-sets"]')).toHaveValue("2");
+    await expect(page.locator('[data-testid="guide-edit-reps"]')).toHaveValue("5회 호흡");
+    await expect(page.locator('[data-testid="guide-edit-rest"]')).toHaveValue("20");
+    await expect(page.locator('[data-testid="guide-edit-equipment"]')).toHaveValue("맨몸 (매트)");
+    await expect(page.locator('[data-testid="guide-edit-muscle"]')).toHaveValue("복부 · 횡격막 (지면 밀어내기 · 복식호흡 힘)");
+    await expect(page.locator('[data-testid="guide-edit-step-0"]')).toHaveValue(
+      "매트에 엎드려(배를 바닥에 대고) 이마를 손등 위에 올려요. 두 팔은 편하게 굽혀 팔꿈치를 옆으로 둬요.",
+    );
+    await expect(page.locator('[data-testid="guide-edit-step-1"]')).toBeVisible();
+    await expect(page.locator('[data-testid="guide-edit-step-2"]')).toBeVisible();
+    await expectNoHorizontalOverflow(page, "자세 가이드 글 수정 시트");
+
+    // 빈 제목은 저장되지 않고 안내가 뜨고, 취소하면 아무것도 저장되지 않는다
+    await page.locator('[data-testid="guide-edit-name"]').fill("  ");
+    await page.locator('[data-testid="guide-edit-save"]').click();
+    await expect(page.locator('[data-testid="guide-edit-error"]')).toContainText("제목을(를) 비워 둘 수 없어요");
+    expect(patchBodies.length).toBe(0);
+    await page.locator('[data-testid="guide-edit-cancel"]').click();
+    await expect(editCard).toHaveCount(0);
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toHaveText("복식호흡 연습 (엎드려 배로 숨쉬기)");
+    expect(patchBodies.length).toBe(0);
+
+    // 다시 열어 제목 · 짧은 이름 · 체크포인트 · 단계(추가·삭제) 수정 → 저장
+    await page.locator('[data-testid="pose-guide-edit-btn"]').click();
+    await page.locator('[data-testid="guide-edit-name"]').fill("복식호흡 연습 (E2E 수정)");
+    await page.locator('[data-testid="guide-edit-short-name"]').fill("복식호흡 E2E");
+    await page.locator('[data-testid="guide-edit-checkpoint"]').fill("E2E 체크포인트 문구");
+    // 단계 추가 → 새 단계 입력 → 첫 단계 삭제
+    await page.locator('[data-testid="guide-edit-step-add"]').click();
+    await expect(page.locator('[data-testid="guide-edit-step-3"]')).toBeVisible();
+    await page.locator('[data-testid="guide-edit-step-3"]').fill("E2E 새 단계");
+    await page.locator('[data-testid="guide-edit-step-remove-0"]').click();
+    await expect(page.locator('[data-testid="guide-edit-step-3"]')).toHaveCount(0);
+    await page.locator('[data-testid="guide-edit-save"]').click();
+
+    // 저장 즉시 모달 문구가 바뀐다 (PATCH 본문은 바뀐 필드만)
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toHaveText("복식호흡 연습 (E2E 수정)");
+    const body = page.locator('[data-testid="pose-guide-body"]');
+    await expect(body).toContainText("E2E 체크포인트 문구");
+    await expect(body).toContainText("E2E 새 단계");
+    await expect(body).not.toContainText("이마를 손등 위에 올려요. 두 팔은"); // 삭제한 1단계는 사라진다
+    await expect(page.locator('[data-testid="pose-guide-saved-toast"]')).toContainText("저장");
+    expect(patchBodies.length).toBe(1);
+    expect(patchBodies[0].exerciseId).toBe("recovery-breathing");
+    const savedOverride = patchBodies[0].override ?? {};
+    expect(savedOverride.name).toBe("복식호흡 연습 (E2E 수정)");
+    expect(savedOverride.shortName).toBe("복식호흡 E2E");
+    expect(savedOverride.checkpoint).toBe("E2E 체크포인트 문구");
+    expect(Array.isArray(savedOverride.howTo)).toBe(true);
+    expect((savedOverride.howTo as string[]).length).toBe(3);
+    expect((savedOverride.howTo as string[])[2]).toBe("E2E 새 단계");
+    // 건드리지 않은 필드는 담지 않는다 (기본값 유지)
+    expect("bodyPart" in savedOverride).toBe(false);
+    expect("sets" in savedOverride).toBe(false);
+    expect("mistake" in savedOverride).toBe(false);
+
+    // 모달을 닫으면 /strength 목록 카드도 즉시 반영된다 (짧은 이름)
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
+    await expect(card).toContainText("복식호흡 E2E");
+
+    // 다시 열어도 수정값 유지 · 이제 기본값으로 되돌리기 활성 → 누르면 DELETE 후 기본 문구 복귀
+    await page.locator('[data-testid="strength-library-open-recovery-breathing"]').click();
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toHaveText("복식호흡 연습 (E2E 수정)");
+    await page.locator('[data-testid="pose-guide-edit-btn"]').click();
+    await expect(page.locator('[data-testid="guide-edit-reset"]')).toBeEnabled();
+    await page.locator('[data-testid="guide-edit-reset"]').click();
+    await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toHaveText("복식호흡 연습 (엎드려 배로 숨쉬기)");
+    await expect(page.locator('[data-testid="pose-guide-body"]')).not.toContainText("E2E 체크포인트 문구");
+    await expect(page.locator('[data-testid="pose-guide-body"]')).toContainText("복부 호흡근(횡격막)의 힘이 커져서");
+    expect(deleteCount).toBe(1);
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(card).toContainText("복식호흡 연습");
+    await expect(card).not.toContainText("복식호흡 E2E");
+
+    await expectNoHorizontalOverflow(page, "자세 가이드 글 수정");
+    expectNoPageIssues(issues, "/strength?preview=admin");
   });
 });
 

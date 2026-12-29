@@ -12,6 +12,12 @@ import {
   type StrengthImportsByDate,
 } from "@/lib/strength-imports";
 import {
+  applyStrengthGuideOverride,
+  applyStrengthGuideOverridesToLibraryEntries,
+  type StrengthGuideOverride,
+  type StrengthGuideOverrides,
+} from "@/lib/strength-guide-overrides";
+import {
   STRENGTH_LIBRARY_CHIPS,
   buildStrengthLibraryEntries,
   filterStrengthLibraryEntries,
@@ -24,14 +30,17 @@ import { resolveLibraryExerciseForGuide } from "@/lib/training-strength-library"
 /*  자세 가이드 카드 슬라이드 목록 (현재 필터·검색 결과 순서 그대로)          */
 /* ------------------------------------------------------------------ */
 
-function useGuideSlides(entries: StrengthLibraryEntry[]) {
+/** 오버라이드 없음 — useMemo 의존성을 안정적으로 유지하는 상수 */
+const NO_OVERRIDES: StrengthGuideOverrides = {};
+
+function useGuideSlides(entries: StrengthLibraryEntry[], guideOverrides: StrengthGuideOverrides) {
   return useMemo(
     () =>
       entries.flatMap((e) => {
         const exercise = resolveLibraryExerciseForGuide(e.id, "base");
-        return exercise ? [{ id: e.id, exercise }] : [];
+        return exercise ? [{ id: e.id, exercise: applyStrengthGuideOverride(exercise, guideOverrides[e.id]) }] : [];
       }),
-    [entries],
+    [entries, guideOverrides],
   );
 }
 
@@ -207,14 +216,30 @@ export function StrengthLibraryAdminOnlyNotice() {
 export function StrengthVideoLibraryView({
   memberId,
   today,
+  initialGuideOverrides,
 }: {
   /** 로그인 회원 id — null 이면 게스트(담기 버튼은 로그인으로 안내) */
   memberId: string | null;
   /** 오늘 KST 날짜 YYYY-MM-DD — 「+ 오늘 루틴에 담기」의 대상 날짜 */
   today: string;
+  /** 서버에서 미리 읽어 온 관리자 글 수정값 (운동 id 별) — 없으면 빈 맵 */
+  initialGuideOverrides?: StrengthGuideOverrides;
 }) {
   const router = useRouter();
-  const entries = useMemo(() => buildStrengthLibraryEntries(), []);
+  // 관리자가 저장한 자세 가이드 글 수정값 — 저장·되돌리기 직후 이 상태로 목록·모달에 즉시 반영한다
+  const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
+  function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
+    setGuideOverrides((prev) => {
+      const next = { ...prev };
+      if (override) next[exerciseId] = override;
+      else delete next[exerciseId];
+      return next;
+    });
+  }
+  const entries = useMemo(
+    () => applyStrengthGuideOverridesToLibraryEntries(buildStrengthLibraryEntries(), guideOverrides),
+    [guideOverrides],
+  );
   const storageKey = useMemo(() => strengthImportsStorageKey(memberId), [memberId]);
   const [imports, setImports] = useState<StrengthImportsByDate>({});
   const [query, setQuery] = useState("");
@@ -240,8 +265,8 @@ export function StrengthVideoLibraryView({
 
   const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
   const addedToday = useMemo(() => new Set(memberId ? (imports[today] ?? []) : []), [imports, today, memberId]);
-  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다
-  const guideSlides = useGuideSlides(filtered);
+  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다 (관리자 글 수정값 반영)
+  const guideSlides = useGuideSlides(filtered, guideOverrides);
   const guideIndex = guideId ? guideSlides.findIndex((s) => s.id === guideId) : -1;
 
   function addToToday(id: string) {
@@ -407,6 +432,9 @@ export function StrengthVideoLibraryView({
           isAddedToRoutine={(ex) => Boolean(ex.exerciseId && addedToday.has(ex.exerciseId))}
           addToRoutineLabel={memberId ? "+ 오늘 루틴에 담기" : "+ 로그인하고 오늘 루틴에 담기"}
           adminStudioTools
+          canEditGuide
+          guideOverrides={guideOverrides}
+          onGuideOverrideChange={handleGuideOverrideChange}
         />
       ) : null}
 
@@ -435,6 +463,9 @@ export function StrengthImportPickerModal({
   existingIds,
   onAdd,
   onClose,
+  guideOverrides,
+  onGuideOverrideChange,
+  canEditGuide = false,
 }: {
   /** 대상 날짜 라벨 (예: 12월 29일 (화)) */
   dateLabel: string;
@@ -442,8 +473,17 @@ export function StrengthImportPickerModal({
   existingIds: string[];
   onAdd: (ids: string[]) => void;
   onClose: () => void;
+  /** 관리자가 저장한 자세 가이드 글 수정값 — 피커 카드·가이드 모달에 반영 */
+  guideOverrides?: StrengthGuideOverrides;
+  onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
+  /** 플랫폼 관리자만 — 가이드 모달 「✏️ 글 수정」 버튼 */
+  canEditGuide?: boolean;
 }) {
-  const entries = useMemo(() => buildStrengthLibraryEntries(), []);
+  const activeOverrides = guideOverrides ?? NO_OVERRIDES;
+  const entries = useMemo(
+    () => applyStrengthGuideOverridesToLibraryEntries(buildStrengthLibraryEntries(), activeOverrides),
+    [activeOverrides],
+  );
   const existingSet = useMemo(() => new Set(existingIds), [existingIds]);
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState<StrengthLibraryChipKey>("all");
@@ -467,8 +507,8 @@ export function StrengthImportPickerModal({
   }, [onClose]);
 
   const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
-  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다
-  const guideSlides = useGuideSlides(filtered);
+  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다 (관리자 글 수정값 반영)
+  const guideSlides = useGuideSlides(filtered, activeOverrides);
   const guideIndex = guideId ? guideSlides.findIndex((s) => s.id === guideId) : -1;
 
   function toggleSelect(id: string) {
@@ -622,6 +662,9 @@ export function StrengthImportPickerModal({
               Boolean(ex.exerciseId && (existingSet.has(ex.exerciseId) || selected.has(ex.exerciseId)))
             }
             addToRoutineLabel="+ 이 날 루틴에 담기"
+            canEditGuide={canEditGuide}
+            guideOverrides={guideOverrides}
+            onGuideOverrideChange={onGuideOverrideChange}
           />
         </div>
       ) : null}

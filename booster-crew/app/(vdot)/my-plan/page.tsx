@@ -7,6 +7,7 @@ import { loadMemberAssignedPlan, loadMemberMileageLogsForRange } from "@/lib/ass
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
+import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,9 @@ export default async function MyPlanPage() {
     );
   }
 
+  // 관리자가 고친 자세 가이드 글 수정값(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본 문구를 그대로 보여 준다
+  const guideOverrides = plan ? (await loadStrengthGuideOverrides()).overrides : {};
+
   return (
     <MyPlanView
       plan={plan}
@@ -74,6 +78,7 @@ export default async function MyPlanPage() {
       actualsByDate={actualsByDate}
       memberId={session.member.id}
       isAdmin={isAdmin}
+      initialGuideOverrides={guideOverrides}
     />
   );
 }

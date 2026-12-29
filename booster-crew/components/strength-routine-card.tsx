@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { StrengthPoseGuideModal } from "@/components/strength-pose-guide-modal";
+import {
+  applyStrengthGuideOverride,
+  type StrengthGuideOverride,
+  type StrengthGuideOverrides,
+} from "@/lib/strength-guide-overrides";
 import {
   SORE_PART_OPTIONS,
   type ResolvedRoutineExercise,
@@ -13,6 +18,9 @@ import {
 export function strengthExerciseKey(ex: { exerciseId: string | null; name: string }): string {
   return `${ex.exerciseId ?? "custom"}:${ex.name}`;
 }
+
+/** 루틴이 없을 때 useMemo 의존성을 안정적으로 유지하기 위한 빈 목록 */
+const NO_EXERCISES: ResolvedRoutineExercise[] = [];
 
 function DumbbellGlyph({ className = "" }: { className?: string }) {
   return (
@@ -49,6 +57,9 @@ export function StrengthRoutineCard({
   onToggleSorePart = null,
   onClearSoreParts = null,
   onRemoveExercise = null,
+  guideOverrides,
+  onGuideOverrideChange,
+  canEditGuide = false,
 }: {
   routine: StrengthRoutine | null;
   doneKeys: Set<string>;
@@ -63,14 +74,29 @@ export function StrengthRoutineCard({
   onClearSoreParts?: (() => void) | null;
   /** 보강운동 불러오기로 추가된 운동 — 루틴에서 빼기(제거 × 버튼) */
   onRemoveExercise?: ((ex: ResolvedRoutineExercise) => void) | null;
+  /** 관리자가 저장한 자세 가이드 글 수정값 — 목록·모달에 덮어씌워 보여 준다 (운동 id 별) */
+  guideOverrides?: StrengthGuideOverrides;
+  /** 관리자 편집 시트에서 저장·되돌리기 성공 → 부모(/my-plan) 상태 갱신 */
+  onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
+  /** 플랫폼 관리자만 — 자세 가이드 모달 「✏️ 글 수정」 버튼 */
+  canEditGuide?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen || hideHeader);
   const [guideIndex, setGuideIndex] = useState<number | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
+  // 루틴 원본 운동 목록 — 완료 체크 키(strengthExerciseKey)는 기본 이름 기준으로 유지한다(수정 이름이 바뀌어도 체크 유지)
+  const baseExercises = useMemo(() => routine?.exercises ?? NO_EXERCISES, [routine]);
+  // 화면 표시용 — 관리자가 고친 자세 가이드 문구(제목·배지·설명)를 덮어쓴 목록
+  const exercises = useMemo(
+    () =>
+      baseExercises.map((ex) =>
+        applyStrengthGuideOverride(ex, ex.exerciseId ? (guideOverrides?.[ex.exerciseId] ?? null) : null),
+      ),
+    [baseExercises, guideOverrides],
+  );
 
   if (!routine) return null;
-  const exercises = routine.exercises;
-  const doneCount = exercises.filter((e) => doneKeys.has(strengthExerciseKey(e))).length;
+  const doneCount = baseExercises.filter((e) => doneKeys.has(strengthExerciseKey(e))).length;
   const allDone = exercises.length > 0 && doneCount === exercises.length;
   const isRecovery = routine.kind === "recovery";
   // 자세 가이드 모달 — 이 루틴의 운동 목록을 카드로 넘길 수 있다 (가이드를 연 운동이 현재 위치)
@@ -266,7 +292,8 @@ export function StrengthRoutineCard({
 
           <ul className="mt-2 space-y-1.5">
             {exercises.map((ex, i) => {
-              const key = strengthExerciseKey(ex);
+              // 완료 체크 키는 수정 전 기본 이름 기준 — 관리자가 제목을 고쳐도 기존 체크가 유지된다
+              const key = strengthExerciseKey(baseExercises[i] ?? ex);
               const done = doneKeys.has(key);
               return (
                 <li
@@ -391,7 +418,7 @@ export function StrengthRoutineCard({
             data-testid={`strength-routine-all-${routine.dayDate}`}
             aria-pressed={allDone}
             onClick={() => {
-              for (const ex of exercises) {
+              for (const ex of baseExercises) {
                 const key = strengthExerciseKey(ex);
                 if (allDone ? doneKeys.has(key) : !doneKeys.has(key)) onToggleExercise(key);
               }
@@ -416,9 +443,21 @@ export function StrengthRoutineCard({
           exercises={exercises}
           index={guideIndex ?? 0}
           onIndexChange={setGuideIndex}
-          isDone={(ex) => doneKeys.has(strengthExerciseKey(ex))}
-          onToggleDone={(ex) => onToggleExercise(strengthExerciseKey(ex))}
+          isDone={(ex) => {
+            // 모달은 넘겨준 exercises 배열의 항목을 그대로 돌려준다 — 같은 순번의 기본 운동으로 체크 키를 만든다
+            const i = exercises.indexOf(ex as unknown as ResolvedRoutineExercise);
+            const base = i >= 0 ? baseExercises[i] : null;
+            return doneKeys.has(base ? strengthExerciseKey(base) : strengthExerciseKey({ exerciseId: ex.exerciseId, name: ex.name }));
+          }}
+          onToggleDone={(ex) => {
+            const i = exercises.indexOf(ex as unknown as ResolvedRoutineExercise);
+            const base = i >= 0 ? baseExercises[i] : null;
+            onToggleExercise(base ? strengthExerciseKey(base) : strengthExerciseKey({ exerciseId: ex.exerciseId, name: ex.name }));
+          }}
           onClose={() => setGuideIndex(null)}
+          canEditGuide={canEditGuide}
+          guideOverrides={guideOverrides}
+          onGuideOverrideChange={onGuideOverrideChange}
         />
       ) : null}
     </div>

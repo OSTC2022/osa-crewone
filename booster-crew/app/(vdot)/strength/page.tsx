@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { StrengthLibraryAdminOnlyNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
+import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
 import { resolveStrengthLibraryAccess } from "@/lib/strength-library-access";
 
 export const dynamic = "force-dynamic";
@@ -50,5 +51,8 @@ export default async function StrengthVideosPage({
   if (access === "login" || !session) redirect("/login?next=/strength");
   if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
 
-  return <StrengthVideoLibraryView memberId={session.member.id} today={today} />;
+  // 관리자가 고친 자세 가이드 글 수정값(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본 문구 그대로
+  const guideOverrides = (await loadStrengthGuideOverrides()).overrides;
+
+  return <StrengthVideoLibraryView memberId={session.member.id} today={today} initialGuideOverrides={guideOverrides} />;
 }
