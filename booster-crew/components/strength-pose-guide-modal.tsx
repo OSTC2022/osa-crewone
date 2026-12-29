@@ -374,7 +374,7 @@ function PoseGuideSlide({
                   data-testid="pose-video-badge"
                   className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-blue-700"
                 >
-                  🎬 실사 영상 · 5초 무한 반복
+                  🎬 실사 영상 · 자동 반복
                 </span>
               ) : (
                 <span
@@ -440,7 +440,7 @@ function PoseGuideSlide({
             {/* 영상 설명 + 파란 부하 근육 배지 */}
             <div className="mt-2 min-h-[52px] rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
               <p data-testid="pose-video-caption" className="text-[12px] leading-relaxed font-bold break-keep text-slate-800">
-                <span className="text-blue-700">실사 시연 영상</span> · 5초 동안 정확한 동작을 천천히 반복해요. 영상과 똑같이 따라 해 보세요!
+                <span className="text-blue-700">실사 시연 영상</span> · 정확한 동작을 천천히 반복해요. 영상과 똑같이 따라 해 보세요!
               </p>
               <p
                 data-testid="pose-muscle-badge"
