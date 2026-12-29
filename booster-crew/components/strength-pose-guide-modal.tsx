@@ -4,8 +4,10 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 
+import { StrengthGuideEditor } from "@/components/strength-guide-editor";
 import { loadStoredMotion } from "@/lib/strength-motion-storage";
 import type { MotionClip } from "@/lib/strength-motion-types";
+import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthFrame, StrengthLoadLevel } from "@/lib/training-strength-library";
 
 /** 저장된 3D 모션이 있을 때만(관리자 보관함 모달) 동적으로 내려받는 three.js 뷰어 — 평소 번들 영향 0 */
@@ -79,6 +81,9 @@ export function StrengthPoseGuideModal({
   onAddToRoutine,
   addToRoutineLabel,
   adminStudioTools,
+  canEditGuide,
+  guideOverrides,
+  onGuideOverrideChange,
   onClose,
 }: {
   /** 현재 목록(루틴의 운동 목록 · 영상 보관함의 현재 필터/검색 결과) — 이 순서로 카드를 넘긴다 */
@@ -99,6 +104,12 @@ export function StrengthPoseGuideModal({
   addToRoutineLabel?: string;
   /** 관리자 보관함(/strength)에서만 — 「모션 편집」 링크 · 저장된 3D 모션 전환 탭 노출 */
   adminStudioTools?: boolean;
+  /** 플랫폼 관리자만 — 자세 가이드 「✏️ 글 수정」 버튼·편집 시트 노출 (일반 회원·비로그인은 절대 비노출) */
+  canEditGuide?: boolean;
+  /** 운동 id 별 저장된 관리자 글 수정값 — 편집 초기값·「기본값으로 되돌리기」 판단에 쓴다 */
+  guideOverrides?: StrengthGuideOverrides;
+  /** 저장·되돌리기 성공 직후 부모 목록(/strength · /my-plan) 상태를 즉시 갱신한다 */
+  onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
   onClose: () => void;
 }) {
   const total = exercises.length;
@@ -107,6 +118,16 @@ export function StrengthPoseGuideModal({
   const hasPrev = safeIndex > 0;
   const hasNext = safeIndex >= 0 && safeIndex < total - 1;
   const [tab, setTab] = useState<"guide" | "motion">("guide");
+  // 관리자 「✏️ 글 수정」 편집 시트 — 닫거나 다른 운동으로 넘기면 항상 자세 가이드로 돌아온다
+  const [editing, setEditing] = useState(false);
+  // 저장·되돌리기 직후 잠깐 보여 주는 확인 배지
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!savedNotice) return;
+    const timer = window.setTimeout(() => setSavedNotice(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [savedNotice]);
+  const currentOverride = exercise?.exerciseId ? (guideOverrides?.[exercise.exerciseId] ?? null) : null;
   // 이 운동에 저장된 커스텀 3D 모션(localStorage) — 있을 때만 「3D 모션」 전환 탭을 보여 준다
   const storedMotionClip = useMemo<MotionClip | null>(() => {
     if (!adminStudioTools) return null;
@@ -118,12 +139,14 @@ export function StrengthPoseGuideModal({
   const goPrev = useCallback(() => {
     if (safeIndex > 0) {
       setTab("guide");
+      setEditing(false);
       onIndexChange?.(safeIndex - 1);
     }
   }, [safeIndex, onIndexChange]);
   const goNext = useCallback(() => {
     if (safeIndex >= 0 && safeIndex < total - 1) {
       setTab("guide");
+      setEditing(false);
       onIndexChange?.(safeIndex + 1);
     }
   }, [safeIndex, total, onIndexChange]);
@@ -137,9 +160,16 @@ export function StrengthPoseGuideModal({
     };
   }, []);
 
-  // ESC 닫기 + 데스크톱 키보드 ←/→ 카드 넘김
+  // ESC 닫기 + 데스크톱 키보드 ←/→ 카드 넘김 (글 수정 중에는 ESC = 편집 취소 · 화살표는 입력 커서 이동에 맡긴다)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (editing) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setEditing(false);
+        }
+        return;
+      }
       if (e.key === "Escape") {
         onClose();
         return;
@@ -160,7 +190,7 @@ export function StrengthPoseGuideModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [safeIndex, total, onClose, goPrev, goNext]);
+  }, [safeIndex, total, onClose, goPrev, goNext, editing]);
 
   // 모바일 좌우 스와이프 — 터치 이벤트. 세로 스크롤과 충돌하지 않게 가로 이동이 충분히 클 때만 넘긴다
   const touchRef = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -241,7 +271,25 @@ export function StrengthPoseGuideModal({
       onPointerCancel={onOverlayPointerCancel}
     >
       {exercise ? (
-        tab === "motion" && storedMotionClip ? (
+        editing && canEditGuide && exercise.exerciseId ? (
+          <div
+            data-testid="pose-guide-edit-card"
+            className="flex h-[min(86dvh,760px)] max-h-[760px] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <StrengthGuideEditor
+              key={`edit:${safeIndex}:${exercise.exerciseId}`}
+              exercise={exercise}
+              existingOverride={currentOverride}
+              onCancel={() => setEditing(false)}
+              onSaved={(override) => {
+                if (exercise.exerciseId) onGuideOverrideChange?.(exercise.exerciseId, override);
+                setEditing(false);
+                setSavedNotice(override ? "자세 가이드를 저장했어요 ✓" : "기본값으로 되돌렸어요 ✓");
+              }}
+            />
+          </div>
+        ) : tab === "motion" && storedMotionClip ? (
           <PoseMotionSlide
             key={`motion:${safeIndex}:${exercise.name}`}
             exercise={exercise}
@@ -292,10 +340,21 @@ export function StrengthPoseGuideModal({
               motionTabAvailable={Boolean(storedMotionClip)}
               onOpenMotionTab={() => setTab("motion")}
               adminStudioTools={Boolean(adminStudioTools)}
+              canEditGuide={Boolean(canEditGuide)}
+              onStartEdit={() => setEditing(true)}
               onClose={onClose}
             />
           </div>
         )
+      ) : null}
+      {savedNotice ? (
+        <div
+          data-testid="pose-guide-saved-toast"
+          role="status"
+          className="pointer-events-none fixed inset-x-4 bottom-24 z-[220] mx-auto max-w-xs rounded-2xl bg-blue-600 px-4 py-2.5 text-center text-[12px] font-extrabold text-white shadow-[0_14px_30px_-12px_rgba(37,99,235,0.8)]"
+        >
+          {savedNotice}
+        </div>
       ) : null}
     </div>
   );
@@ -321,6 +380,8 @@ function PoseGuideSlide({
   motionTabAvailable,
   onOpenMotionTab,
   adminStudioTools,
+  canEditGuide,
+  onStartEdit,
   onClose,
 }: {
   exercise: StrengthPoseGuideExercise;
@@ -339,6 +400,9 @@ function PoseGuideSlide({
   motionTabAvailable?: boolean;
   onOpenMotionTab?: () => void;
   adminStudioTools?: boolean;
+  /** 플랫폼 관리자만 — 헤더의 「✏️ 글 수정」 버튼 */
+  canEditGuide?: boolean;
+  onStartEdit?: () => void;
   onClose: () => void;
 }) {
   const frames = exercise.frames ?? [];
@@ -486,6 +550,16 @@ function PoseGuideSlide({
                 >
                   🧊 모션 편집
                 </Link>
+              ) : null}
+              {canEditGuide && exercise.exerciseId ? (
+                <button
+                  type="button"
+                  data-testid="pose-guide-edit-btn"
+                  onClick={onStartEdit}
+                  className="rounded-full border border-blue-200 bg-white px-2 py-0.5 leading-none whitespace-nowrap text-blue-700 hover:bg-blue-50"
+                >
+                  ✏️ 글 수정
+                </button>
               ) : null}
             </div>
           </div>

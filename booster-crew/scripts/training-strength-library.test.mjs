@@ -729,7 +729,7 @@ test("자동 피로 매트릭스 — LSD 후 허벅지·햄스트링 피로 → 
 /*  컨디션 자동 완화 · 커스텀 · 하위호환                                 */
 /* ------------------------------------------------------------------ */
 
-test("컨디션 pain → 고부하·점프 제외, 가벼운 스트레칭·회복 호흡으로 자동 완화", () => {
+test("컨디션 pain → 고부하·점프 제외, 가벼운 스트레칭·복식호흡으로 자동 완화", () => {
   const plan = makePlan();
   const all = buildAllWeekPlans(plan, { condition: "pain" });
   let checked = 0;
@@ -1203,4 +1203,41 @@ test("웨이트 보강 16종 — 카테고리·근육군·영상 연결·검색 
   for (const id of ["barbell-back-squat", "barbell-hip-thrust", "kettlebell-swing", "goblet-squat"]) {
     assert.equal(sl.getStrengthExerciseById(id).highLoad, true, `[${id}] 고부하`);
   }
+});
+
+test("복식호흡 연습(recovery-breathing) — 「회복 호흡」에서 복식호흡(횡격막) 연습으로 교정", () => {
+  const ex = sl.getStrengthExerciseById("recovery-breathing");
+  assert.ok(ex, "라이브러리 존재");
+  assert.equal(ex.name, "복식호흡 연습 (엎드려 배로 숨쉬기)");
+  assert.equal(ex.shortName, "복식호흡 연습");
+  assert.equal(ex.name.includes("회복 호흡"), false, "제목에 「회복 호흡」 없음");
+  assert.equal(ex.bodyPart, "전신 · 호흡", "부위 = 전신 · 호흡");
+  assert.ok(ex.targetMuscleLabel.includes("횡격막"), "힘 들어가는 곳 — 횡격막");
+  assert.ok(ex.targetMuscleLabel.includes("지면 밀어내기"), "힘 들어가는 곳 — 지면 밀어내기");
+  assert.ok(ex.targetMuscleLabel.includes("복식호흡 힘"), "힘 들어가는 곳 — 복식호흡 힘");
+  assert.equal(ex.targetMuscleLabel.includes("이완"), false, "단순 이완 표현 제거");
+  assert.equal(ex.equipment, "맨몸 (매트)");
+  assert.equal(ex.category, "stretch");
+
+  const guideText = [...ex.howTo, ex.checkpoint, ex.mistake, ex.homeAlternative].join(" ");
+  assert.ok(ex.howTo.length >= 3, "따라 하는 법 3단계 이상");
+  assert.ok(guideText.includes("지면을"), "배로 지면을 밀어내는 동작");
+  assert.ok(guideText.includes("견디"), "견디다 보면");
+  assert.ok(guideText.includes("복부 호흡근"), "복부 호흡근 힘 증가");
+  assert.ok(guideText.includes("더 깊은 들숨"), "더 깊은 들숨이 가능해져");
+  assert.equal(ex.frames.length, 2, "2컷 폴백 프레임 유지");
+  assert.ok(existsSync(path.join(root, "public/strength/videos/recovery-breathing.mp4")), "기존 실사 영상 유지");
+  assert.ok(existsSync(path.join(root, "public/strength/videos/recovery-breathing.webp")), "기존 포스터 유지");
+
+  // 라이브러리 어디에도 「회복 호흡」 이름은 남지 않는다
+  assert.equal(
+    sl.STRENGTH_EXERCISES.some((e) => `${e.name} ${e.shortName}`.includes("회복 호흡")),
+    false,
+    "「회복 호흡」 명칭 잔존 0",
+  );
+  // 보관함 카드·가이드 해석에도 교정 문구가 그대로 내려온다
+  const guide = sl.resolveLibraryExerciseForGuide("recovery-breathing", "base");
+  assert.ok(guide.name.startsWith("복식호흡 연습"), "가이드 해석 이름");
+  assert.ok(guide.targetMuscleLabel.includes("횡격막"), "가이드 해석 힘 들어가는 곳");
+  assert.equal(guide.videoUrl, "/strength/videos/recovery-breathing.mp4");
 });

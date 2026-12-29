@@ -9,6 +9,7 @@ import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
+import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import {
   addStrengthImports,
@@ -206,6 +207,7 @@ export function MyPlanView({
   actualsByDate = {},
   memberId,
   isAdmin = false,
+  initialGuideOverrides,
 }: {
   plan: MemberAssignedPlan;
   today: string;
@@ -216,9 +218,21 @@ export function MyPlanView({
   memberId?: string;
   /** 플랫폼 총관리자 — 영상 보관함 링크 · ＋ 보강운동 불러오기(피커)는 관리자에게만 보인다 */
   isAdmin?: boolean;
+  /** 서버에서 미리 읽어 온 자세 가이드 글 수정값(운동 id 별) — 루틴 목록·자세 가이드 모달에 반영 */
+  initialGuideOverrides?: StrengthGuideOverrides;
 }) {
   // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
   const showLibraryTools = canUseStrengthLibraryTools(isAdmin);
+  // 자세 가이드 글 수정값 — 관리자가 저장·되돌리기 하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
+  const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
+  function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
+    setGuideOverrides((prev) => {
+      const next = { ...prev };
+      if (override) next[exerciseId] = override;
+      else delete next[exerciseId];
+      return next;
+    });
+  }
   const [completedDates, setCompletedDates] = useState<string[]>(plan.completedDates);
   const [savingDate, setSavingDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -863,6 +877,9 @@ export function MyPlanView({
                   onRemoveExercise={(ex) => {
                     if (ex.exerciseId) removeImported(today, ex.exerciseId);
                   }}
+                  guideOverrides={guideOverrides}
+                  onGuideOverrideChange={handleGuideOverrideChange}
+                  canEditGuide={isAdmin}
                 />
               ) : todayOffNotice ? (
                 <div
@@ -1574,6 +1591,9 @@ export function MyPlanView({
                   onRemoveExercise={(ex) => {
                     if (ex.exerciseId) removeImported(selectedDate, ex.exerciseId);
                   }}
+                  guideOverrides={guideOverrides}
+                  onGuideOverrideChange={handleGuideOverrideChange}
+                  canEditGuide={isAdmin}
                 />
               </div>
             ) : selectedOffNotice ? (
@@ -1683,6 +1703,9 @@ export function MyPlanView({
             setImportPickerDate(null);
           }}
           onClose={() => setImportPickerDate(null)}
+          guideOverrides={guideOverrides}
+          onGuideOverrideChange={handleGuideOverrideChange}
+          canEditGuide={isAdmin}
         />
       ) : null}
     </div>

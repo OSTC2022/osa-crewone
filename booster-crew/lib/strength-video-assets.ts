@@ -35,7 +35,7 @@ const VIDEO_IDS = [
   "quad-stretch", // 앞허벅지 스트레칭
   "knee-hug-stretch", // 무릎 가슴으로 당기기
   "foam-roller-thigh", // 폼롤러 허벅지 풀기
-  "recovery-breathing", // 회복 호흡
+  "recovery-breathing", // 복식호흡 연습
   // 3차 배치 (8종) — 하체 6종 + 발목 2종
   "step-down", // 스텝다운 (계단 한 발 내려가기)
   "lunge", // 런지
