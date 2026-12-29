@@ -821,7 +821,7 @@ test("스쿼트 · 스플릿 스쿼트 — 라이브러리 추가 · 회전 조�
   }
 });
 
-test("실사 루프 영상 1·2차 배치 17종 — 등록·mp4/poster 파일·초경량 용량·루틴 연결 · 미배정 운동은 null 폴백", async () => {
+test("실사 루프 영상 1·2·3차 배치 25종 — 등록·mp4/poster 파일·초경량 용량·루틴 연결 · 미배정 운동은 null 폴백", async () => {
   const sv = await import("../lib/strength-video-assets.ts");
   const expected = [
     // 1차 배치 7종
@@ -843,6 +843,15 @@ test("실사 루프 영상 1·2차 배치 17종 — 등록·mp4/poster 파일·�
     "knee-hug-stretch",
     "foam-roller-thigh",
     "recovery-breathing",
+    // 3차 배치 8종 (하체 6종 + 발목 2종)
+    "step-down",
+    "lunge",
+    "reverse-lunge",
+    "bulgarian-split-squat",
+    "glute-bridge",
+    "wall-sit",
+    "calf-raise-bent",
+    "single-leg-calf-raise",
   ];
   assert.deepEqual([...sv.STRENGTH_VIDEO_IDS].sort(), [...expected].sort());
   for (const id of expected) {
@@ -860,7 +869,8 @@ test("실사 루프 영상 1·2차 배치 17종 — 등록·mp4/poster 파일·�
     assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${id}.webp RIFF`);
     assert.ok(buf.length > 3000, `${id}.webp 포스터 용량`);
   }
-  assert.equal(sv.hasStrengthVideo("step-down"), false, "2차 이후 운동은 영상 없음");
+  assert.equal(sv.hasStrengthVideo("step-down"), true, "3차 배치 등록 완료");
+  assert.equal(sv.hasStrengthVideo("towel-toe-curl"), false, "4차 이후 운동은 영상 없음");
   // 해석된 루틴: 영상 있는 운동은 videoUrl/poster 연결, 없는 운동은 null 폴백
   const plan = makePlan();
   const w1 = plan.weeks[0];
@@ -874,6 +884,47 @@ test("실사 루프 영상 1·2차 배치 17종 — 등록·mp4/poster 파일·�
   assert.ok(noVideo, "영상 없는 운동 포함");
   assert.equal(noVideo.videoUrl, null);
   assert.equal(noVideo.videoPosterUrl, null);
+});
+
+test("보강운동 불러오기 — 기본 루틴 뒤에 추가·중복 방지·빈 날 커스텀 루틴·가이드 해석", () => {
+  const plan = makePlan();
+  const w1 = plan.weeks[0];
+  const day = w1.days[0];
+  const base = sl.buildStrengthRoutine({ week: w1, day, condition: "good", completionRate: 0.9 });
+  const baseIds = base.exercises.map((e) => e.exerciseId);
+  // 1) 기본 루틴에 없는 운동 2개를 붙이면 뒤에 추가되고 imported=true
+  const added = sl.applyImportedExercises(base, day.date, ["wall-sit", "lunge"], "base");
+  assert.ok(added);
+  assert.equal(added.exercises.length, base.exercises.length + 2);
+  assert.deepEqual(added.exercises.slice(-2).map((e) => e.exerciseId), ["wall-sit", "lunge"]);
+  assert.equal(added.exercises.slice(-1)[0].imported, true);
+  assert.equal(added.exercises[0].imported, false);
+  assert.equal(added.exercises.slice(-1)[0].videoUrl, "/strength/videos/lunge.mp4");
+  assert.ok(added.totalMin >= base.totalMin, "소요 시간 재계산");
+  // 2) 기본 루틴에 이미 있는 운동·중복 id 는 추가 0 (원본 루틴 그대로)
+  const dup = sl.applyImportedExercises(base, day.date, [baseIds[0], baseIds[0], "not-an-exercise"], "base");
+  assert.equal(dup, base, "추가된 것이 없으면 원본 그대로");
+  // 3) 일부만 겹치면 겹치지 않는 것만 붙는다
+  const partial = sl.applyImportedExercises(base, day.date, [baseIds[1], "wall-sit"], "base");
+  assert.equal(partial.exercises.length, base.exercises.length + 1);
+  assert.equal(partial.exercises.filter((e) => e.exerciseId === baseIds[1]).length, 1);
+  // 4) 기본 루틴이 없는 날(휴식 안내일)이면 불러온 운동만으로 커스텀 루틴 생성
+  const custom = sl.applyImportedExercises(null, "2026-12-30", ["glute-bridge", "step-down"], "build");
+  assert.ok(custom);
+  assert.equal(custom.kind, "custom");
+  assert.equal(custom.title, "내가 불러온 보강 루틴");
+  assert.deepEqual(custom.exercises.map((e) => e.exerciseId), ["glute-bridge", "step-down"]);
+  assert.equal(custom.phaseGroup, "build");
+  assert.ok(custom.exercises.every((e) => e.imported === true));
+  // 5) 빈 목록이면 null 유지
+  assert.equal(sl.applyImportedExercises(null, "2026-12-30", [], "base"), null);
+  // 6) 가이드 해석 — 라이브러리 운동 1종을 모달용으로
+  const guide = sl.resolveLibraryExerciseForGuide("wall-sit", "base");
+  assert.ok(guide);
+  assert.equal(guide.shortName, "월싯");
+  assert.equal(guide.videoUrl, "/strength/videos/wall-sit.mp4");
+  assert.equal(guide.videoPosterUrl, "/strength/videos/wall-sit.webp");
+  assert.equal(sl.resolveLibraryExerciseForGuide("nope"), null);
 });
 
 test("신규 3종 — 시티드 카프레이즈 · 한발 힙쓰러스트 · 백익스텐션(좌우 회전) — 부위·피로 회피·로테이션·원장님 코칭 포인트", () => {

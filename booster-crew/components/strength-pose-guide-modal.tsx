@@ -42,14 +42,23 @@ const STOP_MOTION_MS = 800;
  */
 export function StrengthPoseGuideModal({
   exercise,
-  done,
+  done = false,
   onToggleDone,
   onClose,
+  onAddToRoutine,
+  addedToRoutine = false,
+  addToRoutineLabel,
 }: {
   exercise: StrengthPoseGuideExercise;
-  done: boolean;
-  onToggleDone: () => void;
+  done?: boolean;
+  onToggleDone?: () => void;
   onClose: () => void;
+  /** 보강운동 영상 보관함·불러오기 — 「루틴에 담기」 버튼 */
+  onAddToRoutine?: () => void;
+  /** 이미 그 날 루틴에 담김 — 버튼을 담김 ✓ 로 표시 */
+  addedToRoutine?: boolean;
+  /** 담기 버튼 라벨 (기본: + 오늘 루틴에 담기) */
+  addToRoutineLabel?: string;
 }) {
   const frames = exercise.frames ?? [];
   const seq = useMemo(() => {
@@ -403,22 +412,42 @@ export function StrengthPoseGuideModal({
         </div>
 
         <div className="mt-4 flex items-center gap-2">
+          {onAddToRoutine ? (
+            <button
+              type="button"
+              data-testid="pose-add-routine-btn"
+              aria-pressed={addedToRoutine}
+              disabled={addedToRoutine}
+              onClick={onAddToRoutine}
+              className={
+                "h-11 flex-1 rounded-xl px-3 text-[13px] font-extrabold transition active:scale-[0.98] " +
+                (addedToRoutine
+                  ? "border border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
+              }
+            >
+              {addedToRoutine ? "루틴에 담김 ✓" : (addToRoutineLabel ?? "+ 오늘 루틴에 담기")}
+            </button>
+          ) : null}
+          {onToggleDone ? (
+            <button
+              type="button"
+              data-testid="pose-done-btn"
+              aria-pressed={done}
+              onClick={onToggleDone}
+              className={
+                "h-11 flex-1 rounded-xl px-4 text-[13px] font-extrabold transition active:scale-[0.98] " +
+                (done
+                  ? "border border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
+              }
+            >
+              {done ? "완료 ✓ (다시 누르면 해제)" : "이 운동 완료 체크"}
+            </button>
+          ) : null}
           <button
             type="button"
-            data-testid="pose-done-btn"
-            aria-pressed={done}
-            onClick={onToggleDone}
-            className={
-              "h-11 flex-1 rounded-xl px-4 text-[13px] font-extrabold transition active:scale-[0.98] " +
-              (done
-                ? "border border-emerald-300 bg-emerald-50 text-emerald-700"
-                : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
-            }
-          >
-            {done ? "완료 ✓ (다시 누르면 해제)" : "이 운동 완료 체크"}
-          </button>
-          <button
-            type="button"
+            data-testid="pose-guide-footer-close"
             onClick={onClose}
             className="h-11 rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] font-bold text-sky-700 hover:bg-sky-50"
           >

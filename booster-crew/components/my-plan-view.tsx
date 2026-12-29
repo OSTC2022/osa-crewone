@@ -6,7 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
+import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
+import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
+import {
+  addStrengthImports,
+  parseStrengthImports,
+  removeStrengthImport,
+  strengthImportsStorageKey,
+  type StrengthImportsByDate,
+} from "@/lib/strength-imports";
 import {
   buildMonthCalendar,
   computePlanProgress,
@@ -28,10 +37,12 @@ import {
   type MemberCondition,
 } from "@/lib/training-planner-adaptive";
 import {
+  applyImportedExercises,
   buildWeekStrengthPlan,
+  phaseGroupForPhase,
   type SorePartKey,
   type StrengthDayPlan,
-  type StrengthRoutine,
+  type StrengthPhaseGroup,
   type WeekStrengthPlan,
 } from "@/lib/training-strength-library";
 import {
@@ -56,6 +67,11 @@ function compactKm(v: number): string {
 }
 
 const WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"];
+
+/** "2026-12-28" → "12월 28일 (월)" — 날짜 상세 시트·보강운동 피커 라벨 */
+function compactDateLabel(dateKey: string): string {
+  return formatPlanDateLong(dateKey).replace(/^\d{4}년\s*/, "");
+}
 
 /** 날짜 숫자 — 월이 바뀔 때(또는 매달 1일)만 M/D 로 짧게 */
 function dayNumberLabel(dateKey: string, prevDateKey: string | null): string {
@@ -186,12 +202,15 @@ export function MyPlanView({
   today,
   memberName,
   actualsByDate = {},
+  memberId,
 }: {
   plan: MemberAssignedPlan;
   today: string;
   memberName: string;
   /** 날짜(KST)별 실제 러닝 기록 요약 — crew_mileage_logs 읽기 전용 조인 결과 */
   actualsByDate?: Record<string, ActualDaySummary>;
+  /** 로그인 회원 id — 보강운동 불러오기 localStorage 키(userId + 날짜)에 쓴다 (없으면 plan.id 로 대신) */
+  memberId?: string;
 }) {
   const [completedDates, setCompletedDates] = useState<string[]>(plan.completedDates);
   const [savingDate, setSavingDate] = useState<string | null>(null);
@@ -321,6 +340,45 @@ export function MyPlanView({
       return next;
     });
   }
+
+  // ── 보강운동 불러오기 — userId + 날짜 단위 localStorage 유지 · 기본 추천 루틴 뒤에 붙는다 ──
+  const STRENGTH_IMPORTS_KEY = strengthImportsStorageKey(memberId ?? plan.id);
+  const [importsByDate, setImportsByDate] = useState<StrengthImportsByDate>({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STRENGTH_IMPORTS_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setImportsByDate(parseStrengthImports(raw));
+    } catch {
+      // ignore storage errors
+    }
+  }, [STRENGTH_IMPORTS_KEY]);
+
+  function persistImports(next: StrengthImportsByDate) {
+    try {
+      window.localStorage.setItem(STRENGTH_IMPORTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota / private mode
+    }
+  }
+
+  function addImports(dateKey: string, ids: string[]) {
+    setImportsByDate((prev) => {
+      const next = addStrengthImports(prev, dateKey, ids);
+      if (next !== prev) persistImports(next);
+      return next;
+    });
+  }
+
+  function removeImported(dateKey: string, id: string) {
+    setImportsByDate((prev) => {
+      const next = removeStrengthImport(prev, dateKey, id);
+      if (next !== prev) persistImports(next);
+      return next;
+    });
+  }
+
+  const [importPickerDate, setImportPickerDate] = useState<string | null>(null);
 
   const completedSet = useMemo(() => new Set(completedDates), [completedDates]);
   const progress = useMemo(
@@ -480,13 +538,27 @@ export function MyPlanView({
   }
   const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
+  const firstPhase = plan.plan.weeks[0]?.phase ?? null;
   const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
-  const todayRoutine = todayStrength?.routine ?? null;
+  const todayRoutineBase = todayStrength?.routine ?? null;
   const todayOffNotice = todayStrength && !todayStrength.routine ? todayStrength.offNotice : null;
   const selectedStrength = selectedDate ? (strengthByDate.byDate.get(selectedDate)?.dayPlan ?? null) : null;
-  const selectedRoutine = selectedStrength?.routine ?? null;
+  const selectedRoutineBase = selectedStrength?.routine ?? null;
   const selectedOffNotice = selectedStrength && !selectedStrength.routine ? selectedStrength.offNotice : null;
   const weekStrengthPlan = strengthByDate.weekPlanByIndex.get(week.index) ?? null;
+  // 보강운동 불러오기 — 기본 추천 루틴 뒤에 그 날 추가한 운동을 붙인다 (중복은 자동 제외)
+  const todayPhaseGroup: StrengthPhaseGroup = phaseGroupForPhase(todayWeek?.phase ?? firstPhase);
+  const todayRoutine = applyImportedExercises(todayRoutineBase, today, importsByDate[today], todayPhaseGroup);
+  const selectedPhaseGroup: StrengthPhaseGroup = phaseGroupForPhase(selectedWeek?.phase ?? firstPhase);
+  const selectedRoutine = selectedDate
+    ? applyImportedExercises(selectedRoutineBase, selectedDate, importsByDate[selectedDate], selectedPhaseGroup)
+    : null;
+  const importPickerBaseIds = useMemo(() => {
+    if (!importPickerDate) return [];
+    const base = strengthByDate.byDate.get(importPickerDate)?.dayPlan.routine?.exercises ?? [];
+    const ids = base.map((e) => e.exerciseId).filter((v): v is string => Boolean(v));
+    return Array.from(new Set([...ids, ...(importsByDate[importPickerDate] ?? [])]));
+  }, [importPickerDate, strengthByDate, importsByDate]);
   const todayDoneKeys = doneKeysByDate.get(today) ?? new Set<string>();
   const selectedDoneKeys = selectedDate ? (doneKeysByDate.get(selectedDate) ?? new Set<string>()) : new Set<string>();
 
@@ -631,6 +703,19 @@ export function MyPlanView({
             />
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Link
+            href="/strength"
+            data-testid="my-plan-video-library-link"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50"
+          >
+            🎬 보강운동 영상
+            <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
+          </Link>
+          <span className="text-[10.5px] leading-snug font-semibold text-slate-400">
+            영상만 모아 둔 보관함 — 보고 바로 오늘 루틴에 담을 수 있어요
+          </span>
+        </div>
       </header>
 
       {/* 오늘의 훈련 카드 */}
@@ -756,6 +841,9 @@ export function MyPlanView({
                   soreParts={sorePartsByDate[today] ?? []}
                   onToggleSorePart={(key) => toggleSorePart(today, key)}
                   onClearSoreParts={() => clearSoreParts(today)}
+                  onRemoveExercise={(ex) => {
+                    if (ex.exerciseId) removeImported(today, ex.exerciseId);
+                  }}
                 />
               ) : todayOffNotice ? (
                 <div
@@ -798,6 +886,19 @@ export function MyPlanView({
                   </div>
                 </div>
               ) : null}
+              <button
+                type="button"
+                data-testid="my-plan-today-import-btn"
+                onClick={() => setImportPickerDate(today)}
+                className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+              >
+                ＋ 보강운동 불러오기
+                {(importsByDate[today] ?? []).length > 0 ? (
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                    {(importsByDate[today] ?? []).length}개 담음
+                  </span>
+                ) : null}
+              </button>
             </div>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
@@ -1368,6 +1469,9 @@ export function MyPlanView({
                   soreParts={sorePartsByDate[selectedDate] ?? []}
                   onToggleSorePart={(key) => toggleSorePart(selectedDate, key)}
                   onClearSoreParts={() => clearSoreParts(selectedDate)}
+                  onRemoveExercise={(ex) => {
+                    if (ex.exerciseId) removeImported(selectedDate, ex.exerciseId);
+                  }}
                 />
               </div>
             ) : selectedOffNotice ? (
@@ -1386,6 +1490,24 @@ export function MyPlanView({
                 ) : null}
               </div>
             ) : null}
+            <div className="mt-2" data-testid="my-plan-sheet-import">
+              <button
+                type="button"
+                data-testid="my-plan-sheet-import-btn"
+                onClick={() => setImportPickerDate(selectedDate)}
+                className="flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+              >
+                ＋ 보강운동 불러오기
+                {(importsByDate[selectedDate] ?? []).length > 0 ? (
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                    {(importsByDate[selectedDate] ?? []).length}개 담음
+                  </span>
+                ) : null}
+              </button>
+              <p className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400">
+                영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요
+              </p>
+            </div>
             {selectedDay.note ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
                 ※ {selectedDay.note}
@@ -1437,6 +1559,19 @@ export function MyPlanView({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* 보강운동 불러오기 피커 — 날짜 상세 시트·오늘의 루틴 위에 뜨는 영상 보관함 선택 모달 */}
+      {importPickerDate ? (
+        <StrengthImportPickerModal
+          dateLabel={compactDateLabel(importPickerDate)}
+          existingIds={importPickerBaseIds}
+          onAdd={(ids) => {
+            addImports(importPickerDate, ids);
+            setImportPickerDate(null);
+          }}
+          onClose={() => setImportPickerDate(null)}
+        />
       ) : null}
     </div>
   );
