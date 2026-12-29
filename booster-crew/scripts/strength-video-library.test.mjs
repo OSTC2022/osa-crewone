@@ -40,7 +40,7 @@ test("필터 칩 — 전체 · 하체 · 발목/종아리 · 코어 · 워밍업
 test("보관함 카드 목록 — 실사 영상 등록 운동 수와 일치 · 포스터·영상 파일 실제 존재", () => {
   const entries = lib.buildStrengthLibraryEntries();
   assert.equal(entries.length, sv.STRENGTH_VIDEO_IDS.length, "영상 등록 운동 수와 일치");
-  assert.equal(entries.length, 50, "1~5차 배치(기존 33 + 웨이트 17) 전원 50종");
+  assert.equal(entries.length, 49, "1~5차 배치(기존 33 + 웨이트 16) 전원 49종");
   assert.equal(new Set(entries.map((e) => e.id)).size, entries.length, "중복 id 0");
   for (const e of entries) {
     assert.equal(e.videoUrl, `/strength/videos/${e.id}.mp4`);
@@ -64,7 +64,7 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
     assert.ok(filtered.length < all.length, `${chip} 는 전체보다 적다`);
   }
   assert.equal(lib.filterStrengthLibraryEntries(all, "", "all").length, all.length);
-  // 3차 하체 6종 + 발목 2종 · 4차 발목·발바닥 2종 + 코어 3종 + 워밍업 3종 · 5차 웨이트 17종이 그 칩에 들어 있다
+  // 3차 하체 6종 + 발목 2종 · 4차 발목·발바닥 2종 + 코어 3종 + 워밍업 3종 · 5차 웨이트 16종이 그 칩에 들어 있다
   const lowerIds = lib.filterStrengthLibraryEntries(all, "", "lower").map((e) => e.id);
   for (const id of ["step-down", "lunge", "reverse-lunge", "bulgarian-split-squat", "glute-bridge", "wall-sit"]) {
     assert.ok(lowerIds.includes(id), `하체 칩에 ${id}`);
@@ -92,12 +92,11 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
     "single-leg-calf-raise",
     "towel-toe-curl",
     "pogo-hop",
-    "standing-dumbbell-calf-raise",
     "weighted-seated-calf-raise",
   ]) {
     assert.ok(ankleIds.includes(id), `발목 칩에 ${id}`);
   }
-  assert.equal(ankleIds.length, 8, "발목/종아리 칩 8종 (기존 6 + 웨이트 2)");
+  assert.equal(ankleIds.length, 7, "발목/종아리 칩 7종 (기존 6 + 웨이트 1)");
   const coreIds = lib.filterStrengthLibraryEntries(all, "", "core").map((e) => e.id);
   for (const id of [
     "dead-bug",
@@ -143,12 +142,12 @@ test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단�
   assert.equal(lib.filterStrengthLibraryEntries(all, "없는운동이름zzz", "all").length, 0);
 });
 
-test("웨이트 17종 검색 키워드 — 웨이트·덤벨·바벨·케틀벨·머신이 잘 걸린다", () => {
+test("웨이트 16종 검색 키워드 — 웨이트·덤벨·바벨·케틀벨·머신이 잘 걸린다", () => {
   const all = lib.buildStrengthLibraryEntries();
   const ids = (q, chip = "all") => lib.filterStrengthLibraryEntries(all, q, chip).map((e) => e.id);
-  // 「웨이트」 — 기구·중량 운동 17종 전부
+  // 「웨이트」 — 기구·중량 운동 16종 전부
   const weighted = ids("웨이트");
-  assert.equal(weighted.length, 17, "웨이트 검색 = 신규 웨이트 17종");
+  assert.equal(weighted.length, 16, "웨이트 검색 = 신규 웨이트 16종");
   for (const id of ["goblet-squat", "leg-press", "dumbbell-farmer-carry"]) assert.ok(weighted.includes(id), `웨이트 검색에 ${id}`);
   assert.ok(!weighted.includes("squat"), "맨몸 스쿼트는 웨이트가 아니다");
   // 「덤벨」 — 덤벨 운동 전부 (바벨·케틀벨 제외)
@@ -160,7 +159,6 @@ test("웨이트 17종 검색 키워드 — 웨이트·덤벨·바벨·케틀벨�
     "dumbbell-reverse-lunge",
     "dumbbell-step-up",
     "dumbbell-split-squat",
-    "standing-dumbbell-calf-raise",
     "weighted-seated-calf-raise",
     "dumbbell-russian-twist",
     "dumbbell-farmer-carry",
@@ -187,7 +185,7 @@ test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리�
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: false, isPlatformAdmin: false }), "login");
   // 일반 회원(비관리자) → 관리자 전용 안내만
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: false }), "member");
-  // 플랫폼 총관리자 → 50/50 보관함 열람
+  // 플랫폼 총관리자 → 49/49 보관함 열람
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: true }), "admin");
   assert.equal(access.STRENGTH_LIBRARY_ADMIN_ONLY_MESSAGE, "관리자 전용 메뉴예요.");
   // 보관함 링크 · ＋ 보강운동 불러오기 피커는 관리자에게만
@@ -198,9 +196,9 @@ test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리�
   assert.equal(isPlatformAdmin({ platform_role: "admin" }), true);
   assert.equal(isPlatformAdmin({ platform_role: "member" }), false);
   assert.equal(isPlatformAdmin(null), false);
-  // 관리자도 50종 전부 열람 가능 (관리자 전용 보관함 카드 목록)
+  // 관리자도 49종 전부 열람 가능 (관리자 전용 보관함 카드 목록)
   const adminEntries = lib.buildStrengthLibraryEntries();
-  assert.equal(adminEntries.length, 50);
+  assert.equal(adminEntries.length, 49);
   assert.ok(adminEntries.some((e) => e.id === "towel-toe-curl"));
   assert.ok(adminEntries.some((e) => e.id === "high-knees"));
   assert.ok(adminEntries.some((e) => e.id === "goblet-squat"));

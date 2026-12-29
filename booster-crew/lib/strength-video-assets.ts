@@ -1,7 +1,7 @@
 /**
- * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 17종(웨이트) = 50종 (전량)
+ * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) = 49종 (전량)
  *
- *  · public/strength/videos/{id}.mp4  — 5초 · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~250KB
+ *  · public/strength/videos/{id}.mp4  — 종목별 5~8초(동작 가동범위에 맞춘 길이) · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~330KB
  *  · public/strength/videos/{id}.webp — 중간 프레임 포스터 (640×360) — 로딩 전 0.1초에 깔끔하게 표시
  *  · 라이브러리 50종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
  *    (3컷 폴백 프레임은 영상 로딩 전·실패 시 폴백으로만 남아 있다.)
@@ -54,7 +54,7 @@ const VIDEO_IDS = [
   "leg-swing", // 레그 스윙 (다리 앞뒤로 흔들기)
   "ankle-circle", // 발목 돌리기
   "high-knees", // 제자리 무릎 들기
-  // 5차 배치 (17종) — 웨이트 보강: 하체 12종 + 발목·종아리 2종 + 코어·밸런스 3종
+  // 5차 배치 (16종) — 웨이트 보강: 하체 12종 + 발목·종아리 1종 + 코어·밸런스 3종
   "goblet-squat", // 고블릿 스쿼트
   "dumbbell-romanian-deadlift", // 덤벨 루마니안 데드리프트
   "single-leg-dumbbell-rdl", // 한 발 덤벨 데드리프트
@@ -67,7 +67,6 @@ const VIDEO_IDS = [
   "kettlebell-sumo-squat", // 케틀벨 스모 스쿼트
   "leg-press", // 레그 프레스
   "seated-leg-curl", // 시티드 레그 컬
-  "standing-dumbbell-calf-raise", // 덤벨 스탠딩 카프레이즈
   "weighted-seated-calf-raise", // 중량 시티드 카프레이즈
   "dumbbell-russian-twist", // 덤벨 러시안 트위스트
   "cable-pallof-press", // 케이블 팔로프 프레스
@@ -78,7 +77,7 @@ export const STRENGTH_VIDEO_ASSETS: Record<string, StrengthVideoAsset> = Object.
   VIDEO_IDS.map((id) => [id, { src: `/strength/videos/${id}.mp4`, poster: `/strength/videos/${id}.webp` }]),
 );
 
-/** 실사 영상 등록 운동 id 목록 (1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 웨이트 17종 = 50종) */
+/** 실사 영상 등록 운동 id 목록 (1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 웨이트 16종 = 49종) */
 export const STRENGTH_VIDEO_IDS: string[] = [...VIDEO_IDS];
 
 export function getStrengthVideoAsset(exerciseId: string | null | undefined): StrengthVideoAsset | null {

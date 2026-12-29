@@ -266,7 +266,7 @@ export function StrengthVideoLibraryView({
               보강운동 영상 <span className="text-blue-600 tabular-nums">{entries.length}종</span>
             </h1>
             <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
-              집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 5초 실사 영상과 자세 포인트를 볼 수 있어요.
+              집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 실사 영상과 자세 포인트를 볼 수 있어요.
             </p>
           </div>
           <Link
