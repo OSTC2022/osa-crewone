@@ -117,6 +117,8 @@ export function MemberCard({
   mileageHref = "/me?tab=logs&focus=1",
   vdotHref = "/pace",
   settings,
+  viewerMode = false,
+  crewEmblemOverlayClassName,
   previewMode = false,
 }: {
   testIdPrefix?: string;
@@ -140,14 +142,19 @@ export function MemberCard({
   crew?: MemberCardCrew | null;
   defaultShoe?: MyCardDefaultShoe | null;
   coverUploadHref?: string;
-  nameHref?: string;
+  /** 이름 클릭 이동 경로 — null 이면 링크 없이 이름만 표시(타인 카드) */
+  nameHref?: string | null;
   showSocial?: boolean;
-  /** 마일리지 박스 클릭 시 이동할 경로(기본: /me 러닝 기록 탭). null 이면 클릭 비활성(타인 카드·미리보기용) */
+  /** 마일리지 박스 클릭 시 이동할 경로(기본: /me 러닝 기록 탭). null 이면 클릭 비활성 · 화살표 숨김(타인 카드) */
   mileageHref?: string | null;
-  /** VDOT 박스 클릭 시 이동할 경로(기본: /pace CrewOne 트레이닝 랩). null 이면 클릭 비활성(미리보기용) */
+  /** VDOT 박스 클릭 시 이동할 경로(기본: /pace CrewOne 트레이닝 랩). null 이면 클릭 비활성 · 화살표 숨김(타인 카드) */
   vdotHref?: string | null;
   /** 본인 /home MY CARD 전용 ⚙ 내 카드 설정 모달 초기값 — 전달될 때만 ⚙ 버튼이 보인다 (/account 미리보기에는 미전달) */
   settings?: MemberCardSettings;
+  /** 다른 회원 프로필 모달에서 보는 읽기 전용 카드 — 소유자 전용 안내/이동(배경 사진 올리기 · 뱃지 전체 보기 · 이름 랭킹 링크)을 숨긴다. 편집 버튼은 settings 미전달로 이미 숨겨진다 */
+  viewerMode?: boolean;
+  /** 대표 크루 엠블럼 → 크루 정보 모달의 z-index (프로필 모달 안에서 열 때 상위로) */
+  crewEmblemOverlayClassName?: string;
   /** MY CARD 꾸미기 상단 라이브 미리보기용 — 뒤집기 버튼을 숨기고 링크 이동을 끈다(겉모습만). MY CREW ⚙ 모달 미리보기와 동일하게 'MY CARD' 라벨 줄 없이 p-4 pt-4 · 아바타 44px 로 카드 상단 바로 아래에 원형을 배치한다 */
   previewMode?: boolean;
 }) {
@@ -279,7 +286,7 @@ export function MemberCard({
         flipAriaLabel="카드 뒤집기"
         flipTitle="뒤집어서 카드 배경 사진 보기"
         backAriaLabel="앞면으로 돌아가기"
-        showFlipButton={!previewMode}
+        showFlipButton={!previewMode && !viewerMode}
         front={
           <>
             {/* 카드 배경 사진이 있을 때만 은은하게 블러 배경으로 깔아 감성 업 — 흰색 소프트 스크림으로 가독성 유지 */}
@@ -332,16 +339,27 @@ export function MemberCard({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Link
-                        href={nameHref}
-                        data-testid={tid.nameLink}
-                        title="개인전 공식기록 랭킹으로 이동"
-                        className={`font-extrabold tracking-tight text-slate-900 transition-colors hover:text-blue-700 hover:underline ${
-                          previewMode ? "text-[19px]" : "text-[22px] sm:text-[24px]"
-                        }`}
-                      >
-                        {name}
-                      </Link>
+                      {nameHref ? (
+                        <Link
+                          href={nameHref}
+                          data-testid={tid.nameLink}
+                          title="개인전 공식기록 랭킹으로 이동"
+                          className={`font-extrabold tracking-tight text-slate-900 transition-colors hover:text-blue-700 hover:underline ${
+                            previewMode ? "text-[19px]" : "text-[22px] sm:text-[24px]"
+                          }`}
+                        >
+                          {name}
+                        </Link>
+                      ) : (
+                        <span
+                          data-testid={tid.nameLink}
+                          className={`font-extrabold tracking-tight text-slate-900 ${
+                            previewMode ? "text-[19px]" : "text-[22px] sm:text-[24px]"
+                          }`}
+                        >
+                          {name}
+                        </span>
+                      )}
                       {roleLabel && (
                         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700">
                           {roleLabel}
@@ -421,18 +439,33 @@ export function MemberCard({
                       className="mt-3 inline-flex w-fit items-center gap-1.5"
                     >
                       {showCrewEmblem && crew ? (
-                        <MyCardCrewEmblem crew={crew} size={MY_CARD_BADGE_ROW_SIZE} testId={tid.crewEmblem} />
+                        <MyCardCrewEmblem
+                          crew={crew}
+                          size={MY_CARD_BADGE_ROW_SIZE}
+                          testId={tid.crewEmblem}
+                          overlayClassName={crewEmblemOverlayClassName}
+                        />
                       ) : null}
                       {showBadges ? (
-                        <Link
-                          href={withFrom("/me?tab=badges&focus=1", focusFrom)}
-                          data-testid={tid.badgesLink}
-                          aria-label={`내 뱃지 전체 보기 (${myBadgeEarned}개 획득)`}
-                          title="내 뱃지 전체 보기"
-                          className="inline-flex items-center gap-1.5 rounded-full transition-opacity hover:opacity-80 active:scale-[0.98]"
-                        >
-                          {badgeRowMini}
-                        </Link>
+                        viewerMode ? (
+                          <span
+                            data-testid={tid.badgesLink}
+                            aria-label={`획득한 뱃지 ${myBadgeEarned}개`}
+                            className="inline-flex items-center gap-1.5 rounded-full"
+                          >
+                            {badgeRowMini}
+                          </span>
+                        ) : (
+                          <Link
+                            href={withFrom("/me?tab=badges&focus=1", focusFrom)}
+                            data-testid={tid.badgesLink}
+                            aria-label={`내 뱃지 전체 보기 (${myBadgeEarned}개 획득)`}
+                            title="내 뱃지 전체 보기"
+                            className="inline-flex items-center gap-1.5 rounded-full transition-opacity hover:opacity-80 active:scale-[0.98]"
+                          >
+                            {badgeRowMini}
+                          </Link>
+                        )
                       ) : null}
                     </div>
                   ) : (
@@ -477,9 +510,9 @@ export function MemberCard({
                         <span>마일리지</span>
                         {cardMileageHref ? (
                           <MyCardSectionArrow label="러닝 기록 보기" />
-                        ) : (
+                        ) : previewMode ? (
                           <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
-                        )}
+                        ) : null}
                       </div>
                       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                         <div>
@@ -533,7 +566,7 @@ export function MemberCard({
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-extrabold text-slate-500">VDOT</span>
-                          <MyCardSectionArrow label="트레이닝 랩 보기" />
+                          {cardVdotHref || previewMode ? <MyCardSectionArrow label="트레이닝 랩 보기" /> : null}
                         </div>
                         <div className="mt-1.5 flex items-baseline gap-1.5">
                           <span
@@ -562,7 +595,7 @@ export function MemberCard({
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-extrabold text-slate-500">VDOT</span>
-                        <MyCardSectionArrow label="트레이닝 랩 보기" />
+                        {cardVdotHref || previewMode ? <MyCardSectionArrow label="트레이닝 랩 보기" /> : null}
                       </div>
                       <div className="mt-1 text-[11.5px] font-bold text-slate-600">
                         시계 연동 시 최근 러닝 기준 VDOT 자동 계산
@@ -605,13 +638,15 @@ export function MemberCard({
               <p className="text-[11px] leading-relaxed font-semibold text-slate-500">
                 카드 배경 사진을 올리면 MY CARD 앞면에 은은하게 깔리고, 뒤집었을 때 사진이 크게 보입니다.
               </p>
-              <Link
-                href={coverUploadHref}
-                data-testid={tid.coverUploadLink}
-                className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-blue-700"
-              >
-                + 카드 배경 사진 올리기
-              </Link>
+              {viewerMode ? null : (
+                <Link
+                  href={coverUploadHref}
+                  data-testid={tid.coverUploadLink}
+                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-blue-700"
+                >
+                  + 카드 배경 사진 올리기
+                </Link>
+              )}
             </div>
           )
         }
