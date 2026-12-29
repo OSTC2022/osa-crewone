@@ -1,5 +1,6 @@
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
 import { loadPlanNavStateForMember, markMyPlanSeen } from "@/lib/assigned-training-plans-server";
+import { isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -27,7 +28,9 @@ export async function POST(request: Request) {
   const result = await markMyPlanSeen(db, memberId, today);
   if (!result.ok) return jsonError(result.error, result.status);
 
-  const state = await loadPlanNavStateForMember(db, memberId, today);
+  const state = await loadPlanNavStateForMember(db, memberId, today, {
+    isAdmin: isPlatformAdmin(auth.session.member),
+  });
   const response = jsonOk({ today, state, seenAt: result.seenAt, seenDate: result.seenDate });
   response.headers.set("Cache-Control", "no-store");
   return response;

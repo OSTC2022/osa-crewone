@@ -1,5 +1,6 @@
 import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { saveMemberWeekFeedback } from "@/lib/assigned-training-plans-server";
+import { isPlatformAdmin } from "@/lib/auth";
 import { normalizeMemberCondition } from "@/lib/training-planner-adaptive";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     memberId,
     { weekNumber, condition, memo },
     todayKstDateKey(),
+    { isAdmin: isPlatformAdmin(auth.session.member), nowMs: Date.now() },
   );
   if (!result.ok) return jsonError(result.error, result.status);
 

@@ -188,7 +188,7 @@ export function PlannerAssignModal({
             <div className="min-w-0">
               <h2 className="text-[16px] font-extrabold text-slate-900">회원에게 맞춤 훈련 배정</h2>
               <p className="mt-0.5 text-[11.5px] leading-relaxed font-semibold text-slate-500">
-                선택한 회원이 크루원에 접속하면 오늘의 훈련과 전체 스케줄을 바로 볼 수 있어요. 대회 다음 날부터는 자동으로 숨겨집니다.
+                선택한 회원이 크루원에 접속하면 오늘의 훈련과 공개된 주차 스케줄을 바로 볼 수 있어요. 대회 다음 날부터는 자동으로 숨겨집니다.
               </p>
             </div>
             <button
@@ -228,7 +228,7 @@ export function PlannerAssignModal({
                   <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white">추천</span>
                 </span>
                 <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
-                  1주차부터 시작해, 매주 회원 컨디션 피드백을 받아 코치가 다음 주를 다듬어 공개해요.
+                  1주차부터 시작해, 매주 토요일 18:00에 다음 주가 열려요. 코치가 컨디션 피드백을 받아 다음 주를 다듬어 공개할 수도 있어요.
                 </span>
               </button>
               <button
@@ -245,7 +245,7 @@ export function PlannerAssignModal({
               >
                 <span className="block text-[12.5px] font-extrabold text-slate-900">전체 한 번에 공개</span>
                 <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
-                  전체 주차 스케줄을 회원에게 바로 보여줘요.
+                  전체 주차를 저장해 두되, 회원 화면에는 매주 토요일 18:00에 한 주씩 열려요(코치 수동 공개는 즉시).
                 </span>
               </button>
             </div>

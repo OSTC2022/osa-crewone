@@ -439,7 +439,7 @@ test("헤더 「오늘의 훈련」 아이콘 — 다음 날 KST, 새 날짜가 
   assert.equal(ap.buildPlanNavState(seen, "2027-01-25"), null);
 });
 
-test("헤더 「오늘의 훈련」 아이콘 — 시작 전·잠긴 주차는 off, 공개된 주차는 lit/off 규칙 적용", () => {
+test("헤더 「오늘의 훈련」 아이콘 — 시작 전은 off, 회원은 066 자동 공개(토요일 18:00), 관리자는 저장 공개 범위(잠긴 주차 off)", () => {
   const plan = makePlan("2026-12-28", "1m"); // 4주 = 2026-12-28 ~ 2027-01-24
   const weekly = makeRow({ plan, delivery_mode: "weekly", released_until_week: 1, last_notified_at: "2026-12-27T23:00:00.000Z" });
 
@@ -452,10 +452,14 @@ test("헤더 「오늘의 훈련」 아이콘 — 시작 전·잠긴 주차는 o
   assert.equal(ap.buildPlanNavState(weekly, "2027-01-03"), "lit");
   assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2026-12-28"), true);
 
-  // 2주차 첫날(2027-01-04) — 아직 공개되지 않은 주차 → OFF (새 알림이 있어도 오늘 스케줄이 안 열렸다)
-  assert.equal(ap.buildPlanNavState(weekly, "2027-01-04"), "off");
-  assert.equal(ap.buildPlanNavState(weekly, "2027-01-20"), "off");
-  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2027-01-04"), false);
+  // 066 — 회원: 2주차 첫날(2027-01-04)은 토요일 18:00(2027-01-02) 자동 공개가 지났으므로 오늘 스케줄 공개 상태 → ON
+  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2027-01-04"), true);
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-04"), "lit");
+
+  // 관리자(isAdmin)는 저장 공개 범위를 그대로 따른다 — weekly 1주차만 공개면 2주차·3주차 오늘은 OFF
+  assert.equal(ap.isTodayPlanSchedulePublished(weekly, "2027-01-04", { isAdmin: true }), false);
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-04", { isAdmin: true }), "off");
+  assert.equal(ap.buildPlanNavState(weekly, "2027-01-20", { isAdmin: true }), "off");
 
   // 2주차까지 공개(다음 주차 발행 → last_notified_at 갱신) → 2주차 첫날 ON
   const released2 = makeRow({
@@ -465,12 +469,14 @@ test("헤더 「오늘의 훈련」 아이콘 — 시작 전·잠긴 주차는 o
     last_notified_at: "2027-01-04T00:00:00.000Z",
   });
   assert.equal(ap.buildPlanNavState(released2, "2027-01-04"), "lit");
-  // 확인하면 OFF, 3주차(잠김)로 넘어가면 다시 OFF 유지
+  assert.equal(ap.buildPlanNavState(released2, "2027-01-04", { isAdmin: true }), "lit");
+  // 확인하면 OFF · 회원은 다음 날(1-11, 3주차)이 자동 공개되면 새 날짜라 다시 ON, 관리자는 3주차가 아직 잠겨 OFF
   const released2Seen = makeRow({ ...released2, member_seen_at: "2027-01-04T00:05:00.000Z", member_seen_date: "2027-01-04" });
   assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-04"), "off");
-  assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-11"), "off");
+  assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-11"), "lit");
+  assert.equal(ap.buildPlanNavState(released2Seen, "2027-01-11", { isAdmin: true }), "off");
 
-  // delivery_mode 가 없는 옛 행은 전체 공개(full)로 간주 → 미확인이면 2주차도 ON
+  // delivery_mode 가 없는 옛 행(full) → 회원도 2주차 첫날 ON (자동 공개 게이트 통과)
   const legacy = { ...makeRow({ plan }) };
   delete legacy.delivery_mode;
   delete legacy.released_until_week;

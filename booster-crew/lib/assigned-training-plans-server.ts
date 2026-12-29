@@ -14,6 +14,7 @@ import {
   buildPlanNavState,
   buildTodayPlanCardModel,
   computePlanProgress,
+  findWeekNumberForDate,
   normalizeCompletedDates,
   normalizeMemberIds,
   parseAssignedPlanJson,
@@ -24,6 +25,7 @@ import {
   type AssignedPlanRow,
   type AssignedPlanStatus,
   type MemberAssignedPlan,
+  type MemberReleaseGateOptions,
   type MemberWeekFeedback,
   type NormalizedAssignPlan,
   type PlanDeliveryMode,
@@ -167,6 +169,7 @@ export async function loadPlanNavStateForMember(
   db: SupabaseClient,
   memberId: string,
   todayKst: string,
+  opts?: { isAdmin?: boolean },
 ): Promise<PlanNavState | null> {
   if (!memberId) return null;
   try {
@@ -199,7 +202,7 @@ export async function loadPlanNavStateForMember(
       return null;
     }
     const row = (raw as PlanNavStateRow | null) ?? null;
-    return row ? buildPlanNavState(row, todayKst) : null;
+    return row ? buildPlanNavState(row, todayKst, { isAdmin: opts?.isAdmin }) : null;
   } catch (err) {
     console.warn("[assigned-plans] loadPlanNavStateForMember threw", err instanceof Error ? err.message : err);
     return null;
@@ -211,23 +214,37 @@ export async function loadTodayPlanCardForMember(
   db: SupabaseClient,
   memberId: string,
   todayKst: string,
+  opts?: MemberReleaseGateOptions,
 ): Promise<TodayPlanCardModel | null> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return null;
   const reviews = await loadPlanReviews(db, row.id);
-  return buildTodayPlanCardModel(row, todayKst, { reviews });
+  return buildTodayPlanCardModel(row, todayKst, {
+    reviews,
+    isAdmin: opts?.isAdmin,
+    nowMs: opts?.nowMs ?? Date.now(),
+  });
 }
 
-/** /my-plan 전체 모델 — 노출 자격 없으면 null (weekly 모드면 미공개 주차 상세를 제거해 내려준다) */
+/**
+ * /my-plan 전체 모델 — 노출 자격 없으면 null.
+ *  · 일반 회원: 066 시간 게이트(토요일 18:00 KST + 코치 수동 발행)로 미공개 주차 상세를 제거해 내려준다.
+ *  · 관리자(isAdmin): 저장된 공개 범위 그대로(전체 검수용).
+ */
 export async function loadMemberAssignedPlan(
   db: SupabaseClient,
   memberId: string,
   todayKst: string,
+  opts?: MemberReleaseGateOptions,
 ): Promise<MemberAssignedPlan | null> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return null;
   const reviews = await loadPlanReviews(db, row.id);
-  return buildMemberAssignedPlan(row, todayKst, { reviews });
+  return buildMemberAssignedPlan(row, todayKst, {
+    reviews,
+    isAdmin: opts?.isAdmin,
+    nowMs: opts?.nowMs ?? Date.now(),
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -315,6 +332,7 @@ export async function toggleMyPlanCompletedDate(
   memberId: string,
   dateKey: string,
   todayKst: string,
+  opts?: MemberReleaseGateOptions,
 ): Promise<CheckToggleServerResult> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
@@ -323,6 +341,22 @@ export async function toggleMyPlanCompletedDate(
   const start = String(row.start_date).slice(0, 10);
   const race = String(row.race_date).slice(0, 10);
   if (key < start || key > race) return { ok: false, status: 400, error: "이 훈련 기간의 날짜가 아닙니다." };
+
+  // 066 — 일반 회원은 실제 공개 범위(토요일 18:00 KST 게이트 + 코치 수동 발행) 밖의 날짜는 체크할 수 없다
+  if (!opts?.isAdmin) {
+    const rawPlan = parseAssignedPlanJson(row.plan_json);
+    if (rawPlan) {
+      const reviews = await loadPlanReviews(db, row.id);
+      const prepared = prepareMemberPlanForDate(rawPlan, row, reviews, todayKst, {
+        isAdmin: false,
+        nowMs: opts?.nowMs ?? Date.now(),
+      });
+      const targetWeek = findWeekNumberForDate(rawPlan.weeks, key);
+      if (targetWeek != null && targetWeek > prepared.release.releasedUntilWeek) {
+        return { ok: false, status: 403, error: "아직 공개되지 않은 주차예요. 토요일 저녁 18:00에 공개돼요." };
+      }
+    }
+  }
 
   const current = normalizeCompletedDates(row.completed_dates, start, race);
   const next = current.includes(key) ? current.filter((d) => d !== key) : [...current, key].sort();
@@ -791,6 +825,7 @@ export async function saveMemberWeekFeedback(
   memberId: string,
   input: { weekNumber?: number | null; condition: MemberCondition; memo?: string | null },
   todayKst: string,
+  opts?: MemberReleaseGateOptions,
 ): Promise<SaveMemberFeedbackResult> {
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
   if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
@@ -798,7 +833,10 @@ export async function saveMemberWeekFeedback(
   if (!rawPlan) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
 
   const reviews = await loadPlanReviews(db, row.id);
-  const prepared = prepareMemberPlanForDate(rawPlan, row, reviews, todayKst);
+  const prepared = prepareMemberPlanForDate(rawPlan, row, reviews, todayKst, {
+    isAdmin: opts?.isAdmin,
+    nowMs: opts?.nowMs ?? Date.now(),
+  });
   const target = Number.isInteger(input.weekNumber) ? Number(input.weekNumber) : prepared.todayWeekNumber;
   if (target == null || target < 1 || target > prepared.release.totalWeeks) {
     return { ok: false, status: 400, error: prepared.todayWeekNumber == null ? "훈련 기간이 아니에요." : "이번 주차 정보를 찾을 수 없습니다." };

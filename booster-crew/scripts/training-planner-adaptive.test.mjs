@@ -443,7 +443,11 @@ test("063 weekly 마스킹 — 미공개 주차 상세 days 는 응답에서 제
     },
   ];
 
-  const model = ap.buildMemberAssignedPlan(row, "2027-01-06", { reviews });
+  // 066 — 12/30(수) 12:00 KST: 토요일 18:00 자동 공개 전이지만, 코치가 2주차를 발행(published_at)했으므로 2주차까지 공개
+  const model = ap.buildMemberAssignedPlan(row, "2027-01-06", {
+    reviews,
+    nowMs: Date.UTC(2026, 11, 30, 3, 0, 0),
+  });
   assert.ok(model);
   assert.equal(model.deliveryMode, "weekly");
   assert.equal(model.totalWeeks, plan.weeks.length);
@@ -472,44 +476,61 @@ test("063 weekly 마스킹 — 미공개 주차 상세 days 는 응답에서 제
   assert.ok(model.plan.phases.every((p) => p.startWeek <= 2));
 });
 
-test("063 잠긴 주차의 오늘 — todayDay=null · lockedToday=true, 홈/me 카드도 lockedToday 로 내려온다", () => {
+test("063 잠긴 주차의 오늘 — 관리자(저장 공개 범위)는 lockedToday=true, 회원은 066 자동 공개로 오늘 주차가 열린다", () => {
   const plan = makePlan("2026-12-28", "4m");
   const row = makeRow(plan, { released_until_week: 1 });
   const week3Date = plan.weeks[2].days[2].date;
 
-  const card = ap.buildTodayPlanCardModel(row, week3Date);
+  // 관리자(isAdmin) — 저장된 공개 주차(1주차)만 공개로 보고, 오늘이 3주차면 아직 잠김
+  const card = ap.buildTodayPlanCardModel(row, week3Date, { isAdmin: true });
   assert.ok(card);
   assert.equal(card.lockedToday, true);
   assert.equal(card.todayDay, null);
   assert.equal(card.week, null);
   assert.equal(card.nextLockedWeek, 2);
   assert.equal(card.deliveryMode, "weekly");
+  assert.equal(card.nextReleaseAtMs, null);
 
-  const member = ap.buildMemberAssignedPlan(row, week3Date);
+  const adminMember = ap.buildMemberAssignedPlan(row, week3Date, { isAdmin: true });
+  assert.ok(adminMember);
+  assert.equal(adminMember.plan.weeks.length, 1);
+  assert.equal(adminMember.nextLockedWeek, 2);
+
+  // 회원 — 3주차가 시작되기 전 토요일 18:00(2027-01-09)에 3주차가 자동 공개되므로, 3주차 오늘은 열려 있다
+  const member = ap.buildMemberAssignedPlan(row, week3Date, { nowMs: Date.UTC(2027, 0, 13, 3, 0, 0) });
   assert.ok(member);
-  assert.equal(member.plan.weeks.length, 1);
-  assert.equal(member.nextLockedWeek, 2);
+  assert.equal(member.releasedUntilWeek, 3);
+  assert.equal(member.plan.weeks.length, 3);
+  assert.equal(member.nextLockedWeek, 4);
+  const cardOpenAuto = ap.buildTodayPlanCardModel(row, week3Date, { nowMs: Date.UTC(2027, 0, 13, 3, 0, 0) });
+  assert.equal(cardOpenAuto.lockedToday, false);
+  assert.equal(cardOpenAuto.todayDay.date, week3Date);
 
-  // 공개된 주차의 오늘은 정상 노출
+  // 공개된 주차(1주차)의 오늘은 정상 노출 · 다음 주 공개 시각(토요일 18:00 KST)이 함께 내려온다
   const week1Date = plan.weeks[0].days[2].date;
-  const cardOpen = ap.buildTodayPlanCardModel(row, week1Date);
+  const cardOpen = ap.buildTodayPlanCardModel(row, week1Date, { nowMs: Date.UTC(2026, 11, 30, 3, 0, 0) });
   assert.equal(cardOpen.lockedToday, false);
   assert.equal(cardOpen.todayDay.date, week1Date);
+  assert.equal(cardOpen.nextLockedWeek, 2);
+  assert.equal(cardOpen.nextReleaseAtMs, Date.UTC(2027, 0, 2, 9, 0, 0)); // 2027-01-02 18:00 KST
 });
 
-test("063 하위호환 — delivery_mode 가 없는 기존 행은 전체 공개(full)로 동작", () => {
+test("063·066 하위호환 — delivery_mode 가 없는 기존 행도 회원에게는 토요일 18:00 게이트(주간)로 내려온다", () => {
   const plan = makePlan("2026-12-28", "4m");
   const legacy = makeRow(plan);
   delete legacy.delivery_mode;
   delete legacy.released_until_week;
-  const model = ap.buildMemberAssignedPlan(legacy, "2027-01-06");
-  assert.ok(model);
-  assert.equal(model.deliveryMode, "full");
-  assert.equal(model.releasedUntilWeek, plan.weeks.length);
-  assert.equal(model.nextLockedWeek, null);
-  assert.equal(model.plan.weeks.length, plan.weeks.length);
-  assert.equal(model.lockedWeeksCount, 0);
 
+  // 회원: 2027-01-06 12:00 KST — 1·2주차는 자동 공개(2주차는 1/2 18:00), 3주차는 아직 잠김
+  const model = ap.buildMemberAssignedPlan(legacy, "2027-01-06", { nowMs: Date.UTC(2027, 0, 6, 3, 0, 0) });
+  assert.ok(model);
+  assert.equal(model.deliveryMode, "weekly");
+  assert.equal(model.releasedUntilWeek, 2);
+  assert.equal(model.nextLockedWeek, 3);
+  assert.equal(model.plan.weeks.length, 2);
+  assert.equal(model.lockedWeeksCount, plan.weeks.length - 2);
+
+  // 관리자 목록 요약 — 저장된 공개 방식(full) 그대로 표시
   const summary = ap.buildAdminAssignedPlanSummary(
     { ...legacy },
     { memberName: "테스트회원", memberCrews: ["동백"] },
