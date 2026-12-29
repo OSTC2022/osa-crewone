@@ -500,6 +500,8 @@ export function MyPlanView({
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, [data-no-swipe="1"]')) return;
+    // 자세 가이드 모달이 위에 떠 있으면 시트 넘김은 양보한다 (모달 카드 넘김과 충돌 방지)
+    if (target?.closest('[data-testid="pose-guide-overlay"]')) return;
     let el: HTMLElement | null = target;
     while (el && el !== e.currentTarget) {
       const ox = window.getComputedStyle(el).overflowX;
