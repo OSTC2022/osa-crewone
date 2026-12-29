@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 
 import type { StrengthFrame, StrengthLoadLevel } from "@/lib/training-strength-library";
 
 export type StrengthPoseGuideExercise = {
+  /** 라이브러리 운동 id — 루틴에 담김 여부 판단·완료 체크 키에 쓴다 (코치 커스텀 운동은 null) */
+  exerciseId: string | null;
   name: string;
   shortName: string;
   bodyPart: string;
@@ -32,33 +34,248 @@ const LOAD_LEVEL_SHORT: Record<StrengthLoadLevel, string> = {
 };
 
 const STOP_MOTION_MS = 800;
+/** 좌우 스와이프 인정 기준 — 가로 이동이 48px을 넘고 세로 이동의 1.4배 이상일 때만 카드 넘김 */
+const SWIPE_MIN_DX = 48;
+const SWIPE_DIR_RATIO = 1.4;
 
 /**
- * 자세 가이드 — GIF형 스톱모션(3컷 딱딱 끊어지는 컷 교체)
+ * 자세 가이드 — GIF형 스톱모션(3컷 딱딱 끊어지는 컷 교체) + 카드형 이전/다음 운동 넘기기
+ *  · 카드 외곽 크기 고정: h-[min(86dvh,760px)] · max-w-[460px] · flex-col overflow-hidden
+ *      - 상단 고정 헤더(flex-shrink-0) · 중앙 스크롤 영역(flex-1 min-h-0 overflow-y-auto) · 하단 고정 바(flex-shrink-0)
+ *      - 운동 이름·따라 하는 법·체크포인트 길이가 달라도 카드 너비·높이와 하단 넘기기 버튼 위치가 변하지 않는다
+ *  · 페이지 넘김: 하단 `‹ 이전 · 1 / N · 다음 ›` 버튼 · 모바일 좌우 스와이프(터치) · 데스크톱 키보드 ←/→
+ *  · 페이지가 바뀌면 카드 내용(컷 위치·영상 실패·스크롤)을 새로 시작한다 (슬라이드 key 교체)
  *  · 슬라이드·crossfade 없음: 같은 자리·같은 크기에서 display 로 즉시 전환
  *  · 약 0.8초 간격으로 1 → 2 → 3 → 2 → 1 반복 (2컷이면 1 → 2 반복)
- *  · 컨트롤: 상단 현재 컷 배지 + 하단 재생/일시정지 · 컷 번호 버튼만
  *  · prefers-reduced-motion 이면 자동재생 OFF — 컷 버튼으로만 즉시 전환
  */
 export function StrengthPoseGuideModal({
-  exercise,
-  done = false,
+  exercises,
+  index = 0,
+  onIndexChange,
+  isDone,
   onToggleDone,
-  onClose,
+  isAddedToRoutine,
   onAddToRoutine,
-  addedToRoutine = false,
   addToRoutineLabel,
+  onClose,
 }: {
-  exercise: StrengthPoseGuideExercise;
-  done?: boolean;
-  onToggleDone?: () => void;
-  onClose: () => void;
-  /** 보강운동 영상 보관함·불러오기 — 「루틴에 담기」 버튼 */
-  onAddToRoutine?: () => void;
-  /** 이미 그 날 루틴에 담김 — 버튼을 담김 ✓ 로 표시 */
-  addedToRoutine?: boolean;
+  /** 현재 목록(루틴의 운동 목록 · 영상 보관함의 현재 필터/검색 결과) — 이 순서로 카드를 넘긴다 */
+  exercises: StrengthPoseGuideExercise[];
+  /** 현재 보고 있는 운동의 위치 (0부터) */
+  index?: number;
+  /** 이전/다음 카드로 넘길 때 호출 — 부모가 index 를 바꾼다 */
+  onIndexChange?: (next: number) => void;
+  /** 현재 운동이 완료 체크됐는지 (루틴 카드) */
+  isDone?: (exercise: StrengthPoseGuideExercise) => boolean;
+  /** 현재 운동의 완료 체크 토글 (루틴 카드) */
+  onToggleDone?: (exercise: StrengthPoseGuideExercise) => void;
+  /** 현재 운동이 이미 그 날 루틴에 담겼는지 (영상 보관함·불러오기) */
+  isAddedToRoutine?: (exercise: StrengthPoseGuideExercise) => boolean;
+  /** 현재 운동을 루틴에 담기 (영상 보관함·불러오기) */
+  onAddToRoutine?: (exercise: StrengthPoseGuideExercise) => void;
   /** 담기 버튼 라벨 (기본: + 오늘 루틴에 담기) */
   addToRoutineLabel?: string;
+  onClose: () => void;
+}) {
+  const total = exercises.length;
+  const safeIndex = total > 0 ? Math.min(Math.max(index, 0), total - 1) : -1;
+  const exercise = safeIndex >= 0 ? exercises[safeIndex] : null;
+  const hasPrev = safeIndex > 0;
+  const hasNext = safeIndex >= 0 && safeIndex < total - 1;
+
+  const goPrev = useCallback(() => {
+    if (safeIndex > 0) onIndexChange?.(safeIndex - 1);
+  }, [safeIndex, onIndexChange]);
+  const goNext = useCallback(() => {
+    if (safeIndex >= 0 && safeIndex < total - 1) onIndexChange?.(safeIndex + 1);
+  }, [safeIndex, total, onIndexChange]);
+
+  // 배경 스크롤 잠금
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  // ESC 닫기 + 데스크톱 키보드 ←/→ 카드 넘김
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        if (safeIndex > 0) {
+          e.preventDefault();
+          goPrev();
+        }
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        if (safeIndex >= 0 && safeIndex < total - 1) {
+          e.preventDefault();
+          goNext();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [safeIndex, total, onClose, goPrev, goNext]);
+
+  // 모바일 좌우 스와이프 — 터치 이벤트. 세로 스크롤과 충돌하지 않게 가로 이동이 충분히 클 때만 넘긴다
+  const touchRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  // 데스크톱 마우스 드래그도 같은 기준으로 넘김 (터치는 touch 이벤트로만 처리해 중복 발동 방지)
+  const mouseRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  function finishSwipe(dx: number, dy: number, source: "touch" | "mouse") {
+    if (Math.abs(dx) <= SWIPE_MIN_DX || Math.abs(dx) <= Math.abs(dy) * SWIPE_DIR_RATIO) return;
+    if (dx < 0) {
+      if (safeIndex < 0 || safeIndex >= total - 1) return;
+      goNext();
+    } else {
+      if (safeIndex <= 0) return;
+      goPrev();
+    }
+    // 마우스 드래그 직후 카드 안 버튼 클릭으로 오인되지 않게 잠시 클릭을 막는다
+    // (터치 스와이프는 브라우저가 클릭을 합성하지 않으므로 막지 않는다)
+    if (source === "mouse") {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 120);
+    }
+  }
+
+  function onTouchStart(e: ReactTouchEvent<HTMLDivElement>) {
+    if (e.touches.length !== 1) {
+      touchRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+  }
+
+  function onTouchEnd(e: ReactTouchEvent<HTMLDivElement>) {
+    const s = touchRef.current;
+    touchRef.current = null;
+    if (!s) return;
+    const t = Array.from(e.changedTouches).find((c) => c.identifier === s.id) ?? e.changedTouches[0];
+    if (!t) return;
+    finishSwipe(t.clientX - s.x, t.clientY - s.y, "touch");
+  }
+
+  function onTouchCancel() {
+    touchRef.current = null;
+  }
+
+  function onOverlayPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest('[data-testid="pose-guide-modal"]')) return;
+    mouseRef.current = { x: e.clientX, y: e.clientY };
+  }
+
+  function onOverlayPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== "mouse") return;
+    const s = mouseRef.current;
+    mouseRef.current = null;
+    if (!s) return;
+    finishSwipe(e.clientX - s.x, e.clientY - s.y, "mouse");
+  }
+
+  function onOverlayPointerCancel() {
+    mouseRef.current = null;
+  }
+
+  return (
+    <div
+      data-testid="pose-guide-overlay"
+      className="fixed inset-0 z-[190] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={exercise ? `${exercise.shortName} 자세 가이드` : "자세 가이드"}
+      onClick={onClose}
+      onPointerDown={onOverlayPointerDown}
+      onPointerUp={onOverlayPointerUp}
+      onPointerCancel={onOverlayPointerCancel}
+    >
+      {exercise ? (
+        <div
+          data-testid="pose-guide-modal"
+          data-exercise-name={exercise.name}
+          data-exercise-index={safeIndex}
+          data-exercise-total={total}
+          className="flex h-[min(86dvh,760px)] max-h-[760px] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+          onClick={(e) => e.stopPropagation()}
+          onClickCapture={(e) => {
+            if (suppressClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              suppressClickRef.current = false;
+            }
+          }}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchCancel}
+        >
+          <PoseGuideSlide
+            key={`${safeIndex}:${exercise.name}`}
+            exercise={exercise}
+            position={safeIndex + 1}
+            total={total}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            onPrev={goPrev}
+            onNext={goNext}
+            done={Boolean(isDone?.(exercise))}
+            onToggleDone={onToggleDone ? () => onToggleDone(exercise) : undefined}
+            addedToRoutine={Boolean(isAddedToRoutine?.(exercise))}
+            onAddToRoutine={onAddToRoutine ? () => onAddToRoutine(exercise) : undefined}
+            addToRoutineLabel={addToRoutineLabel}
+            onClose={onClose}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 카드 한 장(현재 운동 1종) — 페이지가 바뀌면 key 교체로 다시 마운트되어
+ * 컷 위치·재생 상태·영상 실패 플래그·스크롤 위치가 모두 새 운동 기준으로 초기화된다.
+ */
+function PoseGuideSlide({
+  exercise,
+  position,
+  total,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+  done,
+  onToggleDone,
+  addedToRoutine,
+  onAddToRoutine,
+  addToRoutineLabel,
+  onClose,
+}: {
+  exercise: StrengthPoseGuideExercise;
+  position: number;
+  total: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  done: boolean;
+  onToggleDone?: () => void;
+  addedToRoutine: boolean;
+  onAddToRoutine?: () => void;
+  addToRoutineLabel?: string;
+  onClose: () => void;
 }) {
   const frames = exercise.frames ?? [];
   const seq = useMemo(() => {
@@ -115,20 +332,6 @@ export function StrengthPoseGuideModal({
     }
   }, [playing, showVideo]);
 
-  // 배경 스크롤 잠금 + ESC 닫기
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
-
   // 스톱모션 타이머 — 컷을 딱딱 끊어 교체
   useEffect(() => {
     if (!playing || seq.length <= 1) return;
@@ -151,53 +354,50 @@ export function StrengthPoseGuideModal({
   }
 
   const shortLabel = activeFrame ? activeFrame.label.replace(/^\d+\.\s*/, "") : "";
-  const total = frames.length;
+  const frameTotal = frames.length;
   const videoLoadLevel: StrengthLoadLevel =
     frames.find((f) => f.loadLevel === "peak")?.loadLevel ?? frames[0]?.loadLevel ?? "low";
   const badgeLoadLevel: StrengthLoadLevel = showVideo ? videoLoadLevel : (activeFrame?.loadLevel ?? "low");
 
   return (
-    <div
-      data-testid="pose-guide-overlay"
-      className="fixed inset-0 z-[190] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${exercise.shortName} 자세 가이드`}
-      onClick={onClose}
-    >
-      <div
-        data-testid="pose-guide-modal"
-        className="flex max-h-[92svh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5 [&>*]:shrink-0"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <>
+      {/* ── 상단 고정 헤더 (내용 길이와 상관없이 높이 고정: 이름 2줄·칩 2줄 자리 확보) ── */}
+      <div data-testid="pose-guide-header" className="shrink-0 border-b border-sky-50 px-4 pt-4 pb-2.5 sm:px-5 sm:pt-5">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
+              <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white">
                 자세 가이드
               </span>
               {showVideo ? (
                 <span
                   data-testid="pose-video-badge"
-                  className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-blue-700"
+                  className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-blue-700"
                 >
                   🎬 실사 영상 · 5초 무한 반복
                 </span>
               ) : (
                 <span
                   data-testid="pose-frame-badge"
-                  className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
+                  className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-sky-700 tabular-nums"
                 >
-                  {total > 0 ? `${activeIndex + 1}/${total} · ${shortLabel}` : "안내"}
+                  {frameTotal > 0 ? `${activeIndex + 1}/${frameTotal} · ${shortLabel}` : "안내"}
                 </span>
               )}
             </div>
-            <h3 className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{exercise.name}</h3>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-              <span className="rounded-full bg-sky-100 px-2 py-0.5 leading-none text-sky-700">{exercise.bodyPart}</span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none text-slate-600">🕒 {exercise.sets}세트 × {exercise.reps}</span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none text-slate-600">휴식 {exercise.restSec}초</span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none text-slate-600">{exercise.equipment}</span>
+            <h3
+              data-testid="pose-guide-name"
+              className="mt-1.5 line-clamp-2 min-h-[44px] text-[16px] leading-snug font-extrabold break-keep text-slate-900"
+            >
+              {exercise.name}
+            </h3>
+            <div className="mt-1 flex min-h-[40px] flex-wrap content-start items-center gap-1.5 text-[10.5px] font-bold">
+              <span className="rounded-full bg-sky-100 px-2 py-0.5 leading-none whitespace-nowrap text-sky-700">{exercise.bodyPart}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">
+                🕒 {exercise.sets}세트 × {exercise.reps}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">휴식 {exercise.restSec}초</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">{exercise.equipment}</span>
             </div>
           </div>
           <button
@@ -210,13 +410,16 @@ export function StrengthPoseGuideModal({
             ✕
           </button>
         </div>
+      </div>
 
+      {/* ── 중앙 스크롤 영역 (내용이 짧든 길든 카드 틀은 그대로, 안에서만 스크롤) ── */}
+      <div data-testid="pose-guide-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
         {/* 실사 루프 영상(1·2차 배치) 우선 · 없으면 기존 일러스트 스톱모션으로 폴백 */}
         {showVideo ? (
           <>
             <div
               data-testid="pose-video-stage"
-              className="relative mt-3 aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-sky-100 bg-slate-50"
+              className="relative aspect-video w-full overflow-hidden rounded-2xl border border-sky-100 bg-slate-50"
             >
               <video
                 ref={videoRef}
@@ -278,11 +481,11 @@ export function StrengthPoseGuideModal({
               </p>
             ) : null}
           </>
-        ) : total > 0 ? (
+        ) : frameTotal > 0 ? (
           <>
             <div
               data-testid="pose-frame-stage"
-              className="relative mt-3 aspect-[4/3] w-full overflow-hidden rounded-2xl border border-sky-100 bg-[#f7faff]"
+              className="relative aspect-video w-full overflow-hidden rounded-2xl border border-sky-100 bg-[#f7faff]"
             >
               {frames.map((f, i) => (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -366,7 +569,7 @@ export function StrengthPoseGuideModal({
             ) : null}
           </>
         ) : (
-          <div className="mt-3 rounded-2xl border border-sky-100 bg-sky-50/50 px-3 py-5 text-center">
+          <div className="rounded-2xl border border-sky-100 bg-sky-50/50 px-3 py-5 text-center">
             <p className="text-[12px] leading-relaxed font-bold text-slate-600">
               {exercise.isCustom
                 ? "코치님이 직접 추가한 운동이에요 — 아래 설명을 천천히 따라 해 보세요."
@@ -410,8 +613,43 @@ export function StrengthPoseGuideModal({
             </p>
           ) : null}
         </div>
+      </div>
 
-        <div className="mt-4 flex items-center gap-2">
+      {/* ── 하단 고정 액션 · 페이지 네비게이션 바 ── */}
+      <div data-testid="pose-guide-footer" className="shrink-0 border-t border-sky-100 bg-white px-4 pt-2.5 pb-4 sm:px-5">
+        {total > 1 ? (
+          <div data-testid="pose-pager" className="mb-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="pose-prev-btn"
+              aria-label="이전 운동"
+              disabled={!hasPrev}
+              onClick={onPrev}
+              className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-slate-50"
+            >
+              ‹ 이전
+            </button>
+            <span
+              data-testid="pose-pager-label"
+              aria-live="polite"
+              className="text-center text-[13px] font-extrabold text-slate-700 tabular-nums"
+            >
+              {position} / {total}
+            </span>
+            <button
+              type="button"
+              data-testid="pose-next-btn"
+              aria-label="다음 운동"
+              disabled={!hasNext}
+              onClick={onNext}
+              className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-slate-50"
+            >
+              다음 ›
+            </button>
+          </div>
+        ) : null}
+
+        <div className="flex items-center gap-2">
           {onAddToRoutine ? (
             <button
               type="button"
@@ -455,6 +693,6 @@ export function StrengthPoseGuideModal({
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

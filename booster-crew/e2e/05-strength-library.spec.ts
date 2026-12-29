@@ -211,6 +211,24 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toContainText("핵심 체크포인트");
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toContainText("자주 하는 실수");
 
+    // 자세 가이드 카드 넘김 — 영상 보관함은 현재 목록(전체 50종) 순서로 페이지를 넘긴다 (월싯 = 7번째)
+    const curveModal = page.locator('[data-testid="pose-guide-modal"]');
+    const curveBox = await curveModal.boundingBox();
+    await expect(page.locator('[data-testid="pose-pager-label"]')).toHaveText("7 / 50");
+    await expect(page.locator('[data-testid="pose-prev-btn"]')).toBeEnabled();
+    await expect(page.locator('[data-testid="pose-next-btn"]')).toBeEnabled();
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(page.locator('[data-testid="pose-pager-label"]')).toHaveText("8 / 50");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("스쿼트");
+    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/squat.mp4");
+    // 다른 운동으로 넘겨도 카드 외곽 너비·높이는 그대로
+    const curveBoxNext = await curveModal.boundingBox();
+    expect(Math.abs(curveBoxNext!.width - curveBox!.width), "넘김 후 카드 너비 동일").toBeLessThan(0.5);
+    expect(Math.abs(curveBoxNext!.height - curveBox!.height), "넘김 후 카드 높이 동일").toBeLessThan(0.5);
+    await page.locator('[data-testid="pose-prev-btn"]').click();
+    await expect(page.locator('[data-testid="pose-pager-label"]')).toHaveText("7 / 50");
+    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/wall-sit.mp4");
+
     // 4차 배치 영상 — 코어(사이드 플랭크) 모달도 실사 영상 재생 후 오늘 루틴에 담기
     await page.locator('[data-testid="pose-guide-close"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
@@ -392,4 +410,247 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expectNoHorizontalOverflow(page, "보강운동 불러오기 (관리자)");
     expectNoPageIssues(issues, "/my-plan/preview?admin=1");
   });
+
+  test("자세 가이드 카드 넘김 — 루틴 카드 ‹/› 버튼·키보드 ←/→·좌우 스와이프·카드 크기 고정·완료 체크 연동·스크롤 초기화", async ({
+    page,
+  }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await page.locator('[data-testid="strength-routine-toggle-2026-12-28"]').click();
+    await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
+
+    const modal = page.locator('[data-testid="pose-guide-modal"]');
+    await expect(modal).toBeVisible();
+    const pager = page.locator('[data-testid="pose-pager-label"]');
+    const name = page.locator('[data-testid="pose-guide-name"]');
+    const body = page.locator('[data-testid="pose-guide-body"]');
+    const footer = page.locator('[data-testid="pose-guide-footer"]');
+    const prevBtn = page.locator('[data-testid="pose-prev-btn"]');
+    const nextBtn = page.locator('[data-testid="pose-next-btn"]');
+    const doneBtn = page.locator('[data-testid="pose-done-btn"]');
+
+    // 12/28 루틴 4종 — 첫 카드는 양발 카프레이즈, 이전 비활성 · 다음 활성 · 1 / 4
+    await expect(name).toContainText("양발 카프레이즈");
+    await expect(pager).toHaveText("1 / 4");
+    await expect(prevBtn).toBeDisabled();
+    await expect(nextBtn).toBeEnabled();
+    // 카드 외곽은 내용과 상관없이 고정: 390px 화면에서 폭 390 · 높이 86dvh(844 × 0.86 = 725.8px)
+    const box1 = await modal.boundingBox();
+    expect(box1, "자세 가이드 카드 박스").toBeTruthy();
+    expect(Math.round(box1!.width), "카드 폭").toBe(390);
+    expect(Math.abs(box1!.height - 844 * 0.86), "카드 높이 86dvh 고정").toBeLessThan(1.5);
+    const footerBox1 = await footer.boundingBox();
+    const nextBox1 = await nextBtn.boundingBox();
+
+    // 다음 › → 수건 집기 — 내용이 달라도 카드 너비·높이·하단 넘기기 버튼/바 위치가 그대로
+    await nextBtn.click();
+    await expect(pager).toHaveText("2 / 4");
+    await expect(name).toContainText("수건 집기");
+    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/towel-toe-curl.mp4");
+    await expect(prevBtn).toBeEnabled();
+    const box2 = await modal.boundingBox();
+    expect(Math.abs(box2!.width - box1!.width), "넘김 후 카드 너비 동일").toBeLessThan(0.5);
+    expect(Math.abs(box2!.height - box1!.height), "넘김 후 카드 높이 동일").toBeLessThan(0.5);
+    const footerBox2 = await footer.boundingBox();
+    const nextBox2 = await nextBtn.boundingBox();
+    expect(Math.abs(footerBox2!.y - footerBox1!.y), "하단 바 위치 고정").toBeLessThan(0.5);
+    expect(Math.abs(nextBox2!.y - nextBox1!.y), "다음 버튼 위치 고정").toBeLessThan(0.5);
+
+    // 내용이 넘치는 카드에서 스크롤을 내린 뒤 다음으로 넘기면 스크롤이 맨 위로 초기화된다
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await body.evaluate((el) => el.scrollTop), "카드 안 스크롤 가능").toBeGreaterThan(0);
+    await nextBtn.click();
+    await expect(pager).toHaveText("3 / 4");
+    await expect(name).toContainText("데드버그");
+    expect(await body.evaluate((el) => el.scrollTop), "넘긴 카드 스크롤 맨 위").toBe(0);
+
+    // 완료 체크는 지금 보고 있는 운동(데드버그, index 2) 기준으로만 켜진다
+    await expect(doneBtn).toContainText("이 운동 완료 체크");
+    await expect(doneBtn).toHaveAttribute("aria-pressed", "false");
+    await doneBtn.click();
+    await expect(doneBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(doneBtn).toContainText("완료 ✓");
+    await expect(page.locator('[data-testid="strength-exercise-check-2026-12-28-2"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-testid="strength-exercise-check-2026-12-28-0"]')).toHaveAttribute("aria-pressed", "false");
+
+    // 마지막 카드(4 / 4 힙 써클) — 다음 비활성 · 완료 상태는 그 카드 기준으로 다시 계산
+    await nextBtn.click();
+    await expect(pager).toHaveText("4 / 4");
+    await expect(name).toContainText("힙 써클");
+    await expect(nextBtn).toBeDisabled();
+    await expect(doneBtn).toHaveAttribute("aria-pressed", "false");
+    await expect(doneBtn).toContainText("이 운동 완료 체크");
+    const box4 = await modal.boundingBox();
+    expect(Math.abs(box4!.width - box1!.width), "마지막 카드도 너비 동일").toBeLessThan(0.5);
+    expect(Math.abs(box4!.height - box1!.height), "마지막 카드도 높이 동일").toBeLessThan(0.5);
+
+    // 데스크톱 키보드 ←/→ 카드 넘김 · 마지막/처음에서는 그대로
+    await page.keyboard.press("ArrowLeft");
+    await expect(pager).toHaveText("3 / 4");
+    await expect(doneBtn).toContainText("완료 ✓");
+    await page.keyboard.press("ArrowRight");
+    await expect(pager).toHaveText("4 / 4");
+    await page.keyboard.press("ArrowRight");
+    await expect(pager).toHaveText("4 / 4");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await expect(pager).toHaveText("2 / 4");
+    await page.keyboard.press("ArrowLeft");
+    await expect(pager).toHaveText("1 / 4");
+    await page.keyboard.press("ArrowLeft");
+    await expect(pager).toHaveText("1 / 4");
+    await nextBtn.click();
+    await expect(pager).toHaveText("2 / 4");
+
+    // 모바일 좌/우 스와이프(터치) — 왼쪽으로 밀면 다음 운동, 오른쪽으로 밀면 이전 운동
+    await swipeTouch(page, 320, 500, 120, 500);
+    await expect(pager).toHaveText("3 / 4");
+    await expect(name).toContainText("데드버그");
+    await swipeTouch(page, 120, 500, 320, 500);
+    await expect(pager).toHaveText("2 / 4");
+    await expect(name).toContainText("수건 집기");
+    // 세로로 미는 스와이프(스크롤 의도)는 페이지를 넘기지 않는다
+    await swipeTouch(page, 195, 350, 215, 560);
+    await expect(pager).toHaveText("2 / 4");
+    // 첫 카드에서 오른쪽 스와이프 → 그대로 1 / 4 (이전 카드 없음)
+    await page.keyboard.press("ArrowLeft");
+    await expect(pager).toHaveText("1 / 4");
+    await swipeTouch(page, 120, 500, 320, 500);
+    await expect(pager).toHaveText("1 / 4");
+
+    await expectNoHorizontalOverflow(page, "자세 가이드 카드 넘김 (루틴)");
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(modal).toHaveCount(0);
+    expectNoPageIssues(issues, "/my-plan/preview");
+  });
+
+  test("자세 가이드 카드 넘김 — 영상 보관함 필터 결과 기준 페이지 · 담기 상태 연동", async ({ page }) => {
+    const issues = trackPageIssues(page);
+    await page.goto("/strength?preview=admin", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-testid="strength-library-view"]')).toBeVisible();
+    await page.locator('[data-testid="strength-library-chip-ankle"]').click();
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 8종 / 전체 50종");
+
+    // 발목/종아리 8종 중 5번째 수건 집기 → 5 / 8
+    await page.locator('[data-testid="strength-library-open-towel-toe-curl"]').click();
+    const modal = page.locator('[data-testid="pose-guide-modal"]');
+    await expect(modal).toBeVisible();
+    const pager = page.locator('[data-testid="pose-pager-label"]');
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("수건 집기");
+    await expect(pager).toHaveText("5 / 8");
+    const boxTowel = await modal.boundingBox();
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(pager).toHaveText("6 / 8");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("발바닥 탄성 점프");
+    const boxPogo = await modal.boundingBox();
+    expect(Math.abs(boxPogo!.width - boxTowel!.width), "필터 목록 넘김 후 카드 너비 동일").toBeLessThan(0.5);
+    expect(Math.abs(boxPogo!.height - boxTowel!.height), "필터 목록 넘김 후 카드 높이 동일").toBeLessThan(0.5);
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(pager).toHaveText("7 / 8");
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(pager).toHaveText("8 / 8");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("중량 시티드 카프레이즈");
+    await expect(page.locator('[data-testid="pose-next-btn"]')).toBeDisabled();
+    await expect(page.locator('[data-testid="pose-prev-btn"]')).toBeEnabled();
+
+    // 담기 전 — 「+ 오늘 루틴에 담기」 · 담으면 토스트와 함께 목록 카드에 「담김」 이 표시된다
+    const addBtn = page.locator('[data-testid="pose-add-routine-btn"]');
+    await expect(addBtn).toContainText("+ 오늘 루틴에 담기");
+    await addBtn.click();
+    await expect(modal).toHaveCount(0);
+    await expect(page.locator('[data-testid="strength-library-toast"]')).toContainText("중량 시티드 카프레이즈");
+    await expect(page.locator('[data-testid="strength-library-card-weighted-seated-calf-raise"]')).toHaveAttribute("data-existing", "1");
+
+    await expectNoHorizontalOverflow(page, "자세 가이드 카드 넘김 (보관함)");
+    expectNoPageIssues(issues, "/strength");
+  });
+
+  test("자세 가이드 카드 넘김 — 불러오기 피커의 담기(addedToRoutine) 상태가 현재 운동 기준으로 연동", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+    await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
+    await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+    await page.locator('[data-testid="my-plan-sheet-import-btn"]').click();
+    await expect(page.locator('[data-testid="strength-picker-modal"]')).toBeVisible();
+
+    // 검색 「플랭크」 → 3종(사이드 플랭크 · 플랭크 · 플랭크 어깨 터치). 카드 넘김은 이 3종 안에서만.
+    await page.locator('[data-testid="strength-picker-search"]').fill("플랭크");
+    await expect(page.locator('[data-testid="strength-picker-status"]')).toBeVisible();
+    await page.locator('[data-testid="strength-library-open-side-plank"]').click();
+    const modal = page.locator('[data-testid="pose-guide-modal"]');
+    await expect(modal).toBeVisible();
+    const pager = page.locator('[data-testid="pose-pager-label"]');
+    const addBtn = page.locator('[data-testid="pose-add-routine-btn"]');
+    await expect(pager).toHaveText("1 / 3");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("사이드 플랭크");
+    await expect(addBtn).toContainText("+ 이 날 루틴에 담기");
+    const box1 = await modal.boundingBox();
+
+    // 다음 › → 플랭크 — 「+ 이 날 루틴에 담기」로 지금 보고 있는 운동만 선택된다
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(pager).toHaveText("2 / 3");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("플랭크 (팔꿈치로 바닥 버티기)");
+    await expect(addBtn).toContainText("+ 이 날 루틴에 담기");
+    await addBtn.click();
+    await expect(addBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(addBtn).toContainText("루틴에 담김 ✓");
+    await expect(page.locator('[data-testid="strength-picker-status"]')).toHaveText("1개 선택됨");
+    const box2 = await modal.boundingBox();
+    expect(Math.abs(box2!.width - box1!.width), "피커 카드 너비 동일").toBeLessThan(0.5);
+    expect(Math.abs(box2!.height - box1!.height), "피커 카드 높이 동일").toBeLessThan(0.5);
+
+    // 다음 › → 플랭크 어깨 터치 — 아직 안 담긴 운동이라 버튼은 다시 「+ 이 날 루틴에 담기」
+    await page.locator('[data-testid="pose-next-btn"]').click();
+    await expect(pager).toHaveText("3 / 3");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("플랭크 어깨 터치");
+    await expect(page.locator('[data-testid="pose-next-btn"]')).toBeDisabled();
+    await expect(addBtn).toHaveAttribute("aria-pressed", "false");
+    await expect(addBtn).toContainText("+ 이 날 루틴에 담기");
+
+    // ‹ 이전 → 플랭크 — 담김 상태가 그 운동 기준으로 다시 표시된다
+    await page.locator('[data-testid="pose-prev-btn"]').click();
+    await expect(pager).toHaveText("2 / 3");
+    await expect(addBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(addBtn).toContainText("루틴에 담김 ✓");
+
+    // 가이드만 닫고 피커로 복귀 — 선택 1개 유지
+    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(modal).toHaveCount(0);
+    await expect(page.locator('[data-testid="strength-picker-modal"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-picker-status"]')).toHaveText("1개 선택됨");
+    await page.locator('[data-testid="strength-picker-close"]').click();
+    await expect(page.locator('[data-testid="strength-picker-modal"]')).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page, "자세 가이드 카드 넘김 (피커)");
+    expectNoPageIssues(issues, "/my-plan/preview?admin=1");
+  });
 });
+
+/**
+ * 모바일 터치 좌우 스와이프 — Chromium CDP 로 실제 터치 이벤트(touchstart → touchmove → touchend)를 보낸다.
+ * 자세 가이드 카드 넘김은 |dx| > 48 && |dx| > |dy| * 1.4 일 때만 동작한다.
+ */
+async function swipeTouch(page: Page, fromX: number, fromY: number, toX: number, toY: number) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: fromX, y: fromY, id: 1 }],
+    });
+    const steps = 4;
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: fromX + (toX - fromX) * t, y: fromY + (toY - fromY) * t, id: 1 }],
+      });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}

@@ -21,6 +21,21 @@ import {
 import { resolveLibraryExerciseForGuide } from "@/lib/training-strength-library";
 
 /* ------------------------------------------------------------------ */
+/*  자세 가이드 카드 슬라이드 목록 (현재 필터·검색 결과 순서 그대로)          */
+/* ------------------------------------------------------------------ */
+
+function useGuideSlides(entries: StrengthLibraryEntry[]) {
+  return useMemo(
+    () =>
+      entries.flatMap((e) => {
+        const exercise = resolveLibraryExerciseForGuide(e.id, "base");
+        return exercise ? [{ id: e.id, exercise }] : [];
+      }),
+    [entries],
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  카드 그리드 (보관함 · 피커 공용)                                     */
 /* ------------------------------------------------------------------ */
 
@@ -210,7 +225,9 @@ export function StrengthVideoLibraryView({
 
   const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
   const addedToday = useMemo(() => new Set(memberId ? (imports[today] ?? []) : []), [imports, today, memberId]);
-  const guide = guideId ? resolveLibraryExerciseForGuide(guideId, "base") : null;
+  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다
+  const guideSlides = useGuideSlides(filtered);
+  const guideIndex = guideId ? guideSlides.findIndex((s) => s.id === guideId) : -1;
 
   function addToToday(id: string) {
     if (!memberId) {
@@ -355,12 +372,14 @@ export function StrengthVideoLibraryView({
         그대로 보여요.
       </p>
 
-      {guide ? (
+      {guideIndex >= 0 ? (
         <StrengthPoseGuideModal
-          exercise={guide}
+          exercises={guideSlides.map((s) => s.exercise)}
+          index={guideIndex}
+          onIndexChange={(next) => setGuideId(guideSlides[next]?.id ?? null)}
           onClose={() => setGuideId(null)}
-          onAddToRoutine={() => addToToday(guide.exerciseId ?? "")}
-          addedToRoutine={Boolean(guide.exerciseId && addedToday.has(guide.exerciseId))}
+          onAddToRoutine={(ex) => addToToday(ex.exerciseId ?? "")}
+          isAddedToRoutine={(ex) => Boolean(ex.exerciseId && addedToday.has(ex.exerciseId))}
           addToRoutineLabel={memberId ? "+ 오늘 루틴에 담기" : "+ 로그인하고 오늘 루틴에 담기"}
         />
       ) : null}
@@ -422,7 +441,9 @@ export function StrengthImportPickerModal({
   }, [onClose]);
 
   const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
-  const guide = guideId ? resolveLibraryExerciseForGuide(guideId, "base") : null;
+  // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다
+  const guideSlides = useGuideSlides(filtered);
+  const guideIndex = guideId ? guideSlides.findIndex((s) => s.id === guideId) : -1;
 
   function toggleSelect(id: string) {
     if (existingSet.has(id)) return;
@@ -563,13 +584,17 @@ export function StrengthImportPickerModal({
         </div>
       </div>
 
-      {guide ? (
+      {guideIndex >= 0 ? (
         <div onClick={(e) => e.stopPropagation()}>
           <StrengthPoseGuideModal
-            exercise={guide}
+            exercises={guideSlides.map((s) => s.exercise)}
+            index={guideIndex}
+            onIndexChange={(next) => setGuideId(guideSlides[next]?.id ?? null)}
             onClose={() => setGuideId(null)}
-            onAddToRoutine={() => toggleSelect(guide.exerciseId ?? "")}
-            addedToRoutine={Boolean(guide.exerciseId && (existingSet.has(guide.exerciseId) || selected.has(guide.exerciseId)))}
+            onAddToRoutine={(ex) => toggleSelect(ex.exerciseId ?? "")}
+            isAddedToRoutine={(ex) =>
+              Boolean(ex.exerciseId && (existingSet.has(ex.exerciseId) || selected.has(ex.exerciseId)))
+            }
             addToRoutineLabel="+ 이 날 루틴에 담기"
           />
         </div>

@@ -73,7 +73,8 @@ export function StrengthRoutineCard({
   const doneCount = exercises.filter((e) => doneKeys.has(strengthExerciseKey(e))).length;
   const allDone = exercises.length > 0 && doneCount === exercises.length;
   const isRecovery = routine.kind === "recovery";
-  const guide: ResolvedRoutineExercise | null = guideIndex != null ? (exercises[guideIndex] ?? null) : null;
+  // 자세 가이드 모달 — 이 루틴의 운동 목록을 카드로 넘길 수 있다 (가이드를 연 운동이 현재 위치)
+  const guideOpen = guideIndex != null && guideIndex >= 0 && guideIndex < exercises.length;
   const memoText = coachMemo ? coachMemo.replace(/^근력\s*[:·]\s*/, "").trim() : "";
   const soreActive = new Set(soreParts);
   const hasSoreSelection = soreParts.length > 0;
@@ -410,11 +411,13 @@ export function StrengthRoutineCard({
         </div>
       ) : null}
 
-      {guide ? (
+      {guideOpen ? (
         <StrengthPoseGuideModal
-          exercise={guide}
-          done={doneKeys.has(strengthExerciseKey(guide))}
-          onToggleDone={() => onToggleExercise(strengthExerciseKey(guide))}
+          exercises={exercises}
+          index={guideIndex ?? 0}
+          onIndexChange={setGuideIndex}
+          isDone={(ex) => doneKeys.has(strengthExerciseKey(ex))}
+          onToggleDone={(ex) => onToggleExercise(strengthExerciseKey(ex))}
           onClose={() => setGuideIndex(null)}
         />
       ) : null}
