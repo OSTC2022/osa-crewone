@@ -220,7 +220,7 @@ test("모든 운동 필수 필드 · 3컷(2~3) 스톱모션 프레임 · 부하 
 
 test("기존 일러스트 스타일 가이드 — 실사 영상 컷으로 바뀌지 않은 프레임 webp 960×720(4:3) · 8KB 이상", async () => {
   const { readFileSync } = await import("node:fs");
-  // 실사 영상 프레임(640×360)으로 교체된 28종 — 웨이트 16종 + 영상 재제작 12종
+  // 실사 영상 프레임(640×360)으로 교체된 31종 — 웨이트 16종 + 영상 재제작 12종 + 후속 재제작 3종
   const WEIGHT_IDS = new Set([
     "goblet-squat",
     "dumbbell-romanian-deadlift",
@@ -250,6 +250,9 @@ test("기존 일러스트 스타일 가이드 — 실사 영상 컷으로 바뀌
     "ankle-circle",
     "hip-circle",
     "high-knees",
+    "calf-stretch-wall",
+    "knee-hug-stretch",
+    "recovery-breathing",
   ]);
   for (const url of sl.allStrengthFrameUrls()) {
     const id = url.split("/").pop().replace(/-\d+\.webp$/, "");
@@ -273,7 +276,7 @@ function webpSize(buf) {
   return { w, h };
 }
 
-test("실사 영상 3컷 프레임 — 웨이트 16종 + 재제작 12종 컷 640×360(16:9) WebP · 3KB 이상", async () => {
+test("실사 영상 3컷 프레임 — 웨이트 16종 + 재제작 12종 + 후속 재제작 3종 컷 640×360(16:9) WebP · 3KB 이상", async () => {
   const { readFileSync } = await import("node:fs");
   const weightIds = [
     "goblet-squat",
@@ -316,6 +319,24 @@ test("실사 영상 3컷 프레임 — 웨이트 16종 + 재제작 12종 컷 640
       assert.equal(h, 360, `${f.imageUrl} 세로 360`);
       assert.ok(buf.length > 3000, `${f.imageUrl} 용량 ${buf.length}B`);
     }
+  }
+  // 후속 재제작 3종 — 가이드가 2단계라 폴백 2컷을 쓰고, 3번째 컷 파일도 640×360으로 함께 추출해 둔다
+  for (const id of ["calf-stretch-wall", "knee-hug-stretch", "recovery-breathing"]) {
+    const ex = sl.getStrengthExerciseById(id);
+    assert.ok(ex, `[${id}] 라이브러리 존재`);
+    assert.equal(ex.frames.length, 2, `[${id}] 2컷 프레임`);
+    for (const f of ex.frames) {
+      const buf = readFileSync(path.join(root, "public", f.imageUrl));
+      const { w, h } = webpSize(buf);
+      assert.equal(w, 640, `${f.imageUrl} 가로 640`);
+      assert.equal(h, 360, `${f.imageUrl} 세로 360`);
+      assert.ok(buf.length > 3000, `${f.imageUrl} 용량 ${buf.length}B`);
+    }
+    const third = readFileSync(path.join(root, "public", `/images/exercises/${id}-3.webp`));
+    const { w, h } = webpSize(third);
+    assert.equal(w, 640, `${id}-3.webp 가로 640`);
+    assert.equal(h, 360, `${id}-3.webp 세로 360`);
+    assert.ok(third.length > 3000, `${id}-3.webp 용량 ${third.length}B`);
   }
 });
 
