@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { VdotChecklistData, VdotDetailRun } from "@/lib/vdot-detail-data";
+import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import { formatVo2MaxDateKo, formatVo2MaxValue, type GarminVo2Max } from "@/lib/garmin-vo2max";
 import {
   DEFAULT_HR_MAX,
@@ -742,15 +743,17 @@ export function VdotDetailView({
             </li>
           ))}
         </ul>
-        <Link
-          href="/strength"
-          data-testid="vdot-strength-library-link"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-2 text-[11.5px] leading-none font-extrabold text-blue-700 shadow-[var(--shadow-soft)] transition-colors hover:bg-blue-50"
-        >
-          🎬 보강운동 영상 보관함
-          <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
-          <span aria-hidden="true">→</span>
-        </Link>
+        {canUseStrengthLibraryTools(isPlatformAdmin) ? (
+          <Link
+            href="/strength"
+            data-testid="vdot-strength-library-link"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-2 text-[11.5px] leading-none font-extrabold text-blue-700 shadow-[var(--shadow-soft)] transition-colors hover:bg-blue-50"
+          >
+            🎬 보강운동 영상 보관함
+            <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
+            <span aria-hidden="true">→</span>
+          </Link>
+        ) : null}
       </header>
 
       {/* ── 가민 연동 복귀 결과 (연동 후 /pace 로 돌아왔을 때) ── */}

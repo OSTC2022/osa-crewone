@@ -24,6 +24,7 @@ registerHooks({
 
 const lib = await import("../lib/strength-video-library.ts");
 const sv = await import("../lib/strength-video-assets.ts");
+const access = await import("../lib/strength-library-access.ts");
 
 test("필터 칩 — 전체 · 하체 · 발목/종아리 · 코어 · 워밍업 · 스트레칭/회복", () => {
   assert.deepEqual(
@@ -39,7 +40,7 @@ test("필터 칩 — 전체 · 하체 · 발목/종아리 · 코어 · 워밍업
 test("보관함 카드 목록 — 실사 영상 등록 운동 수와 일치 · 포스터·영상 파일 실제 존재", () => {
   const entries = lib.buildStrengthLibraryEntries();
   assert.equal(entries.length, sv.STRENGTH_VIDEO_IDS.length, "영상 등록 운동 수와 일치");
-  assert.equal(entries.length, 25, "3차 배치까지 25종");
+  assert.equal(entries.length, 33, "1~4차 배치 전원 33종");
   assert.equal(new Set(entries.map((e) => e.id)).size, entries.length, "중복 id 0");
   for (const e of entries) {
     assert.equal(e.videoUrl, `/strength/videos/${e.id}.mp4`);
@@ -63,13 +64,29 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
     assert.ok(filtered.length < all.length, `${chip} 는 전체보다 적다`);
   }
   assert.equal(lib.filterStrengthLibraryEntries(all, "", "all").length, all.length);
-  // 새로 추가된 하체 6종 + 발목 2종이 그 칩에 들어 있다
+  // 3차 하체 6종 + 발목 2종 · 4차 발목·발바닥 2종 + 코어 3종 + 워밍업 3종이 그 칩에 들어 있다
   const lowerIds = lib.filterStrengthLibraryEntries(all, "", "lower").map((e) => e.id);
   for (const id of ["step-down", "lunge", "reverse-lunge", "bulgarian-split-squat", "glute-bridge", "wall-sit"]) {
     assert.ok(lowerIds.includes(id), `하체 칩에 ${id}`);
   }
+  assert.equal(lowerIds.length, 10, "하체 칩 10종");
   const ankleIds = lib.filterStrengthLibraryEntries(all, "", "ankle").map((e) => e.id);
-  for (const id of ["calf-raise-bent", "single-leg-calf-raise"]) assert.ok(ankleIds.includes(id), `발목 칩에 ${id}`);
+  for (const id of ["calf-raise-bent", "single-leg-calf-raise", "towel-toe-curl", "pogo-hop"]) {
+    assert.ok(ankleIds.includes(id), `발목 칩에 ${id}`);
+  }
+  assert.equal(ankleIds.length, 6, "발목/종아리 칩 6종");
+  const coreIds = lib.filterStrengthLibraryEntries(all, "", "core").map((e) => e.id);
+  for (const id of ["dead-bug", "clamshell", "bird-dog", "side-plank", "plank", "shoulder-tap-plank"]) {
+    assert.ok(coreIds.includes(id), `코어 칩에 ${id}`);
+  }
+  assert.equal(coreIds.length, 6, "코어 칩 6종");
+  const warmupIds = lib.filterStrengthLibraryEntries(all, "", "warmup").map((e) => e.id);
+  for (const id of ["hip-circle", "leg-swing", "ankle-circle", "high-knees"]) {
+    assert.ok(warmupIds.includes(id), `워밍업 칩에 ${id}`);
+  }
+  assert.equal(warmupIds.length, 4, "워밍업 칩 4종");
+  const stretchIds = lib.filterStrengthLibraryEntries(all, "", "stretch").map((e) => e.id);
+  assert.equal(stretchIds.length, 7, "스트레칭/회복 칩 7종");
 });
 
 test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단어 AND · 칩과 함께 적용", () => {
@@ -86,9 +103,32 @@ test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단�
   // 여러 단어 AND
   const multi = lib.filterStrengthLibraryEntries(all, "하체 월싯", "all").map((e) => e.id);
   assert.deepEqual(multi, ["wall-sit"]);
-  // 칩 + 검색 함께
-  const coreSearch = lib.filterStrengthLibraryEntries(all, "플랭크", "core");
-  assert.equal(coreSearch.length, 0, "플랭크 영상은 아직 없음(4차 배치)");
+  // 칩 + 검색 함께 — 4차 배치 코어 3종
+  const coreSearch = lib.filterStrengthLibraryEntries(all, "플랭크", "core").map((e) => e.id).sort();
+  assert.deepEqual(coreSearch, ["plank", "shoulder-tap-plank", "side-plank"], "플랭크 3종");
   // 없는 검색어 → 빈 배열
   assert.equal(lib.filterStrengthLibraryEntries(all, "없는운동이름zzz", "all").length, 0);
+});
+
+test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리자(platform_role === 'admin')만 열람", () => {
+  // 비로그인 → /login?next=/strength 로 보낸다
+  assert.equal(access.resolveStrengthLibraryAccess({ hasSession: false, isPlatformAdmin: false }), "login");
+  // 일반 회원(비관리자) → 관리자 전용 안내만
+  assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: false }), "member");
+  // 플랫폼 총관리자 → 33/33 보관함 열람
+  assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: true }), "admin");
+  assert.equal(access.STRENGTH_LIBRARY_ADMIN_ONLY_MESSAGE, "관리자 전용 메뉴예요.");
+  // 보관함 링크 · ＋ 보강운동 불러오기 피커는 관리자에게만
+  assert.equal(access.canUseStrengthLibraryTools(true), true);
+  assert.equal(access.canUseStrengthLibraryTools(false), false);
+  // 이 정책은 기존 isPlatformAdmin(member) 의 판별식(platform_role === 'admin')과 같다
+  const isPlatformAdmin = (m) => Boolean(m && m.platform_role === "admin");
+  assert.equal(isPlatformAdmin({ platform_role: "admin" }), true);
+  assert.equal(isPlatformAdmin({ platform_role: "member" }), false);
+  assert.equal(isPlatformAdmin(null), false);
+  // 관리자도 33종 전부 열람 가능 (관리자 전용 보관함 카드 목록)
+  const adminEntries = lib.buildStrengthLibraryEntries();
+  assert.equal(adminEntries.length, 33);
+  assert.ok(adminEntries.some((e) => e.id === "towel-toe-curl"));
+  assert.ok(adminEntries.some((e) => e.id === "high-knees"));
 });

@@ -9,6 +9,7 @@ import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
+import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import {
   addStrengthImports,
   parseStrengthImports,
@@ -203,6 +204,7 @@ export function MyPlanView({
   memberName,
   actualsByDate = {},
   memberId,
+  isAdmin = false,
 }: {
   plan: MemberAssignedPlan;
   today: string;
@@ -211,7 +213,11 @@ export function MyPlanView({
   actualsByDate?: Record<string, ActualDaySummary>;
   /** 로그인 회원 id — 보강운동 불러오기 localStorage 키(userId + 날짜)에 쓴다 (없으면 plan.id 로 대신) */
   memberId?: string;
+  /** 플랫폼 총관리자 — 영상 보관함 링크 · ＋ 보강운동 불러오기(피커)는 관리자에게만 보인다 */
+  isAdmin?: boolean;
 }) {
+  // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
+  const showLibraryTools = canUseStrengthLibraryTools(isAdmin);
   const [completedDates, setCompletedDates] = useState<string[]>(plan.completedDates);
   const [savingDate, setSavingDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -703,19 +709,21 @@ export function MyPlanView({
             />
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Link
-            href="/strength"
-            data-testid="my-plan-video-library-link"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50"
-          >
-            🎬 보강운동 영상
-            <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
-          </Link>
-          <span className="text-[10.5px] leading-snug font-semibold text-slate-400">
-            영상만 모아 둔 보관함 — 보고 바로 오늘 루틴에 담을 수 있어요
-          </span>
-        </div>
+        {showLibraryTools ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="my-plan-video-library-wrap">
+            <Link
+              href="/strength"
+              data-testid="my-plan-video-library-link"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50"
+            >
+              🎬 보강운동 영상
+              <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
+            </Link>
+            <span className="text-[10.5px] leading-snug font-semibold text-slate-400">
+              영상만 모아 둔 보관함 — 보고 바로 오늘 루틴에 담을 수 있어요
+            </span>
+          </div>
+        ) : null}
       </header>
 
       {/* 오늘의 훈련 카드 */}
@@ -886,19 +894,21 @@ export function MyPlanView({
                   </div>
                 </div>
               ) : null}
-              <button
-                type="button"
-                data-testid="my-plan-today-import-btn"
-                onClick={() => setImportPickerDate(today)}
-                className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
-              >
-                ＋ 보강운동 불러오기
-                {(importsByDate[today] ?? []).length > 0 ? (
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                    {(importsByDate[today] ?? []).length}개 담음
-                  </span>
-                ) : null}
-              </button>
+              {showLibraryTools ? (
+                <button
+                  type="button"
+                  data-testid="my-plan-today-import-btn"
+                  onClick={() => setImportPickerDate(today)}
+                  className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                >
+                  ＋ 보강운동 불러오기
+                  {(importsByDate[today] ?? []).length > 0 ? (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                      {(importsByDate[today] ?? []).length}개 담음
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
             </div>
 
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
@@ -1490,24 +1500,26 @@ export function MyPlanView({
                 ) : null}
               </div>
             ) : null}
-            <div className="mt-2" data-testid="my-plan-sheet-import">
-              <button
-                type="button"
-                data-testid="my-plan-sheet-import-btn"
-                onClick={() => setImportPickerDate(selectedDate)}
-                className="flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
-              >
-                ＋ 보강운동 불러오기
-                {(importsByDate[selectedDate] ?? []).length > 0 ? (
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                    {(importsByDate[selectedDate] ?? []).length}개 담음
-                  </span>
-                ) : null}
-              </button>
-              <p className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400">
-                영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요
-              </p>
-            </div>
+            {showLibraryTools ? (
+              <div className="mt-2" data-testid="my-plan-sheet-import">
+                <button
+                  type="button"
+                  data-testid="my-plan-sheet-import-btn"
+                  onClick={() => setImportPickerDate(selectedDate)}
+                  className="flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                >
+                  ＋ 보강운동 불러오기
+                  {(importsByDate[selectedDate] ?? []).length > 0 ? (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                      {(importsByDate[selectedDate] ?? []).length}개 담음
+                    </span>
+                  ) : null}
+                </button>
+                <p className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400">
+                  영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요
+                </p>
+              </div>
+            ) : null}
             {selectedDay.note ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
                 ※ {selectedDay.note}
@@ -1561,8 +1573,8 @@ export function MyPlanView({
         </div>
       ) : null}
 
-      {/* 보강운동 불러오기 피커 — 날짜 상세 시트·오늘의 루틴 위에 뜨는 영상 보관함 선택 모달 */}
-      {importPickerDate ? (
+      {/* 보강운동 불러오기 피커 — 관리자 전용 · 날짜 상세 시트·오늘의 루틴 위에 뜨는 영상 보관함 선택 모달 */}
+      {showLibraryTools && importPickerDate ? (
         <StrengthImportPickerModal
           dateLabel={compactDateLabel(importPickerDate)}
           existingIds={importPickerBaseIds}

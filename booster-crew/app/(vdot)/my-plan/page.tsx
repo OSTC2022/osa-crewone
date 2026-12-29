@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 
 import { MyPlanView } from "@/components/my-plan-view";
 import { loadMemberAssignedPlan, loadMemberMileageLogsForRange } from "@/lib/assigned-training-plans-server";
-import { getSession } from "@/lib/auth";
+import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { getDb } from "@/lib/supabase";
@@ -71,6 +71,7 @@ export default async function MyPlanPage() {
       memberName={session.member.name}
       actualsByDate={actualsByDate}
       memberId={session.member.id}
+      isAdmin={isPlatformAdmin(session.member)}
     />
   );
 }

@@ -18,6 +18,8 @@ export const metadata: Metadata = {
  *  · Vercel production(VERCEL_ENV=production)에서는 404 — CI(로컬 next start)·개발에서만 열린다.
  *  · 고정 샘플 플랜(풀 3:30 · 2026-12-28 시작 · 17주) + 샘플 실제 기록으로
  *    390px 레이아웃·근력 로테이션·계획 vs 실제·영양 팁을 검증한다.
+ *  · QA 전용: `?admin=1` 을 붙이면 관리자 화면(영상 보관함 링크 · ＋ 보강운동 불러오기 피커)을,
+ *    기본은 일반 회원 화면(보관함 링크·불러오기 숨김 · 루틴 영상 모달만)을 결정론적으로 보여 준다.
  */
 const PREVIEW_TODAY = "2026-12-28";
 
@@ -65,8 +67,14 @@ function buildPreviewPlan() {
   return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [] });
 }
 
-export default function MyPlanPreviewPage() {
+export default async function MyPlanPreviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ admin?: string }>;
+}) {
   if (process.env.VERCEL_ENV === "production") notFound();
+  const sp = await searchParams;
+  const isAdmin = sp.admin === "1";
   const plan = buildPreviewPlan();
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
@@ -80,6 +88,7 @@ export default function MyPlanPreviewPage() {
       memberName="테스트회원"
       actualsByDate={actualsByDate}
       memberId="preview-member"
+      isAdmin={isAdmin}
     />
   );
 }

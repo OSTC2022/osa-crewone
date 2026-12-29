@@ -132,6 +132,45 @@ function LibraryGrid({
 }
 
 /* ------------------------------------------------------------------ */
+/*  관리자 전용 안내 (일반 회원이 /strength 에 들어온 경우)              */
+/* ------------------------------------------------------------------ */
+
+export function StrengthLibraryAdminOnlyNotice() {
+  return (
+    <div className="mx-auto max-w-lg" data-testid="strength-library-admin-only">
+      <div className="panel relative overflow-hidden p-6 text-center sm:p-8">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
+          <span aria-hidden="true">🔒</span> 보강운동 영상 보관함
+        </span>
+        <h1 data-testid="strength-library-admin-only-title" className="mt-3 text-[17px] leading-snug font-extrabold tracking-tight text-slate-900">
+          관리자 전용 메뉴예요.
+        </h1>
+        <p className="mt-1.5 text-[11.5px] leading-relaxed font-semibold break-keep text-slate-500">
+          보강운동 영상 보관함은 코치·관리자만 볼 수 있어요. 내 훈련 스케줄에 나온 운동의 영상은 내 플랜 루틴에서 바로 볼 수 있어요.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <Link
+            href="/my-plan"
+            data-testid="strength-library-admin-only-my-plan"
+            className="inline-flex h-10 items-center justify-center rounded-xl bg-blue-600 px-4 text-[12.5px] leading-none font-extrabold text-white hover:bg-blue-700"
+          >
+            ← 내 플랜
+          </Link>
+          <Link
+            href="/home"
+            data-testid="strength-library-admin-only-home"
+            className="inline-flex h-10 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] leading-none font-extrabold text-sky-700 hover:bg-sky-50"
+          >
+            ← 홈
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  전용 영상 보관함 페이지 (/strength)                                  */
 /* ------------------------------------------------------------------ */
 
@@ -178,17 +217,17 @@ export function StrengthVideoLibraryView({
       router.push("/login?next=/strength");
       return;
     }
-    let added = false;
-    setImports((prev) => {
-      const next = addStrengthImports(prev, today, [id]);
-      if (next !== prev) added = true;
+    // 상태 업데이터에서 계산하던 added 플래그를 밖에서 먼저 계산한다 — 토스트 문구가 동기적으로 정확해진다
+    const next = addStrengthImports(imports, today, [id]);
+    const added = next !== imports;
+    if (added) {
+      setImports(next);
       try {
         window.localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {
         // ignore quota / private mode
       }
-      return next;
-    });
+    }
     const ex = entries.find((e) => e.id === id);
     setToast(added ? `${ex?.shortName ?? "운동"}을(를) 오늘 루틴에 담았어요` : "이미 오늘 루틴에 담겨 있어요");
     setGuideId(null);
