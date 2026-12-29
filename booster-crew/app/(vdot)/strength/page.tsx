@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { StrengthVideoLibraryView } from "@/components/strength-video-library";
-import { getSession } from "@/lib/auth";
+import { StrengthLibraryAdminOnlyNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
+import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
+import { resolveStrengthLibraryAccess } from "@/lib/strength-library-access";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +15,40 @@ export const metadata: Metadata = {
 };
 
 /**
- * /strength — 보강운동 영상만 모아 둔 전용 보관함
- *  · 33종 라이브러리 중 실사 루프 영상이 등록된 운동을 2열 카드 그리드로 보여 준다.
- *  · 부위/카테고리 필터 칩 · 검색 · 카드 탭 → 자세 가이드 모달(영상 + 따라 하는 법 + 체크포인트)
- *  · 로그인 회원은 모달에서 「+ 오늘 루틴에 담기」 → localStorage(userId + 오늘 날짜) → /my-plan 오늘 루틴에 그대로 표시
- *  · 비로그인도 보관함 열람은 가능하고, 담기 버튼은 /login?next=/strength 로 안내한다. DB 쓰기 0.
+ * /strength — 보강운동 영상만 모아 둔 전용 보관함 (관리자 전용)
+ *  · 33종 라이브러리 전부 실사 루프 영상 — 2열 카드 그리드 · 부위 필터 칩 · 검색 · 자세 가이드 모달
+ *  · 비로그인 → /login?next=/strength 로 보낸다 (vdot 레이아웃이라 실제 307)
+ *  · 일반 회원(비관리자) → 그리드 없이 「관리자 전용 메뉴예요.」 안내 + ← 내 플랜 / ← 홈
+ *    (일반 회원은 본인 /my-plan 스케줄에 뜬 운동의 영상 모달만 본다)
+ *  · 관리자(platform_role === "admin") → 33/33 보관함 + 「+ 오늘 루틴에 담기」(localStorage) · DB 쓰기 0
+ *
+ *  · QA 전용: Vercel production 이 아닌 환경에서는 `?preview=admin` · `?preview=member` 로
+ *    실DB 세션 없이 관리자/일반 회원 화면을 결정론적으로 검증한다 (/my-plan/preview 와 같은 방식).
  */
-export default async function StrengthVideosPage() {
+export default async function StrengthVideosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preview?: string }>;
+}) {
+  const sp = await searchParams;
+  const today = todayKstDateKey();
+
+  // CI·로컬 QA 전용 미리보기 — Vercel production 에서는 무시한다
+  const preview = process.env.VERCEL_ENV === "production" ? null : sp.preview;
+  if (preview === "admin") {
+    return <StrengthVideoLibraryView memberId="preview-admin" today={today} />;
+  }
+  if (preview === "member") {
+    return <StrengthLibraryAdminOnlyNotice />;
+  }
+
   const session = await getSession();
-  return <StrengthVideoLibraryView memberId={session?.member.id ?? null} today={todayKstDateKey()} />;
+  const access = resolveStrengthLibraryAccess({
+    hasSession: Boolean(session),
+    isPlatformAdmin: isPlatformAdmin(session?.member),
+  });
+  if (access === "login" || !session) redirect("/login?next=/strength");
+  if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
+
+  return <StrengthVideoLibraryView memberId={session.member.id} today={today} />;
 }

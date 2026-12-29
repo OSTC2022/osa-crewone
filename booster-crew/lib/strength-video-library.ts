@@ -1,9 +1,10 @@
 /**
- * 크루원 「보강운동 영상 보관함」 — 라이브러리 33종 중 실사 루프 영상이 등록된 운동의 카드 목록 · 필터 · 검색
+ * 크루원 「보강운동 영상 보관함」 — 라이브러리 33종(전량 실사 루프 영상) 카드 목록 · 필터 · 검색
  *
  *  · 부위/카테고리 필터 칩: 전체 · 하체 · 발목/종아리 · 코어 · 워밍업 · 스트레칭/회복
  *  · 검색: 운동명 · 짧은 이름 · 부위 · 힘 들어가는 곳 · 카테고리 키워드 즉시 필터 (공백으로 여러 단어 AND)
  *  · 순수 모듈 — 클라이언트 컴포넌트·단위 테스트 공용.
+ *  · 보관함(/strength) · ＋ 보강운동 불러오기 피커는 관리자 전용 (lib/strength-library-access.ts).
  */
 import { getStrengthVideoAsset, hasStrengthVideo } from "@/lib/strength-video-assets";
 import { STRENGTH_EXERCISES, type StrengthCategory } from "@/lib/training-strength-library";
@@ -42,7 +43,7 @@ export type StrengthLibraryEntry = {
   videoUrl: string;
 };
 
-/** 라이브러리 33종 중 실사 영상이 등록된 운동을 카드 목록으로 만든다 (부위 순서 유지) */
+/** 라이브러리 33종(전량 실사 영상 등록)을 카드 목록으로 만든다 (부위 순서 유지) */
 export function buildStrengthLibraryEntries(): StrengthLibraryEntry[] {
   const out: StrengthLibraryEntry[] = [];
   for (const ex of STRENGTH_EXERCISES) {
