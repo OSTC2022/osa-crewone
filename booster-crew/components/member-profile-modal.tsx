@@ -683,9 +683,12 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                         <div className="space-y-3 px-4 sm:px-5" data-testid="member-profile-personal">
                           {/* 개인 카드 — /home MY CARD 와 같은 컴포넌트(MemberCard)를 그대로 렌더한다.
                               · 꾸미기(포인트 색·테두리·배경 톤·아바타 링·PB 배너 톤·대표 뱃지·D-Day·표시 항목)가 회원 설정 그대로 반영된다
-                              · 타인 카드는 viewerMode: ⚙ 설정·↻ 동기화 등 소유자 전용 버튼과 마일리지·VDOT 화살표/클릭 진입을 숨긴다 */}
+                              · 타인 카드는 viewerMode: ⚙ 설정 등 소유자 전용 버튼과 마일리지·VDOT 화살표/클릭 진입을 숨긴다
+                              · 타인 카드도 뒷면 사진(coverPhotoUrl)이 있으면 카드 안 ↻ 로 앞면 ↔ 뒷면(사진)을 뒤집어 볼 수 있다(보기 전용 · 업로드/삭제 없음)
+                              · key={profile.id}: 다른 회원으로 바뀌면 카드 뒤집기 상태를 앞면으로 초기화한다 */}
                           <div data-testid="member-profile-card-flip-wrap">
                             <MemberCard
+                              key={profile.id}
                               testIdPrefix="member-profile-card"
                               memberId={profile.id}
                               name={profile.name}

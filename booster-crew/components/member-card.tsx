@@ -197,6 +197,11 @@ export function MemberCard({
   const topColor = getTopColor(cardCustomization.topColor);
   const frameClass = cardFrameClass(cardCustomization.frame);
   const myBadgeEarned = badges.filter((b) => b.earned).length;
+  // 타인 카드(viewerMode)는 뒷면 사진(coverPhotoUrl)이 있을 때만 ↻ 뒤집기 버튼을 연다 — 없으면 빈 업로드 안내 뒷면이 보이지 않게 숨긴다
+  const hasCoverPhoto = Boolean(coverPhotoUrl);
+  const showFlipButton = !previewMode && (!viewerMode || hasCoverPhoto);
+  // 타인 카드에서는 빈 한 줄 소개 안내(계정 설정 안내)를 렌더하지 않는다 — 본인 카드에서는 그대로 유지
+  const hasBio = Boolean((bio ?? "").trim());
   // ⏳ MY CARD D-Day 알약 배지 — card_customization.dday (켜짐 + 제목 + 날짜일 때만 표시, 과거는 D+N)
   const myDday = resolveMemberCardDday(cardCustomization.dday, todayKstDateKey());
   // ⚙ 내 카드 설정 — 표시 항목 ON/OFF (hidden 에 들어 있는 항목, 그리고 구버전 저장값의 새 항목 기본값을 함께 해석)
@@ -286,7 +291,7 @@ export function MemberCard({
         flipAriaLabel="카드 뒤집기"
         flipTitle="뒤집어서 카드 배경 사진 보기"
         backAriaLabel="앞면으로 돌아가기"
-        showFlipButton={!previewMode && !viewerMode}
+        showFlipButton={showFlipButton}
         front={
           <>
             {/* 카드 배경 사진이 있을 때만 은은하게 블러 배경으로 깔아 감성 업 — 흰색 소프트 스크림으로 가독성 유지 */}
@@ -374,9 +379,9 @@ export function MemberCard({
                         </span>
                       )}
                     </div>
-                    {!hideItem("bio") ? (
+                    {!hideItem("bio") && (hasBio || !viewerMode) ? (
                       <p className={previewMode ? "mt-0.5 text-[11.5px] text-slate-500" : "mt-1 text-[12.5px] text-slate-500"}>
-                        {bio ? `“${bio}”` : "한 줄 소개는 계정 설정에서 채울 수 있어요"}
+                        {hasBio ? `“${bio}”` : "한 줄 소개는 계정 설정에서 채울 수 있어요"}
                       </p>
                     ) : null}
                     {/* ⏳ D-Day 알약 배지 — MY CREW 카드 D-Day 와 같은 톤·규격 (D-87 · 서울마라톤) */}
@@ -620,13 +625,14 @@ export function MemberCard({
           </>
         }
         back={
-          coverPhotoUrl ? (
+          hasCoverPhoto ? (
+            /* 뒷면 사진 — 타인 카드(viewerMode)도 순수 보기 전용: 사진만 표시하고 변경·업로드·삭제 버튼은 없다 */
             <FlipPhotoBack
-              src={coverPhotoUrl}
+              src={coverPhotoUrl ?? ""}
               alt={`${name} 카드 배경 사진`}
               testId={tid.photoBack}
             />
-          ) : (
+          ) : viewerMode ? null : (
             <div
               data-testid={tid.photoBackEmpty}
               className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-sky-100 via-white to-blue-50 px-4 text-center"
@@ -638,15 +644,13 @@ export function MemberCard({
               <p className="text-[11px] leading-relaxed font-semibold text-slate-500">
                 카드 배경 사진을 올리면 MY CARD 앞면에 은은하게 깔리고, 뒤집었을 때 사진이 크게 보입니다.
               </p>
-              {viewerMode ? null : (
-                <Link
-                  href={coverUploadHref}
-                  data-testid={tid.coverUploadLink}
-                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-blue-700"
-                >
-                  + 카드 배경 사진 올리기
-                </Link>
-              )}
+              <Link
+                href={coverUploadHref}
+                data-testid={tid.coverUploadLink}
+                className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-blue-700"
+              >
+                + 카드 배경 사진 올리기
+              </Link>
             </div>
           )
         }
