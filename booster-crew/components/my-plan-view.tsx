@@ -1417,7 +1417,9 @@ export function MyPlanView({
           <div
             data-testid="my-plan-day-sheet"
             className={
-              "max-h-[86svh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5" +
+              // 상단 고정 · 높이 고정 — 어떤 날짜로 넘겨도 시트 위쪽 좌표(14svh)와 아래쪽 끝(뷰포트 하단)이 흔들리지 않는다.
+              // 내용이 긴 날은 시트가 커지는 대신 안쪽 본문(my-plan-day-sheet-body)만 스크롤된다.
+              "flex h-[86svh] max-h-[780px] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl" +
               (sheetDragging ? " select-none" : "")
             }
             style={{
@@ -1441,10 +1443,13 @@ export function MyPlanView({
               key={selectedDate}
               data-testid="my-plan-day-sheet-content"
               data-slide-dir={sheetDir === 1 ? "next" : "prev"}
+              className="flex min-h-0 flex-1 flex-col"
               style={{
                 animation: `${sheetDir === 1 ? "plan-sheet-in-right" : "plan-sheet-in-left"} 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards`,
               }}
             >
+            {/* 상단 고정 헤더 — 전날/다음 날 네비게이션 · 종류 배지 · 제목 · 닫기 (본문을 스크롤해도 제자리) */}
+            <div data-testid="my-plan-day-sheet-head" className="shrink-0 px-4 pt-4 sm:px-5 sm:pt-5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1">
@@ -1503,7 +1508,13 @@ export function MyPlanView({
                 ✕
               </button>
             </div>
+            </div>
 
+            {/* 내부 스크롤 본문 — 세부 세트·실제 기록·보강 루틴·메모. 내용 길이와 무관하게 시트 틀(상단·하단)은 고정 */}
+            <div
+              data-testid="my-plan-day-sheet-body"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5"
+            >
             {selectedDay.main.length > 0 ? (
               <ul className="mt-3 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
                 {selectedDay.main.map((line, i) => (
@@ -1614,7 +1625,15 @@ export function MyPlanView({
               </div>
             ) : null}
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+            </div>
+            </div>
+
+            {/* 하단 고정 액션 바 — 완료 체크 · 홈으로 · 스와이프 힌트 (본문 길이와 무관하게 항상 같은 자리) */}
+            <div
+              data-testid="my-plan-day-sheet-footer"
+              className="shrink-0 border-t border-sky-100 bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:px-5"
+            >
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 data-testid="my-plan-sheet-check"

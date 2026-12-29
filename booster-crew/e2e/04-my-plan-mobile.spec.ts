@@ -380,6 +380,151 @@ test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이�
   expectNoPageIssues(issues, "/my-plan/preview");
 });
 
+test("날짜 상세 시트 슬라이드 상단 고정 · 높이 일정 — 내용량이 다른 날을 넘겨도 상단 좌표·카드 높이·하단 버튼이 흔들리지 않는다", async ({
+  page,
+}) => {
+  await stubPlanApis(page);
+  const issues = trackPageIssues(page);
+  await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+
+  // 12/28(월) 상세 시트 열기 — 이 주에서 내용이 가장 긴 날(보강 루틴 펼침 + 실제 기록)
+  await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+  const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+  await expect(sheet).toBeVisible();
+  const dateLine = page.locator('[data-testid="my-plan-day-sheet-date"]');
+  const head = page.locator('[data-testid="my-plan-day-sheet-head"]');
+  const body = page.locator('[data-testid="my-plan-day-sheet-body"]');
+  const footer = page.locator('[data-testid="my-plan-day-sheet-footer"]');
+  const checkBtn = page.locator('[data-testid="my-plan-sheet-check"]');
+  const viewport = page.viewportSize();
+  expect(viewport, "390×844 뷰포트").toBeTruthy();
+
+  type Snapshot = {
+    date: string;
+    y: number;
+    height: number;
+    bottom: number;
+    headY: number;
+    footerY: number;
+    checkY: number;
+    scrollH: number;
+    clientH: number;
+  };
+  const readSheet = async (date: string): Promise<Snapshot> => {
+    const box = await sheet.boundingBox();
+    const headBox = await head.boundingBox();
+    const footerBox = await footer.boundingBox();
+    const checkBox = await checkBtn.boundingBox();
+    expect(box && headBox && footerBox && checkBox, `${date} 시트·헤더·푸터·버튼 좌표`).toBeTruthy();
+    const scroll = await body.evaluate((el) => ({ scrollH: el.scrollHeight, clientH: el.clientHeight }));
+    return {
+      date,
+      y: box!.y,
+      height: box!.height,
+      bottom: box!.y + box!.height,
+      headY: headBox!.y,
+      footerY: footerBox!.y,
+      checkY: checkBox!.y,
+      ...scroll,
+    };
+  };
+
+  // 내용량이 제각각인 7일을 차례로 넘긴다 — 긴 날(12/28·1/1·1/3)과 짧은 날(휴식 12/29·1/2)이 섞여 있다
+  const days: Array<{ date: string; label: string }> = [
+    { date: "2026-12-28", label: "2026년 12월 28일" },
+    { date: "2026-12-29", label: "2026년 12월 29일" },
+    { date: "2026-12-30", label: "2026년 12월 30일" },
+    { date: "2026-12-31", label: "2026년 12월 31일" },
+    { date: "2027-01-01", label: "2027년 1월 1일" },
+    { date: "2027-01-02", label: "2027년 1월 2일" },
+    { date: "2027-01-03", label: "2027년 1월 3일" },
+  ];
+  const scrollYBefore = await page.evaluate(() => window.scrollY);
+  const snaps: Snapshot[] = [];
+  for (let i = 0; i < days.length; i += 1) {
+    if (i > 0) await page.keyboard.press("ArrowRight");
+    await expect(dateLine).toContainText(days[i].label);
+    snaps.push(await readSheet(days[i].date));
+  }
+
+  // 핵심 — 날짜를 넘겨도 시트 상단 좌표·높이·하단 끝, 헤더·하단 액션 버튼이 1px 도 흔들리지 않는다
+  const base = snaps[0];
+  for (const s of snaps) {
+    expect(Math.abs(s.y - base.y), `${s.date} 시트 상단 좌표 고정`).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.height - base.height), `${s.date} 시트 높이 일정`).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.bottom - viewport!.height), `${s.date} 시트 하단은 뷰포트 하단에 고정`).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.headY - base.headY), `${s.date} 헤더 상단 고정`).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.footerY - base.footerY), `${s.date} 하단 액션 바 위치 고정`).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.checkY - base.checkY), `${s.date} 완료 체크 버튼 위치 고정`).toBeLessThanOrEqual(1);
+  }
+  // 시트 높이는 뷰포트의 86%(고정 틀) — 내용이 적은 날도 틀이 찌그러지지 않는다
+  expect(base.height, "시트 높이는 뷰포트의 86% 고정 틀").toBeGreaterThan(viewport!.height * 0.8);
+  expect(base.height, "시트 높이는 뷰포트의 86% 고정 틀").toBeLessThan(viewport!.height);
+
+  // 내용량 차이는 시트 크기가 아니라 안쪽 본문 스크롤이 흡수한다 — 긴 날은 스크롤, 짧은 날은 스크롤 없음
+  const longDay = snaps.find((s) => s.date === "2026-12-28")!;
+  const restDay = snaps.find((s) => s.date === "2026-12-29")!;
+  expect(longDay.scrollH, "긴 날(12/28)은 본문이 길어 내부 스크롤").toBeGreaterThan(longDay.clientH + 100);
+  expect(restDay.scrollH, "짧은 날(12/29)은 내부 스크롤 없이 틀 안에 들어옴").toBeLessThanOrEqual(restDay.clientH + 1);
+
+  // 긴 날로 돌아와 본문을 스크롤해도 시트·헤더·하단 바는 제자리 (스크롤은 본문 안에서만)
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2027년 1월 2일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2027년 1월 1일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 31일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  await page.keyboard.press("ArrowLeft");
+  await expect(dateLine).toContainText("2026년 12월 28일");
+  await body.evaluate((el) => {
+    el.scrollTop = 320;
+  });
+  expect(await body.evaluate((el) => el.scrollTop), "본문 내부 스크롤 동작").toBeGreaterThan(100);
+  const afterScroll = await readSheet("2026-12-28-scrolled");
+  expect(Math.abs(afterScroll.y - base.y), "본문 스크롤 후에도 시트 상단 고정").toBeLessThanOrEqual(1);
+  expect(Math.abs(afterScroll.height - base.height), "본문 스크롤 후에도 시트 높이 고정").toBeLessThanOrEqual(1);
+  expect(Math.abs(afterScroll.headY - base.headY), "본문 스크롤 후에도 헤더 고정").toBeLessThanOrEqual(1);
+  expect(Math.abs(afterScroll.footerY - base.footerY), "본문 스크롤 후에도 하단 액션 바 고정").toBeLessThanOrEqual(1);
+  // 문서(페이지 뒤 배경)는 본문을 스크롤해도 움직이지 않는다 (배경 스크롤 잠금)
+  expect(await page.evaluate(() => window.scrollY), "배경 페이지 스크롤 위치 고정").toBe(scrollYBefore);
+
+  // 다음 날로 넘기면 본문 스크롤은 맨 위로 리셋 — 넘긴 카드도 같은 자리에서 시작한다
+  await page.keyboard.press("ArrowRight");
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  expect(await body.evaluate((el) => el.scrollTop), "날짜를 넘기면 본문 스크롤 리셋").toBe(0);
+  const afterNext = await readSheet("2026-12-29-after-scroll");
+  expect(Math.abs(afterNext.y - base.y), "스크롤 후 넘긴 날도 시트 상단 고정").toBeLessThanOrEqual(1);
+  expect(Math.abs(afterNext.height - base.height), "스크롤 후 넘긴 날도 시트 높이 고정").toBeLessThanOrEqual(1);
+
+  // 좌우 스와이프로도 같은 자리 — 왼쪽으로 밀어 12/30, 오른쪽으로 밀어 12/29
+  const dragSheet = async (dx: number) => {
+    const h3 = await sheet.locator("h3").first().boundingBox();
+    expect(h3, "시트 제목 위치").toBeTruthy();
+    const sx = Math.round(h3!.x + h3!.width * 0.5);
+    const sy = Math.round(h3!.y + h3!.height / 2);
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + Math.sign(dx) * 24, sy, { steps: 4 });
+    await page.mouse.move(sx + dx, sy, { steps: 10 });
+    await page.mouse.up();
+  };
+  await dragSheet(-150);
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  const afterDrag = await readSheet("2026-12-30-drag");
+  expect(Math.abs(afterDrag.y - base.y), "스와이프 후에도 시트 상단 고정").toBeLessThanOrEqual(1);
+  expect(Math.abs(afterDrag.height - base.height), "스와이프 후에도 시트 높이 고정").toBeLessThanOrEqual(1);
+
+  await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+  await expect(sheet).toHaveCount(0);
+
+  await expectNoHorizontalOverflow(page, "날짜 시트 고정 높이");
+  expectNoPageIssues(issues, "/my-plan/preview");
+});
+
 test.describe("066 주간 공개 게이트 · 월간 달력 숨김 (390×844)", () => {
   test("일반 회원 — 월간 달력 제거 · 다음 주 잠금(토요일 18:00) · 날짜 넘김/스와이프/키보드로 미공개 날짜 접근 불가", async ({
     page,
