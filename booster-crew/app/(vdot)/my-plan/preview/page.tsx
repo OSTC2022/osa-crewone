@@ -73,5 +73,13 @@ export default function MyPlanPreviewPage() {
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },
     { activity_date: "2027-01-01", distance_km: 7.1, duration_seconds: 2080, activity_type: "OUTDOOR_RUN", source: "garmin" },
   ]);
-  return <MyPlanView plan={plan} today={PREVIEW_TODAY} memberName="테스트회원" actualsByDate={actualsByDate} />;
+  return (
+    <MyPlanView
+      plan={plan}
+      today={PREVIEW_TODAY}
+      memberName="테스트회원"
+      actualsByDate={actualsByDate}
+      memberId="preview-member"
+    />
+  );
 }

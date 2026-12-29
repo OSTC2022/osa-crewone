@@ -70,6 +70,7 @@ export default async function MyPlanPage() {
       today={today}
       memberName={session.member.name}
       actualsByDate={actualsByDate}
+      memberId={session.member.id}
     />
   );
 }

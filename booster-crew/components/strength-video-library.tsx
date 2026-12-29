@@ -1,0 +1,540 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+
+import { StrengthPoseGuideModal } from "@/components/strength-pose-guide-modal";
+import {
+  addStrengthImports,
+  parseStrengthImports,
+  strengthImportsStorageKey,
+  type StrengthImportsByDate,
+} from "@/lib/strength-imports";
+import {
+  STRENGTH_LIBRARY_CHIPS,
+  buildStrengthLibraryEntries,
+  filterStrengthLibraryEntries,
+  type StrengthLibraryChipKey,
+  type StrengthLibraryEntry,
+} from "@/lib/strength-video-library";
+import { resolveLibraryExerciseForGuide } from "@/lib/training-strength-library";
+
+/* ------------------------------------------------------------------ */
+/*  카드 그리드 (보관함 · 피커 공용)                                     */
+/* ------------------------------------------------------------------ */
+
+function LibraryGrid({
+  entries,
+  selectable = false,
+  selectedIds,
+  existingIds,
+  onOpen,
+  onToggleSelect,
+}: {
+  entries: StrengthLibraryEntry[];
+  selectable?: boolean;
+  selectedIds?: Set<string>;
+  /** 그 날 루틴에 이미 들어 있는 운동 — 「담김」 표시 · 선택 불가 */
+  existingIds?: Set<string>;
+  onOpen: (entry: StrengthLibraryEntry) => void;
+  onToggleSelect?: (id: string) => void;
+}) {
+  return (
+    <ul className="grid grid-cols-2 gap-2" data-testid="strength-library-grid">
+      {entries.map((e) => {
+        const selected = Boolean(selectable && selectedIds?.has(e.id));
+        const existing = Boolean(existingIds?.has(e.id));
+        return (
+          <li key={e.id} className="min-w-0">
+            <div
+              data-testid={`strength-library-card-${e.id}`}
+              data-selected={selected ? "1" : "0"}
+              data-existing={existing ? "1" : "0"}
+              className={
+                "relative overflow-hidden rounded-2xl border bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition " +
+                (selected
+                  ? "border-blue-500 ring-2 ring-blue-200"
+                  : existing
+                    ? "border-emerald-200 bg-emerald-50/40"
+                    : "border-sky-100")
+              }
+            >
+              <button
+                type="button"
+                data-testid={`strength-library-open-${e.id}`}
+                aria-label={`${e.shortName} 영상 보기`}
+                onClick={() => onOpen(e)}
+                className="block w-full text-left"
+              >
+                <span className="relative block aspect-video w-full overflow-hidden bg-slate-50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    data-testid={`strength-library-poster-${e.id}`}
+                    src={e.poster}
+                    alt={`${e.shortName} 영상 미리보기`}
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                    className="h-full w-full bg-white object-contain"
+                  />
+                  <span
+                    data-testid={`strength-library-video-badge-${e.id}`}
+                    className="absolute top-1.5 left-1.5 rounded-md bg-blue-600/90 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white"
+                  >
+                    ▶ 영상
+                  </span>
+                </span>
+                <span className="block px-2 pt-1.5 text-[12px] leading-snug font-extrabold break-keep text-slate-900">
+                  {e.shortName}
+                </span>
+                <span className="mt-1 flex flex-wrap items-center gap-1 px-2 pb-2 text-[9.5px] leading-none font-bold">
+                  <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">{e.bodyPart}</span>
+                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600 tabular-nums">
+                    {e.sets}세트 × {e.reps}
+                  </span>
+                </span>
+              </button>
+
+              {selectable ? (
+                <button
+                  type="button"
+                  data-testid={`strength-library-add-${e.id}`}
+                  aria-pressed={selected}
+                  aria-label={existing ? `${e.shortName} 이미 루틴에 있음` : selected ? `${e.shortName} 선택 해제` : `${e.shortName} 선택`}
+                  disabled={existing}
+                  onClick={() => onToggleSelect?.(e.id)}
+                  className={
+                    "absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full border text-[13px] leading-none font-extrabold shadow-sm transition active:scale-95 " +
+                    (existing
+                      ? "cursor-default border-emerald-300 bg-emerald-500 text-white"
+                      : selected
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-sky-200 bg-white/95 text-blue-600 hover:bg-sky-50")
+                  }
+                >
+                  {existing || selected ? "✓" : "+"}
+                </button>
+              ) : existing ? (
+                <span
+                  data-testid={`strength-library-added-${e.id}`}
+                  className="absolute top-1.5 right-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-emerald-700"
+                >
+                  담김 ✓
+                </span>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  전용 영상 보관함 페이지 (/strength)                                  */
+/* ------------------------------------------------------------------ */
+
+export function StrengthVideoLibraryView({
+  memberId,
+  today,
+}: {
+  /** 로그인 회원 id — null 이면 게스트(담기 버튼은 로그인으로 안내) */
+  memberId: string | null;
+  /** 오늘 KST 날짜 YYYY-MM-DD — 「+ 오늘 루틴에 담기」의 대상 날짜 */
+  today: string;
+}) {
+  const router = useRouter();
+  const entries = useMemo(() => buildStrengthLibraryEntries(), []);
+  const storageKey = useMemo(() => strengthImportsStorageKey(memberId), [memberId]);
+  const [imports, setImports] = useState<StrengthImportsByDate>({});
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<StrengthLibraryChipKey>("all");
+  const [guideId, setGuideId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setImports(parseStrengthImports(raw));
+    } catch {
+      // ignore storage errors
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
+  const addedToday = useMemo(() => new Set(memberId ? (imports[today] ?? []) : []), [imports, today, memberId]);
+  const guide = guideId ? resolveLibraryExerciseForGuide(guideId, "base") : null;
+
+  function addToToday(id: string) {
+    if (!memberId) {
+      router.push("/login?next=/strength");
+      return;
+    }
+    let added = false;
+    setImports((prev) => {
+      const next = addStrengthImports(prev, today, [id]);
+      if (next !== prev) added = true;
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore quota / private mode
+      }
+      return next;
+    });
+    const ex = entries.find((e) => e.id === id);
+    setToast(added ? `${ex?.shortName ?? "운동"}을(를) 오늘 루틴에 담았어요` : "이미 오늘 루틴에 담겨 있어요");
+    setGuideId(null);
+  }
+
+  return (
+    <div className="min-w-0 space-y-3" data-testid="strength-library-view">
+      <header className="panel relative overflow-hidden p-4 sm:p-5" data-testid="strength-library-header">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
+              🎬 보강운동 영상 보관함
+            </span>
+            <h1
+              data-testid="strength-library-title"
+              className="mt-2 text-xl leading-snug font-extrabold tracking-tight text-slate-900 sm:text-2xl"
+            >
+              보강운동 영상 <span className="text-blue-600 tabular-nums">{entries.length}종</span>
+            </h1>
+            <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
+              집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 5초 실사 영상과 자세 포인트를 볼 수 있어요.
+            </p>
+          </div>
+          <Link
+            href="/my-plan"
+            data-testid="strength-library-back"
+            className="shrink-0 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] leading-none font-bold text-sky-700 hover:bg-sky-50"
+          >
+            ← 내 플랜
+          </Link>
+        </div>
+
+        {/* 검색 */}
+        <div className="relative mt-3">
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[12px] text-slate-400" aria-hidden="true">
+            🔍
+          </span>
+          <input
+            data-testid="strength-library-search"
+            type="search"
+            inputMode="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="운동명·부위 검색 (예: 종아리, 플랭크)"
+            aria-label="보강운동 검색"
+            className="h-10 w-full rounded-xl border border-sky-200 bg-white pr-8 pl-8 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+          />
+          {query ? (
+            <button
+              type="button"
+              data-testid="strength-library-search-clear"
+              aria-label="검색어 지우기"
+              onClick={() => setQuery("")}
+              className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 hover:bg-slate-100"
+            >
+              ✕
+            </button>
+          ) : null}
+        </div>
+
+        {/* 부위/카테고리 필터 칩 */}
+        <div
+          data-testid="strength-library-chips"
+          data-no-swipe="1"
+          role="group"
+          aria-label="부위 필터"
+          className="mt-2.5 flex flex-wrap gap-1.5"
+        >
+          {STRENGTH_LIBRARY_CHIPS.map((c) => {
+            const active = chip === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                data-testid={`strength-library-chip-${c.key}`}
+                aria-pressed={active}
+                onClick={() => setChip(c.key)}
+                className={
+                  "h-8 shrink-0 rounded-full border px-3 text-[11.5px] font-extrabold whitespace-nowrap transition " +
+                  (active
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                }
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <p data-testid="strength-library-count" className="mt-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums">
+          영상 {filtered.length}종 / 전체 {entries.length}종
+        </p>
+      </header>
+
+      <section className="rounded-2xl border border-sky-100 bg-white/70 p-2.5 sm:p-3" data-testid="strength-library-list">
+        {filtered.length > 0 ? (
+          <LibraryGrid
+            entries={filtered}
+            existingIds={addedToday}
+            onOpen={(e) => setGuideId(e.id)}
+          />
+        ) : (
+          <div data-testid="strength-library-empty" className="py-10 text-center">
+            <p className="text-[13px] font-extrabold text-slate-700">검색 결과가 없어요</p>
+            <p className="mt-1 text-[11.5px] font-semibold text-slate-500">
+              다른 운동 이름이나 부위로 찾아보거나, 전체를 눌러 보세요.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setChip("all");
+              }}
+              className="mt-3 h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50"
+            >
+              전체 보기
+            </button>
+          </div>
+        )}
+      </section>
+
+      <p className="px-1 text-[10.5px] leading-relaxed font-semibold text-slate-400">
+        운동을 누르면 자세 가이드가 열리고, 그 자리에서 「+ 오늘 루틴에 담기」로 오늘의 루틴에 바로 추가할 수 있어요. 담은 운동은 내 플랜의 오늘 루틴에
+        그대로 보여요.
+      </p>
+
+      {guide ? (
+        <StrengthPoseGuideModal
+          exercise={guide}
+          onClose={() => setGuideId(null)}
+          onAddToRoutine={() => addToToday(guide.exerciseId ?? "")}
+          addedToRoutine={Boolean(guide.exerciseId && addedToday.has(guide.exerciseId))}
+          addToRoutineLabel={memberId ? "+ 오늘 루틴에 담기" : "+ 로그인하고 오늘 루틴에 담기"}
+        />
+      ) : null}
+
+      {toast ? (
+        <div
+          data-testid="strength-library-toast"
+          role="status"
+          className="fixed inset-x-4 bottom-5 z-[215] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-[12px] font-extrabold text-white shadow-[0_14px_30px_-12px_rgba(37,99,235,0.8)]"
+        >
+          <span className="min-w-0">{toast}</span>
+          <Link href="/my-plan" className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px] leading-none text-white">
+            내 플랜 →
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  보강운동 불러오기 피커 (날짜 상세 시트에서 열림)                      */
+/* ------------------------------------------------------------------ */
+
+export function StrengthImportPickerModal({
+  dateLabel,
+  existingIds,
+  onAdd,
+  onClose,
+}: {
+  /** 대상 날짜 라벨 (예: 12월 29일 (화)) */
+  dateLabel: string;
+  /** 그 날 루틴에 이미 들어 있는 운동 id (기본 추천 루틴 포함) */
+  existingIds: string[];
+  onAdd: (ids: string[]) => void;
+  onClose: () => void;
+}) {
+  const entries = useMemo(() => buildStrengthLibraryEntries(), []);
+  const existingSet = useMemo(() => new Set(existingIds), [existingIds]);
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<StrengthLibraryChipKey>("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [guideId, setGuideId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // 자세 가이드가 위에 떠 있으면 가이드만 닫힌다 (가이드가 ESC 를 직접 처리)
+      if (document.querySelector('[data-testid="pose-guide-overlay"]')) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
+  const guide = guideId ? resolveLibraryExerciseForGuide(guideId, "base") : null;
+
+  function toggleSelect(id: string) {
+    if (existingSet.has(id)) return;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function confirm() {
+    if (selected.size === 0) return;
+    onAdd(Array.from(selected));
+  }
+
+  return (
+    <div
+      data-testid="strength-picker-overlay"
+      className="fixed inset-0 z-[180] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="보강운동 불러오기"
+      onClick={onClose}
+    >
+      <div
+        data-testid="strength-picker-modal"
+        className="flex max-h-[90svh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 border-b border-sky-100 px-4 pt-4 pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+                🎬 보강운동 불러오기
+              </span>
+              <h3 className="mt-1.5 text-[15px] leading-snug font-extrabold text-slate-900">
+                {dateLabel} 루틴에 담을 운동을 골라요
+              </h3>
+              <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500">
+                여러 개 선택할 수 있어요. 카드를 누르면 영상 자세 가이드가 열려요.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="strength-picker-close"
+              aria-label="닫기"
+              onClick={onClose}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="relative mt-2.5">
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[12px] text-slate-400" aria-hidden="true">
+              🔍
+            </span>
+            <input
+              data-testid="strength-picker-search"
+              type="search"
+              inputMode="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="운동명·부위 검색"
+              aria-label="보강운동 검색"
+              className="h-9 w-full rounded-xl border border-sky-200 bg-white pr-3 pl-8 text-[12px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+          <div
+            data-testid="strength-picker-chips"
+            data-no-swipe="1"
+            role="group"
+            aria-label="부위 필터"
+            className="mt-2 flex flex-wrap gap-1.5"
+          >
+            {STRENGTH_LIBRARY_CHIPS.map((c) => {
+              const active = chip === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  data-testid={`strength-picker-chip-${c.key}`}
+                  aria-pressed={active}
+                  onClick={() => setChip(c.key)}
+                  className={
+                    "h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-extrabold whitespace-nowrap transition " +
+                    (active
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5" data-no-swipe="1">
+          {filtered.length > 0 ? (
+            <LibraryGrid
+              entries={filtered}
+              selectable
+              selectedIds={selected}
+              existingIds={existingSet}
+              onOpen={(e) => setGuideId(e.id)}
+              onToggleSelect={toggleSelect}
+            />
+          ) : (
+            <div data-testid="strength-picker-empty" className="py-10 text-center">
+              <p className="text-[13px] font-extrabold text-slate-700">검색 결과가 없어요</p>
+              <p className="mt-1 text-[11px] font-semibold text-slate-500">다른 이름이나 부위로 찾아보세요.</p>
+            </div>
+          )}
+        </div>
+
+        <div className="shrink-0 border-t border-sky-100 bg-white px-4 pt-2.5 pb-4">
+          <div className="flex items-center justify-between gap-2">
+            <p data-testid="strength-picker-status" className="text-[11px] leading-none font-extrabold text-slate-500 tabular-nums">
+              {selected.size > 0 ? `${selected.size}개 선택됨` : "운동을 1개 이상 선택하세요"}
+            </p>
+            <button
+              type="button"
+              data-testid="strength-picker-confirm"
+              disabled={selected.size === 0}
+              onClick={confirm}
+              className={
+                "h-11 flex-1 rounded-xl px-4 text-[13px] font-extrabold transition active:scale-[0.98] disabled:opacity-40 " +
+                (selected.size > 0
+                  ? "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700"
+                  : "bg-blue-600 text-white")
+              }
+            >
+              {selected.size > 0 ? `${selected.size}개 루틴에 추가` : "루틴에 추가"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {guide ? (
+        <div onClick={(e) => e.stopPropagation()}>
+          <StrengthPoseGuideModal
+            exercise={guide}
+            onClose={() => setGuideId(null)}
+            onAddToRoutine={() => toggleSelect(guide.exerciseId ?? "")}
+            addedToRoutine={Boolean(guide.exerciseId && (existingSet.has(guide.exerciseId) || selected.has(guide.exerciseId)))}
+            addToRoutineLabel="+ 이 날 루틴에 담기"
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}

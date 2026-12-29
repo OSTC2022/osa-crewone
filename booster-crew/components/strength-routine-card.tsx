@@ -48,6 +48,7 @@ export function StrengthRoutineCard({
   soreParts = [],
   onToggleSorePart = null,
   onClearSoreParts = null,
+  onRemoveExercise = null,
 }: {
   routine: StrengthRoutine | null;
   doneKeys: Set<string>;
@@ -60,6 +61,8 @@ export function StrengthRoutineCard({
   soreParts?: SorePartKey[];
   onToggleSorePart?: ((key: SorePartKey) => void) | null;
   onClearSoreParts?: (() => void) | null;
+  /** 보강운동 불러오기로 추가된 운동 — 루틴에서 빼기(제거 × 버튼) */
+  onRemoveExercise?: ((ex: ResolvedRoutineExercise) => void) | null;
 }) {
   const [open, setOpen] = useState(defaultOpen || hideHeader);
   const [guideIndex, setGuideIndex] = useState<number | null>(null);
@@ -330,6 +333,9 @@ export function StrengthRoutineCard({
                       </span>
                       <span className="rounded-md bg-white px-1.5 py-0.5 leading-none">휴식 {ex.restSec}초</span>
                       <span className="rounded-md bg-white px-1.5 py-0.5 leading-none text-slate-500">{ex.bodyPart}</span>
+                      {ex.imported ? (
+                        <span className="rounded-md bg-blue-50 px-1.5 py-0.5 leading-none text-blue-700">불러온 운동</span>
+                      ) : null}
                     </span>
                     {ex.tip ? (
                       <span className="mt-1 block rounded-lg bg-blue-50 px-2 py-1 text-[10.5px] leading-relaxed font-semibold text-blue-800">
@@ -337,6 +343,18 @@ export function StrengthRoutineCard({
                       </span>
                     ) : null}
                   </button>
+                  {ex.imported && onRemoveExercise ? (
+                    <button
+                      type="button"
+                      data-testid={`strength-exercise-remove-${routine.dayDate}-${i}`}
+                      aria-label={`${ex.shortName} 루틴에서 빼기`}
+                      title="루틴에서 빼기"
+                      onClick={() => onRemoveExercise(ex)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[15px] leading-none font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
+                    >
+                      ×
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     data-testid={`strength-exercise-check-${routine.dayDate}-${i}`}

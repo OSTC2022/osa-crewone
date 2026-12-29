@@ -42,6 +42,7 @@ import {
 import { buildVdotResultFromVdot, formatRaceTime } from "@/lib/vdot";
 import { RunStickerModal } from "@/components/run-sticker-modal";
 import { buildStickerRecord } from "@/lib/run-sticker";
+import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 
 export type VdotDetailViewProps = {
   /** 로그인한 회원 id — localStorage 심박 설정을 계정별로 분리하는 데 쓴다 */
@@ -741,6 +742,15 @@ export function VdotDetailView({
             </li>
           ))}
         </ul>
+        <Link
+          href="/strength"
+          data-testid="vdot-strength-library-link"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-2 text-[11.5px] leading-none font-extrabold text-blue-700 shadow-[var(--shadow-soft)] transition-colors hover:bg-blue-50"
+        >
+          🎬 보강운동 영상 보관함
+          <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
+          <span aria-hidden="true">→</span>
+        </Link>
       </header>
 
       {/* ── 가민 연동 복귀 결과 (연동 후 /pace 로 돌아왔을 때) ── */}

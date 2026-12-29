@@ -1445,6 +1445,8 @@ export type ResolvedRoutineExercise = PlannedStrengthItem & {
   videoUrl: string | null;
   videoPosterUrl: string | null;
   isCustom: boolean;
+  /** 보강운동 불러오기(영상 보관함 피커)로 이 날 루틴에 추가된 운동 — 카드에서 제거 × 버튼 노출 */
+  imported?: boolean;
   /** 이 운동의 `힘 들어가는 곳` 배지 */
   loadBadgeLabel: string;
 };
@@ -1503,6 +1505,7 @@ function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
       videoUrl: video?.src ?? null,
       videoPosterUrl: video?.poster ?? null,
       isCustom: false,
+      imported: false,
       loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel || lib.targetMuscleLabel}`,
     };
   }
@@ -1525,7 +1528,89 @@ function resolveItem(item: PlannedStrengthItem): ResolvedRoutineExercise {
     videoUrl: null,
     videoPosterUrl: null,
     isCustom: true,
+    imported: false,
     loadBadgeLabel: `힘 들어가는 곳: ${item.targetMuscleLabel}`,
+  };
+}
+
+/**
+ * 보강운동 영상 보관함 · 불러오기 피커 — 라이브러리 운동 1종을 자세 가이드 모달 운동으로 해석한다.
+ *  · weights/세트는 단계(phaseGroup, 기본 base)의 권장 세트×횟수를 그대로 쓴다.
+ */
+export function resolveLibraryExerciseForGuide(
+  exerciseId: string | null | undefined,
+  phaseGroup: StrengthPhaseGroup = "base",
+): ResolvedRoutineExercise | null {
+  if (!exerciseId) return null;
+  const item = makeDefaultItem(exerciseId, phaseGroup);
+  if (!item) return null;
+  return resolveItem(item);
+}
+
+/**
+ * 보강운동 불러오기 — 날짜별로 추가한 운동 id 목록을 그 날 루틴 뒤에 붙인다.
+ *  · 기본 추천 루틴에 이미 있는 운동·중복 id·라이브러리에 없는 id 는 무시(중복 추가 방지)
+ *  · 기본 루틴이 없는 날(휴식·회복 안내일)이면 불러온 운동만으로 「내가 불러온 보강 루틴」을 만든다.
+ *  · 원본 routine 객체는 바꾸지 않고 새 객체를 돌려준다.
+ */
+export function applyImportedExercises(
+  routine: StrengthRoutine | null,
+  dayDate: string,
+  importedIds: string[] | null | undefined,
+  fallbackPhaseGroup: StrengthPhaseGroup = "base",
+): StrengthRoutine | null {
+  const ids: string[] = [];
+  for (const raw of importedIds ?? []) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const id = raw.trim();
+    if (ids.includes(id)) continue;
+    if (!getStrengthExerciseById(id)) continue;
+    ids.push(id);
+  }
+  if (ids.length === 0) return routine;
+
+  const phaseGroup = routine?.phaseGroup ?? fallbackPhaseGroup;
+  const existing = new Set(
+    (routine?.exercises ?? []).map((e) => e.exerciseId).filter((v): v is string => Boolean(v)),
+  );
+  const added: ResolvedRoutineExercise[] = [];
+  for (const id of ids) {
+    if (existing.has(id)) continue;
+    const item = makeDefaultItem(id, phaseGroup);
+    if (!item) continue;
+    added.push({ ...resolveItem(item), imported: true });
+  }
+  if (added.length === 0) return routine;
+
+  if (!routine) {
+    return {
+      dayDate: String(dayDate).slice(0, 10),
+      phaseGroup,
+      phaseLabel: STRENGTH_PHASE_LABELS[phaseGroup],
+      kind: "custom",
+      title: "내가 불러온 보강 루틴",
+      summary: "보강운동 영상 보관함에서 불러온 운동이에요. 영상을 보며 천천히 따라 해요.",
+      bodyParts: Array.from(new Set(added.map((e) => e.bodyPart))).slice(0, 4),
+      totalMin: routineMinutes(added),
+      adjustedKind: "custom",
+      adjustedLabel: null,
+      isCustom: true,
+      exercises: added,
+      focus: null,
+      focusLabel: null,
+      whyLine: null,
+      caution: null,
+      comboKey: "가져온 운동",
+      avoidedGroups: [],
+    };
+  }
+
+  const exercises = [...routine.exercises, ...added];
+  return {
+    ...routine,
+    exercises,
+    totalMin: routineMinutes(exercises),
+    bodyParts: Array.from(new Set([...routine.bodyParts, ...added.map((e) => e.bodyPart)])).slice(0, 5),
   };
 }
 
