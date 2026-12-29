@@ -1,0 +1,1366 @@
+"use client";
+
+/**
+ * 크루원 「3D 모션 스튜디오」 — 관리자 전용 모션 에디터 (next/dynamic ssr:false 로만 로드)
+ *
+ *  · 왼쪽(데스크톱)/위(모바일 sticky): three.js 절차적 아바타 3D 뷰어 + 재생·스크러버.
+ *  · 오른쪽(데스크톱 2단)/아래(모바일 탭형): 관절 · 키프레임 · 소품/카메라 · 저장/내보내기.
+ *  · 모션 컨트롤러처럼 관절 각도를 잡아 키프레임으로 저장 → 60fps Quaternion Slerp 루프 재생
+ *    → 1루프 WebM/MP4 영상 저장(canvas.captureStream + MediaRecorder) / JSON 백업.
+ *  · 저장: 운동별 localStorage (lib/strength-motion-storage.ts) — DB 401 상황에서도 바로 저장·수정.
+ *  · AI 이미지·영상 생성 호출 0회.
+ */
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { StrengthMotionViewer, type StrengthMotionViewerHandle } from "@/components/strength-motion-viewer";
+import { buildStrengthLibraryEntries } from "@/lib/strength-video-library";
+import {
+  addKeyframe,
+  clamp,
+  createDefaultMotionClip,
+  duplicateKeyframe,
+  findNearestKeyframeIndex,
+  mirrorPoseSide,
+  motionExportFileName,
+  moveKeyframeTime,
+  parseMotionClipJSON,
+  removeKeyframe,
+  roundTo,
+  sampleMotionPoseEuler,
+  serializeMotionClip,
+  setClipDuration,
+  setClipInterpolation,
+  setClipProp,
+  setKeyframeLabel,
+  updateKeyframePose,
+  type MirrorDirection,
+} from "@/lib/strength-motion-engine";
+import { getMotionPreset, hasMotionPreset } from "@/lib/strength-motion-presets";
+import {
+  loadStoredMotion,
+  removeStoredMotion,
+  saveStoredMotion,
+  sanitizeMotionExerciseKey,
+} from "@/lib/strength-motion-storage";
+import {
+  MOTION_CAMERA_PRESET_IDS,
+  MOTION_CAMERA_PRESET_LABELS,
+  MOTION_JOINTS,
+  MOTION_LIMITS,
+  MOTION_PROP_IDS,
+  MOTION_PROP_LABELS,
+  cloneMotionPose,
+  createDefaultMotionPose,
+  type JointEuler,
+  type JointId,
+  type MotionCameraPresetId,
+  type MotionClip,
+  type MotionInterpolation,
+  type MotionPropId,
+} from "@/lib/strength-motion-types";
+
+type ClipSource = "saved" | "preset" | "default";
+type MobileTab = "joint" | "keyframe" | "prop" | "save";
+
+const AXIS_LABELS: Array<{ axis: 0 | 1 | 2; key: "x" | "y" | "z"; label: string; hint: string }> = [
+  { axis: 0, key: "x", label: "X · 앞뒤로 굽히기 / 펴기", hint: "＋ 뒤로 젖힘 · − 앞으로 굽힘" },
+  { axis: 1, key: "y", label: "Y · 좌우로 비틀기", hint: "안쪽 · 바깥쪽 회전" },
+  { axis: 2, key: "z", label: "Z · 옆으로 벌리기 / 모으기", hint: "몸통 기준 좌우 기울기" },
+];
+
+const JOINT_GROUPS: Array<{ key: string; label: string; ids: JointId[] }> = [
+  { key: "core", label: "몸통", ids: ["pelvis", "spine", "chest", "neck", "head"] },
+  { key: "leftArm", label: "왼팔", ids: ["leftShoulder", "leftElbow", "leftWrist"] },
+  { key: "rightArm", label: "오른팔", ids: ["rightShoulder", "rightElbow", "rightWrist"] },
+  { key: "leftLeg", label: "왼다리", ids: ["leftHip", "leftKnee", "leftAnkle"] },
+  { key: "rightLeg", label: "오른다리", ids: ["rightHip", "rightKnee", "rightAnkle"] },
+];
+
+const MIME_CANDIDATES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
+
+function resolveClipForExercise(exerciseId: string, fallbackName?: string): { clip: MotionClip; source: ClipSource; updatedAt: string | null } {
+  const saved = loadStoredMotion(exerciseId);
+  if (saved) return { clip: { ...saved, exerciseId }, source: "saved", updatedAt: saved.updatedAt };
+  const preset = getMotionPreset(exerciseId);
+  if (preset) return { clip: preset, source: "preset", updatedAt: null };
+  return {
+    clip: createDefaultMotionClip(exerciseId, fallbackName || "커스텀 모션"),
+    source: "default",
+    updatedAt: null,
+  };
+}
+
+function formatClock(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+}
+
+export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId: string }) {
+  const exercises = useMemo(() => buildStrengthLibraryEntries(), []);
+  const exerciseIds = useMemo(() => new Set(exercises.map((e) => e.id)), [exercises]);
+  const safeInitialId = useMemo(() => {
+    if (exerciseIds.has(initialExerciseId)) return initialExerciseId;
+    return exerciseIds.has("bird-dog") ? "bird-dog" : (exercises[0]?.id ?? "bird-dog");
+  }, [exerciseIds, exercises, initialExerciseId]);
+  const exerciseLabel = (id: string) => exercises.find((e) => e.id === id)?.shortName ?? id;
+
+  const [exerciseId, setExerciseId] = useState(safeInitialId);
+  const [init] = useState(() => resolveClipForExercise(safeInitialId, exercises.find((e) => e.id === safeInitialId)?.shortName));
+  const [clip, setClip] = useState<MotionClip>(init.clip);
+  const [clipSource, setClipSource] = useState<ClipSource>(init.source);
+  const [savedAt, setSavedAt] = useState<string | null>(init.updatedAt);
+  const [dirty, setDirty] = useState(false);
+
+  const [selectedJoint, setSelectedJoint] = useState<JointId>("pelvis");
+  const [selectedKfIndex, setSelectedKfIndex] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [seekTime, setSeekTime] = useState(0);
+  const [seekToken, setSeekToken] = useState(0);
+  const [cameraPreset, setCameraPreset] = useState<MotionCameraPresetId>("three-quarter");
+  const [tab, setTab] = useState<MobileTab>("joint");
+  const [status, setStatus] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [recordState, setRecordState] = useState<{ progress: number } | null>(null);
+
+  const viewerRef = useRef<StrengthMotionViewerHandle | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recordRef = useRef<{
+    recorder: MediaRecorder;
+    stream: MediaStream;
+    raf: number;
+    prevT: number;
+    startedAt: number;
+    duration: number;
+    lastProgress: number;
+  } | null>(null);
+  const recordCleanupRef = useRef<(() => void) | null>(null);
+
+  const activeKfIndex = Math.min(Math.max(selectedKfIndex, 0), Math.max(0, clip.keyframes.length - 1));
+  const activeKf = clip.keyframes[activeKfIndex] ?? null;
+  const activeJointMeta = MOTION_JOINTS.find((j) => j.id === selectedJoint) ?? MOTION_JOINTS[0];
+  const jointEuler: JointEuler = activeKf?.pose.joints[selectedJoint] ?? [0, 0, 0];
+  const pelvisOffset = activeKf?.pose.pelvisOffset ?? { height: 0, foreAft: 0 };
+
+  // 상태 메시지 자동 사라짐
+  useEffect(() => {
+    if (!status) return;
+    const t = window.setTimeout(() => setStatus(null), 3800);
+    return () => window.clearTimeout(t);
+  }, [status]);
+
+  // 삭제 2단계 확인 자동 해제
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const t = window.setTimeout(() => setConfirmDelete(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [confirmDelete]);
+
+  // 언마운트 시 녹화 정리
+  useEffect(() => {
+    return () => {
+      recordCleanupRef.current?.();
+      const rec = recordRef.current;
+      if (rec) {
+        cancelAnimationFrame(rec.raf);
+        try {
+          if (rec.recorder.state !== "inactive") rec.recorder.stop();
+        } catch {
+          // ignore
+        }
+        rec.stream.getTracks().forEach((tr) => tr.stop());
+        recordRef.current = null;
+      }
+    };
+  }, []);
+
+  function seekTo(time: number, keepPlaying = false) {
+    const dur = Math.max(clip.duration, 0.01);
+    const wrapped = clamp(time, 0, Math.max(0, dur - 0.001));
+    if (!keepPlaying) setPlaying(false);
+    setCurrentTime(wrapped);
+    setSeekTime(wrapped);
+    setSeekToken((v) => v + 1);
+  }
+
+  function handleScrub(value: number) {
+    setPlaying(false);
+    setCurrentTime(value);
+    setSeekTime(value);
+    setSeekToken((v) => v + 1);
+    const nearest = findNearestKeyframeIndex(clip, value);
+    if (nearest >= 0) setSelectedKfIndex(nearest);
+  }
+
+  function mutateSelectedPose(mutator: (pose: ReturnType<typeof cloneMotionPose>) => ReturnType<typeof cloneMotionPose>) {
+    if (!activeKf) return;
+    const nextPose = mutator(cloneMotionPose(activeKf.pose));
+    setClip(updateKeyframePose(clip, activeKfIndex, nextPose));
+    setDirty(true);
+    setPlaying(false);
+    if (Math.abs(currentTime - activeKf.time) > 0.015) {
+      setCurrentTime(activeKf.time);
+      setSeekTime(activeKf.time);
+      setSeekToken((v) => v + 1);
+    }
+  }
+
+  function updateJointAxis(axis: 0 | 1 | 2, value: number) {
+    if (!Number.isFinite(value)) return;
+    const v = roundTo(clamp(value, MOTION_LIMITS.rotationMin, MOTION_LIMITS.rotationMax), 1);
+    mutateSelectedPose((p) => {
+      const cur = p.joints[selectedJoint] ?? [0, 0, 0];
+      const next: JointEuler = [cur[0], cur[1], cur[2]];
+      next[axis] = v;
+      p.joints[selectedJoint] = next;
+      return p;
+    });
+  }
+
+  function updatePelvisOffset(key: "height" | "foreAft", value: number) {
+    if (!Number.isFinite(value)) return;
+    const min = key === "height" ? MOTION_LIMITS.pelvisHeightMin : MOTION_LIMITS.pelvisForeAftMin;
+    const max = key === "height" ? MOTION_LIMITS.pelvisHeightMax : MOTION_LIMITS.pelvisForeAftMax;
+    const v = roundTo(clamp(value, min, max), 3);
+    mutateSelectedPose((p) => {
+      p.pelvisOffset[key] = v;
+      return p;
+    });
+  }
+
+  function handleMirror(direction: MirrorDirection) {
+    mutateSelectedPose((p) => mirrorPoseSide(p, direction));
+    setStatus(direction === "left-to-right" ? "왼쪽 팔·다리를 오른쪽에 대칭 복사했어요." : "오른쪽 팔·다리를 왼쪽에 대칭 복사했어요.");
+  }
+
+  function handleResetJoint() {
+    mutateSelectedPose((p) => {
+      p.joints[selectedJoint] = [0, 0, 0];
+      return p;
+    });
+    setStatus(`${activeJointMeta.label} 관절을 0°로 되돌렸어요.`);
+  }
+
+  function handleResetAll() {
+    mutateSelectedPose(() => createDefaultMotionPose());
+    setStatus("이 키프레임의 자세를 모두 0°로 되돌렸어요.");
+  }
+
+  function handleSelectKeyframe(index: number) {
+    const kf = clip.keyframes[index];
+    if (!kf) return;
+    setSelectedKfIndex(index);
+    seekTo(kf.time, false);
+  }
+
+  function handleAddKeyframe() {
+    const t = roundTo(clamp(currentTime, 0, Math.max(0, clip.duration - 0.01)), 2);
+    const pose = sampleMotionPoseEuler(clip, t);
+    const next = addKeyframe(clip, t, pose, `자세 ${clip.keyframes.length + 1}`);
+    if (next === clip) {
+      setStatus("키프레임을 더 넣을 빈 자리가 없어요 — 루프 길이를 늘려 보세요.");
+      return;
+    }
+    const oldIds = new Set(clip.keyframes.map((k) => k.id));
+    const added = next.keyframes.find((k) => !oldIds.has(k.id));
+    const idx = added ? next.keyframes.findIndex((k) => k.id === added.id) : 0;
+    setClip(next);
+    setDirty(true);
+    setSelectedKfIndex(idx);
+    if (added) seekTo(added.time, false);
+    setStatus(`${added?.time.toFixed(2) ?? t.toFixed(2)}초 자리에 키프레임을 추가했어요.`);
+  }
+
+  function handleDuplicateKeyframe() {
+    const src = clip.keyframes[activeKfIndex];
+    if (!src) return;
+    const next = duplicateKeyframe(clip, activeKfIndex);
+    if (next === clip) {
+      setStatus("복제할 빈 자리가 없어요 — 루프 길이를 늘려 보세요.");
+      return;
+    }
+    const oldIds = new Set(clip.keyframes.map((k) => k.id));
+    const added = next.keyframes.find((k) => !oldIds.has(k.id));
+    const idx = added ? next.keyframes.findIndex((k) => k.id === added.id) : 0;
+    setClip(next);
+    setDirty(true);
+    setSelectedKfIndex(idx);
+    if (added) seekTo(added.time, false);
+    setStatus("키프레임을 복제했어요.");
+  }
+
+  function handleDeleteKeyframe() {
+    const next = removeKeyframe(clip, activeKfIndex);
+    if (next === clip) {
+      setStatus("키프레임은 최소 1개는 있어야 해요.");
+      return;
+    }
+    const idx = Math.min(activeKfIndex, next.keyframes.length - 1);
+    setClip(next);
+    setDirty(true);
+    setSelectedKfIndex(idx);
+    const kf = next.keyframes[idx];
+    if (kf) seekTo(kf.time, false);
+    setStatus("키프레임을 삭제했어요.");
+  }
+
+  function handleKeyframeTime(value: number) {
+    if (!activeKf || !Number.isFinite(value)) return;
+    const kfId = activeKf.id;
+    const next = moveKeyframeTime(clip, activeKfIndex, value);
+    const moved = next.keyframes.find((k) => k.id === kfId);
+    const idx = moved ? next.keyframes.findIndex((k) => k.id === kfId) : 0;
+    setClip(next);
+    setDirty(true);
+    setSelectedKfIndex(idx);
+    if (moved) seekTo(moved.time, false);
+  }
+
+  function handleKeyframeLabel(value: string) {
+    setClip(setKeyframeLabel(clip, activeKfIndex, value));
+    setDirty(true);
+  }
+
+  function handleDuration(value: number) {
+    if (!Number.isFinite(value)) return;
+    const kfId = activeKf?.id;
+    const next = setClipDuration(clip, value);
+    setClip(next);
+    setDirty(true);
+    if (kfId) {
+      const idx = next.keyframes.findIndex((k) => k.id === kfId);
+      if (idx >= 0) setSelectedKfIndex(idx);
+    }
+    if (currentTime > next.duration - 0.01 || seekTime > next.duration - 0.01) {
+      const t = Math.max(0, next.duration - 0.01);
+      setCurrentTime(t);
+      setSeekTime(t);
+      setSeekToken((v) => v + 1);
+    }
+  }
+
+  function handleInterpolation(value: MotionInterpolation) {
+    setClip(setClipInterpolation(clip, value));
+    setDirty(true);
+  }
+
+  function handleProp(value: MotionPropId) {
+    setClip(setClipProp(clip, value));
+    setDirty(true);
+  }
+
+  function handleSelectExercise(id: string) {
+    if (!id || id === exerciseId) return;
+    const res = resolveClipForExercise(id, exercises.find((e) => e.id === id)?.shortName);
+    setExerciseId(id);
+    setClip(res.clip);
+    setClipSource(res.source);
+    setSavedAt(res.updatedAt);
+    setSelectedKfIndex(0);
+    setSelectedJoint("pelvis");
+    setDirty(false);
+    setConfirmDelete(false);
+    setPlaying(true);
+    setCurrentTime(0);
+    setSeekTime(0);
+    setSeekToken((v) => v + 1);
+    try {
+      window.history.replaceState(null, "", `/strength/studio?exercise=${encodeURIComponent(id)}`);
+    } catch {
+      // ignore
+    }
+    setStatus(`${exercises.find((e) => e.id === id)?.shortName ?? id} 모션을 열었어요.`);
+  }
+
+  function handleSave() {
+    const stamped: MotionClip = { ...clip, exerciseId, updatedAt: new Date().toISOString() };
+    const ok = saveStoredMotion(stamped);
+    if (!ok) {
+      setStatus("저장에 실패했어요 — 브라우저 저장 공간을 확인해 주세요.");
+      return;
+    }
+    setClip(stamped);
+    setClipSource("saved");
+    setSavedAt(stamped.updatedAt);
+    setDirty(false);
+    setStatus(`저장됨 · ${formatClock(stamped.updatedAt)} — 이 운동에 저장된 3D 모션이에요.`);
+  }
+
+  function handleDeleteStored() {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      setStatus("한 번 더 누르면 이 운동에 저장된 3D 모션이 삭제되고 기본 모션으로 돌아가요.");
+      return;
+    }
+    removeStoredMotion(exerciseId);
+    const preset = getMotionPreset(exerciseId);
+    const fallback =
+      preset ?? createDefaultMotionClip(exerciseId, exercises.find((e) => e.id === exerciseId)?.shortName ?? "커스텀 모션");
+    setClip(fallback);
+    setClipSource(preset ? "preset" : "default");
+    setSavedAt(null);
+    setDirty(false);
+    setConfirmDelete(false);
+    setSelectedKfIndex(0);
+    setPlaying(true);
+    setCurrentTime(0);
+    setSeekTime(0);
+    setSeekToken((v) => v + 1);
+    setStatus(preset ? "저장된 모션을 삭제하고 기본 프리셋으로 되돌렸어요." : "저장된 모션을 삭제했어요.");
+  }
+
+  function handleLoadPreset() {
+    const preset = getMotionPreset(exerciseId);
+    if (!preset) return;
+    setClip(preset);
+    setClipSource("preset");
+    setDirty(true);
+    setSelectedKfIndex(0);
+    setPlaying(true);
+    setCurrentTime(0);
+    setSeekTime(0);
+    setSeekToken((v) => v + 1);
+    setStatus("기본 프리셋을 불러왔어요 — 「저장」을 누르면 이 자세가 보관돼요.");
+  }
+
+  function handleExportJson() {
+    const out: MotionClip = { ...clip, exerciseId, updatedAt: new Date().toISOString() };
+    const fileName = motionExportFileName(out);
+    try {
+      const blob = new Blob([serializeMotionClip(out)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setStatus(`모션 JSON을 내보냈어요 (${fileName})`);
+    } catch {
+      setStatus("JSON 내보내기에 실패했어요.");
+    }
+  }
+
+  async function handleImportFile(file: File) {
+    try {
+      const text = await file.text();
+      const parsed = parseMotionClipJSON(text);
+      if (!parsed) {
+        setStatus("모션 JSON 파일이 아니에요 — 내보낸 파일 형식을 확인해 주세요.");
+        return;
+      }
+      const targetId = parsed.exerciseId && exerciseIds.has(parsed.exerciseId) ? parsed.exerciseId : exerciseId;
+      const nextClip: MotionClip = { ...parsed, exerciseId: targetId, name: parsed.name || exerciseLabel(targetId) };
+      if (targetId !== exerciseId) {
+        setExerciseId(targetId);
+        try {
+          window.history.replaceState(null, "", `/strength/studio?exercise=${encodeURIComponent(targetId)}`);
+        } catch {
+          // ignore
+        }
+      }
+      setClip(nextClip);
+      setClipSource("default");
+      setSelectedKfIndex(0);
+      setPlaying(false);
+      setDirty(true);
+      const t0 = nextClip.keyframes[0]?.time ?? 0;
+      setCurrentTime(t0);
+      setSeekTime(t0);
+      setSeekToken((v) => v + 1);
+      setSavedAt(loadStoredMotion(targetId)?.updatedAt ?? null);
+      setStatus("모션 JSON을 불러왔어요 — 「저장」을 누르면 이 운동에 보관돼요.");
+    } catch {
+      setStatus("파일을 읽지 못했어요.");
+    }
+  }
+
+  function stopRecordingInternal() {
+    const rec = recordRef.current;
+    if (!rec) return;
+    recordRef.current = null;
+    cancelAnimationFrame(rec.raf);
+    setPlaying(false);
+    try {
+      if (rec.recorder.state !== "inactive") rec.recorder.stop();
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleRecordVideo() {
+    if (recordRef.current) {
+      stopRecordingInternal();
+      setStatus("녹화를 중지했어요.");
+      return;
+    }
+    const handle = viewerRef.current;
+    const canvas = handle?.getCanvas();
+    if (!handle || !canvas) {
+      setStatus("3D 뷰어가 아직 준비되지 않았어요 — 잠시 뒤 다시 눌러 주세요.");
+      return;
+    }
+    if (typeof MediaRecorder === "undefined" || typeof canvas.captureStream !== "function") {
+      setStatus("이 브라우저는 영상 녹화를 지원하지 않아요 — 크롬·엣지에서 시도해 주세요.");
+      return;
+    }
+    const mime = MIME_CANDIDATES.find((m) => {
+      try {
+        return MediaRecorder.isTypeSupported(m);
+      } catch {
+        return false;
+      }
+    });
+    let stream: MediaStream;
+    try {
+      stream = canvas.captureStream(30);
+    } catch {
+      setStatus("캔버스 녹화를 시작하지 못했어요.");
+      return;
+    }
+    let recorder: MediaRecorder;
+    try {
+      recorder = mime
+        ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 })
+        : new MediaRecorder(stream);
+    } catch {
+      stream.getTracks().forEach((tr) => tr.stop());
+      setStatus("녹화기를 만들지 못했어요.");
+      return;
+    }
+    const chunks: Blob[] = [];
+    const idForFile = sanitizeMotionExerciseKey(exerciseId);
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const outMime = recorder.mimeType || mime || "video/webm";
+      const blob = new Blob(chunks, { type: outMime });
+      const ext = outMime.includes("mp4") ? "mp4" : "webm";
+      try {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${idForFile}-motion.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } catch {
+        // ignore download errors
+      }
+      stream.getTracks().forEach((tr) => tr.stop());
+      setRecordState(null);
+      setStatus(`영상 저장 완료 · ${(blob.size / 1024).toFixed(0)}KB ${ext.toUpperCase()} (1루프 ${clip.duration}초)`);
+    };
+
+    handle.seek(0);
+    setCurrentTime(0);
+    setSeekTime(0);
+    setSeekToken((v) => v + 1);
+    setPlaying(true);
+    recordRef.current = {
+      recorder,
+      stream,
+      raf: 0,
+      prevT: 0,
+      startedAt: performance.now(),
+      duration: clip.duration,
+      lastProgress: 0,
+    };
+    recordCleanupRef.current = () => {
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // ignore
+        }
+      }
+      stream.getTracks().forEach((tr) => tr.stop());
+    };
+    try {
+      recorder.start(100);
+    } catch {
+      recordRef.current = null;
+      stream.getTracks().forEach((tr) => tr.stop());
+      setStatus("녹화를 시작하지 못했어요.");
+      return;
+    }
+    setRecordState({ progress: 0 });
+    setStatus(`1루프(${clip.duration}초) 영상을 녹화하고 있어요…`);
+
+    const watch = () => {
+      const rec = recordRef.current;
+      if (!rec) return;
+      const t = viewerRef.current?.getTime() ?? 0;
+      const elapsed = (performance.now() - rec.startedAt) / 1000;
+      // 한 바퀴 돌아 0 부근으로 wrap 되었거나, 안전 시간(루프+0.8초)을 넘으면 종료
+      if (elapsed > rec.duration * 0.5 && t < rec.prevT - rec.duration / 2) {
+        stopRecordingInternal();
+        return;
+      }
+      rec.prevT = t;
+      const progress = Math.min(1, elapsed / rec.duration);
+      if (progress - rec.lastProgress >= 0.05 || progress >= 1) {
+        rec.lastProgress = progress;
+        setRecordState({ progress });
+      }
+      if (elapsed > rec.duration + 0.8) {
+        stopRecordingInternal();
+        return;
+      }
+      rec.raf = requestAnimationFrame(watch);
+    };
+    recordRef.current.raf = requestAnimationFrame(watch);
+  }
+
+  const hasPreset = hasMotionPreset(exerciseId);
+  const sourceLabel =
+    clipSource === "saved"
+      ? `저장됨 · ${formatClock(savedAt)}`
+      : clipSource === "preset"
+        ? "기본 프리셋 (아직 저장 전)"
+        : "기본 자세 (아직 저장 전)";
+
+  /* ─────────────────────────── 공통 섹션 JSX ─────────────────────────── */
+
+  const jointSection = (
+    <section
+      data-motion-section="joint"
+      data-testid="motion-section-joint"
+      className={(tab === "joint" ? "block" : "hidden") + " p-3.5 lg:block"}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">1 · 관절 모션 컨트롤</h2>
+        <span data-testid="motion-selected-joint-label" className="rounded-full bg-blue-600 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-white">
+          {activeJointMeta.label}
+        </span>
+      </div>
+      <p className="mt-1 text-[10.5px] leading-relaxed font-semibold text-slate-500">
+        3D 아바타의 관절을 직접 누르거나 아래에서 골라 각도를 잡으세요. 슬라이더를 움직이면 선택한 키프레임({activeKf?.time.toFixed(2) ?? "0.00"}초)의 자세가 바뀝니다.
+      </p>
+
+      {/* 관절 선택 드롭다운 + 칩 */}
+      <select
+        data-testid="motion-joint-select"
+        aria-label="관절 선택"
+        value={selectedJoint}
+        onChange={(e) => setSelectedJoint(e.target.value as JointId)}
+        className="mt-2.5 h-10 w-full rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+      >
+        {JOINT_GROUPS.map((g) => (
+          <optgroup key={g.key} label={g.label}>
+            {g.ids.map((id) => (
+              <option key={id} value={id}>
+                {MOTION_JOINTS.find((j) => j.id === id)?.label ?? id}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+
+      <div className="mt-2 space-y-1.5">
+        {JOINT_GROUPS.map((g) => (
+          <div key={g.key} className="flex flex-wrap items-center gap-1">
+            <span className="w-12 shrink-0 text-[10px] leading-none font-extrabold text-slate-400">{g.label}</span>
+            {g.ids.map((id) => {
+              const active = id === selectedJoint;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`motion-joint-chip-${id}`}
+                  aria-pressed={active}
+                  onClick={() => setSelectedJoint(id)}
+                  className={
+                    "h-7 rounded-full border px-2.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition " +
+                    (active
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {MOTION_JOINTS.find((j) => j.id === id)?.label.replace(/^왼쪽 |^오른쪽 /, (m) => (m === "왼쪽 " ? "L·" : "R·")) ?? id}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      {/* X/Y/Z 회전 슬라이더 */}
+      <div className="mt-3 space-y-2.5 rounded-2xl border border-sky-100 bg-sky-50/40 p-3">
+        {AXIS_LABELS.map(({ axis, key, label, hint }) => {
+          const value = jointEuler[axis] ?? 0;
+          return (
+            <div key={key}>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={`motion-rot-${key}`} className="text-[11px] leading-none font-extrabold text-slate-700">
+                  {label}
+                </label>
+                <div className="flex items-center gap-1">
+                  <input
+                    data-testid={`motion-rot-num-${key}`}
+                    type="number"
+                    inputMode="decimal"
+                    step={1}
+                    min={MOTION_LIMITS.rotationMin}
+                    max={MOTION_LIMITS.rotationMax}
+                    aria-label={`${activeJointMeta.label} ${key.toUpperCase()} 회전각(도)`}
+                    value={Math.round(value * 10) / 10}
+                    onChange={(e) => updateJointAxis(axis, Number(e.target.value))}
+                    className="h-8 w-[68px] rounded-lg border border-sky-200 bg-white px-2 text-right text-[12px] font-extrabold text-slate-800 tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                  />
+                  <span className="text-[11px] font-extrabold text-slate-400">°</span>
+                </div>
+              </div>
+              <input
+                id={`motion-rot-${key}`}
+                data-testid={`motion-rot-slider-${key}`}
+                type="range"
+                min={-180}
+                max={180}
+                step={1}
+                value={clamp(value, -180, 180)}
+                onChange={(e) => updateJointAxis(axis, Number(e.target.value))}
+                className="mt-1.5 h-6 w-full accent-blue-600"
+              />
+              <p className="text-[9.5px] leading-none font-bold text-slate-400">{hint}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 골반 높낮이 · 전후 */}
+      <div className="mt-2.5 space-y-2.5 rounded-2xl border border-sky-100 bg-white p-3">
+        <p className="text-[11px] leading-none font-extrabold text-slate-700">골반 위치 (높낮이 · 전후)</p>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="motion-pelvis-height" className="text-[10.5px] leading-none font-extrabold text-slate-600">
+              Y · 높낮이 (아래 − / 위 ＋)
+            </label>
+            <div className="flex items-center gap-1">
+              <input
+                data-testid="motion-pelvis-height-num"
+                type="number"
+                inputMode="decimal"
+                step={0.01}
+                min={MOTION_LIMITS.pelvisHeightMin}
+                max={MOTION_LIMITS.pelvisHeightMax}
+                aria-label="골반 높낮이(미터)"
+                value={roundTo(pelvisOffset.height, 2)}
+                onChange={(e) => updatePelvisOffset("height", Number(e.target.value))}
+                className="h-8 w-[76px] rounded-lg border border-sky-200 bg-white px-2 text-right text-[12px] font-extrabold text-slate-800 tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+              <span className="text-[10.5px] font-extrabold text-slate-400">m</span>
+            </div>
+          </div>
+          <input
+            id="motion-pelvis-height"
+            data-testid="motion-pelvis-height"
+            type="range"
+            min={MOTION_LIMITS.pelvisHeightMin}
+            max={MOTION_LIMITS.pelvisHeightMax}
+            step={0.005}
+            value={pelvisOffset.height}
+            onChange={(e) => updatePelvisOffset("height", Number(e.target.value))}
+            className="mt-1.5 h-6 w-full accent-blue-600"
+          />
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="motion-pelvis-foreaft" className="text-[10.5px] leading-none font-extrabold text-slate-600">
+              Z · 전후 (뒤 − / 앞 ＋)
+            </label>
+            <div className="flex items-center gap-1">
+              <input
+                data-testid="motion-pelvis-foreaft-num"
+                type="number"
+                inputMode="decimal"
+                step={0.01}
+                min={MOTION_LIMITS.pelvisForeAftMin}
+                max={MOTION_LIMITS.pelvisForeAftMax}
+                aria-label="골반 전후 위치(미터)"
+                value={roundTo(pelvisOffset.foreAft, 2)}
+                onChange={(e) => updatePelvisOffset("foreAft", Number(e.target.value))}
+                className="h-8 w-[76px] rounded-lg border border-sky-200 bg-white px-2 text-right text-[12px] font-extrabold text-slate-800 tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+              <span className="text-[10.5px] font-extrabold text-slate-400">m</span>
+            </div>
+          </div>
+          <input
+            id="motion-pelvis-foreaft"
+            data-testid="motion-pelvis-foreaft"
+            type="range"
+            min={MOTION_LIMITS.pelvisForeAftMin}
+            max={MOTION_LIMITS.pelvisForeAftMax}
+            step={0.005}
+            value={pelvisOffset.foreAft}
+            onChange={(e) => updatePelvisOffset("foreAft", Number(e.target.value))}
+            className="mt-1.5 h-6 w-full accent-blue-600"
+          />
+        </div>
+      </div>
+
+      {/* 대칭 복사 · 리셋 */}
+      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          data-testid="motion-mirror-l2r"
+          onClick={() => handleMirror("left-to-right")}
+          className="h-9 rounded-xl border border-sky-200 bg-white px-2 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+        >
+          좌 → 우 대칭 복사
+        </button>
+        <button
+          type="button"
+          data-testid="motion-mirror-r2l"
+          onClick={() => handleMirror("right-to-left")}
+          className="h-9 rounded-xl border border-sky-200 bg-white px-2 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+        >
+          우 → 좌 대칭 복사
+        </button>
+        <button
+          type="button"
+          data-testid="motion-reset-joint"
+          onClick={handleResetJoint}
+          className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-[11.5px] font-extrabold text-slate-600 hover:bg-slate-50 active:scale-[0.98]"
+        >
+          선택 관절 0° 리셋
+        </button>
+        <button
+          type="button"
+          data-testid="motion-reset-all"
+          onClick={handleResetAll}
+          className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-[11.5px] font-extrabold text-slate-600 hover:bg-slate-50 active:scale-[0.98]"
+        >
+          전체 자세 리셋
+        </button>
+      </div>
+    </section>
+  );
+
+  const keyframeSection = (
+    <section
+      data-motion-section="keyframe"
+      data-testid="motion-section-keyframe"
+      className={(tab === "keyframe" ? "block" : "hidden") + " border-t border-sky-100 p-3.5 lg:block"}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">2 · 키프레임 타임라인</h2>
+        <button
+          type="button"
+          data-testid="motion-kf-add"
+          onClick={handleAddKeyframe}
+          className="h-8 rounded-xl bg-blue-600 px-3 text-[11px] leading-none font-extrabold text-white hover:bg-blue-700 active:scale-[0.98]"
+        >
+          ＋ 현재 시각에 키프레임 추가
+        </button>
+      </div>
+
+      {/* 루프 길이 · 보간 */}
+      <div className="mt-2.5 grid grid-cols-1 gap-2 rounded-2xl border border-sky-100 bg-sky-50/40 p-3 sm:grid-cols-2">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="motion-duration-range" className="text-[10.5px] leading-none font-extrabold text-slate-600">
+              루프 길이 (2~10초)
+            </label>
+            <div className="flex items-center gap-1">
+              <input
+                data-testid="motion-duration-num"
+                type="number"
+                inputMode="decimal"
+                step={0.5}
+                min={MOTION_LIMITS.durationMin}
+                max={MOTION_LIMITS.durationMax}
+                aria-label="루프 길이(초)"
+                value={clip.duration}
+                onChange={(e) => handleDuration(Number(e.target.value))}
+                className="h-8 w-[64px] rounded-lg border border-sky-200 bg-white px-2 text-right text-[12px] font-extrabold text-slate-800 tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+              <span className="text-[10.5px] font-extrabold text-slate-400">초</span>
+            </div>
+          </div>
+          <input
+            id="motion-duration-range"
+            data-testid="motion-duration-range"
+            type="range"
+            min={MOTION_LIMITS.durationMin}
+            max={MOTION_LIMITS.durationMax}
+            step={0.5}
+            value={clip.duration}
+            onChange={(e) => handleDuration(Number(e.target.value))}
+            className="mt-1.5 h-6 w-full accent-blue-600"
+          />
+        </div>
+        <div>
+          <p className="text-[10.5px] leading-none font-extrabold text-slate-600">보간 방식</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="보간 방식">
+            <button
+              type="button"
+              data-testid="motion-interp-smooth"
+              aria-pressed={clip.interpolation === "smooth"}
+              onClick={() => handleInterpolation("smooth")}
+              className={
+                "h-8 rounded-xl border text-[11px] font-extrabold transition " +
+                (clip.interpolation === "smooth"
+                  ? "border-blue-600 bg-blue-600 text-white"
+                  : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+              }
+            >
+              smooth · 부드럽게
+            </button>
+            <button
+              type="button"
+              data-testid="motion-interp-linear"
+              aria-pressed={clip.interpolation === "linear"}
+              onClick={() => handleInterpolation("linear")}
+              className={
+                "h-8 rounded-xl border text-[11px] font-extrabold transition " +
+                (clip.interpolation === "linear"
+                  ? "border-blue-600 bg-blue-600 text-white"
+                  : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+              }
+            >
+              linear · 일정하게
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 키프레임 목록 */}
+      <ul data-testid="motion-kf-list" className="mt-2.5 space-y-1">
+        {clip.keyframes.map((k, i) => {
+          const active = i === activeKfIndex;
+          return (
+            <li key={k.id}>
+              <button
+                type="button"
+                data-testid={`motion-kf-row-${i}`}
+                aria-pressed={active}
+                onClick={() => handleSelectKeyframe(i)}
+                className={
+                  "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition " +
+                  (active
+                    ? "border-blue-500 bg-blue-50 ring-2 ring-blue-100"
+                    : "border-sky-100 bg-white hover:bg-sky-50")
+                }
+              >
+                <span className="min-w-0 text-[11.5px] font-extrabold text-slate-800">
+                  <span className={"mr-1.5 tabular-nums " + (active ? "text-blue-700" : "text-slate-400")}>#{i + 1}</span>
+                  {k.label || "자세"}
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-slate-600 tabular-nums">
+                  {k.time.toFixed(2)}초
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* 선택 키프레임 편집 */}
+      {activeKf ? (
+        <div className="mt-2.5 rounded-2xl border border-sky-100 bg-white p-3">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[10px] leading-none font-extrabold text-slate-500">키프레임 이름</span>
+              <input
+                data-testid="motion-kf-label"
+                type="text"
+                value={activeKf.label ?? ""}
+                maxLength={24}
+                placeholder="예: 정점 · 복귀"
+                onChange={(e) => handleKeyframeLabel(e.target.value)}
+                className="mt-1 h-9 w-full rounded-xl border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] leading-none font-extrabold text-slate-500">시간 (초)</span>
+              <input
+                data-testid="motion-kf-time"
+                type="number"
+                inputMode="decimal"
+                step={0.05}
+                min={0}
+                max={Math.max(0, clip.duration - 0.01)}
+                value={roundTo(activeKf.time, 2)}
+                onChange={(e) => handleKeyframeTime(Number(e.target.value))}
+                className="mt-1 h-9 w-full rounded-xl border border-sky-200 bg-white px-2.5 text-[11.5px] font-extrabold text-slate-800 tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+          </div>
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="motion-kf-duplicate"
+              onClick={handleDuplicateKeyframe}
+              className="h-9 flex-1 rounded-xl border border-sky-200 bg-white px-2 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+            >
+              복제
+            </button>
+            <button
+              type="button"
+              data-testid="motion-kf-delete"
+              onClick={handleDeleteKeyframe}
+              disabled={clip.keyframes.length <= 1}
+              className="h-9 flex-1 rounded-xl border border-rose-200 bg-white px-2 text-[11.5px] font-extrabold text-rose-600 hover:bg-rose-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300"
+            >
+              삭제
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed font-semibold text-slate-400">
+            타임라인을 드래그하면 그 시각의 보간된 자세를 미리 볼 수 있어요. 슬라이더를 움직이면 선택한 키프레임(#{activeKfIndex + 1})이 수정됩니다.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+
+  const propSection = (
+    <section
+      data-motion-section="prop"
+      data-testid="motion-section-prop"
+      className={(tab === "prop" ? "block" : "hidden") + " border-t border-sky-100 p-3.5 lg:block"}
+    >
+      <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">3 · 소품 · 카메라</h2>
+      <p className="mt-1 text-[10.5px] leading-relaxed font-semibold text-slate-500">운동에 맞는 소품을 깔고, 카메라 구도를 골라 보세요. 마우스·터치로 직접 회전·확대도 됩니다.</p>
+
+      <p className="mt-2.5 text-[10.5px] leading-none font-extrabold text-slate-500">소품</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="소품 선택">
+        {MOTION_PROP_IDS.map((id) => {
+          const active = clip.prop === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={`motion-prop-${id}`}
+              aria-pressed={active}
+              onClick={() => handleProp(id)}
+              className={
+                "h-8 rounded-full border px-3 text-[11px] font-extrabold whitespace-nowrap transition " +
+                (active ? "border-blue-600 bg-blue-600 text-white" : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+              }
+            >
+              {MOTION_PROP_LABELS[id]}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mt-3 text-[10.5px] leading-none font-extrabold text-slate-500">카메라 구도</p>
+      <div className="mt-1.5 grid grid-cols-5 gap-1" role="group" aria-label="카메라 구도">
+        {MOTION_CAMERA_PRESET_IDS.map((id) => {
+          const active = cameraPreset === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={`motion-camera-${id}`}
+              aria-pressed={active}
+              onClick={() => setCameraPreset(id)}
+              className={
+                "h-9 rounded-xl border px-1 text-[10.5px] leading-tight font-extrabold transition " +
+                (active ? "border-blue-600 bg-blue-600 text-white" : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+              }
+            >
+              {MOTION_CAMERA_PRESET_LABELS[id]}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[10px] leading-relaxed font-semibold text-slate-400">
+        드래그: 회전 · 휠/핀치: 확대 · 관절 클릭: 선택 · 빈 곳 드래그: 시점 이동
+      </p>
+    </section>
+  );
+
+  const saveSection = (
+    <section
+      data-motion-section="save"
+      data-testid="motion-section-save"
+      className={(tab === "save" ? "block" : "hidden") + " border-t border-sky-100 p-3.5 lg:block"}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">4 · 저장 · 내보내기</h2>
+        <span
+          data-testid="motion-saved-badge"
+          className={
+            "rounded-full px-2.5 py-1 text-[10px] leading-none font-extrabold " +
+            (clipSource === "saved" && !dirty ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")
+          }
+        >
+          {dirty ? "● 저장 안 됨" : sourceLabel}
+        </span>
+      </div>
+      <p data-testid="motion-save-info" className="mt-1.5 text-[10.5px] leading-relaxed font-semibold text-slate-500">
+        현재 운동: <b className="text-slate-700">{exerciseLabel(exerciseId)}</b> ({exerciseId}) · {clip.keyframes.length}개 키프레임 · {clip.duration}초 루프 ·{" "}
+        {clip.interpolation === "smooth" ? "smooth (Quaternion Slerp)" : "linear"}
+      </p>
+
+      <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        <button
+          type="button"
+          data-testid="motion-save-btn"
+          onClick={handleSave}
+          className="h-11 rounded-xl bg-blue-600 px-3 text-[12.5px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700 active:scale-[0.98] sm:col-span-2"
+        >
+          💾 이 운동에 저장 (내 브라우저)
+        </button>
+        <button
+          type="button"
+          data-testid="motion-record-btn"
+          onClick={handleRecordVideo}
+          className={
+            "h-10 rounded-xl px-3 text-[11.5px] font-extrabold active:scale-[0.98] " +
+            (recordState
+              ? "bg-rose-600 text-white hover:bg-rose-700"
+              : "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100")
+          }
+        >
+          {recordState ? "■ 녹화 중지" : "🎬 1루프 영상 저장 (WebM/MP4)"}
+        </button>
+        <button
+          type="button"
+          data-testid="motion-export-json"
+          onClick={handleExportJson}
+          className="h-10 rounded-xl border border-sky-200 bg-white px-3 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+        >
+          ⬇ JSON 내보내기
+        </button>
+        <button
+          type="button"
+          data-testid="motion-import-json"
+          onClick={() => fileInputRef.current?.click()}
+          className="h-10 rounded-xl border border-sky-200 bg-white px-3 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+        >
+          ⬆ JSON 불러오기
+        </button>
+        <input
+          ref={fileInputRef}
+          data-testid="motion-import-file"
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleImportFile(f);
+            e.target.value = "";
+          }}
+        />
+        {hasPreset ? (
+          <button
+            type="button"
+            data-testid="motion-preset-btn"
+            onClick={handleLoadPreset}
+            className="h-10 rounded-xl border border-sky-200 bg-white px-3 text-[11.5px] font-extrabold text-sky-700 hover:bg-sky-50 active:scale-[0.98]"
+          >
+            ↺ 기본 프리셋 불러오기
+          </button>
+        ) : null}
+        <button
+          type="button"
+          data-testid="motion-delete-btn"
+          onClick={handleDeleteStored}
+          className={
+            "h-10 rounded-xl border px-3 text-[11.5px] font-extrabold active:scale-[0.98] " +
+            (confirmDelete
+              ? "border-rose-400 bg-rose-50 text-rose-700"
+              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50") +
+            (hasPreset ? "" : " sm:col-span-2")
+          }
+        >
+          {confirmDelete ? "정말 삭제할까요? 한 번 더 누르세요" : "🗑 저장된 모션 삭제 · 초기화"}
+        </button>
+      </div>
+
+      {recordState ? (
+        <div data-testid="motion-record-progress" className="mt-2.5 rounded-2xl border border-rose-100 bg-rose-50/60 p-2.5">
+          <div className="flex items-center justify-between text-[10.5px] leading-none font-extrabold text-rose-700">
+            <span>● 녹화 중 — 1루프({clip.duration}초) 저장</span>
+            <span className="tabular-nums">{Math.round(recordState.progress * 100)}%</span>
+          </div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-rose-100">
+            <div className="h-full rounded-full bg-rose-500 transition-[width] duration-100" style={{ width: `${Math.round(recordState.progress * 100)}%` }} />
+          </div>
+        </div>
+      ) : null}
+
+      <p className="mt-2.5 text-[10px] leading-relaxed font-semibold text-slate-400">
+        저장은 이 브라우저(localStorage)에 운동별로 보관돼요 — DB 연결 없이도 바로 저장·수정되고, JSON 파일로 백업하거나 PC↔폰으로 옮길 수 있어요. 영상은 지금 화면 구도·소품 그대로 1루프가 저장됩니다.
+      </p>
+    </section>
+  );
+
+  return (
+    <div className="min-w-0 space-y-3" data-testid="motion-studio">
+      {/* ── 헤더 ── */}
+      <header className="panel relative overflow-hidden p-4 sm:p-5" data-testid="motion-studio-header">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
+              🧊 3D 모션 스튜디오 · 관리자 전용
+            </span>
+            <h1 data-testid="motion-studio-title" className="mt-2 text-xl leading-snug font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+              모션 컨트롤러 <span className="text-blue-600">{exercises.length}종</span> 보강운동
+            </h1>
+            <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
+              관절 각도를 잡고 키프레임으로 저장하면 60fps 루프 영상으로 재생·녹화돼요. AI 생성 크레딧 0원.
+            </p>
+          </div>
+          <Link
+            href="/strength"
+            data-testid="motion-studio-back"
+            className="shrink-0 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] leading-none font-bold text-sky-700 hover:bg-sky-50"
+          >
+            ← 보강운동 보관함
+          </Link>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label htmlFor="motion-exercise-select" className="text-[10.5px] leading-none font-extrabold text-slate-500">
+            운동 선택
+          </label>
+          <select
+            id="motion-exercise-select"
+            data-testid="motion-exercise-select"
+            value={exerciseId}
+            onChange={(e) => handleSelectExercise(e.target.value)}
+            className="h-9 min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:flex-none sm:basis-[260px]"
+          >
+            {exercises.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.shortName} · {e.bodyPart}
+              </option>
+            ))}
+          </select>
+          <span
+            data-testid="motion-status"
+            role="status"
+            aria-live="polite"
+            className="min-w-0 text-[10.5px] leading-snug font-bold break-keep text-blue-700"
+          >
+            {status ?? ""}
+          </span>
+        </div>
+      </header>
+
+      <div className="flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_430px]">
+        {/* ── 3D 뷰어 + 재생 바 (모바일 sticky — section 은 display:contents 로 감싸기만 해 sticky 기준을 전체 높이로) ── */}
+        <section className="contents lg:block lg:min-w-0">
+          <div
+            data-testid="motion-viewer-card"
+            className="sticky top-0 z-30 overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-[0_14px_36px_-26px_rgba(37,99,235,0.45)] lg:static lg:z-auto lg:rounded-3xl"
+          >
+            <div className="relative h-[236px] w-full bg-[#f1f5f9] sm:h-[330px] lg:h-[500px] xl:h-[540px]">
+              <StrengthMotionViewer
+                ref={viewerRef}
+                clip={clip}
+                playing={playing}
+                seekTime={seekTime}
+                seekToken={seekToken}
+                selectedJoint={selectedJoint}
+                onSelectJoint={(id) => setSelectedJoint(id)}
+                cameraPreset={cameraPreset}
+                onTimeChange={(t) => setCurrentTime(t)}
+              />
+              <div className="pointer-events-none absolute top-2 left-2 flex max-w-[70%] flex-wrap items-center gap-1">
+                <span data-testid="motion-viewer-exercise" className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] leading-none font-extrabold text-white">
+                  {exerciseLabel(exerciseId)}
+                </span>
+                <span className="rounded-full bg-white/90 px-2.5 py-1 text-[10px] leading-none font-extrabold text-slate-600">
+                  {clip.keyframes.length} 키프레임 · {clip.duration}초 루프
+                </span>
+              </div>
+              <div className="pointer-events-none absolute top-2 right-2">
+                <span data-testid="motion-viewer-selected" className="rounded-full bg-blue-600/90 px-2.5 py-1 text-[10px] leading-none font-extrabold text-white">
+                  선택: {activeJointMeta.label}
+                </span>
+              </div>
+              <div className="pointer-events-none absolute bottom-2 left-1/2 hidden -translate-x-1/2 rounded-full bg-white/85 px-3 py-1 text-[10px] leading-none font-bold text-slate-500 shadow-sm lg:block">
+                관절을 클릭해 선택 · 드래그로 회전 · 휠로 확대
+              </div>
+            </div>
+
+            {/* 재생 바 — 스크러버 · 시간 · 재생/일시정지 */}
+            <div className="flex items-center gap-2 border-t border-sky-100 bg-white px-2.5 py-2 sm:px-3" data-testid="motion-playbar">
+              <button
+                type="button"
+                data-testid="motion-play-toggle"
+                aria-pressed={playing}
+                onClick={() => setPlaying((p) => !p)}
+                className="flex h-10 w-[88px] shrink-0 items-center justify-center rounded-xl bg-blue-600 px-3 text-[12px] leading-none font-extrabold text-white hover:bg-blue-700 active:scale-[0.98]"
+              >
+                {playing ? "⏸ 일시정지" : "▶ 재생"}
+              </button>
+              <input
+                data-testid="motion-scrubber"
+                type="range"
+                aria-label="타임라인 스크러버"
+                min={0}
+                max={Math.max(0, clip.duration - 0.01)}
+                step={0.01}
+                value={clamp(currentTime, 0, Math.max(0, clip.duration - 0.01))}
+                onChange={(e) => handleScrub(Number(e.target.value))}
+                className="h-6 min-w-0 flex-1 accent-blue-600"
+              />
+              <span data-testid="motion-current-time" className="shrink-0 text-[11px] leading-none font-extrabold text-slate-700 tabular-nums">
+                {currentTime.toFixed(2)}
+                <span className="font-bold text-slate-400"> / {clip.duration.toFixed(2)}초</span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 컨트롤 패널 (모바일 탭형 · 데스크톱 전체 펼침) ── */}
+        <aside className="min-w-0" data-testid="motion-controls">
+          <div className="panel overflow-hidden">
+            {/* 모바일 탭 */}
+            <div className="grid grid-cols-4 gap-1 border-b border-sky-100 bg-white p-1.5 lg:hidden" role="tablist" aria-label="모션 스튜디오 컨트롤 탭">
+              {(
+                [
+                  { key: "joint", label: "관절" },
+                  { key: "keyframe", label: "키프레임" },
+                  { key: "prop", label: "소품" },
+                  { key: "save", label: "저장" },
+                ] as Array<{ key: MobileTab; label: string }>
+              ).map((t) => {
+                const active = tab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    data-testid={`motion-tab-${t.key}`}
+                    aria-selected={active}
+                    onClick={() => setTab(t.key)}
+                    className={
+                      "h-9 rounded-xl text-[11.5px] leading-none font-extrabold transition " +
+                      (active ? "bg-blue-600 text-white" : "bg-sky-50 text-slate-600 hover:bg-sky-100")
+                    }
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {jointSection}
+            {keyframeSection}
+            {propSection}
+            {saveSection}
+          </div>
+
+          <p className="mt-2 px-1 text-[10px] leading-relaxed font-semibold text-slate-400">
+            단축키 없이 마우스·터치만으로 17개 관절을 잡습니다. 기본 프리셋 4종(버드독 · 시티드 카프레이즈 · 싱글 레그 카프레이즈 · 싱글 레그 힙 쓰러스트)은 운동을 고르면 바로 재생돼요.
+          </p>
+        </aside>
+      </div>
+    </div>
+  );
+}

@@ -1,8 +1,28 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 
+import { loadStoredMotion } from "@/lib/strength-motion-storage";
+import type { MotionClip } from "@/lib/strength-motion-types";
 import type { StrengthFrame, StrengthLoadLevel } from "@/lib/training-strength-library";
+
+/** 저장된 3D 모션이 있을 때만(관리자 보관함 모달) 동적으로 내려받는 three.js 뷰어 — 평소 번들 영향 0 */
+const StrengthMotionViewerDynamic = dynamic(
+  () => import("@/components/strength-motion-viewer").then((m) => m.StrengthMotionViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        data-testid="pose-motion-loading"
+        className="flex h-full w-full items-center justify-center text-[11.5px] font-bold text-slate-400"
+      >
+        3D 모션 뷰어를 불러오는 중…
+      </div>
+    ),
+  },
+);
 
 export type StrengthPoseGuideExercise = {
   /** 라이브러리 운동 id — 루틴에 담김 여부 판단·완료 체크 키에 쓴다 (코치 커스텀 운동은 null) */
@@ -58,6 +78,7 @@ export function StrengthPoseGuideModal({
   isAddedToRoutine,
   onAddToRoutine,
   addToRoutineLabel,
+  adminStudioTools,
   onClose,
 }: {
   /** 현재 목록(루틴의 운동 목록 · 영상 보관함의 현재 필터/검색 결과) — 이 순서로 카드를 넘긴다 */
@@ -76,6 +97,8 @@ export function StrengthPoseGuideModal({
   onAddToRoutine?: (exercise: StrengthPoseGuideExercise) => void;
   /** 담기 버튼 라벨 (기본: + 오늘 루틴에 담기) */
   addToRoutineLabel?: string;
+  /** 관리자 보관함(/strength)에서만 — 「모션 편집」 링크 · 저장된 3D 모션 전환 탭 노출 */
+  adminStudioTools?: boolean;
   onClose: () => void;
 }) {
   const total = exercises.length;
@@ -83,12 +106,26 @@ export function StrengthPoseGuideModal({
   const exercise = safeIndex >= 0 ? exercises[safeIndex] : null;
   const hasPrev = safeIndex > 0;
   const hasNext = safeIndex >= 0 && safeIndex < total - 1;
+  const [tab, setTab] = useState<"guide" | "motion">("guide");
+  // 이 운동에 저장된 커스텀 3D 모션(localStorage) — 있을 때만 「3D 모션」 전환 탭을 보여 준다
+  const storedMotionClip = useMemo<MotionClip | null>(() => {
+    if (!adminStudioTools) return null;
+    const id = exercise?.exerciseId ?? null;
+    if (!id) return null;
+    return loadStoredMotion(id);
+  }, [adminStudioTools, exercise?.exerciseId]);
 
   const goPrev = useCallback(() => {
-    if (safeIndex > 0) onIndexChange?.(safeIndex - 1);
+    if (safeIndex > 0) {
+      setTab("guide");
+      onIndexChange?.(safeIndex - 1);
+    }
   }, [safeIndex, onIndexChange]);
   const goNext = useCallback(() => {
-    if (safeIndex >= 0 && safeIndex < total - 1) onIndexChange?.(safeIndex + 1);
+    if (safeIndex >= 0 && safeIndex < total - 1) {
+      setTab("guide");
+      onIndexChange?.(safeIndex + 1);
+    }
   }, [safeIndex, total, onIndexChange]);
 
   // 배경 스크롤 잠금
@@ -204,41 +241,61 @@ export function StrengthPoseGuideModal({
       onPointerCancel={onOverlayPointerCancel}
     >
       {exercise ? (
-        <div
-          data-testid="pose-guide-modal"
-          data-exercise-name={exercise.name}
-          data-exercise-index={safeIndex}
-          data-exercise-total={total}
-          className="flex h-[min(86dvh,760px)] max-h-[760px] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-          onClick={(e) => e.stopPropagation()}
-          onClickCapture={(e) => {
-            if (suppressClickRef.current) {
-              e.preventDefault();
-              e.stopPropagation();
-              suppressClickRef.current = false;
-            }
-          }}
-          onTouchStart={onTouchStart}
-          onTouchEnd={onTouchEnd}
-          onTouchCancel={onTouchCancel}
-        >
-          <PoseGuideSlide
-            key={`${safeIndex}:${exercise.name}`}
+        tab === "motion" && storedMotionClip ? (
+          <PoseMotionSlide
+            key={`motion:${safeIndex}:${exercise.name}`}
             exercise={exercise}
+            clip={storedMotionClip}
             position={safeIndex + 1}
             total={total}
             hasPrev={hasPrev}
             hasNext={hasNext}
             onPrev={goPrev}
             onNext={goNext}
-            done={Boolean(isDone?.(exercise))}
-            onToggleDone={onToggleDone ? () => onToggleDone(exercise) : undefined}
-            addedToRoutine={Boolean(isAddedToRoutine?.(exercise))}
-            onAddToRoutine={onAddToRoutine ? () => onAddToRoutine(exercise) : undefined}
-            addToRoutineLabel={addToRoutineLabel}
+            onBackToGuide={() => setTab("guide")}
+            adminStudioTools={Boolean(adminStudioTools)}
             onClose={onClose}
           />
-        </div>
+        ) : (
+          <div
+            data-testid="pose-guide-modal"
+            data-exercise-name={exercise.name}
+            data-exercise-index={safeIndex}
+            data-exercise-total={total}
+            className="flex h-[min(86dvh,760px)] max-h-[760px] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+            onClickCapture={(e) => {
+              if (suppressClickRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                suppressClickRef.current = false;
+              }
+            }}
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
+            onTouchCancel={onTouchCancel}
+          >
+            <PoseGuideSlide
+              key={`${safeIndex}:${exercise.name}`}
+              exercise={exercise}
+              position={safeIndex + 1}
+              total={total}
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              onPrev={goPrev}
+              onNext={goNext}
+              done={Boolean(isDone?.(exercise))}
+              onToggleDone={onToggleDone ? () => onToggleDone(exercise) : undefined}
+              addedToRoutine={Boolean(isAddedToRoutine?.(exercise))}
+              onAddToRoutine={onAddToRoutine ? () => onAddToRoutine(exercise) : undefined}
+              addToRoutineLabel={addToRoutineLabel}
+              motionTabAvailable={Boolean(storedMotionClip)}
+              onOpenMotionTab={() => setTab("motion")}
+              adminStudioTools={Boolean(adminStudioTools)}
+              onClose={onClose}
+            />
+          </div>
+        )
       ) : null}
     </div>
   );
@@ -261,6 +318,9 @@ function PoseGuideSlide({
   addedToRoutine,
   onAddToRoutine,
   addToRoutineLabel,
+  motionTabAvailable,
+  onOpenMotionTab,
+  adminStudioTools,
   onClose,
 }: {
   exercise: StrengthPoseGuideExercise;
@@ -275,6 +335,10 @@ function PoseGuideSlide({
   addedToRoutine: boolean;
   onAddToRoutine?: () => void;
   addToRoutineLabel?: string;
+  /** 저장된 3D 모션이 있으면 「자세 가이드 | 🧊 3D 모션」 전환 탭을 보여 준다 */
+  motionTabAvailable?: boolean;
+  onOpenMotionTab?: () => void;
+  adminStudioTools?: boolean;
   onClose: () => void;
 }) {
   const frames = exercise.frames ?? [];
@@ -366,9 +430,25 @@ function PoseGuideSlide({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
-              <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white">
-                자세 가이드
-              </span>
+              {motionTabAvailable ? (
+                <div className="flex shrink-0 items-center rounded-full bg-slate-100 p-0.5" role="tablist" aria-label="가이드 보기 전환">
+                  <span data-testid="pose-tab-guide-active" className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white">
+                    자세 가이드
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="pose-tab-motion"
+                    onClick={onOpenMotionTab}
+                    className="rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-slate-600 hover:text-blue-700"
+                  >
+                    🧊 3D 모션
+                  </button>
+                </div>
+              ) : (
+                <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white">
+                  자세 가이드
+                </span>
+              )}
               {showVideo ? (
                 <span
                   data-testid="pose-video-badge"
@@ -398,6 +478,15 @@ function PoseGuideSlide({
               </span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">휴식 {exercise.restSec}초</span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">{exercise.equipment}</span>
+              {adminStudioTools && exercise.exerciseId ? (
+                <Link
+                  href={`/strength/studio?exercise=${encodeURIComponent(exercise.exerciseId)}`}
+                  data-testid="pose-studio-link"
+                  className="rounded-full bg-blue-600 px-2 py-0.5 leading-none whitespace-nowrap text-white hover:bg-blue-700"
+                >
+                  🧊 모션 편집
+                </Link>
+              ) : null}
             </div>
           </div>
           <button
@@ -694,5 +783,215 @@ function PoseGuideSlide({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * 저장된 커스텀 3D 모션 전환 탭 — 관리자 보관함 모달에서만 뜬다.
+ *  · three.js 뷰어를 동적 import 로만 불러와 일반 회원 번들에는 실리지 않는다.
+ *  · 자세 가이드와 같은 카드 크기(h-[min(86dvh,760px)] · max-w-[460px])로 튀지 않게 전환한다.
+ */
+function PoseMotionSlide({
+  exercise,
+  clip,
+  position,
+  total,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+  onBackToGuide,
+  adminStudioTools,
+  onClose,
+}: {
+  exercise: StrengthPoseGuideExercise;
+  clip: MotionClip;
+  position: number;
+  total: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  onBackToGuide: () => void;
+  adminStudioTools: boolean;
+  onClose: () => void;
+}) {
+  const [playing, setPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [seekTime, setSeekTime] = useState(0);
+  const [seekToken, setSeekToken] = useState(0);
+  const maxTime = Math.max(0, clip.duration - 0.01);
+
+  function scrub(value: number) {
+    setPlaying(false);
+    setCurrentTime(value);
+    setSeekTime(value);
+    setSeekToken((v) => v + 1);
+  }
+
+  return (
+    <div
+      data-testid="pose-motion-modal"
+      data-exercise-name={exercise.name}
+      className="flex h-[min(86dvh,760px)] max-h-[760px] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div data-testid="pose-motion-header" className="shrink-0 border-b border-sky-50 px-4 pt-4 pb-2.5 sm:px-5 sm:pt-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
+              <div className="flex shrink-0 items-center rounded-full bg-slate-100 p-0.5" role="tablist" aria-label="가이드 보기 전환">
+                <button
+                  type="button"
+                  data-testid="pose-tab-guide"
+                  onClick={onBackToGuide}
+                  className="rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-slate-600 hover:text-blue-700"
+                >
+                  자세 가이드
+                </button>
+                <span
+                  data-testid="pose-tab-motion-active"
+                  className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white"
+                >
+                  🧊 3D 모션
+                </span>
+              </div>
+              <span className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-blue-700 tabular-nums">
+                {clip.duration}초 루프 · {clip.keyframes.length} 키프레임
+              </span>
+            </div>
+            <h3
+              data-testid="pose-motion-name"
+              className="mt-1.5 line-clamp-2 min-h-[44px] text-[16px] leading-snug font-extrabold break-keep text-slate-900"
+            >
+              {exercise.name}
+            </h3>
+            <div className="mt-1 flex min-h-[40px] flex-wrap content-start items-center gap-1.5 text-[10.5px] font-bold">
+              <span className="rounded-full bg-sky-100 px-2 py-0.5 leading-none whitespace-nowrap text-sky-700">{exercise.bodyPart}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">
+                🕒 {exercise.sets}세트 × {exercise.reps}
+              </span>
+              {adminStudioTools && exercise.exerciseId ? (
+                <Link
+                  href={`/strength/studio?exercise=${encodeURIComponent(exercise.exerciseId)}`}
+                  data-testid="pose-motion-edit-link"
+                  className="rounded-full bg-blue-600 px-2 py-0.5 leading-none whitespace-nowrap text-white hover:bg-blue-700"
+                >
+                  🧊 스튜디오에서 편집
+                </Link>
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="pose-motion-close-x"
+            aria-label="닫기"
+            onClick={onClose}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div data-testid="pose-motion-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+        <div
+          data-testid="pose-motion-stage"
+          className="aspect-video w-full overflow-hidden rounded-2xl border border-sky-100 bg-[#f1f5f9]"
+        >
+          <StrengthMotionViewerDynamic
+            clip={clip}
+            playing={playing}
+            seekTime={seekTime}
+            seekToken={seekToken}
+            selectedJoint={null}
+            cameraPreset="three-quarter"
+            onTimeChange={(t) => setCurrentTime(t)}
+          />
+        </div>
+
+        <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
+          <p data-testid="pose-motion-caption" className="text-[12px] leading-relaxed font-bold break-keep text-slate-800">
+            <span className="text-blue-700">저장된 3D 모션</span> · 직접 잡은 관절 키프레임이 {clip.duration}초 동안 부드럽게 반복돼요. 스튜디오에서 각도와 키프레임을 언제든 고칠 수 있어요.
+          </p>
+        </div>
+
+        <div className="mt-2.5 flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="pose-motion-play-toggle"
+            aria-pressed={playing}
+            onClick={() => setPlaying((p) => !p)}
+            className="h-9 w-[88px] shrink-0 rounded-xl bg-blue-600 px-3 text-[12px] leading-none font-extrabold text-white hover:bg-blue-700"
+          >
+            {playing ? "⏸ 일시정지" : "▶ 재생"}
+          </button>
+          <input
+            data-testid="pose-motion-scrubber"
+            type="range"
+            aria-label="3D 모션 타임라인"
+            min={0}
+            max={maxTime}
+            step={0.01}
+            value={Math.min(Math.max(currentTime, 0), maxTime)}
+            onChange={(e) => scrub(Number(e.target.value))}
+            className="h-6 min-w-0 flex-1 accent-blue-600"
+          />
+          <span data-testid="pose-motion-time" className="shrink-0 text-[11px] leading-none font-extrabold text-slate-700 tabular-nums">
+            {currentTime.toFixed(1)}
+            <span className="font-bold text-slate-400"> / {clip.duration}초</span>
+          </span>
+        </div>
+      </div>
+
+      <div data-testid="pose-motion-footer" className="shrink-0 border-t border-sky-100 bg-white px-4 pt-2.5 pb-4 sm:px-5">
+        {total > 1 ? (
+          <div data-testid="pose-motion-pager" className="mb-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="pose-motion-prev-btn"
+              aria-label="이전 운동"
+              disabled={!hasPrev}
+              onClick={onPrev}
+              className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300"
+            >
+              ‹ 이전
+            </button>
+            <span className="text-center text-[13px] font-extrabold text-slate-700 tabular-nums">
+              {position} / {total}
+            </span>
+            <button
+              type="button"
+              data-testid="pose-motion-next-btn"
+              aria-label="다음 운동"
+              disabled={!hasNext}
+              onClick={onNext}
+              className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300"
+            >
+              다음 ›
+            </button>
+          </div>
+        ) : null}
+        <div className="flex items-center gap-2">
+          {adminStudioTools && exercise.exerciseId ? (
+            <Link
+              href={`/strength/studio?exercise=${encodeURIComponent(exercise.exerciseId)}`}
+              data-testid="pose-motion-edit-footer"
+              className="flex h-11 flex-1 items-center justify-center rounded-xl bg-blue-600 px-3 text-[13px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700"
+            >
+              🧊 스튜디오에서 편집
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            data-testid="pose-motion-close"
+            onClick={onClose}
+            className="h-11 rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] font-bold text-sky-700 hover:bg-sky-50"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

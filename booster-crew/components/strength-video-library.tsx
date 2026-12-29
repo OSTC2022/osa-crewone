@@ -42,6 +42,7 @@ function useGuideSlides(entries: StrengthLibraryEntry[]) {
 function LibraryGrid({
   entries,
   selectable = false,
+  studioTools = false,
   selectedIds,
   existingIds,
   onOpen,
@@ -49,6 +50,8 @@ function LibraryGrid({
 }: {
   entries: StrengthLibraryEntry[];
   selectable?: boolean;
+  /** 관리자 보관함(/strength)에서만 — 카드 하단 「🧊 모션 편집」 링크 노출 */
+  studioTools?: boolean;
   selectedIds?: Set<string>;
   /** 그 날 루틴에 이미 들어 있는 운동 — 「담김」 표시 · 선택 불가 */
   existingIds?: Set<string>;
@@ -137,6 +140,18 @@ function LibraryGrid({
                 >
                   담김 ✓
                 </span>
+              ) : null}
+
+              {studioTools ? (
+                <Link
+                  href={`/strength/studio?exercise=${encodeURIComponent(e.id)}`}
+                  data-testid={`strength-library-studio-${e.id}`}
+                  aria-label={`${e.shortName} 3D 모션 편집`}
+                  onClick={(ev) => ev.stopPropagation()}
+                  className="flex h-7 items-center justify-center gap-1 border-t border-sky-100 bg-sky-50/50 text-[10px] leading-none font-extrabold text-blue-700 transition hover:bg-sky-100"
+                >
+                  🧊 모션 편집
+                </Link>
               ) : null}
             </div>
           </li>
@@ -269,13 +284,22 @@ export function StrengthVideoLibraryView({
               집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 실사 영상과 자세 포인트를 볼 수 있어요.
             </p>
           </div>
-          <Link
-            href="/my-plan"
-            data-testid="strength-library-back"
-            className="shrink-0 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] leading-none font-bold text-sky-700 hover:bg-sky-50"
-          >
-            ← 내 플랜
-          </Link>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <Link
+              href="/strength/studio?exercise=bird-dog"
+              data-testid="strength-library-studio-link"
+              className="rounded-xl bg-blue-600 px-2.5 py-1.5 text-[11px] leading-none font-extrabold text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700"
+            >
+              🧊 3D 모션 스튜디오
+            </Link>
+            <Link
+              href="/my-plan"
+              data-testid="strength-library-back"
+              className="rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] leading-none font-bold text-sky-700 hover:bg-sky-50"
+            >
+              ← 내 플랜
+            </Link>
+          </div>
         </div>
 
         {/* 검색 */}
@@ -344,6 +368,7 @@ export function StrengthVideoLibraryView({
         {filtered.length > 0 ? (
           <LibraryGrid
             entries={filtered}
+            studioTools
             existingIds={addedToday}
             onOpen={(e) => setGuideId(e.id)}
           />
@@ -381,6 +406,7 @@ export function StrengthVideoLibraryView({
           onAddToRoutine={(ex) => addToToday(ex.exerciseId ?? "")}
           isAddedToRoutine={(ex) => Boolean(ex.exerciseId && addedToday.has(ex.exerciseId))}
           addToRoutineLabel={memberId ? "+ 오늘 루틴에 담기" : "+ 로그인하고 오늘 루틴에 담기"}
+          adminStudioTools
         />
       ) : null}
 
