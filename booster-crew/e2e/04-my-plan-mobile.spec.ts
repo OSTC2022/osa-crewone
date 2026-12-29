@@ -10,7 +10,7 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  *  · 주간 달력 7칸 3단 가독성(줄바꿈·겹침·가로 넘침 0) · 계획 vs 실제 매칭 배지
  *  · 근력 로테이션(오늘 이지런 / 1/1 스피드 다음날 / 1/3 LSD → 서로 다른 루틴)
  *  · 뻐근한 부위 1탭 칩 → 즉시 루틴 전환 · 근육통 심함 → 회복 루틴
- *  · 새 운동 일러스트 썸네일 + 자세 가이드 모달(실사 영상 33/33 전량) · 이럴 땐 건너뛰세요 · 영양 팁
+ *  · 새 운동 일러스트 썸네일 + 자세 가이드 모달(실사 영상 50/50 전량) · 이럴 땐 건너뛰세요 · 영양 팁
  */
 
 async function stubPlanApis(page: Page) {
@@ -76,7 +76,7 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
         .poll(async () => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 6000 })
         .toBeGreaterThan(0);
       const src = await thumb.getAttribute("src");
-      // 오늘 이지런 조합 A: 0 양발 카프레이즈 · 1 수건 집기 · 2 데드버그 · 3 힙 서클 — 33/33 전량 실사 영상
+      // 오늘 이지런 조합 A: 0 양발 카프레이즈 · 1 수건 집기 · 2 데드버그 · 3 힙 서클 — 50/50 전량 실사 영상
       //  4차 배치로 수건 집기(towel-toe-curl)까지 영상이 붙어 4종 모두 중간 프레임 poster + 「▶ 영상」 배지
       expect(src, "영상 포스터 webp 경로").toContain("/strength/videos/");
       await expect(page.locator(`[data-testid="strength-exercise-video-badge-2026-12-28-${i}"]`)).toHaveText("▶ 영상");
@@ -105,7 +105,7 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     await page.locator('[data-testid="pose-guide-close"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
 
-    // ⑤-b 모든 운동이 실사 영상(33/33) — 4차 배치로 영상이 붙은 수건 집기(index 1)도 영상 모달로 재생된다
+    // ⑤-b 모든 운동이 실사 영상(50/50) — 4차 배치로 영상이 붙은 수건 집기(index 1)도 영상 모달로 재생된다
     await page.locator('[data-testid="strength-exercise-2026-12-28-1"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
     const towelVideo = page.locator('[data-testid="pose-video"]');

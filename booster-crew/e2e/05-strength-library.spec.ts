@@ -8,7 +8,7 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  *  · /strength
  *      - 비로그인 → /login?next=/strength 이동 (그리드 비노출)
  *      - 일반 회원(preview=member) → 그리드 없이 「관리자 전용 메뉴예요.」 + ← 내 플랜 / ← 홈
- *      - 관리자(preview=admin) → 33/33 카드 그리드 · 필터 칩 · 검색 · 모달 영상 재생 · 오늘 루틴 담기
+ *      - 관리자(preview=admin) → 50/50 카드 그리드 · 필터 칩 · 검색 · 모달 영상 재생 · 오늘 루틴 담기
  *  · /my-plan/preview (일반 회원)
  *      - 보관함 링크 · ＋ 보강운동 불러오기 버튼/피커 숨김
  *      - 본인 스케줄 루틴에 뜬 운동(수건 집기 포함)의 영상 모달은 정상 재생
@@ -66,19 +66,19 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expectNoPageIssues(issues, "/strength?preview=member");
   });
 
-  test("관리자 /strength?preview=admin — 33/33 그리드·필터 칩·검색·모달 영상 재생·오늘 루틴 담기", async ({ page }) => {
+  test("관리자 /strength?preview=admin — 50/50 그리드·필터 칩·검색·모달 영상 재생·오늘 루틴 담기", async ({ page }) => {
     const issues = trackPageIssues(page);
 
     const res = await page.goto("/strength?preview=admin", { waitUntil: "networkidle" });
     expect(res?.status(), "/strength HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="strength-library-view"]')).toBeVisible();
-    await expect(page.locator('[data-testid="strength-library-title"]')).toContainText("보강운동 영상 33종");
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 33종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-title"]')).toContainText("보강운동 영상 50종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 50종 / 전체 50종");
 
-    // 2열 그리드 — 카드 33개, 카드 폭이 2열(약 절반)인지 확인
+    // 2열 그리드 — 카드 50개, 카드 폭이 2열(약 절반)인지 확인
     const grid = page.locator('[data-testid="strength-library-grid"]');
     const cards = grid.locator('[data-testid^="strength-library-card-"]');
-    await expect(cards).toHaveCount(33);
+    await expect(cards).toHaveCount(50);
     const firstBox = await page.locator('[data-testid="strength-library-card-step-down"]').boundingBox();
     const secondBox = await page.locator('[data-testid="strength-library-card-lunge"]').boundingBox();
     expect(firstBox && secondBox, "첫 두 카드 위치").toBeTruthy();
@@ -95,7 +95,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     const fit = await poster.evaluate((el) => getComputedStyle(el).objectFit);
     expect(fit, "썸네일 object-contain").toBe("contain");
 
-    // 4차 배치로 복원된 카드 — 수건 집기(towel-toe-curl) · 무릎 들기(high-knees)가 33종 그리드에 있다
+    // 4차 배치로 복원된 카드 — 수건 집기(towel-toe-curl) · 무릎 들기(high-knees)가 50종 그리드에 있다
     const towelCard = page.locator('[data-testid="strength-library-card-towel-toe-curl"]');
     await towelCard.scrollIntoViewIfNeeded();
     await expect(towelCard).toBeVisible();
@@ -111,52 +111,89 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
       "/strength/videos/high-knees.webp",
     );
 
-    // 필터 칩 — 하체 10 · 발목/종아리 6 · 코어 6 · 워밍업 4 · 스트레칭/회복 7 (합 33)
+    // 5차 웨이트 17종 — 고블릿 스쿼트(goblet-squat) · 파머스 캐리(dumbbell-farmer-carry)가 50종 그리드에 있다
+    const gobletCard = page.locator('[data-testid="strength-library-card-goblet-squat"]');
+    await gobletCard.scrollIntoViewIfNeeded();
+    await expect(gobletCard).toBeVisible();
+    await expect(gobletCard.locator('[data-testid="strength-library-video-badge-goblet-squat"]')).toHaveText("▶ 영상");
+    expect(await page.locator('[data-testid="strength-library-poster-goblet-squat"]').getAttribute("src")).toBe(
+      "/strength/videos/goblet-squat.webp",
+    );
+    const farmerCard = page.locator('[data-testid="strength-library-card-dumbbell-farmer-carry"]');
+    await farmerCard.scrollIntoViewIfNeeded();
+    await expect(farmerCard).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-poster-dumbbell-farmer-carry"]')).toHaveAttribute(
+      "src",
+      "/strength/videos/dumbbell-farmer-carry.webp",
+    );
+
+    // 필터 칩 — 하체 22 · 발목/종아리 8 · 코어 9 · 워밍업 4 · 스트레칭/회복 7 (합 50)
     await page.locator('[data-testid="strength-library-chip-lower"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 10종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 22종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-wall-sit"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-step-down"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-squat"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="strength-library-card-goblet-squat"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-kettlebell-swing"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-leg-press"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-chip-ankle"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 6종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 8종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-calf-raise-bent"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-single-leg-calf-raise"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-towel-toe-curl"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-pogo-hop"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-standing-dumbbell-calf-raise"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-weighted-seated-calf-raise"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-squat"]')).toHaveCount(0);
     await page.locator('[data-testid="strength-library-chip-core"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 6종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 9종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-side-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-shoulder-tap-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-dead-bug"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-dumbbell-russian-twist"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-cable-pallof-press"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-dumbbell-farmer-carry"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-chip-warmup"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 4종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 4종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-leg-swing"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-ankle-circle"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-high-knees"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-hip-circle"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-chip-stretch"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 7종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 7종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-pigeon-stretch"]')).toBeVisible();
 
     // 검색 — 칩과 함께 적용 · 결과 없음 안내 · 검색어 지우기
     await page.locator('[data-testid="strength-library-chip-all"]').click();
     await page.locator('[data-testid="strength-library-search"]').fill("월싯");
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 1종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 1종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-wall-sit"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-search"]').fill("플랭크");
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 3종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 3종 / 전체 50종");
     await expect(page.locator('[data-testid="strength-library-card-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-side-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-shoulder-tap-plank"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-search"]').fill("종아리");
     await expect(page.locator('[data-testid="strength-library-card-calf-raise-bent"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-wall-sit"]')).toHaveCount(0);
+    // 웨이트 검색 키워드 — 웨이트 17 · 덤벨 · 바벨 2 · 케틀벨 · 머신
+    await page.locator('[data-testid="strength-library-search"]').fill("웨이트");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 17종 / 전체 50종");
+    await expect(page.locator('[data-testid="strength-library-card-goblet-squat"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-squat"]')).toHaveCount(0);
+    await page.locator('[data-testid="strength-library-search"]').fill("바벨");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 2종 / 전체 50종");
+    await expect(page.locator('[data-testid="strength-library-card-barbell-back-squat"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-barbell-hip-thrust"]')).toBeVisible();
+    await page.locator('[data-testid="strength-library-search"]').fill("머신");
+    await expect(page.locator('[data-testid="strength-library-card-leg-press"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-seated-leg-curl"]')).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-card-cable-pallof-press"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-search"]').fill("없는운동zzz");
     await expect(page.locator('[data-testid="strength-library-empty"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-search-clear"]').click();
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 33종 / 전체 33종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 50종 / 전체 50종");
     // 검색어를 지우면 4차 배치 카드(수건 집기) 가 그리드에 그대로 남아 있다
     await expect(page.locator('[data-testid="strength-library-card-towel-toe-curl"]')).toHaveCount(1);
 
@@ -257,7 +294,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     const libLink = page.locator('[data-testid="my-plan-video-library-link"]');
     await expect(libLink).toBeVisible();
     await expect(libLink).toContainText("🎬 보강운동 영상");
-    await expect(libLink).toContainText("33종");
+    await expect(libLink).toContainText("50종");
     expect(await libLink.getAttribute("href")).toBe("/strength");
     // 오늘의 루틴 불러오기 버튼 · 날짜 상세 시트 불러오기 버튼도 관리자에게 보인다
     await expect(page.locator('[data-testid="my-plan-today-import-btn"]')).toBeVisible();
@@ -283,8 +320,8 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(page.locator('[data-testid="strength-library-add-towel-toe-curl"]')).toBeDisabled();
     await expect(page.locator('[data-testid="strength-library-card-dead-bug"]')).toHaveAttribute("data-existing", "1");
     await expect(page.locator('[data-testid="strength-library-card-hip-circle"]')).toHaveAttribute("data-existing", "1");
-    // 피커도 33/33 전량 — 4차 배치 카드가 들어 있다
-    await expect(picker.locator('[data-testid^="strength-library-card-"]')).toHaveCount(33);
+    // 피커도 50/50 전량 — 5차 웨이트 배치 카드가 들어 있다
+    await expect(picker.locator('[data-testid^="strength-library-card-"]')).toHaveCount(50);
 
     // 필터 칩(하체) → 검색(월싯) → 선택 2개(월싯 + 검색 지우고 런지)
     await page.locator('[data-testid="strength-picker-chip-lower"]').click();
