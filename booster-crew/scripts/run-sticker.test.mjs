@@ -30,20 +30,34 @@ import {
   STICKER_NO_ROUTE_TITLE,
   STICKER_NO_SPLIT_MESSAGE,
   STICKER_NO_SPLIT_TITLE,
+  STICKER_QUIET_BLOCK_H,
+  STICKER_QUIET_MSG_SIZE,
+  STICKER_QUIET_TITLE_SIZE,
   STICKER_ROUTE_MAX_POINTS,
   STICKER_SPLIT_AREA_BOTTOM,
   STICKER_SPLIT_AREA_BOTTOM_OVERFLOW,
   STICKER_SPLIT_AREA_TOP,
+  STICKER_SPLIT_BAR_X,
+  STICKER_SPLIT_BODY_TO_BRAND,
+  STICKER_SPLIT_BRAND_BOTTOM_PAD,
+  STICKER_SPLIT_BRAND_SIZE,
   STICKER_SPLIT_CENTER_Y,
+  STICKER_SPLIT_HEADER_TOP_PAD,
   STICKER_SPLIT_MAX_ROWS,
   STICKER_SPLIT_MAX_ROW_STEP,
   STICKER_SPLIT_LABEL_GAP,
+  STICKER_SPLIT_SUB_SIZE,
+  STICKER_SPLIT_SUB_TO_BODY,
+  STICKER_SPLIT_TITLE_SIZE,
+  STICKER_SPLIT_TITLE_TO_DASH,
+  STICKER_SPLIT_TITLE_TO_SUB,
   STICKER_TEMPLATES,
   STICKER_TEXT_THEMES,
   STICKER_WIDTH,
   buildStickerRecord,
   buildStickerViewModel,
   computeSplitColumns,
+  computeSplitGroup,
   computeSplitLayout,
   computeStickerMapLayout,
   computeStickerZone,
@@ -467,65 +481,87 @@ test("뷰모델 — 실데이터(13.22km · 1:00:01 · 평균 128bpm)로 스플�
   );
 });
 
-test("스플릿 행 레이아웃 — 13행은 행 피치를 33% 좁히고 상·하 대칭으로 세로 중앙에 모은다", () => {
+test("스플릿 행 레이아웃 — 글씨 36px·막대 30px로 키우고 헤더·본문·브랜드를 한 묶음으로 중앙에 모은다", () => {
   const L = computeSplitLayout(13);
-  assert.equal(STICKER_SPLIT_MAX_ROW_STEP, 56);
-  // 기존 13행 피치 82px → 56px (약 31.7% 축소)
-  assert.equal(L.rowH, 56);
-  assert.ok(L.rowH <= Math.round(82 * 0.68));
-  // 미니멀 리디자인 — 얇고 단정한 막대(20px) + 넉넉한 행 사이 여백(36px)
-  assert.equal(L.barH, 20);
-  assert.equal(L.rowH - L.barH, 36);
-  // 라벨·페이스 글자 크기는 30px — 작고 또렷하게
-  assert.equal(L.labelSize, 30);
-  assert.equal(L.paceSize, 30);
-  // 상단 부제(y≈410)와 하단 로고(y≈1646) 사이 중앙: 양쪽 여백 동일
-  assert.equal(L.startY, 664);
-  assert.equal(L.endY, 1392);
-  assert.equal(L.startY - 410, 1646 - L.endY);
-  assert.equal(L.startY + L.blockH / 2, STICKER_SPLIT_CENTER_Y);
+  assert.equal(STICKER_SPLIT_MAX_ROW_STEP, 78);
+  assert.equal(L.rowH, 78);
+  // 막대 두께 30px · 라벨·페이스 36px (기존 20px·30px 대비 확실히 키움)
+  assert.equal(L.barH, 30);
+  assert.equal(L.labelSize, 36);
+  assert.equal(L.paceSize, 36);
+  assert.equal(L.blockH, 78 * 13);
+  // 헤더 → 본문 → 브랜드가 정해진 좁은 간격으로 붙는다
+  assert.equal(L.dashY, L.titleY + STICKER_SPLIT_TITLE_TO_DASH);
+  assert.equal(L.subY, L.titleY + STICKER_SPLIT_TITLE_TO_SUB);
+  assert.equal(L.bodyTop, L.subY + STICKER_SPLIT_SUB_TO_BODY);
+  assert.equal(L.startY, L.bodyTop);
+  assert.equal(L.endY, L.startY + L.blockH);
+  assert.equal(L.brandY, L.endY + STICKER_SPLIT_BODY_TO_BRAND);
+  // 헤더 위끝부터 브랜드 아래끝까지 한 묶음의 세로 중심이 캔버스 중앙(960)
+  const groupCenter =
+    (L.titleY - STICKER_SPLIT_HEADER_TOP_PAD + L.brandY + STICKER_SPLIT_BRAND_BOTTOM_PAD) / 2;
+  assert.equal(groupCenter, STICKER_SPLIT_CENTER_Y);
+  assert.equal(STICKER_SPLIT_CENTER_Y, 960);
   assert.equal(L.overflowNoteY, null);
+  // 예전처럼 헤더는 맨 위, CREWONE 은 맨 아래로 벌어지지 않는다
+  assert.ok(L.titleY > 300 && L.brandY < 1650, `titleY=${L.titleY} brandY=${L.brandY}`);
+});
+
+test("스플릿 빈 상태 그룹 — 헤더·NO SPLIT DATA·CREWONE 이 같은 틀에서 한 묶음으로 중앙에", () => {
+  const g = computeSplitGroup(STICKER_QUIET_BLOCK_H);
+  assert.equal(g.bodyTop, g.subY + STICKER_SPLIT_SUB_TO_BODY);
+  assert.equal(g.bodyBottom, g.bodyTop + STICKER_QUIET_BLOCK_H);
+  assert.equal(g.brandY, g.bodyBottom + STICKER_SPLIT_BODY_TO_BRAND);
+  const center =
+    (g.titleY - STICKER_SPLIT_HEADER_TOP_PAD + g.brandY + STICKER_SPLIT_BRAND_BOTTOM_PAD) / 2;
+  assert.equal(center, STICKER_SPLIT_CENTER_Y);
+  // 헤더(제목 40px · 부제 29px) · 빈 안내(제목 40px 800 · 문구 28px 600) · 브랜드 26px — 모두 이전보다 크고 굵게
+  assert.equal(STICKER_SPLIT_TITLE_SIZE, 40);
+  assert.equal(STICKER_SPLIT_SUB_SIZE, 29);
+  assert.equal(STICKER_QUIET_TITLE_SIZE, 40);
+  assert.equal(STICKER_QUIET_MSG_SIZE, 28);
+  assert.equal(STICKER_SPLIT_BRAND_SIZE, 26);
 });
 
 test("스플릿 행 레이아웃 — 20행·20행+ 오버플로에서도 겹침·잘림 없음", () => {
   // 정확히 20행 (오버플로 안내 없음)
   const L20 = computeSplitLayout(20);
-  assert.ok(L20.rowH <= STICKER_SPLIT_MAX_ROW_STEP && L20.rowH >= 54, `rowH=${L20.rowH}`);
-  assert.ok(L20.startY >= STICKER_SPLIT_AREA_TOP);
+  assert.ok(L20.rowH <= STICKER_SPLIT_MAX_ROW_STEP && L20.rowH >= 55, `rowH=${L20.rowH}`);
   assert.ok(L20.endY <= STICKER_SPLIT_AREA_BOTTOM);
-  assert.ok(L20.barH >= 16 && L20.barH <= 20 && L20.labelSize >= 28, `barH=${L20.barH} font=${L20.labelSize}`);
+  assert.ok(L20.barH >= 20 && L20.barH <= 30 && L20.labelSize >= 35, `barH=${L20.barH} font=${L20.labelSize}`);
   assert.equal(L20.overflowNoteY, null);
 
   // 25행 → 20행만 표시 + "… 외 5랩" 안내
   assert.equal(STICKER_SPLIT_MAX_ROWS, 20);
   const L25 = computeSplitLayout(20, { hasOverflow: true });
   assert.ok(L25.rowH <= STICKER_SPLIT_MAX_ROW_STEP && L25.rowH >= 54, `rowH=${L25.rowH}`);
-  assert.ok(L25.startY >= STICKER_SPLIT_AREA_TOP);
   assert.ok(L25.endY <= STICKER_SPLIT_AREA_BOTTOM_OVERFLOW);
   assert.ok(L25.overflowNoteY != null && L25.overflowNoteY > L25.endY);
-  // 안내 문구(글자 아래끝 ≈ 기준선+6)가 CREWONE 로고 상단(y≈1646)을 넘지 않는다
-  assert.ok(L25.overflowNoteY + 8 < 1646);
+  // 안내 문구(글자 아래끝 ≈ 기준선+8)가 CREWONE 글자 위끝을 넘지 않는다
+  assert.ok(L25.overflowNoteY + 12 < L25.brandY - 20);
 
   // 30행(초과분 안내)도 동일하게 안전
   const L30 = computeSplitLayout(20, { hasOverflow: true });
   assert.deepEqual(L30, L25);
 
-  // 어떤 행 수에서도 행 슬롯이 서로 겹치지 않는다 (barH < rowH)
+  // 어떤 행 수에서도 행 슬롯이 서로 겹치지 않고, 한 묶음이 캔버스 안에 들어온다
   for (let n = 1; n <= 20; n++) {
     for (const hasOverflow of [false, true]) {
       const L = computeSplitLayout(n, { hasOverflow });
       assert.ok(L.barH < L.rowH, `n=${n} barH=${L.barH} rowH=${L.rowH}`);
       assert.ok(L.labelSize + 12 <= L.rowH, `n=${n} label=${L.labelSize} rowH=${L.rowH}`);
-      assert.ok(L.startY >= STICKER_SPLIT_AREA_TOP, `n=${n} top`);
+      assert.ok(L.titleY - STICKER_SPLIT_HEADER_TOP_PAD >= 220, `n=${n} top`);
+      assert.ok(L.brandY + STICKER_SPLIT_BRAND_BOTTOM_PAD <= 1700, `n=${n} bottom`);
+      assert.ok(L.startY > L.subY + 40, `n=${n} header-body gap`);
       const bottom = hasOverflow ? STICKER_SPLIT_AREA_BOTTOM_OVERFLOW : STICKER_SPLIT_AREA_BOTTOM;
-      assert.ok(L.endY <= bottom, `n=${n} bottom`);
+      assert.ok(L.blockH <= bottom - STICKER_SPLIT_AREA_TOP, `n=${n} block`);
     }
   }
-  // 1~3행도 상한 피치(56)로 지나치게 퍼지지 않는다
-  assert.equal(computeSplitLayout(1).rowH, 56);
-  assert.equal(computeSplitLayout(3).rowH, 56);
+  // 1~3행도 상한 피치(78)로 지나치게 퍼지지 않는다
+  assert.equal(computeSplitLayout(1).rowH, 78);
+  assert.equal(computeSplitLayout(3).rowH, 78);
   // 0 이하 입력도 안전
-  assert.equal(computeSplitLayout(0).rowH, 56);
+  assert.equal(computeSplitLayout(0).rowH, 78);
 });
 
 test("스플릿 가로 컬럼 — 긴 부분 랩 라벨(4'08\" · 0.05km)도 막대와 겹치지 않는다", () => {
@@ -533,11 +569,13 @@ test("스플릿 가로 컬럼 — 긴 부분 랩 라벨(4'08\" · 0.05km)도 막
   assert.equal(splitPaceText({ paceLabel: "4'08\"", distanceKm: 0.05, isPartial: true }), "4'08\" · 0.05km");
   assert.equal(splitPaceText({ paceLabel: "55'00\"", distanceKm: 0.08, isPartial: true }), "55'00\" · 0.08km");
   assert.equal(splitPaceText({ paceLabel: "3'53\"", distanceKm: 1, isPartial: false }), "3'53\"");
-  // 30px 600 기준 보수적 글자폭(한 글자 0.66em)으로 실측 폭을 흉내 낸다
+  // 36px 700 기준 보수적 글자폭(한 글자 0.66em)으로 실측 폭을 흉내 낸다
   const labels = ["3'53\"", "4'08\" · 0.05km", "55'00\" · 0.08km", "3'48\" · 0.11km", "13'20\" · 0.24km", "3'39\" · 0.17km"];
-  const widths = labels.map((t) => t.length * 30 * 0.66);
+  const widths = labels.map((t) => t.length * 36 * 0.66);
   const cols = computeSplitColumns(Math.max(...widths));
-  // barRightX < labelLeftX - 16 — 32px 여백 보장
+  // barRightX < labelLeftX - 16 — 32px 여백 보장, 막대 시작 x 는 굵어진 행 라벨을 위한 264
+  assert.equal(STICKER_SPLIT_BAR_X, 264);
+  assert.equal(cols.barX, STICKER_SPLIT_BAR_X);
   assert.equal(cols.labelGap, STICKER_SPLIT_LABEL_GAP);
   assert.ok(cols.barRightMax < cols.labelLeftMin - 16, `barRight=${cols.barRightMax} labelLeft=${cols.labelLeftMin}`);
   assert.equal(cols.barRightMax, cols.barX + cols.barMaxW);
@@ -553,6 +591,30 @@ test("스플릿 가로 컬럼 — 긴 부분 랩 라벨(4'08\" · 0.05km)도 막
 });
 
 /* ── 8번 GPS 코스 라인 ──────────────────────────────────────── */
+
+test("GPS 코스 라인 · 스플릿 렌더러 — 글씨 굵기·크기를 키우고 코스·수치·날짜·브랜드를 한 덩어리로 묶는다", () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const src = readFileSync(path.join(ROOT, "components/run-sticker-canvas.ts"), "utf8");
+  assert.ok(src.includes("function drawRoute("), "drawRoute 존재");
+  const block = src.slice(src.indexOf("function drawRoute("), src.indexOf("/* ── 템플릿 12"));
+  // 수치 — 거리 72px 800 · 페이스·시간 54px 700 (예전 46px 600 · 42px 500)
+  assert.ok(src.includes("rowSize: 72") && src.includes("subSize: 54"));
+  assert.ok(block.includes("weight: 800, size: ROUTE_TEXT.rowSize"));
+  assert.ok(block.includes("weight: 700, size: ROUTE_TEXT.subSize"));
+  // 날짜 30px 600 · 간격 rowGap 84 / dateGap 56 / brandGap 58 — 촘촘히 붙인다
+  assert.ok(src.includes("dateSize: 30") && block.includes("`600 ${ROUTE_TEXT.dateSize}px"));
+  assert.ok(src.includes("rowGap: 84") && src.includes("dateGap: 56") && src.includes("brandGap: 58"));
+  // 코스 실제 범위 기준으로 함께 이동해 한 덩어리로 세로 중앙에 놓는다
+  assert.ok(block.includes("d.H / 2 - (topY + brandY + 10) / 2"));
+  assert.ok(block.includes("lineWidth = 9.5"));
+  // 스플릿 헤더·행·브랜드 굵기/크기
+  const header = src.slice(src.indexOf("function drawSplitsHeader("), src.indexOf("function drawSplits("));
+  assert.ok(header.includes("800 ${titleSize}px") && header.includes("700 ${subSize}px"));
+  const body = src.slice(src.indexOf("function drawSplits("), src.indexOf("function drawRoute("));
+  assert.ok(body.includes("600 ${lblSize}px") && body.includes("700 ${paceSize}px"));
+  assert.ok(body.includes("drawBrand(d, brandY)"));
+  assert.ok(!body.includes("drawBrand(d, 1690"));
+});
 
 // 오산 운암저수지 둘레를 닮은 샘플 야외 러닝 코스 [lat, lng]
 const SAMPLE_ROUTE = [

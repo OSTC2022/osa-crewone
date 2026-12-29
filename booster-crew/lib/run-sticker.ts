@@ -1079,18 +1079,100 @@ export function buildStickerViewModel(
 /** 스플릿 막대 최대 표시 행 수 (초과분은 "… 외 N랩" 안내) */
 export const STICKER_SPLIT_MAX_ROWS = 20;
 
-/** 행 피치(barH + 막대 사이 간격) 상한 — 기존 84px 대비 약 33% 좁힘 */
-export const STICKER_SPLIT_MAX_ROW_STEP = 56;
+/** 행 피치(막대 + 행 사이 간격) 상한 — 글씨를 키운 만큼 행 간격도 여유 있게 */
+export const STICKER_SPLIT_MAX_ROW_STEP = 78;
 
-/** 막대 블록이 놓이는 세로 영역 (상단 부제 y≈410 아래 · 하단 CREWONE 로고 y≈1646 위) */
+/** 행 라벨·페이스 글자 크기 상한/하한 (36px 굵게) */
+export const STICKER_SPLIT_FONT_MAX = 36;
+export const STICKER_SPLIT_FONT_MIN = 26;
+/** 막대 두께 상한/하한 */
+export const STICKER_SPLIT_BAR_MAX_H = 30;
+export const STICKER_SPLIT_BAR_MIN_H = 14;
+
+/** 스플릿 헤더 타이포 — 제목 40px · 강조선 · 부제 29px */
+export const STICKER_SPLIT_TITLE_SIZE = 40;
+export const STICKER_SPLIT_SUB_SIZE = 29;
+/** 제목 기준선 → 포인트 강조선 상단 */
+export const STICKER_SPLIT_TITLE_TO_DASH = 20;
+/** 제목 기준선 → 부제 기준선 */
+export const STICKER_SPLIT_TITLE_TO_SUB = 66;
+/** 부제 기준선 → 본문(막대·빈 안내) 상단 */
+export const STICKER_SPLIT_SUB_TO_BODY = 72;
+/** 본문 아래끝 → CREWONE 기준선 */
+export const STICKER_SPLIT_BODY_TO_BRAND = 78;
+/** 하단 CREWONE 글자 크기 */
+export const STICKER_SPLIT_BRAND_SIZE = 26;
+/** 제목 기준선 위 시각 여백(대문자 높이) · 브랜드 기준선 아래 여백 */
+export const STICKER_SPLIT_HEADER_TOP_PAD = 44;
+export const STICKER_SPLIT_BRAND_BOTTOM_PAD = 10;
+
+/** 행 피치 계산용 상·하한 (20행까지도 캔버스 안에 들어오게) */
 export const STICKER_SPLIT_AREA_TOP = 456;
 export const STICKER_SPLIT_AREA_BOTTOM = 1608;
-/** "… 외 N랩" 안내를 아래에 둘 때 블록 하한 */
+/** "… 외 N랩" 안내를 아래에 둘 때 행 블록 하한 */
 export const STICKER_SPLIT_AREA_BOTTOM_OVERFLOW = 1556;
-/** 상단 제목·하단 로고 사이 시각적 세로 중앙 */
-export const STICKER_SPLIT_CENTER_Y = 1028;
+/** 헤더·본문·브랜드 한 묶음의 세로 중심 — 캔버스 정중앙(1080×1920) */
+export const STICKER_SPLIT_CENTER_Y = 960;
 
-export type StickerSplitLayout = {
+/* ── 빈 상태 안내 (NO SPLIT DATA · NO GPS DATA) — 한 덩어리로 중앙 배치 ── */
+
+export const STICKER_QUIET_TITLE_SIZE = 40;
+export const STICKER_QUIET_MSG_SIZE = 28;
+export const STICKER_QUIET_DASH_W = 56;
+export const STICKER_QUIET_DASH_H = 5;
+/** 강조선 상단 → 제목 기준선 */
+export const STICKER_QUIET_DASH_TO_TITLE = 50;
+/** 제목 기준선 → 안내 문구 기준선 */
+export const STICKER_QUIET_TITLE_TO_MSG = 48;
+/** 안내 블록 전체 높이 (강조선 상단 ~ 안내 문구 아래끝) */
+export const STICKER_QUIET_BLOCK_H = 108;
+/** 안내 블록 아래끝 → CREWONE 기준선 */
+export const STICKER_QUIET_BRAND_GAP = 76;
+
+export type StickerSplitGroup = {
+  /** 제목 기준선 y */
+  titleY: number;
+  /** 포인트 컬러 강조선 상단 y */
+  dashY: number;
+  /** 부제 기준선 y */
+  subY: number;
+  /** 본문(막대 또는 빈 안내) 상단 y */
+  bodyTop: number;
+  /** 본문 아래끝 y */
+  bodyBottom: number;
+  /** CREWONE 기준선 y */
+  brandY: number;
+};
+
+/**
+ * 헤더(제목·강조선·부제) · 본문 · CREWONE 을 한 묶음으로 캔버스 중앙에 배치한다.
+ *  · 본문 높이(bodyH)만 주면 나머지 기준선을 전부 계산한다 — 빈 상태도 같은 틀로 중앙에 모인다.
+ */
+export function computeSplitGroup(bodyH: number): StickerSplitGroup {
+  const h = Math.max(0, Number(bodyH) || 0);
+  const total =
+    STICKER_SPLIT_HEADER_TOP_PAD +
+    STICKER_SPLIT_TITLE_TO_SUB +
+    STICKER_SPLIT_SUB_TO_BODY +
+    h +
+    STICKER_SPLIT_BODY_TO_BRAND +
+    STICKER_SPLIT_BRAND_BOTTOM_PAD;
+  const top = Math.round(STICKER_SPLIT_CENTER_Y - total / 2);
+  const titleY = top + STICKER_SPLIT_HEADER_TOP_PAD;
+  const dashY = titleY + STICKER_SPLIT_TITLE_TO_DASH;
+  const subY = titleY + STICKER_SPLIT_TITLE_TO_SUB;
+  const bodyTop = subY + STICKER_SPLIT_SUB_TO_BODY;
+  return {
+    titleY,
+    dashY,
+    subY,
+    bodyTop,
+    bodyBottom: bodyTop + h,
+    brandY: bodyTop + h + STICKER_SPLIT_BODY_TO_BRAND,
+  };
+}
+
+export type StickerSplitLayout = StickerSplitGroup & {
   /** 행 피치 (막대 높이 + 막대 사이 간격) */
   rowH: number;
   /** 막대 높이 */
@@ -1109,36 +1191,40 @@ export type StickerSplitLayout = {
   overflowNoteY: number | null;
 };
 
-/** 행 수에 따라 좁고 밀도 있게 — 가독성(글자 크기)은 유지하고 겹침 없이 세로 중앙 정렬 */
+/** 행 수에 따라 행 피치·글자·막대 두께를 정하고, 헤더·본문·브랜드를 한 묶음으로 중앙 배치 */
 export function computeSplitLayout(rowCount: number, opts?: { hasOverflow?: boolean }): StickerSplitLayout {
   const count = Math.max(1, Math.min(STICKER_SPLIT_MAX_ROWS, Math.floor(rowCount) || 1));
   const hasOverflow = Boolean(opts?.hasOverflow);
   const areaBottom = hasOverflow ? STICKER_SPLIT_AREA_BOTTOM_OVERFLOW : STICKER_SPLIT_AREA_BOTTOM;
   const rowH = Math.min(STICKER_SPLIT_MAX_ROW_STEP, Math.floor((areaBottom - STICKER_SPLIT_AREA_TOP) / count));
-  // 미니멀 리디자인 — 두꺼운 막대 대신 얇은 막대(≈20px)와 넉넉한 여백, 글자는 단정한 30px
-  const barH = Math.max(10, Math.min(20, rowH - 36));
-  const fontFloor = Math.max(22, rowH - 24);
-  const labelSize = Math.min(30, fontFloor);
-  const paceSize = Math.min(30, fontFloor);
+  // 막대는 행 피치의 약 38% — 두께 14~30px 범위
+  const barH = Math.max(
+    STICKER_SPLIT_BAR_MIN_H,
+    Math.min(STICKER_SPLIT_BAR_MAX_H, Math.round(rowH * 0.38)),
+  );
+  const fontFloor = Math.max(STICKER_SPLIT_FONT_MIN, rowH - 20);
+  const labelSize = Math.min(STICKER_SPLIT_FONT_MAX, fontFloor);
+  const paceSize = labelSize;
   const blockH = rowH * count;
-  const centered = Math.round(STICKER_SPLIT_CENTER_Y - blockH / 2);
-  const startY = Math.max(STICKER_SPLIT_AREA_TOP, Math.min(areaBottom - blockH, centered));
+  const overflowNoteGap = hasOverflow ? 36 : 0;
+  const group = computeSplitGroup(blockH + overflowNoteGap);
   return {
+    ...group,
     rowH,
     barH,
     labelSize,
     paceSize,
-    startY,
+    startY: group.bodyTop,
     blockH,
-    endY: startY + blockH,
-    overflowNoteY: hasOverflow ? startY + blockH + 28 : null,
+    endY: group.bodyTop + blockH,
+    overflowNoteY: hasOverflow ? group.bodyTop + blockH + overflowNoteGap : null,
   };
 }
 
 /* ── 스플릿 가로 컬럼 — 막대와 오른쪽 페이스 라벨이 절대 겹치지 않게 동적 계산 ── */
 
-/** 막대 시작 x */
-export const STICKER_SPLIT_BAR_X = 236;
+/** 막대 시작 x — 굵어진 행 라벨(LAP 20 · 1~20)이 들어갈 왼쪽 칼럼 확보 */
+export const STICKER_SPLIT_BAR_X = 264;
 /** 오른쪽 페이스 라벨의 오른끝 x */
 export const STICKER_SPLIT_RIGHT_EDGE = 1012;
 /** 막대 끝과 라벨 왼끝 사이 최소 여백(px) */
