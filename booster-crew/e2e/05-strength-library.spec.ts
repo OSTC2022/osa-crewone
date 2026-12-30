@@ -574,7 +574,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(addBtn).toContainText("+ 오늘 루틴에 담기");
     await addBtn.click();
     await expect(modal).toHaveCount(0);
-    await expect(page.locator('[data-testid="strength-library-toast"]')).toContainText("한 발 서서 균형 잡기");
+    await expect(page.locator('[data-testid="strength-library-toast"]')).toContainText("한 발 균형");
     await expect(page.locator('[data-testid="strength-library-card-single-leg-balance"]')).toHaveAttribute("data-existing", "1");
 
     await expectNoHorizontalOverflow(page, "자세 가이드 카드 넘김 (보관함)");
