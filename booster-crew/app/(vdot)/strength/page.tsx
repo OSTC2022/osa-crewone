@@ -19,11 +19,11 @@ export const metadata: Metadata = {
 
 /**
  * /strength — 보강운동 영상만 모아 둔 전용 보관함 (관리자 전용)
- *  · 67종 라이브러리 전부 실사 루프 영상 — 2열 카드 그리드 · 부위 필터 칩 · 검색 · 자세 가이드 모달
+ *  · 93종 라이브러리 전부 실사 루프 영상 — 2열 카드 그리드 · 부위 필터 칩 · 검색 · 자세 가이드 모달
  *  · 비로그인 → /login?next=/strength 로 보낸다 (vdot 레이아웃이라 실제 307)
  *  · 일반 회원(비관리자) → 그리드 없이 「관리자 전용 메뉴예요.」 안내 + ← 내 플랜 / ← 홈
  *    (일반 회원은 본인 /my-plan 스케줄에 뜬 운동의 영상 모달만 본다)
- *  · 관리자(platform_role === "admin") → 67/67 보관함 + 「+ 오늘 루틴에 담기」(localStorage) · DB 쓰기 0
+ *  · 관리자(platform_role === "admin") → 93/93 보관함 + 「+ 오늘 루틴에 담기」(localStorage) · DB 쓰기 0
  *
  *  · QA 전용: Vercel production 이 아닌 환경에서는 `?preview=admin` · `?preview=member` 로
  *    실DB 세션 없이 관리자/일반 회원 화면을 결정론적으로 검증한다 (/my-plan/preview 와 같은 방식).
