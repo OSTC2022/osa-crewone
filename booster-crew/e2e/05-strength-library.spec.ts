@@ -169,7 +169,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 1종 / 전체 57종");
     await expect(page.locator('[data-testid="strength-library-card-wall-sit"]')).toBeVisible();
     await page.locator('[data-testid="strength-library-search"]').fill("플랭크");
-    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 4종 / 전체 57종");
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 3종 / 전체 57종");
     await expect(page.locator('[data-testid="strength-library-card-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-side-plank"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-library-card-shoulder-tap-plank"]')).toBeVisible();

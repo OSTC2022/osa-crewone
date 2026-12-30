@@ -137,7 +137,7 @@ test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단�
   assert.deepEqual(multi, ["wall-sit"]);
   // 칩 + 검색 함께 — 4차 배치 코어 3종
   const coreSearch = lib.filterStrengthLibraryEntries(all, "플랭크", "core").map((e) => e.id).sort();
-  assert.deepEqual(coreSearch, ["mountain-climber", "plank", "shoulder-tap-plank", "side-plank"], "플랭크 4종 (6차 마운틴 클라이머 포함)");
+  assert.deepEqual(coreSearch, ["plank", "shoulder-tap-plank", "side-plank"], "플랭크 3종");
   // 없는 검색어 → 빈 배열
   assert.equal(lib.filterStrengthLibraryEntries(all, "없는운동이름zzz", "all").length, 0);
 });

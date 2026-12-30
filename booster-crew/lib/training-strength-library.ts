@@ -1879,7 +1879,7 @@ const SEEDS: ExerciseSeed[] = [
   },
   {
     id: "mountain-climber",
-    name: "마운틴 클라이머 (플랭크에서 무릎 당기기)",
+    name: "마운틴 클라이머 (무릎 가슴으로 당기기)",
     shortName: "마운틴 클라이머",
     category: "core",
     bodyPart: "배 · 어깨",
@@ -1911,7 +1911,7 @@ const SEEDS: ExerciseSeed[] = [
   },
   {
     id: "inchworm",
-    name: "인치웜 (손으로 걸어가 플랭크 만들기)",
+    name: "인치웜 (숙여서 손으로 걸어가기)",
     shortName: "인치웜",
     category: "warmup",
     bodyPart: "전신 · 어깨 · 허벅지 뒤",
