@@ -19,6 +19,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { computeJointWorldPositions, sampleMotionPose, sampleMotionPoseEuler } from "@/lib/strength-motion-engine";
 import {
+  HIP_THRUST_BARBELL_ANCHOR,
+  HIP_THRUST_BARBELL_PAD_RADIUS,
   MOTION_JOINT_IDS,
   MOTION_JOINTS,
   MOTION_PELVIS_REST_Y,
@@ -303,8 +305,8 @@ function buildProps(rig: AvatarRig): PropSet {
     world.mat = g;
   }
 
-  // ── 플랫 벤치 (힙 쓰러스트 어깨 지지 — 앞쪽 가장자리 z=-0.12) ──
-  {
+  // ── 플랫 벤치 (힙 쓰러스트 어깨 지지 — 앞쪽 가장자리 z=-0.11, 패드 윗면 y=0.42) ──
+  const buildFlatBench = () => {
     const g = new THREE.Group();
     g.position.set(0, 0, -0.62);
     addAt(g, box(0.36, 0.07, 1.02, padMat), [0, 0.385, 0]);
@@ -313,7 +315,27 @@ function buildProps(rig: AvatarRig): PropSet {
       for (const z of [-0.42, 0.42]) addAt(g, box(0.05, 0.35, 0.05, steelDark), [x, 0.175, z]);
       addAt(g, box(0.05, 0.04, 0.88, steelDark), [x, 0.06, 0]);
     }
-    world["flat-bench"] = g;
+    return g;
+  };
+  world["flat-bench"] = buildFlatBench();
+
+  // ── 바벨 + 플랫 벤치 (바벨 힙 쓰러스트 — 벤치 + 골반에 얹은 패드 바벨) ──
+  {
+    world["barbell-bench"] = buildFlatBench();
+    // 바벨은 골반 관절에 붙어 함께 회전한다 — 골반 접힌 곳(앞면) 위에 패드가 눌려 앉는다
+    const g = new THREE.Group();
+    g.position.set(...HIP_THRUST_BARBELL_ANCHOR);
+    g.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.95, 12), steel, [0, 0, 0], [0, 0, Math.PI / 2]));
+    // 스폰지 패드 — 바벨 중심을 감싸는 블루 패드(양손이 패드 옆 날을 잡는다)
+    g.add(mesh(new THREE.CylinderGeometry(HIP_THRUST_BARBELL_PAD_RADIUS, HIP_THRUST_BARBELL_PAD_RADIUS, 0.26, 22), accent, [0, 0, 0], [0, 0, Math.PI / 2]));
+    for (const sign of [-1, 1]) {
+      g.add(mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.03, 18), padMat, [sign * 0.145, 0, 0], [0, 0, Math.PI / 2]));
+      g.add(mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.045, 26), plateMat, [sign * 0.68, 0, 0], [0, 0, Math.PI / 2]));
+      g.add(mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.055, 22), steelDark, [sign * 0.74, 0, 0], [0, 0, Math.PI / 2]));
+      g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), steel, [sign * 0.8, 0, 0], [0, 0, Math.PI / 2]));
+    }
+    rig.jointGroups.pelvis.add(g);
+    held["barbell-bench"] = g;
   }
 
   // ── 40cm 스텝박스 (시티드 카프레이즈 착석면 0.40m) ──
