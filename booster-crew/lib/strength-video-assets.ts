@@ -1,9 +1,9 @@
 /**
- * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) + 7차 10종(맨몸·발목·웜업·스트레칭) = 67종 (전량)
+ * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) + 7차 10종 + 8차 26종(맨몸·밴드·덤벨) = 93종 (전량)
  *
  *  · public/strength/videos/{id}.mp4  — 종목별 5~8초(동작 가동범위에 맞춘 길이) · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~330KB
  *  · public/strength/videos/{id}.webp — 중간 프레임 포스터 (640×360) — 로딩 전 0.1초에 깔끔하게 표시
- *  · 라이브러리 67종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
+ *  · 라이브러리 93종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
  *    (3컷 폴백 프레임은 영상 로딩 전·실패 시 폴백으로만 남아 있다.)
  *
  *  순수 모듈 — 서버·클라이언트·단위 테스트 공용.
@@ -91,13 +91,40 @@ const VIDEO_IDS = [
   "figure-four-stretch", // 누워서 4자 엉덩이 스트레칭
   "child-pose", // 차일드 포즈 (아이 자세)
   "foam-roller-calf", // 폼롤러 종아리 풀기
+  // 8차 배치 (26종) — 하체 7종 + 발목·종아리 2종 + 코어 8종 + 워밍업 6종 + 스트레칭·회복 3종
+  "box-squat-touch", // 터치 앤 고 박스 스쿼트
+  "squat-jump", // 스쿼트 점프
+  "curtsy-lunge", // 뒤로 교차 내딛는 런지 (커시 런지)
+  "lateral-lunge", // 옆으로 내딛는 런지 (사이드 런지)
+  "band-lateral-walk", // 밴드 옆걸음 (몬스터 워크)
+  "single-leg-hip-hinge", // 한 발 맨몸 힙 힌지
+  "hip-airplane", // 힙 에어플레인 (한 발로 골반 회전)
+  "heel-walk", // 뒤꿈치로 걷기
+  "toe-walk", // 발끝으로 걷기
+  "side-plank-hip-dip", // 사이드 플랭크 힙 딥
+  "superman", // 슈퍼맨 (엎드려 팔다리 들기)
+  "plank-up-down", // 플랭크 업다운
+  "reverse-crunch", // 리버스 크런치
+  "bicycle-crunch", // 바이시클 크런치
+  "side-lying-leg-lift", // 옆으로 누워 다리 들기
+  "suitcase-carry", // 한 손 무게 들고 걷기 (수트케이스 캐리)
+  "dumbbell-side-bend", // 덤벨 옆구리 굽히기
+  "worlds-greatest-stretch", // 월즈 그레이티스트 스트레칭
+  "knee-hug-walk", // 무릎 안아 올리며 걷기
+  "butt-kick", // 뒤꿈치로 엉덩이 차며 걷기
+  "arm-circle", // 팔 돌리기
+  "leg-cradle", // 다리 안아 흔들기 (레그 크래들)
+  "toy-soldier", // 토이 솔저 (앞차기 걷기)
+  "butterfly-stretch", // 나비 스트레칭 (안쪽 허벅지)
+  "foot-ball-roll", // 골프볼로 발바닥 풀기
+  "supine-twist", // 누워서 허리 비틀기
 ] as const;
 
 export const STRENGTH_VIDEO_ASSETS: Record<string, StrengthVideoAsset> = Object.fromEntries(
   VIDEO_IDS.map((id) => [id, { src: `/strength/videos/${id}.mp4`, poster: `/strength/videos/${id}.webp` }]),
 );
 
-/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 + 7차 10 = 67종) */
+/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 + 7차 10 + 8차 26 = 93종) */
 export const STRENGTH_VIDEO_IDS: string[] = [...VIDEO_IDS];
 
 export function getStrengthVideoAsset(exerciseId: string | null | undefined): StrengthVideoAsset | null {
