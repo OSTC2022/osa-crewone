@@ -8,6 +8,8 @@
  */
 import dynamic from "next/dynamic";
 
+import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
+
 const StrengthMotionStudioDynamic = dynamic(
   () => import("@/components/strength-motion-studio").then((m) => m.StrengthMotionStudio),
   {
@@ -24,6 +26,15 @@ const StrengthMotionStudioDynamic = dynamic(
   },
 );
 
-export function StrengthMotionStudioLoader({ initialExerciseId }: { initialExerciseId: string }) {
-  return <StrengthMotionStudioDynamic initialExerciseId={initialExerciseId} />;
+export function StrengthMotionStudioLoader({
+  initialExerciseId,
+  initialMotionOverrides,
+}: {
+  initialExerciseId: string;
+  /** 서버(crew_site_settings)에서 미리 읽어 온 운동별 저장된 3D 모션 */
+  initialMotionOverrides?: StrengthMotionOverrides;
+}) {
+  return (
+    <StrengthMotionStudioDynamic initialExerciseId={initialExerciseId} initialMotionOverrides={initialMotionOverrides} />
+  );
 }

@@ -1,10 +1,11 @@
 /**
- * 크루원 「3D 모션 스튜디오」 — 운동별 커스텀 모션 localStorage 저장소
+ * 크루원 「3D 모션 스튜디오」 — 운동별 커스텀 모션 localStorage 저장소 (초기 MVP 유틸)
  *
  *  · 키: crewone:strength-motion:v1:<exerciseId> — 운동 1종 = 모션 1개
  *  · 값: MotionClip JSON (파서 lib/strength-motion-engine.ts parseMotionClipJSON 으로 검증 후 반환)
- *  · DB 401(SUPABASE_MGMT_TOKEN 만료) 상황에서도 관리자 본인 브라우저에 바로 저장 · 수정 · 백업(JSON 파일) 가능.
- *    추후 supabase/068_strength_custom_motions.sql 적용 시 서버 저장으로 이관할 수 있게 스키마를 그대로 재사용한다.
+ *  · 지금은 관리자 저장분을 서버(crew_site_settings key = strength_motion_overrides ·
+ *    /api/strength/motions · lib/strength-motion-overrides.ts)에 보관해 전 회원 자세 가이드 모달에 반영한다.
+ *    이 모듈은 초기 MVP 의 브라우저 저장 유틸(백업·오프라인 초안용)로만 남아 있다 — 스튜디오 저장 경로는 서버다.
  *  · 테스트용으로 StorageLike 를 주입할 수 있다(기본 window.localStorage).
  */
 import { parseMotionClipJSON, serializeMotionClip } from "@/lib/strength-motion-engine";

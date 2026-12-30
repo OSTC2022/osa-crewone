@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { MyPlanView } from "@/components/my-plan-view";
 import { buildMemberAssignedPlan, type AssignedPlanRow } from "@/lib/assigned-training-plans";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
+import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { buildTrainingPlan, type PlannerInput } from "@/lib/training-planner";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +75,7 @@ function buildPreviewPlan(isAdmin: boolean) {
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
@@ -93,6 +94,7 @@ export default async function MyPlanPreviewPage({
       actualsByDate={actualsByDate}
       memberId="preview-member"
       isAdmin={isAdmin}
+      initialMotionOverrides={previewMotionOverrides(sp.motion)}
     />
   );
 }

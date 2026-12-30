@@ -7,7 +7,8 @@
  *  · 오른쪽(데스크톱 2단)/아래(모바일 탭형): 관절 · 키프레임 · 소품/카메라 · 저장/내보내기.
  *  · 모션 컨트롤러처럼 관절 각도를 잡아 키프레임으로 저장 → 60fps Quaternion Slerp 루프 재생
  *    → 1루프 WebM/MP4 영상 저장(canvas.captureStream + MediaRecorder) / JSON 백업.
- *  · 저장: 운동별 localStorage (lib/strength-motion-storage.ts) — DB 401 상황에서도 바로 저장·수정.
+ *  · 저장: 서버(crew_site_settings key=strength_motion_overrides · PATCH/DELETE /api/strength/motions) —
+ *    관리자가 저장하면 모든 회원의 자세 가이드 모달이 그 운동의 실사 영상 대신 저장된 3D 모션을 먼저 재생한다.
  *  · AI 이미지·영상 생성 호출 0회.
  */
 
@@ -38,12 +39,8 @@ import {
   type MirrorDirection,
 } from "@/lib/strength-motion-engine";
 import { getMotionPreset, hasMotionPreset } from "@/lib/strength-motion-presets";
-import {
-  loadStoredMotion,
-  removeStoredMotion,
-  saveStoredMotion,
-  sanitizeMotionExerciseKey,
-} from "@/lib/strength-motion-storage";
+import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
+import { sanitizeMotionExerciseKey } from "@/lib/strength-motion-storage";
 import {
   MOTION_CAMERA_PRESET_IDS,
   MOTION_CAMERA_PRESET_LABELS,
@@ -80,8 +77,12 @@ const JOINT_GROUPS: Array<{ key: string; label: string; ids: JointId[] }> = [
 
 const MIME_CANDIDATES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
 
-function resolveClipForExercise(exerciseId: string, fallbackName?: string): { clip: MotionClip; source: ClipSource; updatedAt: string | null } {
-  const saved = loadStoredMotion(exerciseId);
+function resolveClipForExercise(
+  exerciseId: string,
+  savedMotions: StrengthMotionOverrides,
+  fallbackName?: string,
+): { clip: MotionClip; source: ClipSource; updatedAt: string | null } {
+  const saved = savedMotions[exerciseId] ?? null;
   if (saved) return { clip: { ...saved, exerciseId }, source: "saved", updatedAt: saved.updatedAt };
   const preset = getMotionPreset(exerciseId);
   if (preset) return { clip: preset, source: "preset", updatedAt: null };
@@ -92,6 +93,29 @@ function resolveClipForExercise(exerciseId: string, fallbackName?: string): { cl
   };
 }
 
+/** PATCH/DELETE /api/strength/motions 응답 — 성공이면 돌려받은 clip(또는 null) */
+async function requestMotionApi(
+  method: "PATCH" | "DELETE",
+  body: Record<string, unknown>,
+): Promise<{ ok: true; clip: MotionClip | null } | { ok: false; error: string }> {
+  try {
+    const res = await fetch("/api/strength/motions", {
+      method,
+      headers: method === "PATCH" ? { "Content-Type": "application/json" } : undefined,
+      body: method === "PATCH" ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => null)) as
+      | { ok?: boolean; error?: string; clip?: MotionClip }
+      | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || "3D 모션 저장에 실패했어요 — 잠시 뒤 다시 시도해 주세요." };
+    }
+    return { ok: true, clip: data.clip ?? null };
+  } catch {
+    return { ok: false, error: "3D 모션 저장에 실패했어요 — 네트워크 연결을 확인해 주세요." };
+  }
+}
+
 function formatClock(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -99,7 +123,14 @@ function formatClock(iso: string | null): string {
   return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId: string }) {
+export function StrengthMotionStudio({
+  initialExerciseId,
+  initialMotionOverrides,
+}: {
+  initialExerciseId: string;
+  /** 서버(crew_site_settings)에서 미리 읽어 온 운동별 저장된 3D 모션 — 없으면 빈 맵 */
+  initialMotionOverrides?: StrengthMotionOverrides;
+}) {
   const exercises = useMemo(() => buildStrengthLibraryEntries(), []);
   const exerciseIds = useMemo(() => new Set(exercises.map((e) => e.id)), [exercises]);
   const safeInitialId = useMemo(() => {
@@ -108,12 +139,18 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
   }, [exerciseIds, exercises, initialExerciseId]);
   const exerciseLabel = (id: string) => exercises.find((e) => e.id === id)?.shortName ?? id;
 
+  // 운동 id 별 저장된 3D 모션(서버) — 저장·삭제 직후 이 상태로 즉시 갱신한다
+  const [savedMotions, setSavedMotions] = useState<StrengthMotionOverrides>(() => ({ ...(initialMotionOverrides ?? {}) }));
   const [exerciseId, setExerciseId] = useState(safeInitialId);
-  const [init] = useState(() => resolveClipForExercise(safeInitialId, exercises.find((e) => e.id === safeInitialId)?.shortName));
+  const [init] = useState(() =>
+    resolveClipForExercise(safeInitialId, { ...(initialMotionOverrides ?? {}) }, exercises.find((e) => e.id === safeInitialId)?.shortName),
+  );
   const [clip, setClip] = useState<MotionClip>(init.clip);
   const [clipSource, setClipSource] = useState<ClipSource>(init.source);
   const [savedAt, setSavedAt] = useState<string | null>(init.updatedAt);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [selectedJoint, setSelectedJoint] = useState<JointId>("pelvis");
   const [selectedKfIndex, setSelectedKfIndex] = useState(0);
@@ -355,7 +392,7 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
 
   function handleSelectExercise(id: string) {
     if (!id || id === exerciseId) return;
-    const res = resolveClipForExercise(id, exercises.find((e) => e.id === id)?.shortName);
+    const res = resolveClipForExercise(id, savedMotions, exercises.find((e) => e.id === id)?.shortName);
     setExerciseId(id);
     setClip(res.clip);
     setClipSource(res.source);
@@ -376,27 +413,44 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
     setStatus(`${exercises.find((e) => e.id === id)?.shortName ?? id} 모션을 열었어요.`);
   }
 
-  function handleSave() {
+  async function handleSave() {
+    if (saving) return;
     const stamped: MotionClip = { ...clip, exerciseId, updatedAt: new Date().toISOString() };
-    const ok = saveStoredMotion(stamped);
-    if (!ok) {
-      setStatus("저장에 실패했어요 — 브라우저 저장 공간을 확인해 주세요.");
+    setSaving(true);
+    const result = await requestMotionApi("PATCH", { exerciseId, clip: stamped });
+    setSaving(false);
+    if (!result.ok) {
+      setStatus(result.error);
       return;
     }
-    setClip(stamped);
+    const savedClip: MotionClip = result.clip ? { ...result.clip, exerciseId } : stamped;
+    setClip(savedClip);
+    setSavedMotions((prev) => ({ ...prev, [exerciseId]: savedClip }));
     setClipSource("saved");
-    setSavedAt(stamped.updatedAt);
+    setSavedAt(savedClip.updatedAt);
     setDirty(false);
-    setStatus(`저장됨 · ${formatClock(stamped.updatedAt)} — 이 운동에 저장된 3D 모션이에요.`);
+    setStatus(`저장됨 · ${formatClock(savedClip.updatedAt)} — 모든 회원의 자세 가이드에 3D 모션으로 바로 보여요.`);
   }
 
-  function handleDeleteStored() {
+  async function handleDeleteStored() {
+    if (deleting) return;
     if (!confirmDelete) {
       setConfirmDelete(true);
-      setStatus("한 번 더 누르면 이 운동에 저장된 3D 모션이 삭제되고 기본 모션으로 돌아가요.");
+      setStatus("한 번 더 누르면 이 운동에 저장된 3D 모션이 삭제되고, 자세 가이드는 실사 영상으로 돌아가요.");
       return;
     }
-    removeStoredMotion(exerciseId);
+    setDeleting(true);
+    const result = await requestMotionApi("DELETE", { exerciseId });
+    setDeleting(false);
+    if (!result.ok) {
+      setStatus(result.error);
+      return;
+    }
+    setSavedMotions((prev) => {
+      const next = { ...prev };
+      delete next[exerciseId];
+      return next;
+    });
     const preset = getMotionPreset(exerciseId);
     const fallback =
       preset ?? createDefaultMotionClip(exerciseId, exercises.find((e) => e.id === exerciseId)?.shortName ?? "커스텀 모션");
@@ -410,7 +464,11 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
     setCurrentTime(0);
     setSeekTime(0);
     setSeekToken((v) => v + 1);
-    setStatus(preset ? "저장된 모션을 삭제하고 기본 프리셋으로 되돌렸어요." : "저장된 모션을 삭제했어요.");
+    setStatus(
+      preset
+        ? "저장된 3D 모션을 삭제했어요 — 자세 가이드는 실사 영상으로 돌아가고, 스튜디오는 기본 프리셋을 보여요."
+        : "저장된 3D 모션을 삭제했어요 — 자세 가이드는 실사 영상으로 돌아가요.",
+    );
   }
 
   function handleLoadPreset() {
@@ -473,8 +531,8 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
       setCurrentTime(t0);
       setSeekTime(t0);
       setSeekToken((v) => v + 1);
-      setSavedAt(loadStoredMotion(targetId)?.updatedAt ?? null);
-      setStatus("모션 JSON을 불러왔어요 — 「저장」을 누르면 이 운동에 보관돼요.");
+      setSavedAt(savedMotions[targetId]?.updatedAt ?? null);
+      setStatus("모션 JSON을 불러왔어요 — 「저장」을 누르면 이 운동에 보관되고 전 회원 자세 가이드에 반영돼요.");
     } catch {
       setStatus("파일을 읽지 못했어요.");
     }
@@ -1101,15 +1159,21 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
         현재 운동: <b className="text-slate-700">{exerciseLabel(exerciseId)}</b> ({exerciseId}) · {clip.keyframes.length}개 키프레임 · {clip.duration}초 루프 ·{" "}
         {clip.interpolation === "smooth" ? "smooth (Quaternion Slerp)" : "linear"}
       </p>
+      {savedMotions[exerciseId] ? (
+        <p data-testid="motion-live-note" className="mt-1 rounded-xl border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-[10px] leading-relaxed font-bold text-emerald-700">
+          🟢 이 운동은 저장된 3D 모션이 있어요 — 모든 회원의 자세 가이드 모달이 실사 영상 대신 이 3D 모션을 먼저 재생해요.
+        </p>
+      ) : null}
 
       <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
         <button
           type="button"
           data-testid="motion-save-btn"
           onClick={handleSave}
-          className="h-11 rounded-xl bg-blue-600 px-3 text-[12.5px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700 active:scale-[0.98] sm:col-span-2"
+          disabled={saving}
+          className="h-11 rounded-xl bg-blue-600 px-3 text-[12.5px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700 active:scale-[0.98] disabled:cursor-wait disabled:opacity-70 sm:col-span-2"
         >
-          💾 이 운동에 저장 (내 브라우저)
+          {saving ? "⏳ 저장 중…" : "💾 이 운동에 저장 (전 회원 자세 가이드 반영)"}
         </button>
         <button
           type="button"
@@ -1166,15 +1230,16 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
           type="button"
           data-testid="motion-delete-btn"
           onClick={handleDeleteStored}
+          disabled={deleting}
           className={
-            "h-10 rounded-xl border px-3 text-[11.5px] font-extrabold active:scale-[0.98] " +
+            "h-10 rounded-xl border px-3 text-[11.5px] font-extrabold active:scale-[0.98] disabled:cursor-wait disabled:opacity-70 " +
             (confirmDelete
               ? "border-rose-400 bg-rose-50 text-rose-700"
               : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50") +
             (hasPreset ? "" : " sm:col-span-2")
           }
         >
-          {confirmDelete ? "정말 삭제할까요? 한 번 더 누르세요" : "🗑 저장된 모션 삭제 · 초기화"}
+          {deleting ? "⏳ 삭제 중…" : confirmDelete ? "정말 삭제할까요? 한 번 더 누르세요" : "🗑 저장된 모션 삭제 · 기본으로 되돌리기"}
         </button>
       </div>
 
@@ -1191,7 +1256,8 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
       ) : null}
 
       <p className="mt-2.5 text-[10px] leading-relaxed font-semibold text-slate-400">
-        저장은 이 브라우저(localStorage)에 운동별로 보관돼요 — DB 연결 없이도 바로 저장·수정되고, JSON 파일로 백업하거나 PC↔폰으로 옮길 수 있어요. 영상은 지금 화면 구도·소품 그대로 1루프가 저장됩니다.
+        「저장」을 누르면 이 운동의 3D 모션이 서버에 저장돼 모든 회원의 자세 가이드 모달에서 바로 보여요(모달에서 🎬 실사 영상으로 전환 가능).
+        🗑 삭제를 누르면 저장값이 빠지고 자세 가이드는 실사 영상으로 돌아가요. JSON 파일로 백업하거나 PC↔폰으로 옮길 수 있어요. 영상은 지금 화면 구도·소품 그대로 1루프가 저장됩니다.
       </p>
     </section>
   );
@@ -1210,7 +1276,7 @@ export function StrengthMotionStudio({ initialExerciseId }: { initialExerciseId:
               모션 컨트롤러 <span className="text-blue-600">{exercises.length}종</span> 보강운동
             </h1>
             <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
-              관절 각도를 잡고 키프레임으로 저장하면 60fps 루프 영상으로 재생·녹화돼요. AI 생성 크레딧 0원.
+              관절 각도를 잡고 키프레임으로 저장하면 60fps 루프로 재생·녹화되고, 저장하면 모든 회원 자세 가이드 모달에 바로 반영돼요. AI 생성 크레딧 0원.
             </p>
           </div>
           <Link

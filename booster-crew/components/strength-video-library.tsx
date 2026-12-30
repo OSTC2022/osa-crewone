@@ -17,6 +17,8 @@ import {
   type StrengthGuideOverride,
   type StrengthGuideOverrides,
 } from "@/lib/strength-guide-overrides";
+import { savedMotionExerciseIds, type StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
+import type { MotionClip } from "@/lib/strength-motion-types";
 import {
   STRENGTH_LIBRARY_CHIPS,
   buildStrengthLibraryEntries,
@@ -52,6 +54,7 @@ function LibraryGrid({
   entries,
   selectable = false,
   studioTools = false,
+  savedMotionIds,
   selectedIds,
   existingIds,
   onOpen,
@@ -61,6 +64,8 @@ function LibraryGrid({
   selectable?: boolean;
   /** 관리자 보관함(/strength)에서만 — 카드 하단 「🧊 모션 편집」 링크 노출 */
   studioTools?: boolean;
+  /** 저장된 3D 모션이 있는 운동 id — 카드에 「🧊 3D」 배지 */
+  savedMotionIds?: Set<string>;
   selectedIds?: Set<string>;
   /** 그 날 루틴에 이미 들어 있는 운동 — 「담김」 표시 · 선택 불가 */
   existingIds?: Set<string>;
@@ -120,6 +125,14 @@ function LibraryGrid({
                   <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600 tabular-nums">
                     {e.sets}세트 × {e.reps}
                   </span>
+                  {savedMotionIds?.has(e.id) ? (
+                    <span
+                      data-testid={`strength-library-3d-badge-${e.id}`}
+                      className="rounded-full bg-blue-50 px-1.5 py-0.5 text-blue-700"
+                    >
+                      🧊 3D
+                    </span>
+                  ) : null}
                 </span>
               </button>
 
@@ -217,6 +230,7 @@ export function StrengthVideoLibraryView({
   memberId,
   today,
   initialGuideOverrides,
+  initialMotionOverrides,
 }: {
   /** 로그인 회원 id — null 이면 게스트(담기 버튼은 로그인으로 안내) */
   memberId: string | null;
@@ -224,6 +238,8 @@ export function StrengthVideoLibraryView({
   today: string;
   /** 서버에서 미리 읽어 온 관리자 글 수정값 (운동 id 별) — 없으면 빈 맵 */
   initialGuideOverrides?: StrengthGuideOverrides;
+  /** 서버에서 미리 읽어 온 저장된 3D 모션 (운동 id 별) — 있으면 그 운동 모달은 3D 모션부터 보여 준다 */
+  initialMotionOverrides?: StrengthMotionOverrides;
 }) {
   const router = useRouter();
   // 관리자가 저장한 자세 가이드 글 수정값 — 저장·되돌리기 직후 이 상태로 목록·모달에 즉시 반영한다
@@ -236,6 +252,17 @@ export function StrengthVideoLibraryView({
       return next;
     });
   }
+  // 저장된 3D 모션 — 관리자가 모달에서 해제하면 이 상태로 목록·모달에 즉시 반영한다
+  const [motionOverrides, setMotionOverrides] = useState<StrengthMotionOverrides>(initialMotionOverrides ?? {});
+  function handleMotionOverrideChange(exerciseId: string, clip: MotionClip | null) {
+    setMotionOverrides((prev) => {
+      const next = { ...prev };
+      if (clip) next[exerciseId] = clip;
+      else delete next[exerciseId];
+      return next;
+    });
+  }
+  const savedMotionIds = useMemo(() => savedMotionExerciseIds(motionOverrides), [motionOverrides]);
   const entries = useMemo(
     () => applyStrengthGuideOverridesToLibraryEntries(buildStrengthLibraryEntries(), guideOverrides),
     [guideOverrides],
@@ -394,6 +421,7 @@ export function StrengthVideoLibraryView({
           <LibraryGrid
             entries={filtered}
             studioTools
+            savedMotionIds={savedMotionIds}
             existingIds={addedToday}
             onOpen={(e) => setGuideId(e.id)}
           />
@@ -434,7 +462,9 @@ export function StrengthVideoLibraryView({
           adminStudioTools
           canEditGuide
           guideOverrides={guideOverrides}
+          motionOverrides={motionOverrides}
           onGuideOverrideChange={handleGuideOverrideChange}
+          onMotionOverrideChange={handleMotionOverrideChange}
         />
       ) : null}
 
@@ -465,6 +495,8 @@ export function StrengthImportPickerModal({
   onClose,
   guideOverrides,
   onGuideOverrideChange,
+  motionOverrides,
+  onMotionOverrideChange,
   canEditGuide = false,
 }: {
   /** 대상 날짜 라벨 (예: 12월 29일 (화)) */
@@ -476,10 +508,14 @@ export function StrengthImportPickerModal({
   /** 관리자가 저장한 자세 가이드 글 수정값 — 피커 카드·가이드 모달에 반영 */
   guideOverrides?: StrengthGuideOverrides;
   onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
+  /** 저장된 3D 모션 — 피커 카드·가이드 모달에 반영 */
+  motionOverrides?: StrengthMotionOverrides;
+  onMotionOverrideChange?: (exerciseId: string, clip: MotionClip | null) => void;
   /** 플랫폼 관리자만 — 가이드 모달 「✏️ 글 수정」 버튼 */
   canEditGuide?: boolean;
 }) {
   const activeOverrides = guideOverrides ?? NO_OVERRIDES;
+  const savedMotionIds = useMemo(() => savedMotionExerciseIds(motionOverrides), [motionOverrides]);
   const entries = useMemo(
     () => applyStrengthGuideOverridesToLibraryEntries(buildStrengthLibraryEntries(), activeOverrides),
     [activeOverrides],
@@ -614,6 +650,7 @@ export function StrengthImportPickerModal({
             <LibraryGrid
               entries={filtered}
               selectable
+              savedMotionIds={savedMotionIds}
               selectedIds={selected}
               existingIds={existingSet}
               onOpen={(e) => setGuideId(e.id)}
@@ -664,7 +701,9 @@ export function StrengthImportPickerModal({
             addToRoutineLabel="+ 이 날 루틴에 담기"
             canEditGuide={canEditGuide}
             guideOverrides={guideOverrides}
+            motionOverrides={motionOverrides}
             onGuideOverrideChange={onGuideOverrideChange}
+            onMotionOverrideChange={onMotionOverrideChange}
           />
         </div>
       ) : null}

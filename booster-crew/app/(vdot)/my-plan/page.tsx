@@ -8,6 +8,7 @@ import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
+import { loadStrengthMotionOverrides } from "@/lib/strength-motion-overrides-server";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -67,8 +68,9 @@ export default async function MyPlanPage() {
     );
   }
 
-  // 관리자가 고친 자세 가이드 글 수정값(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본 문구를 그대로 보여 준다
+  // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본값을 그대로 보여 준다
   const guideOverrides = plan ? (await loadStrengthGuideOverrides()).overrides : {};
+  const motionOverrides = plan ? (await loadStrengthMotionOverrides()).overrides : {};
 
   return (
     <MyPlanView
@@ -79,6 +81,7 @@ export default async function MyPlanPage() {
       memberId={session.member.id}
       isAdmin={isAdmin}
       initialGuideOverrides={guideOverrides}
+      initialMotionOverrides={motionOverrides}
     />
   );
 }
