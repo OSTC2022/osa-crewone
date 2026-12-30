@@ -1,5 +1,5 @@
 /**
- * 크루원 「보강운동 영상 보관함」 — 라이브러리 49종(전량 실사 루프 영상) 카드 목록 · 필터 · 검색
+ * 크루원 「보강운동 영상 보관함」 — 라이브러리 57종(전량 실사 루프 영상) 카드 목록 · 필터 · 검색
  *
  *  · 부위/카테고리 필터 칩: 전체 · 하체 · 발목/종아리 · 코어 · 워밍업 · 스트레칭/회복
  *  · 검색: 운동명 · 짧은 이름 · 부위 · 힘 들어가는 곳 · 장비(웨이트·덤벨·바벨·케틀벨·머신) · 카테고리 키워드 즉시 필터 (공백으로 여러 단어 AND)
@@ -52,7 +52,7 @@ export function strengthEquipmentSearchText(equipment: string): string {
   return WEIGHTED_EQUIPMENT_RE.test(equipment) ? `${equipment} 웨이트` : equipment;
 }
 
-/** 라이브러리 49종(전량 실사 영상 등록)을 카드 목록으로 만든다 (부위 순서 유지) */
+/** 라이브러리 57종(전량 실사 영상 등록)을 카드 목록으로 만든다 (부위 순서 유지) */
 export function buildStrengthLibraryEntries(): StrengthLibraryEntry[] {
   const out: StrengthLibraryEntry[] = [];
   for (const ex of STRENGTH_EXERCISES) {

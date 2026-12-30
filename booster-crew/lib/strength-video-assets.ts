@@ -1,9 +1,9 @@
 /**
- * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) = 49종 (전량)
+ * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) = 57종 (전량)
  *
  *  · public/strength/videos/{id}.mp4  — 종목별 5~8초(동작 가동범위에 맞춘 길이) · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~330KB
  *  · public/strength/videos/{id}.webp — 중간 프레임 포스터 (640×360) — 로딩 전 0.1초에 깔끔하게 표시
- *  · 라이브러리 50종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
+ *  · 라이브러리 57종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
  *    (3컷 폴백 프레임은 영상 로딩 전·실패 시 폴백으로만 남아 있다.)
  *
  *  순수 모듈 — 서버·클라이언트·단위 테스트 공용.
@@ -71,13 +71,22 @@ const VIDEO_IDS = [
   "dumbbell-russian-twist", // 덤벨 러시안 트위스트
   "cable-pallof-press", // 케이블 팔로프 프레스
   "dumbbell-farmer-carry", // 덤벨 파머스 홀드·스텝
+  // 6차 배치 (8종) — 맨몸 하체 4종 + 코어 2종 + 워밍업 1종 + 스트레칭 1종
+  "sit-to-stand", // 의자 앉았다 일어나기 (박스 스쿼트)
+  "kettlebell-deadlift", // 케틀벨 데드리프트
+  "single-leg-glute-bridge", // 한 발 글루트 브릿지
+  "donkey-kick", // 네발기기 다리 들기 (도니키 킥)
+  "hollow-body-hold", // 할로우 바디 홀드
+  "mountain-climber", // 마운틴 클라이머
+  "inchworm", // 인치웜
+  "kneeling-hip-flexor-stretch", // 무릎 꿇고 고관절 스트레칭
 ] as const;
 
 export const STRENGTH_VIDEO_ASSETS: Record<string, StrengthVideoAsset> = Object.fromEntries(
   VIDEO_IDS.map((id) => [id, { src: `/strength/videos/${id}.mp4`, poster: `/strength/videos/${id}.webp` }]),
 );
 
-/** 실사 영상 등록 운동 id 목록 (1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 웨이트 16종 = 49종) */
+/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 = 57종) */
 export const STRENGTH_VIDEO_IDS: string[] = [...VIDEO_IDS];
 
 export function getStrengthVideoAsset(exerciseId: string | null | undefined): StrengthVideoAsset | null {

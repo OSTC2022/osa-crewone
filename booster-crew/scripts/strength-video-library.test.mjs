@@ -40,7 +40,7 @@ test("필터 칩 — 전체 · 하체 · 발목/종아리 · 코어 · 워밍업
 test("보관함 카드 목록 — 실사 영상 등록 운동 수와 일치 · 포스터·영상 파일 실제 존재", () => {
   const entries = lib.buildStrengthLibraryEntries();
   assert.equal(entries.length, sv.STRENGTH_VIDEO_IDS.length, "영상 등록 운동 수와 일치");
-  assert.equal(entries.length, 49, "1~5차 배치(기존 33 + 웨이트 16) 전원 49종");
+  assert.equal(entries.length, 57, "1~6차 배치(기존 49 + 맨몸·코어 8) 전원 57종");
   assert.equal(new Set(entries.map((e) => e.id)).size, entries.length, "중복 id 0");
   for (const e of entries) {
     assert.equal(e.videoUrl, `/strength/videos/${e.id}.mp4`);
@@ -85,7 +85,7 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
   ]) {
     assert.ok(lowerIds.includes(id), `하체 칩에 웨이트 ${id}`);
   }
-  assert.equal(lowerIds.length, 22, "하체 칩 22종 (기존 10 + 웨이트 12)");
+  assert.equal(lowerIds.length, 26, "하체 칩 26종 (기존 22 + 6차 4)");
   const ankleIds = lib.filterStrengthLibraryEntries(all, "", "ankle").map((e) => e.id);
   for (const id of [
     "calf-raise-bent",
@@ -96,7 +96,7 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
   ]) {
     assert.ok(ankleIds.includes(id), `발목 칩에 ${id}`);
   }
-  assert.equal(ankleIds.length, 7, "발목/종아리 칩 7종 (기존 6 + 웨이트 1)");
+  assert.equal(ankleIds.length, 7, "발목/종아리 칩 7종");
   const coreIds = lib.filterStrengthLibraryEntries(all, "", "core").map((e) => e.id);
   for (const id of [
     "dead-bug",
@@ -111,14 +111,14 @@ test("부위 필터 칩 — 카테고리별로 정확히 걸러진다", () => {
   ]) {
     assert.ok(coreIds.includes(id), `코어 칩에 ${id}`);
   }
-  assert.equal(coreIds.length, 9, "코어 칩 9종 (기존 6 + 웨이트 3)");
+  assert.equal(coreIds.length, 11, "코어 칩 11종 (기존 9 + 6차 2)");
   const warmupIds = lib.filterStrengthLibraryEntries(all, "", "warmup").map((e) => e.id);
   for (const id of ["hip-circle", "leg-swing", "ankle-circle", "high-knees"]) {
     assert.ok(warmupIds.includes(id), `워밍업 칩에 ${id}`);
   }
-  assert.equal(warmupIds.length, 4, "워밍업 칩 4종");
+  assert.equal(warmupIds.length, 5, "워밍업 칩 5종 (기존 4 + 인치웜)");
   const stretchIds = lib.filterStrengthLibraryEntries(all, "", "stretch").map((e) => e.id);
-  assert.equal(stretchIds.length, 7, "스트레칭/회복 칩 7종");
+  assert.equal(stretchIds.length, 8, "스트레칭/회복 칩 8종 (기존 7 + 무릎 꿇고 고관절)");
 });
 
 test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단어 AND · 칩과 함께 적용", () => {
@@ -142,14 +142,15 @@ test("검색 — 운동명·부위 키워드 즉시 필터 · 공백 여러 단�
   assert.equal(lib.filterStrengthLibraryEntries(all, "없는운동이름zzz", "all").length, 0);
 });
 
-test("웨이트 16종 검색 키워드 — 웨이트·덤벨·바벨·케틀벨·머신이 잘 걸린다", () => {
+test("웨이트 검색 키워드 — 웨이트·덤벨·바벨·케틀벨·머신이 잘 걸린다", () => {
   const all = lib.buildStrengthLibraryEntries();
   const ids = (q, chip = "all") => lib.filterStrengthLibraryEntries(all, q, chip).map((e) => e.id);
-  // 「웨이트」 — 기구·중량 운동 16종 전부
+  // 「웨이트」 — 기구·중량 운동 전부 (5차 16종 + 6차 케틀벨 데드리프트 1종)
   const weighted = ids("웨이트");
-  assert.equal(weighted.length, 16, "웨이트 검색 = 신규 웨이트 16종");
+  assert.equal(weighted.length, 17, "웨이트 검색 = 17종");
   for (const id of ["goblet-squat", "leg-press", "dumbbell-farmer-carry"]) assert.ok(weighted.includes(id), `웨이트 검색에 ${id}`);
   assert.ok(!weighted.includes("squat"), "맨몸 스쿼트는 웨이트가 아니다");
+  assert.ok(weighted.includes("kettlebell-deadlift"), "케틀벨 데드리프트는 웨이트");
   // 「덤벨」 — 덤벨 운동 전부 (바벨·케틀벨 제외)
   const dumbbell = ids("덤벨");
   for (const id of [
@@ -168,7 +169,7 @@ test("웨이트 16종 검색 키워드 — 웨이트·덤벨·바벨·케틀벨�
   assert.ok(!dumbbell.includes("barbell-back-squat") && !dumbbell.includes("kettlebell-swing"), "바벨·케틀벨은 덤벨 검색에서 제외");
   // 「바벨」「케틀벨」「머신」
   assert.deepEqual(ids("바벨").sort(), ["barbell-back-squat", "barbell-hip-thrust"], "바벨 2종");
-  assert.deepEqual(ids("케틀벨").sort(), ["goblet-squat", "kettlebell-sumo-squat", "kettlebell-swing"], "케틀벨 검색 — 스윙·스모 + 고블릿(덤벨 또는 케틀벨)");
+  assert.deepEqual(ids("케틀벨").sort(), ["goblet-squat", "kettlebell-deadlift", "kettlebell-sumo-squat", "kettlebell-swing"], "케틀벨 검색 — 스윙·스모·데드리프트 + 고블릿(덤벨 또는 케틀벨)");
   const machine = ids("머신");
   for (const id of ["leg-press", "seated-leg-curl", "cable-pallof-press"]) assert.ok(machine.includes(id), `머신 검색에 ${id}`);
   // 칩과 함께 — 하체 + 덤벨
@@ -185,7 +186,7 @@ test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리�
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: false, isPlatformAdmin: false }), "login");
   // 일반 회원(비관리자) → 관리자 전용 안내만
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: false }), "member");
-  // 플랫폼 총관리자 → 49/49 보관함 열람
+  // 플랫폼 총관리자 → 57/57 보관함 열람
   assert.equal(access.resolveStrengthLibraryAccess({ hasSession: true, isPlatformAdmin: true }), "admin");
   assert.equal(access.STRENGTH_LIBRARY_ADMIN_ONLY_MESSAGE, "관리자 전용 메뉴예요.");
   // 보관함 링크 · ＋ 보강운동 불러오기 피커는 관리자에게만
@@ -196,9 +197,9 @@ test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리�
   assert.equal(isPlatformAdmin({ platform_role: "admin" }), true);
   assert.equal(isPlatformAdmin({ platform_role: "member" }), false);
   assert.equal(isPlatformAdmin(null), false);
-  // 관리자도 49종 전부 열람 가능 (관리자 전용 보관함 카드 목록)
+  // 관리자도 57종 전부 열람 가능 (관리자 전용 보관함 카드 목록)
   const adminEntries = lib.buildStrengthLibraryEntries();
-  assert.equal(adminEntries.length, 49);
+  assert.equal(adminEntries.length, 57);
   assert.ok(adminEntries.some((e) => e.id === "towel-toe-curl"));
   assert.ok(adminEntries.some((e) => e.id === "high-knees"));
   assert.ok(adminEntries.some((e) => e.id === "goblet-squat"));
