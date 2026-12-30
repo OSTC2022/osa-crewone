@@ -1,9 +1,9 @@
 /**
- * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) = 57종 (전량)
+ * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) + 7차 10종(맨몸·발목·웜업·스트레칭) = 67종 (전량)
  *
  *  · public/strength/videos/{id}.mp4  — 종목별 5~8초(동작 가동범위에 맞춘 길이) · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~330KB
  *  · public/strength/videos/{id}.webp — 중간 프레임 포스터 (640×360) — 로딩 전 0.1초에 깔끔하게 표시
- *  · 라이브러리 57종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
+ *  · 라이브러리 67종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
  *    (3컷 폴백 프레임은 영상 로딩 전·실패 시 폴백으로만 남아 있다.)
  *
  *  순수 모듈 — 서버·클라이언트·단위 테스트 공용.
@@ -80,13 +80,24 @@ const VIDEO_IDS = [
   "mountain-climber", // 마운틴 클라이머
   "inchworm", // 인치웜
   "kneeling-hip-flexor-stretch", // 무릎 꿇고 고관절 스트레칭
+  // 7차 배치 (10종) — 하체 3종 + 발목·종아리 3종 + 워밍업 1종 + 스트레칭·회복 3종
+  "frog-pump", // 개구리 펌프 (발바닥 붙여 엉덩이 들기)
+  "glute-bridge-march", // 브릿지 마치 (브릿지에서 발 번갈아 들기)
+  "bodyweight-step-up", // 맨몸 박스 스텝업
+  "tibialis-raise", // 정강이 앞 들기 (발끝 들기)
+  "heel-drop-eccentric", // 천천히 내려가는 카프레이즈 (편심)
+  "single-leg-balance", // 한 발 서서 균형 잡기
+  "cat-cow", // 고양이-소 스트레칭 (등 굽히고 펴기)
+  "figure-four-stretch", // 누워서 4자 엉덩이 스트레칭
+  "child-pose", // 차일드 포즈 (아이 자세)
+  "foam-roller-calf", // 폼롤러 종아리 풀기
 ] as const;
 
 export const STRENGTH_VIDEO_ASSETS: Record<string, StrengthVideoAsset> = Object.fromEntries(
   VIDEO_IDS.map((id) => [id, { src: `/strength/videos/${id}.mp4`, poster: `/strength/videos/${id}.webp` }]),
 );
 
-/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 = 57종) */
+/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 + 7차 10 = 67종) */
 export const STRENGTH_VIDEO_IDS: string[] = [...VIDEO_IDS];
 
 export function getStrengthVideoAsset(exerciseId: string | null | undefined): StrengthVideoAsset | null {
