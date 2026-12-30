@@ -1,10 +1,11 @@
 /**
- * 크루원 「3D 모션 스튜디오」 — 기본 프리셋 4종 (정확한 생체역학 키프레임)
+ * 크루원 「3D 모션 스튜디오」 — 기본 프리셋 5종 (정확한 생체역학 키프레임)
  *
  *  1) bird-dog              네발기기 — 반대팔·반대다리 교차 신전(오른팔+왼다리 → 복귀 → 왼팔+오른다리)
  *  2) seated-calf-raise     스텝박스 앉아 무릎 90° — 뒤꿈치만 확실히 올라갔다 내려오기
  *  3) single-leg-calf-raise 한 발 서기 — 서 있는 발 뒤꿈치가 확실히 들림
  *  4) single-leg-hip-thrust 견갑골 벤치 지지 — 정점에서 어깨–골반–무릎 일직선, 반대 다리 들기
+ *  5) barbell-hip-thrust    벤치에 견갑골 하단 지지 + 골반 위 패드 바벨 — 양발 바닥, 정점 어깨–골반–무릎 일직선
  *
  *  · 좌표·관절 정의는 lib/strength-motion-types.ts, 검증은 scripts/strength-motion-engine.test.mjs.
  *  · 각도는 도(°), 오일러 XYZ. 무대 소품(prop)도 프리셋에 포함.
@@ -286,12 +287,98 @@ const SINGLE_LEG_HIP_THRUST_PRESET: MotionClip = {
   ],
 };
 
-/** 기본 프리셋 4종 (운동 id 오름차순 아님 — 보관함 노출 순서) */
+/* ------------------------------------------------------------------ */
+/*  5) 바벨 힙 쓰러스트 — 벤치에 견갑골 하단, 골반 위 패드 바벨 밀기       */
+/* ------------------------------------------------------------------ */
+
+// 양손은 골반 위 패드 바벨을 위에서 감싸 잡는다 — 팔꿈치는 몸통 옆(어깨보다 낮게), 전완은 바벨 위로 올라가고
+// 손(손목 로컬 −Y)은 바벨 앞쪽으로 30° 내려 눕는다. 정점·내림 모두 손 중심이 바벨 중심 위에 붙는다.
+//  · 손목 X 가 91°(정점)~66°(내림)로 접히는 것은 바벨 위에 손을 얹고 감싸는 실제 그립과 같은 모양.
+const BARBELL_HIP_THRUST_ARM_TOP = {
+  leftShoulder: [6.7, 0, 6.8] as JointEuler,
+  leftElbow: [-68, 0, 0] as JointEuler,
+  leftWrist: [91.4, 0, 0] as JointEuler,
+  rightShoulder: [6.7, 0, -6.8] as JointEuler,
+  rightElbow: [-68, 0, 0] as JointEuler,
+  rightWrist: [91.4, 0, 0] as JointEuler,
+};
+const BARBELL_HIP_THRUST_ARM_BOTTOM = {
+  leftShoulder: [12.3, 0, 7.6] as JointEuler,
+  leftElbow: [-76.8, 0, 0] as JointEuler,
+  leftWrist: [66.4, 0, 0] as JointEuler,
+  rightShoulder: [12.3, 0, -7.6] as JointEuler,
+  rightElbow: [-76.8, 0, 0] as JointEuler,
+  rightWrist: [66.4, 0, 0] as JointEuler,
+};
+
+// 정점: 골반 −90°(몸통 수평) · 양 고관절 0° · 양 무릎 90° → 어깨·골반·무릎이 y=0.47m 일직선, 정강이 수직
+//  · 견갑골 하단(어깨)이 벤치 앞 가장자리(z=-0.11) 안쪽 z=-0.22에 얹히고, 머리는 벤치 패드 위(z=-0.48).
+//  · 양발바닥은 바닥 y=0에 평평(뒤꿈치 z=0.61 · 발끝 z=0.83).
+const BARBELL_HIP_THRUST_TOP = pose(
+  {
+    pelvis: [-90, 0, 0],
+    spine: [0, 0, 0],
+    chest: [0, 0, 0],
+    neck: [8, 0, 0],
+    head: [0, 0, 0],
+    ...BARBELL_HIP_THRUST_ARM_TOP,
+    leftHip: [0, 0, 0],
+    leftKnee: [90, 0, 0],
+    leftAnkle: [0, 0, 0],
+    rightHip: [0, 0, 0],
+    rightKnee: [90, 0, 0],
+    rightAnkle: [0, 0, 0],
+  },
+  -0.48,
+  0.19,
+);
+
+// 내림: 골반 −62°(몸통이 벤치에서 28° 내려옴) · 양 고관절 −56° · 양 무릎 118° · 양 발목 0°(발바닥은 바닥 그대로)
+//  · 골반은 무릎 위에서 28° 회전해 15cm 내려오고, 양발·무릎 위치는 정점과 같다(발이 미끄러지지 않음).
+//  · 어깨는 벤치 위(z=-0.12)에 남아 상체가 살짝 말려 올라가고, 목·머리를 벤치 쪽으로 −47°(목 −25°·머리 −22°) 접어
+//    머리가 정점과 같은 높이(y≈0.51m)로 패드 위에 대니다(턱을 당겨 목을 중립으로 두는 실제 힙 쓰러스트 자세).
+const BARBELL_HIP_THRUST_BOTTOM = pose(
+  {
+    pelvis: [-62, 0, 0],
+    spine: [0, 0, 0],
+    chest: [0, 0, 0],
+    neck: [-25, 0, 0],
+    head: [-22, 0, 0],
+    ...BARBELL_HIP_THRUST_ARM_BOTTOM,
+    leftHip: [-56, 0, 0],
+    leftKnee: [118, 0, 0],
+    leftAnkle: [0, 0, 0],
+    rightHip: [-56, 0, 0],
+    rightKnee: [118, 0, 0],
+    rightAnkle: [0, 0, 0],
+  },
+  -0.63,
+  0.246,
+);
+
+const BARBELL_HIP_THRUST_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "barbell-hip-thrust",
+  name: "바벨 힙 쓰러스트",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "barbell-bench",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("barbell-hip-thrust-0", 0, "내림", BARBELL_HIP_THRUST_BOTTOM),
+    kf("barbell-hip-thrust-1", 1, "정점 (일직선)", BARBELL_HIP_THRUST_TOP),
+    kf("barbell-hip-thrust-2", 2, "정점 유지", BARBELL_HIP_THRUST_TOP),
+    kf("barbell-hip-thrust-3", 3, "천천히 내림", BARBELL_HIP_THRUST_BOTTOM),
+  ],
+};
+
+/** 기본 프리셋 5종 (운동 id 오름차순 아님 — 보관함 노출 순서) */
 export const MOTION_PRESETS: MotionClip[] = [
   BIRD_DOG_PRESET,
   SEATED_CALF_RAISE_PRESET,
   SINGLE_LEG_CALF_RAISE_PRESET,
   SINGLE_LEG_HIP_THRUST_PRESET,
+  BARBELL_HIP_THRUST_PRESET,
 ];
 
 export const MOTION_PRESET_EXERCISE_IDS: string[] = MOTION_PRESETS.map((p) => p.exerciseId);

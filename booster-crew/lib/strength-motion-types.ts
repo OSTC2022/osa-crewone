@@ -112,7 +112,7 @@ export type MotionKeyframe = {
   label?: string;
 };
 
-/** 소품 토글 — 없음 / 매트 / 플랫 벤치 / 40cm 스텝박스 / 백익스텐션 벤치 / 바벨 / 덤벨(양손) / 케틀벨 */
+/** 소품 토글 — 없음 / 매트 / 플랫 벤치 / 40cm 스텝박스 / 백익스텐션 벤치 / 바벨 / 바벨+플랫 벤치 / 덤벨(양손) / 케틀벨 */
 export const MOTION_PROP_IDS = [
   "none",
   "mat",
@@ -120,6 +120,7 @@ export const MOTION_PROP_IDS = [
   "step-box",
   "back-extension-bench",
   "barbell",
+  "barbell-bench",
   "dumbbells",
   "kettlebell",
 ] as const;
@@ -132,9 +133,19 @@ export const MOTION_PROP_LABELS: Record<MotionPropId, string> = {
   "step-box": "40cm 스텝박스",
   "back-extension-bench": "백익스텐션 벤치",
   barbell: "바벨",
+  "barbell-bench": "바벨 + 플랫 벤치",
   dumbbells: "덤벨 (양손)",
   kettlebell: "케틀벨",
 };
+
+/**
+ * 「바벨 + 플랫 벤치」 소품 — 골반에 얹은 패드 바벨의 아바타 부착 위치.
+ *  · pelvic(골반) 관절 로컬 좌표(미터): standing 자세에서 골반 중심보다 앞(+Z) 0.155m · 살짝 아래(−Y) 0.02m.
+ *  · 골반과 함께 회전하므로 힙 쓰러스트 정점·내림 모두에서 골반 접힌 곳(앞면) 위에 놓인다.
+ */
+export const HIP_THRUST_BARBELL_ANCHOR: [number, number, number] = [0, -0.02, 0.155];
+/** 패드 바벨의 스폰지 패드 반지름(m) — 아바타 골반 표면에 살짝 눌려 앉는다 */
+export const HIP_THRUST_BARBELL_PAD_RADIUS = 0.055;
 
 export const MOTION_CAMERA_PRESET_IDS = ["front", "left", "right", "back", "three-quarter"] as const;
 export type MotionCameraPresetId = (typeof MOTION_CAMERA_PRESET_IDS)[number];
