@@ -10,6 +10,8 @@ import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
+import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
+import type { MotionClip } from "@/lib/strength-motion-types";
 import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import {
   addStrengthImports,
@@ -208,6 +210,7 @@ export function MyPlanView({
   memberId,
   isAdmin = false,
   initialGuideOverrides,
+  initialMotionOverrides,
 }: {
   plan: MemberAssignedPlan;
   today: string;
@@ -220,6 +223,8 @@ export function MyPlanView({
   isAdmin?: boolean;
   /** 서버에서 미리 읽어 온 자세 가이드 글 수정값(운동 id 별) — 루틴 목록·자세 가이드 모달에 반영 */
   initialGuideOverrides?: StrengthGuideOverrides;
+  /** 서버에서 미리 읽어 온 저장된 3D 모션(운동 id 별) — 있으면 그 운동 모달이 3D 모션을 먼저 보여 준다 */
+  initialMotionOverrides?: StrengthMotionOverrides;
 }) {
   // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
   const showLibraryTools = canUseStrengthLibraryTools(isAdmin);
@@ -229,6 +234,16 @@ export function MyPlanView({
     setGuideOverrides((prev) => {
       const next = { ...prev };
       if (override) next[exerciseId] = override;
+      else delete next[exerciseId];
+      return next;
+    });
+  }
+  // 저장된 3D 모션 — 모달에서 관리자가 해제하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
+  const [motionOverrides, setMotionOverrides] = useState<StrengthMotionOverrides>(initialMotionOverrides ?? {});
+  function handleMotionOverrideChange(exerciseId: string, clip: MotionClip | null) {
+    setMotionOverrides((prev) => {
+      const next = { ...prev };
+      if (clip) next[exerciseId] = clip;
       else delete next[exerciseId];
       return next;
     });
@@ -879,6 +894,8 @@ export function MyPlanView({
                   }}
                   guideOverrides={guideOverrides}
                   onGuideOverrideChange={handleGuideOverrideChange}
+                  motionOverrides={motionOverrides}
+                  onMotionOverrideChange={handleMotionOverrideChange}
                   canEditGuide={isAdmin}
                 />
               ) : todayOffNotice ? (
@@ -1593,6 +1610,8 @@ export function MyPlanView({
                   }}
                   guideOverrides={guideOverrides}
                   onGuideOverrideChange={handleGuideOverrideChange}
+                  motionOverrides={motionOverrides}
+                  onMotionOverrideChange={handleMotionOverrideChange}
                   canEditGuide={isAdmin}
                 />
               </div>
@@ -1705,6 +1724,8 @@ export function MyPlanView({
           onClose={() => setImportPickerDate(null)}
           guideOverrides={guideOverrides}
           onGuideOverrideChange={handleGuideOverrideChange}
+          motionOverrides={motionOverrides}
+          onMotionOverrideChange={handleMotionOverrideChange}
           canEditGuide={isAdmin}
         />
       ) : null}

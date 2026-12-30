@@ -17,8 +17,9 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-import { sampleMotionPose } from "@/lib/strength-motion-engine";
+import { computeJointWorldPositions, sampleMotionPose, sampleMotionPoseEuler } from "@/lib/strength-motion-engine";
 import {
+  MOTION_JOINT_IDS,
   MOTION_JOINTS,
   MOTION_PELVIS_REST_Y,
   MOTION_PROP_IDS,
@@ -46,6 +47,13 @@ export type StrengthMotionViewerProps = {
   cameraPreset: MotionCameraPresetId;
   /** 재생 중 시간 통지(약 15fps) · 시킹/일시정지 시 즉시 */
   onTimeChange?: (time: number) => void;
+  /**
+   * 읽기 전용 전시 모드(자세 가이드 모달) — 기본 true.
+   *  false 면 OrbitControls(시점 회전·줌)·관절 클릭 선택을 끄고 캔버스가 포인터 이벤트를 받지 않는다(카드 스와이프 통과).
+   */
+  interactive?: boolean;
+  /** 관절 조인트 마커(파란 구) 표시 — 기본 true. 모달 전시에서는 false 로 깔끔한 마네킹만 보여 준다 */
+  showMarkers?: boolean;
   className?: string;
   ref?: Ref<StrengthMotionViewerHandle>;
 };
@@ -408,6 +416,64 @@ function setPropVisible(propsRef: PropSet | null, prop: MotionPropId) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  전시(읽기 전용) 모드 자동 프레이밍                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 클립의 모든 키프레임을 샘플링한 관절 위치 바운딩 범위에 맞춰 카메라 거리·시선을 잡는다.
+ *  · 시선 방향은 기존 카메라 구도(three-quarter 등)를 그대로 쓰고, 몸이 화면(세로·가로 FOV)에 꽉 차게 당긴다.
+ *  · 자세 가이드 모달의 작은 390px 스테이지에서도 동작이 또렷하게 보이도록 하는 용도.
+ */
+function computeDisplayCamera(
+  clip: MotionClip,
+  view: { position: [number, number, number]; target: [number, number, number] },
+  aspect: number,
+  fovDeg: number,
+): { position: [number, number, number]; target: [number, number, number] } {
+  const samples = 16;
+  const pts: Array<[number, number, number]> = [];
+  for (let i = 0; i < samples; i++) {
+    const t = (clip.duration * i) / samples;
+    const pos = computeJointWorldPositions(sampleMotionPoseEuler(clip, t));
+    for (const id of MOTION_JOINT_IDS) pts.push(pos[id]);
+  }
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) {
+    for (let a = 0; a < 3; a++) {
+      if (p[a] < min[a]) min[a] = p[a];
+      if (p[a] > max[a]) max[a] = p[a];
+    }
+  }
+  const center = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+  const dir = new THREE.Vector3(view.position[0] - view.target[0], view.position[1] - view.target[1], view.position[2] - view.target[2]).normalize();
+  const forward = dir.clone().negate();
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  let halfW = 0;
+  let halfH = 0;
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  const v = new THREE.Vector3();
+  for (const p of pts) {
+    v.set(p[0], p[1], p[2]).sub(center);
+    halfW = Math.max(halfW, Math.abs(v.dot(right)));
+    halfH = Math.max(halfH, Math.abs(v.dot(up)));
+    const z = v.dot(forward);
+    zMin = Math.min(zMin, z);
+    zMax = Math.max(zMax, z);
+  }
+  const pad = 0.16;
+  const vfov = (fovDeg * Math.PI) / 180;
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * Math.max(aspect, 0.6));
+  const dist =
+    Math.max((halfH + pad) / Math.tan(vfov / 2), (halfW + pad) / Math.tan(hfov / 2)) + (zMax - zMin) / 2 + 0.15;
+  const lookAt = center.clone().addScaledVector(forward, (zMin + zMax) / 2);
+  const position = lookAt.clone().addScaledVector(dir, Math.max(1.5, dist));
+  return { position: [position.x, position.y, position.z], target: [lookAt.x, lookAt.y, lookAt.z] };
+}
+
+/* ------------------------------------------------------------------ */
 /*  뷰어 컴포넌트                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -420,6 +486,8 @@ export function StrengthMotionViewer({
   onSelectJoint,
   cameraPreset,
   onTimeChange,
+  interactive = true,
+  showMarkers = true,
   className,
   ref,
 }: StrengthMotionViewerProps) {
@@ -436,6 +504,8 @@ export function StrengthMotionViewer({
   const onTimeChangeRef = useRef(onTimeChange);
   const cameraPresetRef = useRef(cameraPreset);
   const propRef = useRef<MotionPropId>(clip.prop);
+  const interactiveRef = useRef(interactive);
+  const showMarkersRef = useRef(showMarkers);
   const dirtyRef = useRef(true);
 
   // 최신 props 를 rAF 루프가 안전하게 읽도록 effect 에서 ref 로 동기화한다 (렌더 중 ref 쓰기 금지)
@@ -446,6 +516,8 @@ export function StrengthMotionViewer({
     onSelectRef.current = onSelectJoint;
     onTimeChangeRef.current = onTimeChange;
     propRef.current = clip.prop;
+    interactiveRef.current = interactive;
+    showMarkersRef.current = showMarkers;
   });
 
   // 카메라 프리셋 전환 트윈
@@ -512,13 +584,14 @@ export function StrengthMotionViewer({
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
-    renderer.domElement.style.cursor = "grab";
+    renderer.domElement.style.cursor = interactiveRef.current ? "grab" : "default";
+    // 읽기 전용 전시 모드 — 캔버스가 포인터를 받지 않아 모달 스와이프·스크롤이 그대로 통과한다
+    if (!interactiveRef.current) renderer.domElement.style.pointerEvents = "none";
     renderer.domElement.setAttribute("aria-label", "3D 모션 뷰어 — 드래그로 회전, 스크롤로 확대, 관절을 눌러 선택");
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // ── 조명 ──
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.35));
+    // ── 조명 ──    scene.add(new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.35));
     const key = new THREE.DirectionalLight(0xffffff, 2.1);
     key.position.set(2.6, 4.2, 3.4);
     key.castShadow = true;
@@ -568,6 +641,7 @@ export function StrengthMotionViewer({
 
     // ── OrbitControls ──
     const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enabled = interactiveRef.current;
     controls.enableDamping = true;
     controls.dampingFactor = 0.09;
     controls.rotateSpeed = 0.85;
@@ -591,6 +665,17 @@ export function StrengthMotionViewer({
     };
     applyPoseRef.current = applyPose;
     applyPose(timeRef.current);
+
+    // 관절 마커 표시 여부(전시 모드에서는 숨김)
+    let lastShowMarkers: boolean | null = null;
+    const syncMarkers = () => {
+      const on = showMarkersRef.current;
+      if (on === lastShowMarkers) return;
+      lastShowMarkers = on;
+      for (const j of MOTION_JOINTS) rig.markers[j.id].mesh.visible = on;
+      dirtyRef.current = true;
+    };
+    syncMarkers();
 
     // ── 선택 관절 하이라이트 ──
     let lastSelected: JointId | null = null;
@@ -624,6 +709,7 @@ export function StrengthMotionViewer({
     let downY = 0;
     let downId: number | null = null;
     const onPointerDown = (e: PointerEvent) => {
+      if (!interactiveRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       downX = e.clientX;
       downY = e.clientY;
@@ -631,6 +717,7 @@ export function StrengthMotionViewer({
       renderer.domElement.style.cursor = "grabbing";
     };
     const onPointerUp = (e: PointerEvent) => {
+      if (!interactiveRef.current) return;
       renderer.domElement.style.cursor = "grab";
       if (downId === null || e.pointerId !== downId) return;
       downId = null;
@@ -665,6 +752,14 @@ export function StrengthMotionViewer({
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      // 읽기 전용 전시 모드 — 화면 비율에 맞춰 클립 전체가 꽉 차게 자동 프레이밍
+      if (!interactiveRef.current) {
+        const view = VIEWS[cameraPresetRef.current] ?? VIEWS["three-quarter"];
+        const framed = computeDisplayCamera(clipRef.current, view, camera.aspect, camera.fov);
+        camera.position.set(framed.position[0], framed.position[1], framed.position[2]);
+        controls.target.set(framed.target[0], framed.target[1], framed.target[2]);
+        camera.lookAt(controls.target);
+      }
       dirtyRef.current = true;
     };
     resize();
@@ -686,6 +781,7 @@ export function StrengthMotionViewer({
         setPropVisible(props, lastProp);
         dirtyRef.current = true;
       }
+      syncMarkers();
       syncSelection();
 
       // 카메라 프리셋 전환(0.35s ease-out)
@@ -703,14 +799,14 @@ export function StrengthMotionViewer({
         const dur = Math.max(clipRef.current.duration, 0.01);
         timeRef.current = (timeRef.current + dt) % dur;
         applyPose(timeRef.current);
-        controls.update();
+        if (interactiveRef.current) controls.update();
         renderer.render(scene, camera);
         if (now - lastNotify > 55) {
           lastNotify = now;
           onTimeChangeRef.current?.(timeRef.current);
         }
       } else {
-        const moved = controls.update();
+        const moved = interactiveRef.current ? controls.update() : false;
         if (dirtyRef.current || moved) {
           applyPose(timeRef.current);
           renderer.render(scene, camera);
@@ -722,7 +818,7 @@ export function StrengthMotionViewer({
 
     // 마운트 직후 첫 렌더
     applyPose(timeRef.current);
-    controls.update();
+    if (interactiveRef.current) controls.update();
     renderer.render(scene, camera);
     dirtyRef.current = false;
 
@@ -764,6 +860,8 @@ export function StrengthMotionViewer({
     const camera = cameraObjRef.current;
     const controls = controlsRef.current;
     if (!camera || !controls) return;
+    // 전시 모드에서는 자동 프레이밍된 카메라를 그대로 둔다
+    if (!interactiveRef.current) return;
     const view = VIEWS[cameraPreset] ?? VIEWS.front;
     tweenRef.current = {
       fromPos: camera.position.clone(),
@@ -778,7 +876,7 @@ export function StrengthMotionViewer({
   // ── 편집·선택·소품 변경 시 다시 그리기 ──
   useEffect(() => {
     dirtyRef.current = true;
-  }, [clip, selectedJoint, playing]);
+  }, [clip, selectedJoint, playing, interactive, showMarkers]);
 
   return <div ref={containerRef} data-testid="motion-viewer-canvas-wrap" className={className ?? "h-full w-full"} />;
 }

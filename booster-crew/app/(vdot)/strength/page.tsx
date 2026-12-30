@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { StrengthLibraryAdminOnlyNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
+import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
+import { loadStrengthMotionOverrides } from "@/lib/strength-motion-overrides-server";
 import { resolveStrengthLibraryAccess } from "@/lib/strength-library-access";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +31,7 @@ export const metadata: Metadata = {
 export default async function StrengthVideosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ preview?: string }>;
+  searchParams: Promise<{ preview?: string; motion?: string }>;
 }) {
   const sp = await searchParams;
   const today = todayKstDateKey();
@@ -37,7 +39,13 @@ export default async function StrengthVideosPage({
   // CI·로컬 QA 전용 미리보기 — Vercel production 에서는 무시한다
   const preview = process.env.VERCEL_ENV === "production" ? null : sp.preview;
   if (preview === "admin") {
-    return <StrengthVideoLibraryView memberId="preview-admin" today={today} />;
+    return (
+      <StrengthVideoLibraryView
+        memberId="preview-admin"
+        today={today}
+        initialMotionOverrides={previewMotionOverrides(sp.motion)}
+      />
+    );
   }
   if (preview === "member") {
     return <StrengthLibraryAdminOnlyNotice />;
@@ -51,8 +59,15 @@ export default async function StrengthVideosPage({
   if (access === "login" || !session) redirect("/login?next=/strength");
   if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
 
-  // 관리자가 고친 자세 가이드 글 수정값(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본 문구 그대로
-  const guideOverrides = (await loadStrengthGuideOverrides()).overrides;
+  // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본값 그대로
+  const [guideLoad, motionLoad] = await Promise.all([loadStrengthGuideOverrides(), loadStrengthMotionOverrides()]);
 
-  return <StrengthVideoLibraryView memberId={session.member.id} today={today} initialGuideOverrides={guideOverrides} />;
+  return (
+    <StrengthVideoLibraryView
+      memberId={session.member.id}
+      today={today}
+      initialGuideOverrides={guideLoad.overrides}
+      initialMotionOverrides={motionLoad.overrides}
+    />
+  );
 }

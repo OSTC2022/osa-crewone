@@ -8,6 +8,8 @@ import {
   type StrengthGuideOverride,
   type StrengthGuideOverrides,
 } from "@/lib/strength-guide-overrides";
+import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
+import type { MotionClip } from "@/lib/strength-motion-types";
 import {
   SORE_PART_OPTIONS,
   type ResolvedRoutineExercise,
@@ -59,6 +61,8 @@ export function StrengthRoutineCard({
   onRemoveExercise = null,
   guideOverrides,
   onGuideOverrideChange,
+  motionOverrides,
+  onMotionOverrideChange,
   canEditGuide = false,
 }: {
   routine: StrengthRoutine | null;
@@ -78,6 +82,10 @@ export function StrengthRoutineCard({
   guideOverrides?: StrengthGuideOverrides;
   /** 관리자 편집 시트에서 저장·되돌리기 성공 → 부모(/my-plan) 상태 갱신 */
   onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
+  /** 저장된 3D 모션(관리자 스튜디오 저장본) — 있으면 그 운동 모달이 3D 모션을 먼저 보여 준다 */
+  motionOverrides?: StrengthMotionOverrides;
+  /** 모달에서 3D 모션 해제 성공 → 부모(/my-plan) 상태 갱신 */
+  onMotionOverrideChange?: (exerciseId: string, clip: MotionClip | null) => void;
   /** 플랫폼 관리자만 — 자세 가이드 모달 「✏️ 글 수정」 버튼 */
   canEditGuide?: boolean;
 }) {
@@ -457,7 +465,9 @@ export function StrengthRoutineCard({
           onClose={() => setGuideIndex(null)}
           canEditGuide={canEditGuide}
           guideOverrides={guideOverrides}
+          motionOverrides={motionOverrides}
           onGuideOverrideChange={onGuideOverrideChange}
+          onMotionOverrideChange={onMotionOverrideChange}
         />
       ) : null}
     </div>

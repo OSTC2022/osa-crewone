@@ -19,6 +19,7 @@ import {
   type MotionKeyframe,
   type MotionPose,
 } from "@/lib/strength-motion-types";
+import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
 
 type PosePatch = Partial<Record<JointId, JointEuler>>;
 
@@ -208,6 +209,27 @@ const SINGLE_LEG_CALF_RAISE_PRESET: MotionClip = {
 /*  4) 싱글 레그 힙 쓰러스트 — 정점 어깨–골반–무릎 일직선, 반대 다리 들기   */
 /* ------------------------------------------------------------------ */
 
+// 양손은 바닥에 짚는다 — 견갑골을 벤치 모서리에 걸치고 앉은 자세에서 양팔을 뒤·아래로 뻗어
+// 손바닥(손 중심)이 골반 옆 바닥(y≈0)에 평평하게 붙는다. 어깨 Z(±)는 바깥쪽으로 살짝 벌리고,
+// 팔꿈치·손목 X 로 손목 관절을 바닥 높이(y≈0.06m)까지 내려 손(로컬 −Y)이 앞(+Z)을 향해 바닥에 눕는다.
+//  · 정점(몸통 수평, 가슴 월드 X = −90°) · 바닥(가슴 월드 X = −65°) 모두 같은 바닥 위치에 손이 고정된다.
+const HIP_THRUST_ARM_TOP = {
+  leftShoulder: [54.4, 0, 6.8] as JointEuler,
+  leftElbow: [-6.2, 0, 0] as JointEuler,
+  leftWrist: [-41.4, 0, -4.6] as JointEuler,
+  rightShoulder: [54.4, 0, -6.8] as JointEuler,
+  rightElbow: [-6.2, 0, 0] as JointEuler,
+  rightWrist: [-41.4, 0, 4.6] as JointEuler,
+};
+const HIP_THRUST_ARM_BOTTOM = {
+  leftShoulder: [30.3, 0, 7.1] as JointEuler,
+  leftElbow: [-6.3, 0, 0] as JointEuler,
+  leftWrist: [-42.3, 0, -4.7] as JointEuler,
+  rightShoulder: [30.3, 0, -7.1] as JointEuler,
+  rightElbow: [-6.3, 0, 0] as JointEuler,
+  rightWrist: [-42.3, 0, 4.7] as JointEuler,
+};
+
 // 정점: 골반 -90°(몸통 수평) · 오른(딛는) 다리 고관절 0°·무릎 90° → 어깨·골반·무릎이 y=0.48m 일직선
 // 왼(드는) 다리: 고관절 -40°(허벅지 위로 40°), 무릎 72° 접어 듦 — 발이 바닥에서 50cm 이상 떠 있음
 const HIP_THRUST_TOP = pose(
@@ -217,12 +239,7 @@ const HIP_THRUST_TOP = pose(
     chest: [0, 0, 0],
     neck: [8, 0, 0],
     head: [0, 0, 0],
-    leftShoulder: [0, 0, 10],
-    leftElbow: [-8, 0, 0],
-    leftWrist: [0, 0, 0],
-    rightShoulder: [0, 0, -10],
-    rightElbow: [-8, 0, 0],
-    rightWrist: [0, 0, 0],
+    ...HIP_THRUST_ARM_TOP,
     rightHip: [0, 0, 0],
     rightKnee: [90, 0, 0],
     rightAnkle: [0, 0, 0],
@@ -241,12 +258,7 @@ const HIP_THRUST_BOTTOM = pose(
     chest: [0, 0, 0],
     neck: [8, 0, 0],
     head: [0, 0, 0],
-    leftShoulder: [0, 0, 10],
-    leftElbow: [-8, 0, 0],
-    leftWrist: [0, 0, 0],
-    rightShoulder: [0, 0, -10],
-    rightElbow: [-8, 0, 0],
-    rightWrist: [0, 0, 0],
+    ...HIP_THRUST_ARM_BOTTOM,
     rightHip: [-56, 0, 0],
     rightKnee: [121, 0, 0],
     rightAnkle: [0, 0, 0],
@@ -294,4 +306,14 @@ export function getMotionPreset(exerciseId: string | null | undefined): MotionCl
 
 export function hasMotionPreset(exerciseId: string | null | undefined): boolean {
   return Boolean(exerciseId && MOTION_PRESETS.some((p) => p.exerciseId === exerciseId));
+}
+
+/**
+ * QA 미리보기(Vercel production 외 ?preview=admin · /my-plan/preview) 전용 —
+ * ?motion=<exerciseId> 값이 기본 프리셋이 있는 운동이면 그 프리셋을 "관리자가 저장한 3D 모션"으로 돌려준다.
+ * 실DB 없이 자세 가이드 모달의 3D 모션 표시·실사 영상 전환을 결정론적으로 검증할 때만 쓴다.
+ */
+export function previewMotionOverrides(exerciseId: string | null | undefined): StrengthMotionOverrides {
+  const preset = getMotionPreset((exerciseId ?? "").trim());
+  return preset ? { [preset.exerciseId]: preset } : {};
 }

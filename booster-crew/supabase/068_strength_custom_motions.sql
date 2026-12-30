@@ -1,9 +1,10 @@
 -- =============================================================================
 -- 068_strength_custom_motions.sql
--- 크루원 「3D 모션 스튜디오」 — 보강운동별 커스텀 3D 모션(관절 키프레임) 서버 저장 (참고용 · 아직 미적용)
+-- 크루원 「3D 모션 스튜디오」 — 보강운동별 커스텀 3D 모션(관절 키프레임) 전용 테이블 (참고용 · 아직 미적용)
 --
---   · 현재 MVP 는 브라우저 localStorage(lib/strength-motion-storage.ts)에 운동별로 저장한다.
---     (SUPABASE_MGMT_TOKEN 만료 401 → 이 SQL 은 커밋만 하고 실제 DB 적용은 하지 않는다.)
+--   · 현재 저장은 이미 운영 중인 crew_site_settings(key = strength_motion_overrides) JSONB 로 이전했다
+--     (lib/strength-motion-overrides.ts · /api/strength/motions · 자세 가이드 글 수정과 같은 방식 → 새 테이블 불필요).
+--   · 이 SQL 은 모션이 수십~수백 종으로 늘어 별도 테이블·인덱스가 필요해질 때의 참고안으로만 커밋한다(이번 변경에서 적용 안 함).
 --   · 추후 적용하면 MotionClip JSON(lib/strength-motion-types.ts)을 clip_json 에 그대로 보관한다:
 --       { version:1, exerciseId, name, duration(2~10), interpolation(smooth|linear), prop,
 --         keyframes:[{ id, time, label?, pose:{ joints:{ <17 관절>:[x,y,z] }, pelvisOffset:{height,foreAft} } }],
