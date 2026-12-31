@@ -1410,42 +1410,47 @@ export function CrewTrainingBoard({
                         </span>
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          {day.is_regular_run ? (
+                        {day.is_regular_run ? (
+                          <span className="flex flex-wrap items-center gap-1">
                             <span
                               data-testid={`view-day-regular-${day.weekday}`}
                               className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700"
                             >
                               🏃 정기런
                             </span>
-                          ) : null}
-                          {day.is_projected_regular_run ? (
-                            <span
-                              data-testid={`view-day-recurring-${day.weekday}`}
-                              className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
-                            >
-                              🔁 매주
-                            </span>
-                          ) : null}
-                          {day.regular_run_customized ? (
-                            <span
-                              data-testid={`view-day-customized-${day.weekday}`}
-                              className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
-                            >
-                              이번 주만 수정
-                            </span>
-                          ) : null}
-                          {day.regular_run_skipped ? (
-                            <span
-                              data-testid={`view-day-skipped-${day.weekday}`}
-                              className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
-                            >
-                              🚫 정기런 휴런
-                            </span>
-                          ) : null}
-                          <span className="min-w-0 truncate text-[13.5px] font-extrabold text-slate-900" title={day.training_summary}>
-                            {firstLine}
+                            {day.is_projected_regular_run ? (
+                              <span
+                                data-testid={`view-day-recurring-${day.weekday}`}
+                                className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                              >
+                                🔁 매주
+                              </span>
+                            ) : null}
+                            {day.regular_run_customized ? (
+                              <span
+                                data-testid={`view-day-customized-${day.weekday}`}
+                                className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
+                              >
+                                이번 주만 수정
+                              </span>
+                            ) : null}
+                            {day.regular_run_skipped ? (
+                              <span
+                                data-testid={`view-day-skipped-${day.weekday}`}
+                                className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
+                              >
+                                🚫 정기런 휴런
+                              </span>
+                            ) : null}
                           </span>
+                        ) : null}
+                        <span
+                          className={`block text-[13.5px] font-extrabold leading-snug text-slate-900 ${
+                            day.is_regular_run ? "mt-1 line-clamp-3 whitespace-pre-line" : "truncate"
+                          }`}
+                          title={day.training_summary}
+                        >
+                          {day.is_regular_run ? day.training_summary.trim() : firstLine}
                         </span>
                         {timesLabel || day.target_distance || day.target_pace || day.location_label ? (
                           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-slate-500">
@@ -1504,21 +1509,7 @@ export function CrewTrainingBoard({
                         ) : null}
                       </span>
                     </button>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          data-testid={`view-day-edit-${day.weekday}`}
-                          aria-label={`${day.weekday_label}요일 일정 수정`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            editScheduleDay(day);
-                          }}
-                          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-sky-200 bg-white px-2 text-[11px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
-                        >
-                          수정
-                        </button>
-                      ) : null}
+                    <div className="flex shrink-0 flex-col items-end gap-1">
                       {isGuest && guestLoginHref ? (
                         <Link
                           href={guestLoginHref}
@@ -1537,6 +1528,20 @@ export function CrewTrainingBoard({
                           onToggle={() => toggleSignup(day)}
                         />
                       )}
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          data-testid={`view-day-edit-${day.weekday}`}
+                          aria-label={`${day.weekday_label}요일 일정 수정`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            editScheduleDay(day);
+                          }}
+                          className="inline-flex h-6 w-[5.1rem] items-center justify-center rounded-lg border border-sky-200 bg-white text-[10.5px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
+                        >
+                          ✏️ 수정
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
