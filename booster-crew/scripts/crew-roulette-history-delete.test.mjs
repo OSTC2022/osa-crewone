@@ -581,7 +581,11 @@ test("DELETE — 운영진(manager) 200 · 마지막 1건을 지우면 entries: 
   resetState();
   const first = await callDelete({ crewId: CREW_A, entryId: "e-park" }, SESSION_MANAGER());
   assert.equal(first.status, 200);
-  const second = await callDelete({ crewId: CREW_A, entryId: "e-kim-nov" }, SESSION_MANAGER());
+  // 반환 보드 기간을 명시한다 — period 를 빼면 '이번 달' 기준이라 테스트가 실행 날짜(월)에 의존하게 된다
+  const second = await callDelete(
+    { crewId: CREW_A, entryId: "e-kim-nov", mode: "month", period: "2026-12", kind: "mileage" },
+    SESSION_MANAGER(),
+  );
   assert.equal(second.status, 200);
   const row = readHistoryRow(HISTORY_KEY_A);
   assert.deepEqual(row.value, { entries: [] });
