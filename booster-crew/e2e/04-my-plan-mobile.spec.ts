@@ -525,6 +525,160 @@ test("날짜 상세 시트 슬라이드 상단 고정 · 높이 일정 — 내�
   expectNoPageIssues(issues, "/my-plan/preview");
 });
 
+test("날짜 상세 시트 카드 슬라이드 — 3장 트랙(전날·현재·다음 날) · 인접 카드 비침 · 드래그 실시간 따라오기 · 임계치·플릭 전환 · 경계 저항 · reduced-motion", async ({
+  page,
+}) => {
+  await stubPlanApis(page);
+  const issues = trackPageIssues(page);
+  await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+
+  // 12/29(화) — 앞뒤로 12/28·12/30 이 있는 가운데 날
+  await page.locator('[data-testid="plan-day-2026-12-29"]').click();
+  const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+  await expect(sheet).toBeVisible();
+  const track = page.locator('[data-testid="my-plan-day-sheet-content"]');
+  const activeCard = page.locator('[data-testid="my-plan-day-card-active"]');
+  const peekCards = page.locator('[data-testid="my-plan-day-card-peek"]');
+  const dateLine = page.locator('[data-testid="my-plan-day-sheet-date"]');
+
+  // ① 카드 트랙 — 활성 카드 1장 + 양옆 비침 카드 2장(12/28 · 12/30)이 가로로 나란히
+  await expect(activeCard).toHaveCount(1);
+  await expect(peekCards).toHaveCount(2);
+  await expect(activeCard).toHaveAttribute("data-day", "2026-12-29");
+  const peekDays = await peekCards.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.day));
+  expect(peekDays).toEqual(["2026-12-28", "2026-12-30"]);
+
+  // ② 카드 느낌 — 흰 배경 · 둥근 모서리 · 부드러운 그림자 · 테두리, 시트 배경은 라이트 블루 그라데이션
+  const look = await activeCard.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const sheetEl = document.querySelector('[data-testid="my-plan-day-sheet"]') as HTMLElement;
+    return {
+      bg: cs.backgroundColor,
+      radius: Number.parseFloat(cs.borderTopLeftRadius),
+      shadow: cs.boxShadow,
+      border: Number.parseFloat(cs.borderTopWidth),
+      sheetBg: getComputedStyle(sheetEl).backgroundImage,
+    };
+  });
+  expect(look.bg, "카드 흰 배경").toBe("rgb(255, 255, 255)");
+  expect(look.radius, "둥근 모서리").toBeGreaterThanOrEqual(12);
+  expect(look.shadow, "부드러운 그림자").not.toBe("none");
+  expect(look.border, "테두리").toBeGreaterThanOrEqual(1);
+  expect(look.sheetBg, "시트는 라이트 블루 그라데이션 배경").toContain("linear-gradient");
+
+  // ③ 양옆 인접 카드가 뷰포트 좌우 여백에 살짝 비쳐 보인다
+  const vp = page.locator('[data-testid="my-plan-day-sheet-viewport"]');
+  const viewportBox = (await vp.boundingBox())!;
+  const activeBox = (await activeCard.boundingBox())!;
+  const centeredX = activeBox.x;
+  const peeks = await peekCards.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { day: (el as HTMLElement).dataset.day, left: r.left, right: r.right };
+    }),
+  );
+  const prevPeek = peeks.find((p) => p.day === "2026-12-28")!;
+  const nextPeek = peeks.find((p) => p.day === "2026-12-30")!;
+  expect(prevPeek.right, "이전 카드가 왼쪽 여백에 비침").toBeGreaterThan(viewportBox.x + 4);
+  expect(prevPeek.right, "이전 카드는 활성 카드 왼쪽").toBeLessThanOrEqual(centeredX + 1);
+  expect(nextPeek.left, "다음 카드가 오른쪽 여백에 비침").toBeLessThan(viewportBox.x + viewportBox.width - 4);
+  expect(nextPeek.left, "다음 카드는 활성 카드 오른쪽").toBeGreaterThanOrEqual(centeredX + activeBox.width - 1);
+
+  const cardX = async () => (await activeCard.boundingBox())!.x;
+  const titleCenter = async () => {
+    const b = (await activeCard.locator("h3").boundingBox())!;
+    return { x: Math.round(b.x + b.width * 0.5), y: Math.round(b.y + b.height / 2) };
+  };
+  // 손가락(마우스)으로 잡고 dx 만큼 천천히(속도 낮게) 이동 — 임계치·저항 판정용
+  const slowDrag = async (dx: number, hold?: () => Promise<void>) => {
+    const c = await titleCenter();
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    const steps = 8;
+    for (let i = 1; i <= steps; i += 1) {
+      await page.mouse.move(c.x + (dx * i) / steps, c.y);
+      await page.waitForTimeout(45);
+      if (i === Math.floor(steps / 2) && hold) await hold();
+    }
+  };
+
+  // ④ 드래그 실시간 따라오기 — 임계치 미만(45px)으로 천천히 밀면 카드가 손가락 이동량만큼 왼쪽으로 따라온다
+  await slowDrag(-45, async () => {
+    await expect(track).toHaveAttribute("data-slide-dragging", "1");
+  });
+  expect(Math.abs((await cardX()) - (centeredX - 45)), "카드가 손가락 이동량(45px)만큼 따라온다").toBeLessThanOrEqual(4);
+  await page.mouse.up();
+  // 임계치 미달 → 제자리로 부드럽게 복귀, 날짜 그대로
+  await expect.poll(async () => Math.abs((await cardX()) - centeredX), { timeout: 3000 }).toBeLessThanOrEqual(1);
+  await expect.poll(async () => track.evaluate((el) => getComputedStyle(el).transform), { timeout: 3000 }).toBe("none");
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  await expect(track).toHaveAttribute("data-slide-dragging", "0");
+
+  // ⑤ 임계치(카드 폭의 22% ≈ 77px) 이상 — 120px 를 밀면 다음 날 카드가 280ms ease-out 으로 넘어온다
+  await slowDrag(-120);
+  expect((await cardX()) - centeredX, "넘기기 전 드래그 중 카드 위치").toBeLessThan(-90);
+  await page.mouse.up();
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  await expect(activeCard).toHaveAttribute("data-day", "2026-12-30");
+  await expect(track).toHaveAttribute("data-slide-dir", "next");
+  // 새 카드가 가운데 자리(기준 x)에 자리 잡고, 트랙은 기준 위치로 되돌아간다
+  await expect.poll(async () => Math.abs((await cardX()) - centeredX), { timeout: 3000 }).toBeLessThanOrEqual(1);
+  await expect.poll(async () => track.evaluate((el) => getComputedStyle(el).transform), { timeout: 3000 }).toBe("none");
+  const peekDaysAfter = await page.locator('[data-testid="my-plan-day-card-peek"]').evaluateAll((els) =>
+    els.map((el) => (el as HTMLElement).dataset.day),
+  );
+  expect(peekDaysAfter, "넘긴 뒤 양옆 카드 — 12/29 · 12/31").toEqual(["2026-12-29", "2026-12-31"]);
+
+  // ⑥ 빠른 플릭 — 짧게(44px)라도 빠르게 밀면 다음 날로 넘어간다
+  const c6 = await titleCenter();
+  await page.mouse.move(c6.x, c6.y);
+  await page.mouse.down();
+  await page.waitForTimeout(30);
+  await page.mouse.move(c6.x - 14, c6.y);
+  await page.waitForTimeout(16);
+  await page.mouse.move(c6.x - 44, c6.y);
+  await page.mouse.up();
+  await expect(dateLine).toContainText("2026년 12월 31일");
+  await expect(activeCard).toHaveAttribute("data-day", "2026-12-31");
+  await expect.poll(async () => Math.abs((await cardX()) - centeredX), { timeout: 3000 }).toBeLessThanOrEqual(1);
+
+  // ⑦ ‹ 버튼 — 같은 방향(prev) 슬라이드로 12/30 복귀
+  await page.locator('[data-testid="my-plan-day-sheet-prev"]').click();
+  await expect(dateLine).toContainText("2026년 12월 30일");
+  await expect(track).toHaveAttribute("data-slide-dir", "prev");
+  await expect.poll(async () => Math.abs((await cardX()) - centeredX), { timeout: 3000 }).toBeLessThanOrEqual(1);
+
+  // ⑧ 첫날 경계 — 이전 카드가 없으면 오른쪽으로 당겨도 0.25배 저항 + 제자리 복귀
+  await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+  await expect(sheet).toHaveCount(0);
+  await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+  await expect(activeCard).toHaveAttribute("data-day", "2026-12-28");
+  await expect(page.locator('[data-testid="my-plan-day-card-peek"]')).toHaveCount(1);
+  const firstCenteredX = (await activeCard.boundingBox())!.x;
+  await slowDrag(120);
+  const resistedDx = (await cardX()) - firstCenteredX;
+  expect(resistedDx, "첫날 바깥 방향은 0.25배 저항(120px → 약 30px)").toBeGreaterThan(12);
+  expect(resistedDx, "첫날 바깥 방향은 0.25배 저항(120px → 약 30px)").toBeLessThanOrEqual(45);
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs((await cardX()) - firstCenteredX), { timeout: 3000 }).toBeLessThanOrEqual(1);
+  await expect(dateLine).toContainText("2026년 12월 28일");
+
+  // ⑨ prefers-reduced-motion: reduce — 전환 없이 즉시 카드가 바뀐다
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reducedTransition = await track.evaluate((el) => getComputedStyle(el).transitionDuration);
+  expect(reducedTransition === "0s" || reducedTransition === "none").toBe(true);
+  await page.locator('[data-testid="my-plan-day-sheet-next"]').click();
+  await expect(dateLine).toContainText("2026년 12월 29일");
+  await expect(activeCard).toHaveAttribute("data-day", "2026-12-29");
+  expect(await track.evaluate((el) => getComputedStyle(el).transform), "reduced-motion 후에도 transform 없음").toBe(
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  await expectNoHorizontalOverflow(page, "카드 슬라이드");
+  expectNoPageIssues(issues, "/my-plan/preview 카드 슬라이드");
+});
+
 test.describe("066 주간 공개 게이트 · 월간 달력 숨김 (390×844)", () => {
   test("일반 회원 — 월간 달력 제거 · 다음 주 잠금(토요일 18:00) · 날짜 넘김/스와이프/키보드로 미공개 날짜 접근 불가", async ({
     page,

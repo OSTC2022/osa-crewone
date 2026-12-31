@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
@@ -65,6 +65,19 @@ import {
   formatPlanActualLine,
   type ActualDaySummary,
 } from "@/lib/plan-actual-match";
+import {
+  DAY_SLIDE_DURATION_MS,
+  adjacentDaySlideDate,
+  buildDaySlideSlots,
+  daySlideCommitOffset,
+  daySlideDragOffset,
+  daySlideDurationMs,
+  daySlideTrackTransform,
+  daySlideVelocity,
+  lockDaySlideAxis,
+  resolveDaySlideSwipe,
+  type DaySlideDir,
+} from "@/lib/my-plan-day-slide";
 import { nutritionTipForDay } from "@/lib/session-nutrition-tips";
 import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
@@ -518,27 +531,142 @@ export function MyPlanView({
   const firstDay = plan.plan.weeks[0]?.days[0] ?? null;
 
   const selectedDay = selectedDate ? findPlanDay(plan.plan, selectedDate) : null;
-  // 날짜 상세 시트 — 카드 넘기듯 전날/다음 날 이동 (전체 플랜 날짜 순서)
+  // 날짜 상세 시트 — 카드가 옆으로 넘어가는 슬라이드(이전 날 · 현재 날 · 다음 날 3장 트랙)
   const allPlanDays = useMemo(() => listPlanDays(plan.plan), [plan.plan]);
   const selectedDayIndex = selectedDate ? allPlanDays.findIndex((d) => d.date === selectedDate) : -1;
   const prevPlanDay = selectedDayIndex > 0 ? allPlanDays[selectedDayIndex - 1] : null;
   const nextPlanDay = selectedDayIndex >= 0 && selectedDayIndex < allPlanDays.length - 1 ? allPlanDays[selectedDayIndex + 1] : null;
-  const [sheetDir, setSheetDir] = useState<1 | -1>(1);
-  const [sheetDragX, setSheetDragX] = useState(0);
+  // 3장 카드 트랙 슬롯 — [이전 날 · 현재 날 · 다음 날], 없는 쪽은 빈 슬롯(양끝 저항)
+  const sheetSlideSlots = selectedDate ? buildDaySlideSlots(allPlanDays, selectedDate) : null;
+  const [sheetDir, setSheetDir] = useState<DaySlideDir>(1);
+  const [slideOffset, setSlideOffset] = useState(0);
+  const [slideTransitionOn, setSlideTransitionOn] = useState(false);
   const [sheetDragging, setSheetDragging] = useState(false);
-  const sheetDrag = useRef<{ pointerId: number; x: number; y: number; locked: "x" | "y" | null; dx: number } | null>(null);
+  const sheetDrag = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    locked: "x" | "y" | null;
+    dx: number;
+    rawDx: number;
+    samples: Array<{ t: number; x: number }>;
+  } | null>(null);
   const sheetSuppressClick = useRef(false);
-  const goAdjacentDay = useCallback(
-    (dir: 1 | -1) => {
-      if (!selectedDate) return;
-      const idx = allPlanDays.findIndex((d) => d.date === selectedDate);
-      const target = idx >= 0 ? allPlanDays[idx + dir] : null;
-      if (!target) return;
-      setSheetDir(dir);
-      setSelectedDate(target.date);
-    },
-    [selectedDate, allPlanDays],
-  );
+  const sheetViewportRef = useRef<HTMLDivElement | null>(null);
+  const slideTimerRef = useRef<number | null>(null);
+  const slideAnimatingRef = useRef(false);
+  const slideQueuedRef = useRef(false);
+  const slideQueueRef = useRef<DaySlideDir[]>([]);
+  // 진행 중인 애니메이션이 끝나면 화면 가운데에 서게 될 날짜 — 빠른 연속 입력(큐)의 기준
+  const slideVirtualDateRef = useRef<string | null>(null);
+  const sheetKeyActionRef = useRef<(key: "Escape" | "ArrowLeft" | "ArrowRight") => void>(() => {});
+
+  function clearSlideTimer() {
+    if (slideTimerRef.current !== null) {
+      window.clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = null;
+    }
+  }
+
+  /** 시트가 닫히거나 다른 날짜로 새로 열릴 때 — 진행 중인 전환·큐를 모두 비우고 기준 위치로 되돌린다 */
+  function resetSlideState(nextDate: string | null) {
+    clearSlideTimer();
+    slideAnimatingRef.current = false;
+    slideQueuedRef.current = false;
+    slideQueueRef.current = [];
+    slideVirtualDateRef.current = nextDate;
+    sheetDrag.current = null;
+    setSheetDragging(false);
+    setSlideTransitionOn(false);
+    setSlideOffset(0);
+  }
+
+  /** 카드 한 장(가운데 슬롯)의 폭 — 뷰포트 내용 폭(양옆 비침 여백 제외) */
+  function measureSlideSlotWidth(): number {
+    const el = sheetViewportRef.current;
+    if (!el) return 0;
+    const styles = window.getComputedStyle(el);
+    const padLeft = Number.parseFloat(styles.paddingLeft) || 0;
+    const padRight = Number.parseFloat(styles.paddingRight) || 0;
+    return Math.max(0, el.clientWidth - padLeft - padRight);
+  }
+
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  /**
+   * 카드가 완전히 넘어간 뒤(같은 커밋): 트랙을 가운데 기준 위치로 되돌리면서 선택 날짜를 바꾼다.
+   *  · 화면에 보이던 카드가 그대로 가운데 슬롯이 되므로 시각적 점프가 없고,
+   *    뒤에 쌓인 빠른 입력(큐)은 다음 프레임에 이어서 넘긴다.
+   */
+  function finishSlideCommit(targetDate: string, dir: DaySlideDir) {
+    clearSlideTimer();
+    slideAnimatingRef.current = false;
+    setSlideTransitionOn(false);
+    setSlideOffset(0);
+    setSheetDir(dir);
+    setSelectedDate(targetDate);
+    slideVirtualDateRef.current = targetDate;
+    const queued = slideQueueRef.current.shift();
+    if (queued) {
+      slideQueuedRef.current = true;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => startSlideStep(queued));
+      });
+    }
+  }
+
+  /** 전날(-1) / 다음 날(1) 카드로 250~300ms ease-out 슬라이드 — reduced-motion 이면 즉시 전환 */
+  function startSlideStep(dir: DaySlideDir) {
+    slideQueuedRef.current = false;
+    const baseDate = slideVirtualDateRef.current ?? selectedDate;
+    if (!baseDate) return;
+    const targetDate = adjacentDaySlideDate(allPlanDays, baseDate, dir);
+    if (!targetDate) {
+      const queued = slideQueueRef.current.shift();
+      if (queued) {
+        slideQueuedRef.current = true;
+        window.setTimeout(() => startSlideStep(queued), 0);
+      }
+      return;
+    }
+    const slotWidth = measureSlideSlotWidth();
+    const duration = daySlideDurationMs(prefersReducedMotion());
+    setSheetDir(dir);
+    if (duration <= 0 || slotWidth <= 0) {
+      finishSlideCommit(targetDate, dir);
+      return;
+    }
+    slideAnimatingRef.current = true;
+    slideVirtualDateRef.current = targetDate;
+    setSlideTransitionOn(true);
+    setSlideOffset(daySlideCommitOffset(dir, slotWidth));
+    slideTimerRef.current = window.setTimeout(() => {
+      slideTimerRef.current = null;
+      finishSlideCommit(targetDate, dir);
+    }, duration + 16);
+  }
+
+  function goAdjacentDay(dir: DaySlideDir) {
+    if (!selectedDate && !slideVirtualDateRef.current) return;
+    // 애니메이션 중(또는 다음 큐 단계를 기다리는 프레임 사이) 빠른 연속 입력은 큐에 쌓아 순서대로 넘긴다
+    if (slideAnimatingRef.current || slideQueuedRef.current) {
+      if (slideQueueRef.current.length < 12) slideQueueRef.current.push(dir);
+      return;
+    }
+    slideVirtualDateRef.current = slideVirtualDateRef.current ?? selectedDate;
+    startSlideStep(dir);
+  }
+
+  function closeDaySheet() {
+    resetSlideState(null);
+    setSelectedDate(null);
+  }
 
   // 바텀시트 열림: 배경 스크롤 잠금 + ESC 닫기 + 좌우 화살표(전날/다음 날) 이동
   useEffect(() => {
@@ -547,7 +675,7 @@ export function MyPlanView({
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setSelectedDate(null);
+        sheetKeyActionRef.current("Escape");
         return;
       }
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -556,18 +684,33 @@ export function MyPlanView({
       // 자세 가이드 모달이 위에 떠 있으면 날짜 넘김은 잠시 멈춘다
       if (document.querySelector('[data-testid="pose-guide-overlay"]')) return;
       e.preventDefault();
-      goAdjacentDay(e.key === "ArrowRight" ? 1 : -1);
+      sheetKeyActionRef.current(e.key === "ArrowRight" ? "ArrowRight" : "ArrowLeft");
     };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
-  }, [selectedDate, goAdjacentDay]);
+  }, [selectedDate]);
 
-  // 날짜 상세 시트 좌우 스와이프 — 카드 넘김(pointer drag) · 내부 가로 스크롤은 양보
+  // 최신 상태(선택 날짜·플랜 날짜 목록)를 보는 키보드 동작을 매 렌더마다 갱신
+  useEffect(() => {
+    sheetKeyActionRef.current = (key) => {
+      if (key === "Escape") {
+        closeDaySheet();
+        return;
+      }
+      goAdjacentDay(key === "ArrowRight" ? 1 : -1);
+    };
+  });
+
+  // 날짜 상세 시트 좌우 스와이프 — 카드 트랙이 손가락을 실시간으로 따라오고(drag follow) 떼면 임계치/플릭으로 넘김
   function onSheetPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    // 새 포인터 다운 = 새 제스처 — 직전 스와이프가 남긴 클릭 차단을 해제한다
+    // (스와이프 직후 곧바로 ✕ 닫기 등을 눌러도 막히지 않게)
+    sheetSuppressClick.current = false;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (slideAnimatingRef.current) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, [data-no-swipe="1"]')) return;
     // 자세 가이드 모달이 위에 떠 있으면 시트 넘김은 양보한다 (모달 카드 넘김과 충돌 방지)
@@ -578,7 +721,15 @@ export function MyPlanView({
       if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return;
       el = el.parentElement;
     }
-    sheetDrag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, locked: null, dx: 0 };
+    sheetDrag.current = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      locked: null,
+      dx: 0,
+      rawDx: 0,
+      samples: [{ t: performance.now(), x: e.clientX }],
+    };
   }
 
   function onSheetPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
@@ -587,11 +738,13 @@ export function MyPlanView({
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (!d.locked) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      // 가로가 세로보다 충분히 클 때만 카드 넘김 — 세로 스크롤은 그대로 양보
-      d.locked = Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y";
-      if (d.locked === "x") {
+      // 가로가 세로보다 뚜렷할 때만 카드 드래그로 잠금 — 세로 스크롤은 그대로 양보
+      const axis = lockDaySlideAxis(dx, dy);
+      if (!axis) return;
+      d.locked = axis;
+      if (axis === "x") {
         setSheetDragging(true);
+        setSlideTransitionOn(false);
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -600,10 +753,13 @@ export function MyPlanView({
       }
     }
     if (d.locked !== "x") return;
-    const atEdge = (dx < 0 && !nextPlanDay) || (dx > 0 && !prevPlanDay);
-    const next = atEdge ? dx * 0.25 : dx;
-    d.dx = next;
-    setSheetDragX(next);
+    const now = performance.now();
+    d.samples.push({ t: now, x: e.clientX });
+    if (d.samples.length > 16) d.samples = d.samples.slice(-16);
+    d.rawDx = dx;
+    const offset = daySlideDragOffset(dx, { hasPrev: Boolean(prevPlanDay), hasNext: Boolean(nextPlanDay) });
+    d.dx = offset;
+    setSlideOffset(offset);
   }
 
   function endSheetDrag(e: ReactPointerEvent<HTMLDivElement>) {
@@ -611,17 +767,49 @@ export function MyPlanView({
     if (!d || d.pointerId !== e.pointerId) return;
     sheetDrag.current = null;
     setSheetDragging(false);
-    setSheetDragX(0);
     if (d.locked !== "x") return;
-    if (Math.abs(d.dx) > 10) {
+    if (Math.abs(d.rawDx) > 10) {
       // 스와이프 직후 카드 안 버튼 클릭으로 오인되지 않게 잠시 클릭을 막는다
       sheetSuppressClick.current = true;
       window.setTimeout(() => {
         sheetSuppressClick.current = false;
       }, 80);
     }
-    if (d.dx < -48 && nextPlanDay) goAdjacentDay(1);
-    else if (d.dx > 48 && prevPlanDay) goAdjacentDay(-1);
+    const slotWidth = measureSlideSlotWidth();
+    const velocity = daySlideVelocity(d.samples);
+    const swipe = resolveDaySlideSwipe({
+      dx: d.rawDx,
+      velocity,
+      slotWidth,
+      hasPrev: Boolean(prevPlanDay),
+      hasNext: Boolean(nextPlanDay),
+    });
+    const duration = daySlideDurationMs(prefersReducedMotion());
+    if (!swipe) {
+      // 임계치 미달 — 카드를 제자리로 부드럽게 되돌린다
+      setSlideTransitionOn(duration > 0);
+      setSlideOffset(0);
+      return;
+    }
+    const targetDate = selectedDate ? adjacentDaySlideDate(allPlanDays, selectedDate, swipe.dir) : null;
+    if (!targetDate) {
+      setSlideTransitionOn(duration > 0);
+      setSlideOffset(0);
+      return;
+    }
+    setSheetDir(swipe.dir);
+    if (duration <= 0 || slotWidth <= 0) {
+      finishSlideCommit(targetDate, swipe.dir);
+      return;
+    }
+    slideAnimatingRef.current = true;
+    slideVirtualDateRef.current = targetDate;
+    setSlideTransitionOn(true);
+    setSlideOffset(daySlideCommitOffset(swipe.dir, slotWidth));
+    slideTimerRef.current = window.setTimeout(() => {
+      slideTimerRef.current = null;
+      finishSlideCommit(targetDate, swipe.dir);
+    }, duration + 16);
   }
   const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
@@ -629,17 +817,30 @@ export function MyPlanView({
   const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
   const todayRoutineBase = todayStrength?.routine ?? null;
   const todayOffNotice = todayStrength && !todayStrength.routine ? todayStrength.offNotice : null;
-  const selectedStrength = selectedDate ? (strengthByDate.byDate.get(selectedDate)?.dayPlan ?? null) : null;
-  const selectedRoutineBase = selectedStrength?.routine ?? null;
-  const selectedOffNotice = selectedStrength && !selectedStrength.routine ? selectedStrength.offNotice : null;
   const weekStrengthPlan = strengthByDate.weekPlanByIndex.get(week.index) ?? null;
   // 보강운동 불러오기 — 기본 추천 루틴 뒤에 그 날 추가한 운동을 붙인다 (중복은 자동 제외)
   const todayPhaseGroup: StrengthPhaseGroup = phaseGroupForPhase(todayWeek?.phase ?? firstPhase);
   const todayRoutine = applyImportedExercises(todayRoutineBase, today, importsByDate[today], todayPhaseGroup);
-  const selectedPhaseGroup: StrengthPhaseGroup = phaseGroupForPhase(selectedWeek?.phase ?? firstPhase);
-  const selectedRoutine = selectedDate
-    ? applyImportedExercises(selectedRoutineBase, selectedDate, importsByDate[selectedDate], selectedPhaseGroup)
-    : null;
+
+  // 날짜 상세 시트 카드 1장의 데이터 — 가운데(현재) 카드와 양옆에 비치는 이웃 카드가 같은 함수를 쓴다
+  function daySheetCardModel(dateKey: string) {
+    const cardDay = findPlanDay(plan.plan, dateKey);
+    if (!cardDay) return null;
+    const cardWeek = findPlanWeek(plan.plan, dateKey);
+    const strengthDay = strengthByDate.byDate.get(dateKey)?.dayPlan ?? null;
+    const routineBase = strengthDay?.routine ?? null;
+    const phaseGroup: StrengthPhaseGroup = phaseGroupForPhase(cardWeek?.phase ?? firstPhase);
+    return {
+      dateKey,
+      day: cardDay,
+      week: cardWeek,
+      strengthDay,
+      offNotice: strengthDay && !strengthDay.routine ? strengthDay.offNotice : null,
+      routine: applyImportedExercises(routineBase, dateKey, importsByDate[dateKey], phaseGroup),
+      doneKeys: doneKeysByDate.get(dateKey) ?? new Set<string>(),
+      comparison: comparePlanVsActual(cardDay, actualsByDate[dateKey] ?? null),
+    };
+  }
   const importPickerBaseIds = useMemo(() => {
     if (!importPickerDate) return [];
     const base = strengthByDate.byDate.get(importPickerDate)?.dayPlan.routine?.exercises ?? [];
@@ -647,13 +848,10 @@ export function MyPlanView({
     return Array.from(new Set([...ids, ...(importsByDate[importPickerDate] ?? [])]));
   }, [importPickerDate, strengthByDate, importsByDate]);
   const todayDoneKeys = doneKeysByDate.get(today) ?? new Set<string>();
-  const selectedDoneKeys = selectedDate ? (doneKeysByDate.get(selectedDate) ?? new Set<string>()) : new Set<string>();
 
-  // 전날 실제 기록 (오늘 매칭용) + 선택 날짜 비교
+  // 전날 실제 기록 (오늘 매칭용)
   const todayActual = actualsByDate[today] ?? null;
   const todayComparison = todayDay ? comparePlanVsActual(todayDay, todayActual) : null;
-  const selectedActual = selectedDate ? (actualsByDate[selectedDate] ?? null) : null;
-  const selectedComparison = selectedDay ? comparePlanVsActual(selectedDay, selectedActual) : null;
 
   // 스포츠영양학 기반 오늘의 영양 팁 (세션 타입별 1줄 + 펼치기)
   const [nutritionOpen, setNutritionOpen] = useState(false);
@@ -721,6 +919,7 @@ export function MyPlanView({
   }
 
   function openDay(dateKey: string) {
+    resetSlideState(dateKey);
     setSelectedDate(dateKey);
   }
 
@@ -1547,29 +1746,25 @@ export function MyPlanView({
         </section>
       )}
 
-      {/* 날짜 클릭 → 세부 세트·보강·코칭 메모 바텀시트 */}
-      {selectedDate && selectedDay ? (
+      {/* 날짜 클릭 → 세부 세트·보강·코칭 메모 — 이전 날 · 현재 날 · 다음 날 3장 카드가 옆으로 넘어가는 바텀시트 */}
+      {selectedDate && selectedDay && sheetSlideSlots ? (
         <div
           className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="훈련 상세"
           data-testid="my-plan-day-sheet-overlay"
-          onClick={() => setSelectedDate(null)}
+          onClick={() => closeDaySheet()}
         >
           <div
             data-testid="my-plan-day-sheet"
             className={
               // 상단 고정 · 높이 고정 — 어떤 날짜로 넘겨도 시트 위쪽 좌표(14svh)와 아래쪽 끝(뷰포트 하단)이 흔들리지 않는다.
-              // 내용이 긴 날은 시트가 커지는 대신 안쪽 본문(my-plan-day-sheet-body)만 스크롤된다.
-              "flex h-[86svh] max-h-[780px] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl" +
-              (sheetDragging ? " select-none" : "")
+              // 내용이 긴 날은 시트가 커지는 대신 카드 안쪽 본문(my-plan-day-sheet-body)만 스크롤된다.
+              "flex h-[86svh] max-h-[780px] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-gradient-to-b from-sky-50 via-[#f5faff] to-sky-50 shadow-2xl sm:rounded-3xl" +
+              (sheetDragging ? " cursor-grabbing select-none" : "")
             }
-            style={{
-              touchAction: "pan-y",
-              transform: sheetDragX !== 0 ? `translateX(${sheetDragX}px)` : undefined,
-              transition: sheetDragging ? "none" : "transform 0.2s ease-out",
-            }}
+            style={{ touchAction: "pan-y" }}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={onSheetPointerDown}
             onPointerMove={onSheetPointerMove}
@@ -1582,20 +1777,10 @@ export function MyPlanView({
               }
             }}
           >
-            <div
-              key={selectedDate}
-              data-testid="my-plan-day-sheet-content"
-              data-slide-dir={sheetDir === 1 ? "next" : "prev"}
-              className="flex min-h-0 flex-1 flex-col"
-              style={{
-                animation: `${sheetDir === 1 ? "plan-sheet-in-right" : "plan-sheet-in-left"} 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards`,
-              }}
-            >
-            {/* 상단 고정 헤더 — 전날/다음 날 네비게이션 · 종류 배지 · 제목 · 닫기 (본문을 스크롤해도 제자리) */}
-            <div data-testid="my-plan-day-sheet-head" className="shrink-0 px-4 pt-4 sm:px-5 sm:pt-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1">
+            {/* 상단 고정 헤더 — 전날/다음 날 버튼 · 날짜 · 닫기 (카드를 넘겨도 제자리) */}
+            <div data-testid="my-plan-day-sheet-head" className="shrink-0 px-4 pt-3.5 sm:px-5 sm:pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-1">
                   <button
                     type="button"
                     data-testid="my-plan-day-sheet-prev"
@@ -1626,200 +1811,261 @@ export function MyPlanView({
                     ›
                   </button>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${
-                      selectedDay.isSubRace
-                        ? "border-sky-500 bg-sky-600 text-white"
-                        : planKindStyle(selectedDay.kind).chip
-                    }`}
-                  >
-                    {selectedDay.isSubRace ? "🏁 서브 대회 (훈련 연결)" : selectedDay.kindLabel}
-                  </span>
-                  {selectedDay.isKey && !selectedDay.isRace && !selectedDay.isSubRace ? (
-                    <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">포인트</span>
-                  ) : null}
-                  {selectedDay.isRace ? (
-                    <span
-                      data-testid="day-sheet-mainrace-badge"
-                      className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white"
-                    >
-                      🏆 메인 대회
-                    </span>
-                  ) : null}
-                  {selectedDay.isSubRace && selectedDay.subRaceIntensity ? (
-                    <span
-                      data-testid="day-sheet-subrace-intensity"
-                      className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-sky-700"
-                    >
-                      {SUB_RACE_INTENSITY_LABELS[selectedDay.subRaceIntensity]}
-                    </span>
-                  ) : null}
-                  {selectedDay.raceAdjust ? (
-                    <span
-                      data-testid="day-sheet-race-adjust"
-                      className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-amber-700"
-                    >
-                      {selectedDay.raceAdjust === "mini_taper"
-                        ? "서브 대회 미니 테이퍼"
-                        : selectedDay.raceAdjust === "post_recovery"
-                          ? "서브 대회 후 회복"
-                          : "서브 대회 직후 거리 축소"}
-                    </span>
-                  ) : null}
-                </div>
-                <h3 className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{selectedDay.title}</h3>
-              </div>
-              <button
-                type="button"
-                data-testid="my-plan-day-sheet-close"
-                aria-label="닫기"
-                onClick={() => setSelectedDate(null)}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
-              >
-                ✕
-              </button>
-            </div>
-            </div>
-
-            {/* 내부 스크롤 본문 — 세부 세트·실제 기록·보강 루틴·메모. 내용 길이와 무관하게 시트 틀(상단·하단)은 고정 */}
-            <div
-              data-testid="my-plan-day-sheet-body"
-              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5"
-            >
-            {selectedDay.main.length > 0 ? (
-              <ul className="mt-3 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
-                {selectedDay.main.map((line, i) => (
-                  <li key={i} className="flex gap-1.5">
-                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
-                    <span className="min-w-0 break-keep">{line}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {selectedDay.kind !== "rest" ? (
-                <MetricChip tone="slate">
-                  📏 {formatPlanKm(selectedDay.distanceKm)}
-                  {selectedDay.durationMin ? ` · ⏱ ${formatPlanDurationLabel(selectedDay.durationMin)}` : ""}
-                </MetricChip>
-              ) : null}
-              {selectedDay.paceText ? <MetricChip>페이스 {selectedDay.paceText}</MetricChip> : null}
-              {selectedDay.hrText ? <MetricChip tone="rose">심박 {selectedDay.hrText}</MetricChip> : null}
-            </div>
-
-            {/* 계획 vs 실제 1줄 비교 (읽기 전용) */}
-            {selectedComparison ? (
-              <div
-                data-testid="my-plan-sheet-actual"
-                className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2"
-              >
-                <p className="text-[11.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums">
-                  {formatPlanActualLine(selectedComparison)}
-                </p>
-                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
-                  {[
-                    formatDurationKorean(selectedComparison.durationSec),
-                    formatPacePerKm(selectedComparison.avgPaceSecPerKm),
-                    selectedComparison.runCount > 1 ? `${selectedComparison.runCount}건 합산` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-            ) : null}
-
-            {showStrength ? (
-            <>
-            {selectedRoutine ? (
-              <div className="mt-2.5">
-                <StrengthRoutineCard
-                  routine={selectedRoutine}
-                  doneKeys={selectedDoneKeys}
-                  onToggleExercise={(key) => toggleStrengthDone(selectedDate, key)}
-                  defaultOpen
-                  coachMemo={selectedStrength?.hasStrength ? selectedDay.strength : null}
-                  soreParts={sorePartsByDate[selectedDate] ?? []}
-                  onToggleSorePart={(key) => toggleSorePart(selectedDate, key)}
-                  onClearSoreParts={() => clearSoreParts(selectedDate)}
-                  onRemoveExercise={(ex) => {
-                    if (ex.exerciseId) removeImported(selectedDate, ex.exerciseId);
-                  }}
-                  guideOverrides={guideOverrides}
-                  onGuideOverrideChange={handleGuideOverrideChange}
-                  motionOverrides={motionOverrides}
-                  onMotionOverrideChange={handleMotionOverrideChange}
-                  canEditGuide={isAdmin}
-                />
-              </div>
-            ) : selectedOffNotice ? (
-              <div
-                data-testid="my-plan-sheet-strength-off"
-                className="mt-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-2.5"
-              >
-                <p className="text-[12px] leading-snug font-extrabold text-slate-700">{selectedOffNotice.title}</p>
-                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
-                  {selectedOffNotice.detail}
-                </p>
-                {selectedOffNotice.optional ? (
-                  <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
-                    {selectedOffNotice.optional}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {showStrength ? (
-              <div className="mt-2" data-testid="my-plan-sheet-import">
                 <button
                   type="button"
-                  data-testid="my-plan-sheet-import-btn"
-                  data-locked={importLocked ? "1" : "0"}
-                  disabled={importLocked}
-                  aria-disabled={importLocked}
-                  onClick={() => openImportPicker(selectedDate)}
-                  className={
-                    "flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
-                    (importLocked
-                      ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
-                      : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
-                  }
+                  data-testid="my-plan-day-sheet-close"
+                  aria-label="닫기"
+                  onClick={() => closeDaySheet()}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
                 >
-                  ＋ 보강운동 불러오기
-                  {!importLocked && (importsByDate[selectedDate] ?? []).length > 0 ? (
-                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                      {(importsByDate[selectedDate] ?? []).length}개 담음
-                    </span>
-                  ) : null}
+                  ✕
                 </button>
-                <p
-                  data-testid="my-plan-sheet-import-note"
-                  className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
-                >
-                  {importLocked
-                    ? STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE
-                    : "영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요"}
-                </p>
               </div>
-            ) : null}
-            </>
-            ) : null}
-            {selectedDay.note ? (
-              <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
-                ※ {selectedDay.note}
-              </p>
-            ) : null}
-            {selectedWeek ? (
-              <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
-                <p className="text-[10.5px] font-extrabold text-sky-700">이번 주 코칭 메모 · {selectedWeek.theme}</p>
-                <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">{selectedWeek.focus}</p>
-                <p className="mt-1 text-[10.5px] font-semibold text-slate-400">
-                  주간 거리 {formatPlanKm(selectedWeek.totalKm)} · 체중 가이드 {selectedWeek.weightKg}kg
-                </p>
-              </div>
-            ) : null}
-
             </div>
+
+            {/* 카드 트랙 뷰포트 — 양옆 여백(px-4)에 이웃 카드가 살짝 비쳐 보이고, 가운데 슬롯이 현재 날짜 */}
+            <div
+              ref={sheetViewportRef}
+              data-testid="my-plan-day-sheet-viewport"
+              className="relative min-h-0 flex-1 overflow-hidden px-4 sm:px-5"
+              style={{ touchAction: "pan-y" }}
+            >
+              <div
+                data-testid="my-plan-day-sheet-content"
+                data-slide-dir={sheetDir === 1 ? "next" : "prev"}
+                data-slide-dragging={sheetDragging ? "1" : "0"}
+                data-slide-transition={slideTransitionOn && !sheetDragging ? "1" : "0"}
+                className="flex h-full"
+                style={{
+                  // 기준 위치(가운데 슬롯)는 margin-left:-100%(-카드 한 장 폭) — 오프셋 0 일 때는 transform 을
+                  // 아예 쓰지 않는다. transform 이 남으면 카드 안 자세 가이드 모달(position:fixed)의 기준이
+                  // 뷰포트가 아니라 트랙이 되어 버리기 때문. 드래그/전환 중에만 transform 으로 따라온다.
+                  width: "300%",
+                  marginLeft: "-100%",
+                  transform: slideOffset !== 0 ? daySlideTrackTransform(slideOffset) : undefined,
+                  transition: slideTransitionOn && !sheetDragging ? `transform ${DAY_SLIDE_DURATION_MS}ms ease-out` : "none",
+                }}
+              >
+                {sheetSlideSlots.map((slot) => {
+                  const card = slot.date ? daySheetCardModel(slot.date) : null;
+                  const active = slot.position === "current";
+                  return (
+                    <div
+                      key={slot.date ?? `empty-${slot.position}`}
+                      data-testid={active ? "my-plan-day-sheet-slide-active" : "my-plan-day-sheet-slide-peek"}
+                      data-position={slot.position}
+                      className="h-full shrink-0 px-1.5 py-1.5"
+                      style={{ width: "33.333333%", flex: "0 0 33.333333%" }}
+                    >
+                      {card ? (
+                        <article
+                          data-testid={active ? "my-plan-day-card-active" : "my-plan-day-card-peek"}
+                          data-day={card.dateKey}
+                          data-active={active ? "1" : "0"}
+                          aria-hidden={active ? undefined : true}
+                          inert={!active ? true : undefined}
+                          className={
+                            "flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border bg-white " +
+                            (active
+                              ? "border-sky-100 shadow-[0_14px_34px_-14px_rgba(0,87,255,0.30)]"
+                              : "pointer-events-none border-sky-100/80 shadow-[0_8px_22px_-14px_rgba(0,87,255,0.22)]")
+                          }
+                        >
+                          {/* 카드 머리 — 종류 배지 · 제목 (카드 안에서 고정) */}
+                          <div className="shrink-0 px-4 pt-3.5 sm:px-5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${
+                                  card.day.isSubRace
+                                    ? "border-sky-500 bg-sky-600 text-white"
+                                    : planKindStyle(card.day.kind).chip
+                                }`}
+                              >
+                                {card.day.isSubRace ? "🏁 서브 대회 (훈련 연결)" : card.day.kindLabel}
+                              </span>
+                              {card.day.isKey && !card.day.isRace && !card.day.isSubRace ? (
+                                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">포인트</span>
+                              ) : null}
+                              {card.day.isRace ? (
+                                <span
+                                  data-testid={active ? "day-sheet-mainrace-badge" : undefined}
+                                  className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white"
+                                >
+                                  🏆 메인 대회
+                                </span>
+                              ) : null}
+                              {card.day.isSubRace && card.day.subRaceIntensity ? (
+                                <span
+                                  data-testid={active ? "day-sheet-subrace-intensity" : undefined}
+                                  className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-sky-700"
+                                >
+                                  {SUB_RACE_INTENSITY_LABELS[card.day.subRaceIntensity]}
+                                </span>
+                              ) : null}
+                              {card.day.raceAdjust ? (
+                                <span
+                                  data-testid={active ? "day-sheet-race-adjust" : undefined}
+                                  className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-amber-700"
+                                >
+                                  {card.day.raceAdjust === "mini_taper"
+                                    ? "서브 대회 미니 테이퍼"
+                                    : card.day.raceAdjust === "post_recovery"
+                                      ? "서브 대회 후 회복"
+                                      : "서브 대회 직후 거리 축소"}
+                                </span>
+                              ) : null}
+                            </div>
+                            {active ? (
+                              <h3 className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{card.day.title}</h3>
+                            ) : (
+                              <p className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{card.day.title}</p>
+                            )}
+                          </div>
+
+                          {/* 카드 안쪽 스크롤 본문 — 세부 세트·실제 기록·보강 루틴·메모. 내용 길이와 무관하게 카드 틀은 고정 */}
+                          <div
+                            data-testid={active ? "my-plan-day-sheet-body" : undefined}
+                            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5"
+                            style={{ touchAction: "pan-y" }}
+                          >
+                            {card.day.main.length > 0 ? (
+                              <ul className="mt-3 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
+                                {card.day.main.map((line, i) => (
+                                  <li key={i} className="flex gap-1.5">
+                                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
+                                    <span className="min-w-0 break-keep">{line}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+
+                            <div className="mt-3 flex flex-wrap gap-1.5">
+                              {card.day.kind !== "rest" ? (
+                                <MetricChip tone="slate">
+                                  📏 {formatPlanKm(card.day.distanceKm)}
+                                  {card.day.durationMin ? ` · ⏱ ${formatPlanDurationLabel(card.day.durationMin)}` : ""}
+                                </MetricChip>
+                              ) : null}
+                              {card.day.paceText ? <MetricChip>페이스 {card.day.paceText}</MetricChip> : null}
+                              {card.day.hrText ? <MetricChip tone="rose">심박 {card.day.hrText}</MetricChip> : null}
+                            </div>
+
+                            {/* 계획 vs 실제 1줄 비교 (읽기 전용) */}
+                            {card.comparison ? (
+                              <div
+                                data-testid={active ? "my-plan-sheet-actual" : undefined}
+                                className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2"
+                              >
+                                <p className="text-[11.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums">
+                                  {formatPlanActualLine(card.comparison)}
+                                </p>
+                                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
+                                  {[
+                                    formatDurationKorean(card.comparison.durationSec),
+                                    formatPacePerKm(card.comparison.avgPaceSecPerKm),
+                                    card.comparison.runCount > 1 ? `${card.comparison.runCount}건 합산` : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </p>
+                              </div>
+                            ) : null}
+
+                            {showStrength ? (
+                            <>
+                            {card.routine ? (
+                              <div className="mt-2.5">
+                                <StrengthRoutineCard
+                                  routine={card.routine}
+                                  doneKeys={card.doneKeys}
+                                  onToggleExercise={(key) => toggleStrengthDone(card.dateKey, key)}
+                                  defaultOpen
+                                  coachMemo={card.strengthDay?.hasStrength ? card.day.strength : null}
+                                  soreParts={sorePartsByDate[card.dateKey] ?? []}
+                                  onToggleSorePart={(key) => toggleSorePart(card.dateKey, key)}
+                                  onClearSoreParts={() => clearSoreParts(card.dateKey)}
+                                  onRemoveExercise={(ex) => {
+                                    if (ex.exerciseId) removeImported(card.dateKey, ex.exerciseId);
+                                  }}
+                                  guideOverrides={guideOverrides}
+                                  onGuideOverrideChange={handleGuideOverrideChange}
+                                  motionOverrides={motionOverrides}
+                                  onMotionOverrideChange={handleMotionOverrideChange}
+                                  canEditGuide={isAdmin}
+                                />
+                              </div>
+                            ) : card.offNotice ? (
+                              <div
+                                data-testid={active ? "my-plan-sheet-strength-off" : undefined}
+                                className="mt-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-2.5"
+                              >
+                                <p className="text-[12px] leading-snug font-extrabold text-slate-700">{card.offNotice.title}</p>
+                                <p className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+                                  {card.offNotice.detail}
+                                </p>
+                                {card.offNotice.optional ? (
+                                  <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                                    {card.offNotice.optional}
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            {showStrength ? (
+                              <div className="mt-2" data-testid={active ? "my-plan-sheet-import" : undefined}>
+                                <button
+                                  type="button"
+                                  data-testid={active ? "my-plan-sheet-import-btn" : undefined}
+                                  data-locked={importLocked ? "1" : "0"}
+                                  disabled={importLocked}
+                                  aria-disabled={importLocked}
+                                  onClick={() => openImportPicker(card.dateKey)}
+                                  className={
+                                    "flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
+                                    (importLocked
+                                      ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+                                      : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
+                                  }
+                                >
+                                  ＋ 보강운동 불러오기
+                                  {!importLocked && (importsByDate[card.dateKey] ?? []).length > 0 ? (
+                                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                                      {(importsByDate[card.dateKey] ?? []).length}개 담음
+                                    </span>
+                                  ) : null}
+                                </button>
+                                <p
+                                  data-testid={active ? "my-plan-sheet-import-note" : undefined}
+                                  className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
+                                >
+                                  {importLocked
+                                    ? STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE
+                                    : "영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요"}
+                                </p>
+                              </div>
+                            ) : null}
+                            </>
+                            ) : null}
+                            {card.day.note ? (
+                              <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
+                                ※ {card.day.note}
+                              </p>
+                            ) : null}
+                            {card.week ? (
+                              <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
+                                <p className="text-[10.5px] font-extrabold text-sky-700">이번 주 코칭 메모 · {card.week.theme}</p>
+                                <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">{card.week.focus}</p>
+                                <p className="mt-1 text-[10.5px] font-semibold text-slate-400">
+                                  주간 거리 {formatPlanKm(card.week.totalKm)} · 체중 가이드 {card.week.weightKg}kg
+                                </p>
+                              </div>
+                            ) : null}
+                          </div>
+                        </article>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* 하단 고정 액션 바 — 완료 체크 · 홈으로 · 스와이프 힌트 (본문 길이와 무관하게 항상 같은 자리) */}
