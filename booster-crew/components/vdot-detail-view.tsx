@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import type { VdotChecklistData, VdotDetailRun } from "@/lib/vdot-detail-data";
+import type { VdotChecklistData, VdotDetailRun, VdotPbSummary, VdotSourceInfo } from "@/lib/vdot-detail-data";
 import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import { formatVo2MaxDateKo, formatVo2MaxValue, type GarminVo2Max } from "@/lib/garmin-vo2max";
 import {
@@ -53,6 +53,10 @@ export type VdotDetailViewProps = {
   runs: VdotDetailRun[];
   vdot: number | null;
   vdotHint: string | null;
+  /** 최근 가민 기준 VDOT 산출 메타 — 표본 부족 배지·한 줄 산출 근거 */
+  vdotSource?: VdotSourceInfo | null;
+  /** 수기 PB 기준 VDOT 예상 완주 기록 (PB 기준 탭) */
+  pbVdot?: VdotPbSummary | null;
   checklist: VdotChecklistData;
   defaultRunId: string | null;
   defaultHrMax?: number;
@@ -405,6 +409,8 @@ export function VdotDetailView({
   runs,
   vdot,
   vdotHint,
+  vdotSource = null,
+  pbVdot = null,
   checklist,
   defaultRunId,
   defaultHrMax = DEFAULT_HR_MAX,
@@ -421,6 +427,8 @@ export function VdotDetailView({
   const garminConnectedWaiting = isGarminConnected && !hasGarminRuns;
 
   const [mode, setMode] = useState<"garmin" | "manual">(hasGarminRuns ? "garmin" : "manual");
+  // 예상 완주 기록 기준 탭 — 가민 기록이 있으면 「최근 가민 기준」부터, 없으면 「PB 기준」
+  const [predictionSource, setPredictionSource] = useState<"garmin" | "pb">(vdot != null ? "garmin" : "pb");
   const [runId, setRunId] = useState<string>(initialRun?.id ?? "");
   const [manualDist, setManualDist] = useState<string>(initialRun ? String(initialRun.distanceKm) : SAMPLE_MANUAL_INPUT.dist);
   const [manualMin, setManualMin] = useState<string>(initialRun ? String(Math.floor(initialRun.durationSec / 60)) : SAMPLE_MANUAL_INPUT.min);
@@ -591,7 +599,7 @@ export function VdotDetailView({
     paces: sessionPaces,
   });
 
-  // VDOT 예상 완주 기록 4종 (5K · 10K · 하프 · 풀) — 기존 buildVdotResultFromVdot.predictions 재사용
+  // 이 VDOT 기준 예상 완주 기록 4종 (5K · 10K · 하프 · 풀) — 기존 buildVdotResultFromVdot.predictions 재사용
   const racePredictions = vdotResult
     ? vdotResult.predictions.map((p) => ({
         key: p.key,
@@ -599,6 +607,24 @@ export function VdotDetailView({
         time: formatRaceTime(p.seconds),
       }))
     : [];
+  const hasGarminVdot = vdotResult != null;
+  const hasPbVdot = pbVdot != null;
+  // 선택한 기준이 없으면 있는 쪽으로 자동 폴백
+  const activePredictionSource: "garmin" | "pb" =
+    predictionSource === "pb"
+      ? hasPbVdot
+        ? "pb"
+        : "garmin"
+      : hasGarminVdot
+        ? "garmin"
+        : "pb";
+  const activePredictions =
+    activePredictionSource === "pb" && pbVdot ? pbVdot.predictions : racePredictions;
+  const activeVdotLabel =
+    activePredictionSource === "pb" ? (pbVdot?.vdotLabel ?? null) : (vdotResult?.vdotLabel ?? null);
+  const activeBasisLine =
+    activePredictionSource === "pb" ? (pbVdot?.basisLine ?? "") : (vdotSource?.basisLine ?? "");
+  const activeLowSample = activePredictionSource === "garmin" && Boolean(vdotSource?.lowSample);
 
   const handleCopySession = async () => {
     const text = buildSessionShareText({
@@ -1201,9 +1227,8 @@ export function VdotDetailView({
           </p>
         </div>
 
-        {/* VDOT 페이스 매칭 */}
+        {/* VDOT 페이스 매칭 — 최근 가민 기준 VDOT로 계산 (기존 계산 유지) */}
         {vdotResult ? (
-          <>
             <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]" data-testid="vdot-pace-card">
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[13.5px] font-extrabold text-slate-900">VDOT 페이스 (E · M · T · I · R)</h3>
@@ -1216,6 +1241,17 @@ export function VdotDetailView({
                   </span>
                 </span>
               </div>
+              {vdotSource?.lowSample ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
+                    data-testid="vdot-pace-low-sample-badge"
+                  >
+                    {vdotSource.lowSampleBadge ?? "표본 부족 (참고치)"}
+                  </span>
+                  <span className="text-[11px] font-semibold text-amber-600">기록이 적어 참고용으로 보여 줘요</span>
+                </div>
+              ) : null}
               <div className="mt-3 space-y-2">
                 {paceOrder.map((p) => {
                   const info = paceMap[p.key];
@@ -1242,20 +1278,99 @@ export function VdotDetailView({
                 {vdotHint ? ` ${vdotHint}.` : ""}
               </p>
             </div>
+        ) : null}
 
-            {/* VDOT 예상 완주 기록 — 기존 buildVdotResultFromVdot.predictions 재사용 */}
+        {/* 이 VDOT 기준 예상 완주 기록 — 「최근 가민 기준」 ↔ 「PB 기준」 병행 표시 */}
+        {hasGarminVdot || hasPbVdot ? (
             <div
               className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]"
               data-testid="vdot-race-predictions"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[13.5px] font-extrabold text-slate-900">VDOT 예상 완주 기록</h3>
-                <span className="shrink-0 text-[11px] font-extrabold text-emerald-700" data-testid="vdot-race-basis">
-                  VDOT {vdotResult.vdotLabel} 기준
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-[13.5px] font-extrabold text-slate-900">이 VDOT 기준 예상 완주 기록</h3>
+                  <p className="mt-0.5 text-[11px] font-semibold text-slate-400">
+                    최근 기록 또는 입력 PB를 환산한 VDOT 기준 예상치야.
+                  </p>
+                </div>
+                <span
+                  className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-100"
+                  data-testid="vdot-race-basis"
+                >
+                  VDOT {activeVdotLabel ?? "-"} 기준
                 </span>
               </div>
+
+              {hasGarminVdot && hasPbVdot ? (
+                <div
+                  className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-sky-50 p-1"
+                  data-testid="vdot-prediction-tabs"
+                  role="tablist"
+                  aria-label="예상 완주 기록 기준"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePredictionSource === "garmin"}
+                    data-testid="vdot-prediction-tab-garmin"
+                    onClick={() => setPredictionSource("garmin")}
+                    className={
+                      activePredictionSource === "garmin"
+                        ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
+                        : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
+                    }
+                  >
+                    최근 가민 기준
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePredictionSource === "pb"}
+                    data-testid="vdot-prediction-tab-pb"
+                    onClick={() => setPredictionSource("pb")}
+                    className={
+                      activePredictionSource === "pb"
+                        ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
+                        : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
+                    }
+                  >
+                    PB 기준
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="vdot-prediction-single">
+                  <span
+                    className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-extrabold text-white"
+                    data-testid={`vdot-prediction-single-${hasGarminVdot ? "garmin" : "pb"}`}
+                  >
+                    {hasGarminVdot ? "최근 가민 기준" : "PB 기준"}
+                  </span>
+                  {hasGarminVdot ? (
+                    <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-pb-missing-note">
+                      입력된 PB가 없어 PB 기준은 아직 보여 줄 수 없어요
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-garmin-missing-note">
+                      가민 기록이 부족해 최근 가민 기준은 아직 계산할 수 없어요
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {activeLowSample ? (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="vdot-race-low-sample">
+                  <span
+                    className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
+                    data-testid="vdot-race-low-sample-badge"
+                  >
+                    {vdotSource?.lowSampleBadge ?? "표본 부족 (참고치)"}
+                  </span>
+                  <span className="text-[11px] font-semibold text-amber-600">기록이 적어 참고용으로 보여 줘요</span>
+                </div>
+              ) : null}
+
               <div className="mt-3 grid grid-cols-4 gap-1.5" data-testid="vdot-race-grid">
-                {racePredictions.map((p) => (
+                {activePredictions.map((p) => (
                   <div
                     key={p.key}
                     className="min-w-0 rounded-xl bg-sky-50/70 px-1 py-2 text-center"
@@ -1271,17 +1386,36 @@ export function VdotDetailView({
                   </div>
                 ))}
               </div>
+
+              <div className="mt-3 rounded-xl bg-sky-50/70 px-3 py-2" data-testid="vdot-race-basis-box">
+                <p className="text-[11.5px] leading-relaxed font-semibold text-slate-600" data-testid="vdot-race-basis-line">
+                  <span className="font-extrabold text-blue-700">산출 근거</span> · {activeBasisLine}
+                </p>
+                {activeLowSample && vdotSource?.lowSampleNote ? (
+                  <p
+                    className="mt-1 text-[11px] leading-relaxed font-semibold text-amber-700"
+                    data-testid="vdot-race-low-sample-note"
+                  >
+                    {vdotSource.lowSampleNote}
+                  </p>
+                ) : null}
+                {activePredictionSource === "pb" ? (
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="vdot-race-pb-note">
+                    프로필에 직접 입력한 PB 기준이야. 대회 기록을 입력하면 더 정확해져요.
+                  </p>
+                ) : null}
+              </div>
+
               <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
                 충분한 주간 마일리지와 30km 이상 장거리주(LSD)를 소화했을 때의 기준치야. 지구력 베이스가 부족하면 목표 페이스를 5~10초/km 보수적으로 잡아.
               </p>
             </div>
-          </>
         ) : (
           <div
             className="rounded-2xl border border-dashed border-sky-200 bg-white/60 px-4 py-3"
             data-testid="vdot-race-predictions-empty"
           >
-            <div className="text-[12.5px] font-extrabold text-slate-700">VDOT 예상 완주 기록</div>
+            <div className="text-[12.5px] font-extrabold text-slate-700">이 VDOT 기준 예상 완주 기록</div>
             <p className="mt-1 text-[12px] leading-relaxed text-slate-500" data-testid="vdot-race-empty-note">
               기록을 입력하거나 가민을 연동하면 예상 완주 기록이 계산돼요.
             </p>

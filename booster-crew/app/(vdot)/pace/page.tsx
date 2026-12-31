@@ -49,6 +49,8 @@ export default async function PacePage({
       runs={data.runs}
       vdot={data.vdot}
       vdotHint={data.vdotHint}
+      vdotSource={data.vdotSource}
+      pbVdot={data.pbVdot}
       checklist={data.checklist}
       defaultRunId={data.defaultRunId}
       defaultHrMax={data.defaultHrMax}

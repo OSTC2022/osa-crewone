@@ -20,6 +20,16 @@ export type VdotTrainingSummary = {
   tier: 1 | 2 | 3;
   /** 2·3순위 폴백(보유 가민 기록 기반 참고치) 여부 */
   isFallback: boolean;
+  /** 표본이 부족해 참고치로 보여 줘야 하는지 (계산에 쓰인 기록 1~2건 또는 야외 기록 1~2건) */
+  lowSample: boolean;
+  /** 표본 부족 배지 문구 ("표본 부족 (참고치)") — 표본이 충분하면 null */
+  lowSampleBadge: string | null;
+  /** 한 줄 산출 근거 (예: "최근 90일 가민 4건 중 최고 (12/27 트레드밀 21.11km · 5:49/km 기준)") */
+  basisLine: string;
+  /** 표본 부족 시 안내 문구 — 표본이 충분하면 null */
+  lowSampleNote: string | null;
+  /** 최근 90일 야외(3km 이상) 러닝 기록 수 */
+  outdoorRunCount: number;
   weeklyTips: string[];
   zones: {
     key: string;
@@ -54,8 +64,68 @@ export const VDOT_FALLBACK_MIN_DISTANCE_KM = 1.5;
 export const VDOT_ALLTIME_MIN_DISTANCE_KM = 1;
 /** 신뢰도가 높은 5km 이상 기록을 우선 사용 */
 export const VDOT_PREFERRED_DISTANCE_KM = 5;
+/** 야외 기록이 이 수 이상이면 기존처럼 야외 기록만으로 산출한다 (1~2건이면 트레드밀도 함께 포함) */
+export const VDOT_OUTDOOR_ONLY_MIN_RUNS = 3;
+/** 표본 부족(참고치) 판정 기준 — 계산에 쓰인 기록 수가 이보다 적으면 표본 부족 */
+export const VDOT_MIN_SAMPLE_RUNS = 3;
+/** 표본 부족 배지 문구 */
+export const VDOT_LOW_SAMPLE_BADGE = "표본 부족 (참고치)";
+/** 야외 기록이 1~2건뿐이라 트레드밀을 포함해 계산했을 때의 안내 문구 */
+export const VDOT_LOW_SAMPLE_TREADMILL_NOTE =
+  "참고치 · 야외 기록이 적어 트레드밀을 포함해 계산했어요. 전력주·대회 기록이 쌓이면 더 정확해져요.";
 
 type RunningKind = "outdoor" | "treadmill";
+
+export type VdotBasisWinner = {
+  date: string;
+  km: number;
+  sec: number;
+  kind: RunningKind;
+};
+
+function formatBasisPace(secPerKm: number): string {
+  const rounded = Math.max(0, Math.round(secPerKm));
+  const minutes = Math.floor(rounded / 60);
+  const seconds = rounded % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}/km`;
+}
+
+/**
+ * 예상 완주 기록 카드 하단의 한 줄 산출 근거.
+ *  예) "최근 90일 가민 4건 중 최고 (12/27 트레드밀 21.11km · 5:49/km 기준)"
+ */
+export function formatVdotBasisLine(input: {
+  tier: 1 | 2 | 3;
+  poolCount: number;
+  winner: VdotBasisWinner | null;
+}): string {
+  const w = input.winner;
+  if (!w) return "";
+  const km = w.km.toFixed(2).replace(/\.?0+$/, "");
+  const pace = formatBasisPace(w.sec / w.km);
+  const kindLabel = w.kind === "treadmill" ? "트레드밀" : "야외";
+  const record = `${formatShortDate(w.date)} ${kindLabel} ${km}km · ${pace} 기준`;
+  if (input.tier === 1) return `최근 90일 가민 ${input.poolCount}건 중 최고 (${record})`;
+  if (input.tier === 2) return `최근 90일 가민 ${input.poolCount}건 중 최고 (${record})`;
+  return `전체 가민 기록 ${input.poolCount}건 중 최고 (${record})`;
+}
+
+/** 표본 부족 안내 문구 — 상황에 맞춰 한 줄 */
+export function formatVdotLowSampleNote(input: {
+  tier: 1 | 2 | 3;
+  outdoorCount: number;
+  usedTreadmill: boolean;
+}): string {
+  const tail = "전력주·대회 기록이 쌓이면 더 정확해져요.";
+  if (input.tier !== 1) {
+    return `참고치 · 최근 90일 기록이 적어 보유 가민 기록으로 계산했어요. ${tail}`;
+  }
+  if (input.outdoorCount >= 1 && input.outdoorCount < VDOT_OUTDOOR_ONLY_MIN_RUNS) {
+    if (input.usedTreadmill) return VDOT_LOW_SAMPLE_TREADMILL_NOTE;
+    return `참고치 · 야외 기록이 적어 참고치로 보여 줘요. ${tail}`;
+  }
+  return `참고치 · 최근 5km 이상 기록이 적어 참고치로 보여 줘요. ${tail}`;
+}
 
 /**
  * VDOT 산출에 쓸 수 있는 가민 러닝 종목인지 판별한다.
@@ -141,14 +211,31 @@ export function computeVdotTrainingSummary(input: {
   let tier: 1 | 2 | 3 = 1;
   let pool: Candidate[] = [];
   let usedTreadmill = false;
+  /** 최근 90일 야외(3km 이상) 기록 수 — 표본 부족 판정에 쓴다 */
+  let outdoorRunCount = 0;
 
-  // 1순위: 최근 90일 · 3km 이상 · 실외 러닝
+  // 1순위: 최근 90일 · 3km 이상 · 실외 러닝 (5km 이상 우선)
+  //  · 야외 후보가 3건 이상이면 기존처럼 야외 기록만으로 산출한다.
+  //  · 야외 후보가 1~2건뿐이면 트레드밀 후보(3km 이상 · 5km 이상 우선)도 풀에 넣어
+  //    최댓값 VDOT를 고른다 (더 빠른 트레드밀 기록을 버리지 않는다).
   {
     const outdoor = recent.filter((log) => log.kind === "outdoor" && log.km >= VDOT_MIN_DISTANCE_KM);
+    outdoorRunCount = outdoor.length;
     if (outdoor.length > 0) {
-      const pref = outdoor.filter((log) => log.km >= VDOT_PREFERRED_DISTANCE_KM);
-      pool = pref.length > 0 ? pref : outdoor;
-      usedTreadmill = false;
+      const outdoorPref = outdoor.filter((log) => log.km >= VDOT_PREFERRED_DISTANCE_KM);
+      const outdoorPool = outdoorPref.length > 0 ? outdoorPref : outdoor;
+      if (outdoorPool.length >= VDOT_OUTDOOR_ONLY_MIN_RUNS) {
+        pool = outdoorPool;
+        usedTreadmill = false;
+      } else {
+        const treadmill = recent.filter(
+          (log) => log.kind === "treadmill" && log.km >= VDOT_MIN_DISTANCE_KM,
+        );
+        const treadmillPref = treadmill.filter((log) => log.km >= VDOT_PREFERRED_DISTANCE_KM);
+        const treadmillPool = treadmillPref.length > 0 ? treadmillPref : treadmill;
+        pool = [...outdoorPool, ...treadmillPool];
+        usedTreadmill = treadmillPool.length > 0;
+      }
       tier = 1;
     }
   }
@@ -181,6 +268,7 @@ export function computeVdotTrainingSummary(input: {
 
   let garminVdot: number | null = null;
   let garminDetail: string | null = null;
+  let winner: Candidate | null = null;
   for (const log of pool) {
     const meters = log.km * 1000;
     const vdot = vdotFromRace(meters, log.sec);
@@ -188,6 +276,7 @@ export function computeVdotTrainingSummary(input: {
     const pace = log.sec / log.km;
     if (garminVdot === null || vdot > garminVdot) {
       garminVdot = vdot;
+      winner = log;
       garminDetail = `${formatShortDate(log.date)} · ${log.km.toFixed(2).replace(/\.?0+$/, "")}km · ${formatDuration(log.sec)} (${formatPace(pace)})${log.kind === "treadmill" ? " · 트레드밀" : ""}`;
     }
   }
@@ -195,6 +284,16 @@ export function computeVdotTrainingSummary(input: {
   if (garminVdot === null) return null;
 
   const isFallback = tier !== 1;
+  const lowSample =
+    tier !== 1 ||
+    pool.length < VDOT_MIN_SAMPLE_RUNS ||
+    (outdoorRunCount >= 1 && outdoorRunCount < VDOT_OUTDOOR_ONLY_MIN_RUNS);
+  const basisLine = formatVdotBasisLine({
+    tier,
+    poolCount: pool.length,
+    winner: winner ? { date: winner.date, km: winner.km, sec: winner.sec, kind: winner.kind } : null,
+  });
+  const lowSampleNote = lowSample ? formatVdotLowSampleNote({ tier, outdoorCount: outdoorRunCount, usedTreadmill }) : null;
 
   // 최근 4주 가민 기록 평균 주간 거리
   const cutoff28 = addDaysToDateKey(today, -27);
@@ -249,6 +348,11 @@ export function computeVdotTrainingSummary(input: {
     usedTreadmill,
     tier,
     isFallback,
+    lowSample,
+    lowSampleBadge: lowSample ? VDOT_LOW_SAMPLE_BADGE : null,
+    basisLine,
+    lowSampleNote,
+    outdoorRunCount,
     weeklyTips,
     zones: result.zones.map((z) => ({
       key: z.key,
