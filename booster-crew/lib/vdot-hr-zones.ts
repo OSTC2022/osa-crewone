@@ -7,6 +7,13 @@
  *  · 이 파일의 값은 모두 "최대심박수 비율 기반 추정치"다. 개인별 역치 측정 결과가 아니다.
  */
 
+/** 화면 언어 — 기본은 한국어(ko). "en" 일 때만 영문 문구를 돌려준다 (KO 100% 무회귀) */
+export type VdotLocale = "ko" | "en";
+
+function isEn(locale?: string | null): boolean {
+  return locale === "en";
+}
+
 export type HrZoneKey = "z1" | "z2" | "z3" | "subThreshold" | "threshold" | "race10k" | "vo2max";
 
 export type HrZoneDef = {
@@ -108,6 +115,93 @@ export const HR_ZONE_DEFS: HrZoneDef[] = [
   },
 ];
 
+
+/** 영문 표시용 심박 구간 정의 — 비율·색·페이스 짝은 한국어 정의와 동일 */
+export const HR_ZONE_DEFS_EN: HrZoneDef[] = [
+  {
+    key: "z1",
+    name: "Z1 · Recovery jog",
+    shortName: "Recovery jog",
+    loPct: 55,
+    hiPct: 65,
+    color: "#94a3b8",
+    paceKey: "E",
+    paceName: "Easy",
+    estimateLabel: "Estimated: recovery jog zone",
+  },
+  {
+    key: "z2",
+    name: "Z2 · Aerobic base",
+    shortName: "Aerobic base",
+    loPct: 65,
+    hiPct: 75,
+    color: "#3b82f6",
+    paceKey: "E",
+    paceName: "Easy",
+    estimateLabel: "Estimated: low-intensity aerobic zone",
+  },
+  {
+    key: "z3",
+    name: "Z3 · Steady run",
+    shortName: "Steady run",
+    loPct: 75,
+    hiPct: 82,
+    color: "#22c55e",
+    paceKey: "M",
+    paceName: "Marathon",
+    estimateLabel: "Estimated: steady (tempo) zone",
+  },
+  {
+    key: "subThreshold",
+    name: "Sub-Threshold",
+    shortName: "Sub-Threshold",
+    loPct: 82,
+    hiPct: 88,
+    color: "#a3b018",
+    paceKey: "T",
+    paceName: "Threshold",
+    estimateLabel: "Estimated: sub-threshold zone",
+  },
+  {
+    key: "threshold",
+    name: "Threshold · Lactate threshold",
+    shortName: "Lactate threshold",
+    loPct: 88,
+    hiPct: 92,
+    color: "#f59e0b",
+    paceKey: "T",
+    paceName: "Threshold",
+    estimateLabel: "Estimated: lactate threshold zone",
+  },
+  {
+    key: "race10k",
+    name: "10 km race intensity",
+    shortName: "10 km race",
+    loPct: 92,
+    hiPct: 95,
+    color: "#f97316",
+    paceKey: "I",
+    paceName: "Interval",
+    estimateLabel: "Estimated: 10 km race intensity zone",
+  },
+  {
+    key: "vo2max",
+    name: "VO₂max · High intensity",
+    shortName: "VO₂max",
+    loPct: 95,
+    hiPct: 100,
+    color: "#ef4444",
+    paceKey: "I",
+    paceName: "Interval",
+    estimateLabel: "Estimated: VO₂max high-intensity zone",
+  },
+];
+
+/** 로케일별 심박 구간 정의 — 기본 ko(원본 그대로) */
+export function getHrZoneDefs(locale?: string | null): HrZoneDef[] {
+  return isEn(locale) ? HR_ZONE_DEFS_EN : HR_ZONE_DEFS;
+}
+
 /** 화면 기본값 — 스크린샷과 같은 최대심박수 가정값 */
 export const DEFAULT_HR_MAX = 175;
 export const HR_MAX_MIN = 140;
@@ -169,10 +263,11 @@ export function buildHrZones(input: {
   hrMax: number;
   hrRest?: number | null;
   useKarvonen?: boolean;
+  locale?: string | null;
 }): HrZone[] {
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
-  return HR_ZONE_DEFS.map((def) => {
+  return getHrZoneDefs(input.locale).map((def) => {
     const low = hrAtPercent(hrMax, def.loPct, input.hrRest, useKarvonen);
     const high = hrAtPercent(hrMax, def.hiPct, input.hrRest, useKarvonen);
     return {
@@ -241,24 +336,35 @@ export function computeRunIntensity(input: {
 }
 
 /** 강도 %가 속하는 심박 구간 (마지막 구간은 100% 포함, 첫 구간 미만은 null) */
-export function zoneForPercent(pct: number): HrZoneDef | null {
+export function zoneForPercent(pct: number, locale?: string | null): HrZoneDef | null {
   if (!Number.isFinite(pct)) return null;
-  for (let i = HR_ZONE_DEFS.length - 1; i >= 0; i -= 1) {
-    const def = HR_ZONE_DEFS[i];
+  const defs = getHrZoneDefs(locale);
+  for (let i = defs.length - 1; i >= 0; i -= 1) {
+    const def = defs[i];
     if (pct >= def.loPct && pct <= def.hiPct) return def;
   }
-  if (pct > HR_ZONE_DEFS[HR_ZONE_DEFS.length - 1].hiPct) {
-    return HR_ZONE_DEFS[HR_ZONE_DEFS.length - 1];
+  if (pct > defs[defs.length - 1].hiPct) {
+    return defs[defs.length - 1];
   }
   return null;
 }
 
 /** 강도 %에 대한 추정 문구 — 구간 밖(55% 미만)이면 회복 영역으로 안내 */
-export function estimateZoneLabel(pct: number): string {
-  const zone = zoneForPercent(pct);
+export function estimateZoneLabel(pct: number, locale?: string | null): string {
+  const zone = zoneForPercent(pct, locale);
   if (zone) return zone.estimateLabel;
-  if (pct < HR_ZONE_DEFS[0].loPct) return "매우 낮은 강도 · 회복 영역으로 추정";
-  return HR_ZONE_DEFS[HR_ZONE_DEFS.length - 1].estimateLabel;
+  if (pct < HR_ZONE_DEFS[0].loPct) {
+    return isEn(locale) ? "Estimated: very low · recovery zone" : "매우 낮은 강도 · 회복 영역으로 추정";
+  }
+  const defs = getHrZoneDefs(locale);
+  return defs[defs.length - 1].estimateLabel;
+}
+
+/** 강도 %에 대한 구간 이름(코치 문장에 넣는 짧은 표현) — ko: "영역으로 추정" 꼬리 제거 */
+export function estimateZonePhrase(pct: number, locale?: string | null): string {
+  const label = estimateZoneLabel(pct, locale);
+  if (isEn(locale)) return label.replace(/^Estimated: /, "").replace(/ zone$/, "");
+  return label.replace(" 영역으로 추정", "");
 }
 
 export const SESSION_SET_OPTIONS = [2, 3, 4] as const;
@@ -359,8 +465,80 @@ export const SESSION_TABS: readonly SessionTabDef[] = [
   },
 ];
 
-export function getSessionTab(key: SessionTabKey): SessionTabDef {
-  return SESSION_TABS.find((t) => t.key === key) ?? SESSION_TABS[2];
+/** 영문 훈련 세션 탭 정의 — 선택지·기본값은 한국어 정의와 동일 */
+export const SESSION_TABS_EN: readonly SessionTabDef[] = [
+  {
+    key: "E",
+    label: "E · Easy run",
+    shortName: "Easy run",
+    tagline: "Recovery / aerobic base",
+    sectionSubtitle:
+      "E · Easy run — a day to build recovery and aerobic base. Keep it consistent at a conversational breathing effort.",
+    mainLabelText: "Main run time",
+    optionKind: "minutes",
+    optionLabel: "Time",
+    options: [30, 45, 60],
+    defaultValue: 45,
+  },
+  {
+    key: "M",
+    label: "M · Steady run",
+    shortName: "Steady run",
+    tagline: "Marathon / aerobic endurance",
+    sectionSubtitle: "M · Steady run — builds marathon pace feel and aerobic endurance.",
+    mainLabelText: "Steady main run",
+    optionKind: "minutes",
+    optionLabel: "Time",
+    options: [30, 45, 60],
+    defaultValue: 45,
+  },
+  {
+    key: "T",
+    label: "T · Threshold",
+    shortName: "Threshold",
+    tagline: "Sub-Threshold",
+    sectionSubtitle:
+      "Applying how elite marathoners train, it's better to start below threshold than to jump straight to the top of LT2.",
+    mainLabelText: "Threshold main run",
+    optionKind: "sets",
+    optionLabel: "Sets",
+    options: SESSION_SET_OPTIONS,
+    defaultValue: 3,
+  },
+  {
+    key: "I",
+    label: "I · Intervals",
+    shortName: "Intervals",
+    tagline: "VO₂max high intensity",
+    sectionSubtitle: "I · Intervals — 3-minute high-intensity intervals that lift VO₂max.",
+    mainLabelText: "Hard main run",
+    optionKind: "sets",
+    optionLabel: "Sets",
+    options: [4, 5, 6],
+    defaultValue: 5,
+  },
+  {
+    key: "R",
+    label: "R · Speed",
+    shortName: "Speed",
+    tagline: "Repetition",
+    sectionSubtitle: "R · Speed — short repeated sprints that sharpen running economy and leg turnover.",
+    mainLabelText: "Speed main run",
+    optionKind: "sets",
+    optionLabel: "Sets",
+    options: [6, 8, 10],
+    defaultValue: 8,
+  },
+];
+
+/** 로케일별 세션 탭 목록 — 기본 ko(원본 그대로) */
+export function getSessionTabs(locale?: string | null): readonly SessionTabDef[] {
+  return isEn(locale) ? SESSION_TABS_EN : SESSION_TABS;
+}
+
+export function getSessionTab(key: SessionTabKey, locale?: string | null): SessionTabDef {
+  const tabs = getSessionTabs(locale);
+  return tabs.find((t) => t.key === key) ?? tabs[2];
 }
 
 /** 선택값을 해당 탭 선택지 안의 가장 가까운 값으로 맞춘다 */
@@ -420,16 +598,24 @@ export type ThresholdSession = TrainingSession;
 
 const SET_COLORS = ["#22c55e", "#a3b018", "#f59e0b", "#ef4444", "#dc2626"];
 
-function makeBlock(b: Omit<SessionBlock, "timeLabel"> & { timeLabel?: string }): SessionBlock {
-  return { ...b, timeLabel: b.timeLabel ?? formatMinuteLabel(b.minutes) };
+function makeBlock(
+  b: Omit<SessionBlock, "timeLabel"> & { timeLabel?: string },
+  locale?: string | null,
+): SessionBlock {
+  return { ...b, timeLabel: b.timeLabel ?? formatMinuteLabel(b.minutes, locale) };
 }
 
-/** 분(소수 가능) → "45분" · "4분 30초" */
-export function formatMinuteLabel(minutes: number): string {
+/** 분(소수 가능) → "45분" · "4분 30초" (en: "45m" · "4m 30s") */
+export function formatMinuteLabel(minutes: number, locale?: string | null): string {
   const totalSec = Math.round(minutes * 60);
-  if (!Number.isFinite(totalSec) || totalSec <= 0) return "0분";
+  if (!Number.isFinite(totalSec) || totalSec <= 0) return isEn(locale) ? "0m" : "0분";
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
+  if (isEn(locale)) {
+    if (s === 0) return `${m}m`;
+    if (m === 0) return `${s}s`;
+    return `${m}m ${s}s`;
+  }
   if (s === 0) return `${m}분`;
   if (m === 0) return `${s}초`;
   return `${m}분 ${s}초`;
@@ -455,7 +641,10 @@ export function buildThresholdSession(input: {
   useKarvonen?: boolean;
   sets?: number;
   paces?: SessionPaces;
+  locale?: string | null;
 }): TrainingSession {
+  const locale = input.locale;
+  const en = isEn(locale);
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
   const sets = pickSessionOption("T", input.sets ?? 3);
@@ -463,46 +652,75 @@ export function buildThresholdSession(input: {
   const tPace = sessionPaceLabel(input.paces, "T");
 
   const blocks: SessionBlock[] = [];
-  blocks.push(makeBlock({ id: "warmup", name: "워밍업", detail: `${at(65)}~${at(75)} bpm`, minutes: 15, color: "#3b82f6" }));
+  blocks.push(
+    makeBlock(
+      { id: "warmup", name: en ? "Warm-up" : "워밍업", detail: `${at(65)}~${at(75)} bpm`, minutes: 15, color: "#3b82f6" },
+      locale,
+    ),
+  );
 
   for (let i = 0; i < sets; i += 1) {
     const center = 84.3 + 1.5 * i;
     const low = at(center - 1.5);
     const high = Math.min(hrMax, at(center + 1.5));
     blocks.push(
-      makeBlock({
-        id: `set-${i + 1}`,
-        name: `${i + 1}세트`,
-        detail: `${low}~${high} bpm`,
-        paceLabel: tPace,
-        minutes: 12,
-        color: SET_COLORS[Math.min(i, SET_COLORS.length - 1)],
-      }),
+      makeBlock(
+        {
+          id: `set-${i + 1}`,
+          name: en ? `Set ${i + 1}` : `${i + 1}세트`,
+          detail: `${low}~${high} bpm`,
+          paceLabel: tPace,
+          minutes: 12,
+          color: SET_COLORS[Math.min(i, SET_COLORS.length - 1)],
+        },
+        locale,
+      ),
     );
     if (i < sets - 1) {
-      blocks.push(makeBlock({ id: `recover-${i + 1}`, name: "회복 조깅", detail: "편안한 강도", minutes: 2, color: "#94a3b8" }));
+      blocks.push(
+        makeBlock(
+          {
+            id: `recover-${i + 1}`,
+            name: en ? "Recovery jog" : "회복 조깅",
+            detail: en ? "Easy effort" : "편안한 강도",
+            minutes: 2,
+            color: "#94a3b8",
+          },
+          locale,
+        ),
+      );
     }
   }
 
-  blocks.push(makeBlock({ id: "cooldown", name: "쿨다운", detail: "편안한 강도", minutes: 10, color: "#3b82f6" }));
+  blocks.push(
+    makeBlock(
+      { id: "cooldown", name: en ? "Cool-down" : "쿨다운", detail: en ? "Easy effort" : "편안한 강도", minutes: 10, color: "#3b82f6" },
+      locale,
+    ),
+  );
 
   const totalMinutes = blocks.reduce((sum, b) => sum + b.minutes, 0);
   return {
     tab: "T",
     option: sets,
     sets,
-    title: `Sub-Threshold 12분 × ${sets}`,
-    subtitle: "트레드밀 훈련 · 정상 훈련기 기준 예시",
+    title: en ? `Sub-Threshold 12 min × ${sets}` : `Sub-Threshold 12분 × ${sets}`,
+    subtitle: en ? "Treadmill session · example on flat ground" : "트레드밀 훈련 · 정상 훈련기 기준 예시",
     blocks,
     totalMinutes,
     mainMinutes: 12 * sets,
     mainSeconds: 12 * sets * 60,
-    mainValue: `${12 * sets}분`,
-    mainLabelText: getSessionTab("T").mainLabelText,
-    coachTips: [
-      "처음 시도할 때는 **12분 × 2세트**만 진행해도 충분해. 각 세트 초반에는 심박수가 늦게 올라오기 때문에 목표 심박수를 맞추려고 급격하게 속도를 높이면 안 돼.",
-      "또한 트레드밀에서는 체온 상승과 냉각 부족으로 **심박 드리프트**가 발생할 수 있으니 선풍기를 사용하고, 동일한 속도에서 후반 심박수가 얼마나 상승하는지도 확인하는 게 좋아.",
-    ],
+    mainValue: en ? `${12 * sets} min` : `${12 * sets}분`,
+    mainLabelText: getSessionTab("T", locale).mainLabelText,
+    coachTips: en
+      ? [
+          "When you first try it, **12 min × 2 sets** is plenty. Heart rate lags at the start of each set, so don't surge the pace just to hit the target HR.",
+          "Also, on a treadmill, rising body temperature and poor cooling can cause **heart-rate drift**, so use a fan and check how much your HR climbs late in a set at the same speed.",
+        ]
+      : [
+          "처음 시도할 때는 **12분 × 2세트**만 진행해도 충분해. 각 세트 초반에는 심박수가 늦게 올라오기 때문에 목표 심박수를 맞추려고 급격하게 속도를 높이면 안 돼.",
+          "또한 트레드밀에서는 체온 상승과 냉각 부족으로 **심박 드리프트**가 발생할 수 있으니 선풍기를 사용하고, 동일한 속도에서 후반 심박수가 얼마나 상승하는지도 확인하는 게 좋아.",
+        ],
   };
 }
 
@@ -516,7 +734,10 @@ export function buildEasySession(input: {
   useKarvonen?: boolean;
   minutes?: number;
   paces?: SessionPaces;
+  locale?: string | null;
 }): TrainingSession {
+  const locale = input.locale;
+  const en = isEn(locale);
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
   const total = pickSessionOption("E", input.minutes ?? 45);
@@ -524,48 +745,63 @@ export function buildEasySession(input: {
   const at = (pct: number) => hrAtPercent(hrMax, pct, input.hrRest, useKarvonen);
 
   const blocks: SessionBlock[] = [
-    makeBlock({
-      id: "warmup",
-      name: "워밍업 조깅",
-      detail: `${at(55)}~${at(65)} bpm · Z1`,
-      minutes: 5,
-      color: "#3b82f6",
-    }),
-    makeBlock({
-      id: "main",
-      name: "이지런",
-      detail: `${at(55)}~${at(75)} bpm · Z1~Z2 (55~75%)`,
-      paceLabel: sessionPaceLabel(input.paces, "E"),
-      minutes: main,
-      color: "#22c55e",
-    }),
-    makeBlock({
-      id: "cooldown",
-      name: "가벼운 정리 · 스트레칭",
-      detail: "편안한 강도",
-      minutes: 5,
-      color: "#3b82f6",
-    }),
+    makeBlock(
+      {
+        id: "warmup",
+        name: en ? "Warm-up jog" : "워밍업 조깅",
+        detail: `${at(55)}~${at(65)} bpm · Z1`,
+        minutes: 5,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "main",
+        name: en ? "Easy run" : "이지런",
+        detail: `${at(55)}~${at(75)} bpm · Z1~Z2 (55~75%)`,
+        paceLabel: sessionPaceLabel(input.paces, "E"),
+        minutes: main,
+        color: "#22c55e",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "cooldown",
+        name: en ? "Easy finish · stretch" : "가벼운 정리 · 스트레칭",
+        detail: en ? "Easy effort" : "편안한 강도",
+        minutes: 5,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
   ];
 
   return {
     tab: "E",
     option: total,
     sets: 1,
-    title: `이지런 ${total}분`,
-    subtitle: "대화 가능한 호흡으로 일관되게",
+    title: en ? `Easy run ${total} min` : `이지런 ${total}분`,
+    subtitle: en ? "Keep it consistent at a conversational breathing effort" : "대화 가능한 호흡으로 일관되게",
     blocks,
     totalMinutes: total,
     mainMinutes: main,
     mainSeconds: main * 60,
-    mainValue: `${main}분`,
-    mainCaption: `${total}분 중 이지런 ${main}분`,
-    mainLabelText: getSessionTab("E").mainLabelText,
-    coachTips: [
-      "대화가 가능한 호흡을 유지해. 숨이 차다면 이미 E 강도가 아니야.",
-      "거리보다 **일관된 저강도 볼륨**이 먼저야. 매일 조금씩 꾸준히 쌓는 게 핵심이야.",
-      "피로가 누적된 날엔 **Z1 상단(65%)까지만** 뛰어도 충분해.",
-    ],
+    mainValue: en ? `${main} min` : `${main}분`,
+    mainCaption: en ? `Easy run ${main} of ${total} min` : `${total}분 중 이지런 ${main}분`,
+    mainLabelText: getSessionTab("E", locale).mainLabelText,
+    coachTips: en
+      ? [
+          "Keep your breathing conversational. If you're out of breath, you're already past E effort.",
+          "Consistent **low-intensity volume** comes before distance. Building a little every day is the point.",
+          "On a tired day, running only to the **top of Z1 (65%)** is enough.",
+        ]
+      : [
+          "대화가 가능한 호흡을 유지해. 숨이 차다면 이미 E 강도가 아니야.",
+          "거리보다 **일관된 저강도 볼륨**이 먼저야. 매일 조금씩 꾸준히 쌓는 게 핵심이야.",
+          "피로가 누적된 날엔 **Z1 상단(65%)까지만** 뛰어도 충분해.",
+        ],
   };
 }
 
@@ -579,55 +815,73 @@ export function buildMarathonSession(input: {
   useKarvonen?: boolean;
   minutes?: number;
   paces?: SessionPaces;
+  locale?: string | null;
 }): TrainingSession {
+  const locale = input.locale;
+  const en = isEn(locale);
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
   const main = pickSessionOption("M", input.minutes ?? 45);
   const at = (pct: number) => hrAtPercent(hrMax, pct, input.hrRest, useKarvonen);
 
   const blocks: SessionBlock[] = [
-    makeBlock({
-      id: "warmup",
-      name: "워밍업",
-      detail: `${at(65)}~${at(75)} bpm · Z2`,
-      minutes: 10,
-      color: "#3b82f6",
-    }),
-    makeBlock({
-      id: "main",
-      name: "지속주 본훈련",
-      detail: `${at(75)}~${at(82)} bpm · Z3 (75~82%)`,
-      paceLabel: sessionPaceLabel(input.paces, "M"),
-      minutes: main,
-      color: "#22c55e",
-    }),
-    makeBlock({
-      id: "cooldown",
-      name: "쿨다운",
-      detail: "편안한 강도",
-      minutes: 10,
-      color: "#3b82f6",
-    }),
+    makeBlock(
+      {
+        id: "warmup",
+        name: en ? "Warm-up" : "워밍업",
+        detail: `${at(65)}~${at(75)} bpm · Z2`,
+        minutes: 10,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "main",
+        name: en ? "Steady main run" : "지속주 본훈련",
+        detail: `${at(75)}~${at(82)} bpm · Z3 (75~82%)`,
+        paceLabel: sessionPaceLabel(input.paces, "M"),
+        minutes: main,
+        color: "#22c55e",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "cooldown",
+        name: en ? "Cool-down" : "쿨다운",
+        detail: en ? "Easy effort" : "편안한 강도",
+        minutes: 10,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
   ];
 
   return {
     tab: "M",
     option: main,
     sets: 1,
-    title: `지속주 ${main}분`,
-    subtitle: "Z3 75~82% · 마라톤 페이스 지속",
+    title: en ? `Steady run ${main} min` : `지속주 ${main}분`,
+    subtitle: en ? "Z3 75~82% · hold marathon pace" : "Z3 75~82% · 마라톤 페이스 지속",
     blocks,
     totalMinutes: main + 20,
     mainMinutes: main,
     mainSeconds: main * 60,
-    mainValue: `${main}분`,
-    mainCaption: `워밍업·쿨다운 10분씩 포함`,
-    mainLabelText: getSessionTab("M").mainLabelText,
-    coachTips: [
-      "초반 5~10분은 목표보다 느리게 시작해서 **서서히 올려**.",
-      "후반에 **심박 드리프트가 5~8 bpm을 넘어서면** 속도를 2~5초 늦춰줘.",
-      "트레드밀은 **선풍기 필수** — 체온 상승만으로도 같은 속도에서 심박이 올라.",
-    ],
+    mainValue: en ? `${main} min` : `${main}분`,
+    mainCaption: en ? "Includes 10 min warm-up and cool-down each" : `워밍업·쿨다운 10분씩 포함`,
+    mainLabelText: getSessionTab("M", locale).mainLabelText,
+    coachTips: en
+      ? [
+          "Start the first 5–10 min slower than target and **build gradually**.",
+          "If **HR drift exceeds 5–8 bpm** late in the run, slow the pace by 2–5 sec.",
+          "On a treadmill a **fan is a must** — body heat alone pushes HR up at the same speed.",
+        ]
+      : [
+          "초반 5~10분은 목표보다 느리게 시작해서 **서서히 올려**.",
+          "후반에 **심박 드리프트가 5~8 bpm을 넘어서면** 속도를 2~5초 늦춰줘.",
+          "트레드밀은 **선풍기 필수** — 체온 상승만으로도 같은 속도에서 심박이 올라.",
+        ],
   };
 }
 
@@ -641,63 +895,85 @@ export function buildIntervalSession(input: {
   useKarvonen?: boolean;
   sets?: number;
   paces?: SessionPaces;
+  locale?: string | null;
 }): TrainingSession {
+  const locale = input.locale;
+  const en = isEn(locale);
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
   const sets = pickSessionOption("I", input.sets ?? 5);
   const at = (pct: number) => hrAtPercent(hrMax, pct, input.hrRest, useKarvonen);
 
   const blocks: SessionBlock[] = [
-    makeBlock({
-      id: "warmup",
-      name: "워밍업",
-      detail: `${at(65)}~${at(75)} bpm · Z2`,
-      minutes: 15,
-      color: "#3b82f6",
-    }),
-    makeBlock({
-      id: "interval",
-      name: `VO₂max 인터벌 3분 × ${sets}`,
-      detail: `${at(95)}~${at(100)} bpm · 95~100% HRmax`,
-      paceLabel: sessionPaceLabel(input.paces, "I"),
-      minutes: 3 * sets,
-      color: "#ef4444",
-    }),
-    makeBlock({
-      id: "recover",
-      name: `회복 조깅 2분 × ${sets}`,
-      detail: "걷지 말고 가벼운 조깅 유지",
-      minutes: 2 * sets,
-      color: "#94a3b8",
-    }),
-    makeBlock({
-      id: "cooldown",
-      name: "쿨다운",
-      detail: "편안한 강도",
-      minutes: 10,
-      color: "#3b82f6",
-    }),
+    makeBlock(
+      {
+        id: "warmup",
+        name: en ? "Warm-up" : "워밍업",
+        detail: `${at(65)}~${at(75)} bpm · Z2`,
+        minutes: 15,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "interval",
+        name: en ? `VO₂max intervals 3 min × ${sets}` : `VO₂max 인터벌 3분 × ${sets}`,
+        detail: `${at(95)}~${at(100)} bpm · 95~100% HRmax`,
+        paceLabel: sessionPaceLabel(input.paces, "I"),
+        minutes: 3 * sets,
+        color: "#ef4444",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "recover",
+        name: en ? `Recovery jog 2 min × ${sets}` : `회복 조깅 2분 × ${sets}`,
+        detail: en ? "Don't walk — keep an easy jog" : "걷지 말고 가벼운 조깅 유지",
+        minutes: 2 * sets,
+        color: "#94a3b8",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "cooldown",
+        name: en ? "Cool-down" : "쿨다운",
+        detail: en ? "Easy effort" : "편안한 강도",
+        minutes: 10,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
   ];
 
   return {
     tab: "I",
     option: sets,
     sets,
-    title: `VO₂max 인터벌 3분 × ${sets}`,
-    subtitle: "고강도 인터벌 · 95~100% HRmax",
+    title: en ? `VO₂max intervals 3 min × ${sets}` : `VO₂max 인터벌 3분 × ${sets}`,
+    subtitle: en ? "High-intensity intervals · 95~100% HRmax" : "고강도 인터벌 · 95~100% HRmax",
     blocks,
     totalMinutes: 25 + 5 * sets,
     mainMinutes: 3 * sets,
     mainSeconds: 3 * sets * 60,
-    mainValue: `${3 * sets}분`,
-    mainCaption: `${sets}×3분`,
-    mainLabelText: getSessionTab("I").mainLabelText,
-    coachTips: [
-      "**1세트는 목표의 95% 정도**로 시작해서 감각을 잡아.",
-      "회복 2분은 걷지 말고 **가벼운 조깅**을 유지해.",
-      "다음 세트 전 심박이 안 내려오면 **무리해서 세트를 채우지 않기**.",
-      "**주 1회 이내** 권장 — 고강도는 회복이 훈련의 일부야.",
-    ],
+    mainValue: en ? `${3 * sets} min` : `${3 * sets}분`,
+    mainCaption: en ? `${sets}×3 min` : `${sets}×3분`,
+    mainLabelText: getSessionTab("I", locale).mainLabelText,
+    coachTips: en
+      ? [
+          "Start **set 1 at about 95% of target** to find the feel.",
+          "For the 2-min recovery, don't walk — **keep an easy jog**.",
+          "If your HR doesn't come down before the next set, **don't force the remaining sets**.",
+          "**At most once a week** — recovery is part of the training at this intensity.",
+        ]
+      : [
+          "**1세트는 목표의 95% 정도**로 시작해서 감각을 잡아.",
+          "회복 2분은 걷지 말고 **가벼운 조깅**을 유지해.",
+          "다음 세트 전 심박이 안 내려오면 **무리해서 세트를 채우지 않기**.",
+          "**주 1회 이내** 권장 — 고강도는 회복이 훈련의 일부야.",
+        ],
   };
 }
 
@@ -712,7 +988,10 @@ export function buildRepetitionSession(input: {
   useKarvonen?: boolean;
   sets?: number;
   paces?: SessionPaces;
+  locale?: string | null;
 }): TrainingSession {
+  const locale = input.locale;
+  const en = isEn(locale);
   const hrMax = clampHrMax(input.hrMax);
   const useKarvonen = Boolean(input.useKarvonen);
   const sets = pickSessionOption("R", input.sets ?? 8);
@@ -723,58 +1002,77 @@ export function buildRepetitionSession(input: {
   const recoveryMinutes = recoverySeconds / 60;
 
   const blocks: SessionBlock[] = [
-    makeBlock({
-      id: "warmup",
-      name: "워밍업",
-      detail: `${at(65)}~${at(75)} bpm · Z2 + 질주 2~3회`,
-      minutes: 15,
-      color: "#3b82f6",
-    }),
-    makeBlock({
-      id: "rep",
-      name: `스피드 45초(약 200m) × ${sets}`,
-      detail: "R 페이스 · 착지 자세 · 완전 회복 기준",
-      note: "짧은 질주라 심박이 따라오지 못해 — 목표 bpm은 두지 않아",
-      paceLabel: sessionPaceLabel(input.paces, "R"),
-      minutes: mainMinutes,
-      color: "#8b5cf6",
-    }),
-    makeBlock({
-      id: "recover",
-      name: `완전 회복 90초 × ${sets}`,
-      detail: "걷기·조깅으로 완전 회복 · 젖산 쌓이지 않게",
-      minutes: recoveryMinutes,
-      color: "#94a3b8",
-    }),
-    makeBlock({
-      id: "cooldown",
-      name: "쿨다운",
-      detail: "편안한 강도",
-      minutes: 10,
-      color: "#3b82f6",
-    }),
+    makeBlock(
+      {
+        id: "warmup",
+        name: en ? "Warm-up" : "워밍업",
+        detail: en ? `${at(65)}~${at(75)} bpm · Z2 + 2~3 strides` : `${at(65)}~${at(75)} bpm · Z2 + 질주 2~3회`,
+        minutes: 15,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "rep",
+        name: en ? `Speed 45 sec (about 200 m) × ${sets}` : `스피드 45초(약 200m) × ${sets}`,
+        detail: en ? "R pace · foot strike · full recovery" : "R 페이스 · 착지 자세 · 완전 회복 기준",
+        note: en ? "Too short for HR to catch up — no target bpm" : "짧은 질주라 심박이 따라오지 못해 — 목표 bpm은 두지 않아",
+        paceLabel: sessionPaceLabel(input.paces, "R"),
+        minutes: mainMinutes,
+        color: "#8b5cf6",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "recover",
+        name: en ? `Full recovery 90 sec × ${sets}` : `완전 회복 90초 × ${sets}`,
+        detail: en ? "Walk or jog to fully recover · keep lactate low" : "걷기·조깅으로 완전 회복 · 젖산 쌓이지 않게",
+        minutes: recoveryMinutes,
+        color: "#94a3b8",
+      },
+      locale,
+    ),
+    makeBlock(
+      {
+        id: "cooldown",
+        name: en ? "Cool-down" : "쿨다운",
+        detail: en ? "Easy effort" : "편안한 강도",
+        minutes: 10,
+        color: "#3b82f6",
+      },
+      locale,
+    ),
   ];
 
   return {
     tab: "R",
     option: sets,
     sets,
-    title: `스피드 45초 × ${sets}`,
-    subtitle: "약 200m 질주 · 45초 질주 + 90초 회복",
+    title: en ? `Speed 45 sec × ${sets}` : `스피드 45초 × ${sets}`,
+    subtitle: en ? "About 200 m sprints · 45 sec run + 90 sec recovery" : "약 200m 질주 · 45초 질주 + 90초 회복",
     blocks,
     totalMinutes: 25 + mainMinutes + recoveryMinutes,
     mainMinutes,
     mainSeconds,
-    mainValue: formatMinuteLabel(mainMinutes),
-    mainCaption: `${sets}×45초 = ${mainSeconds}초`,
-    mainLabelText: getSessionTab("R").mainLabelText,
-    banner:
-      "45초 짧은 질주는 심박이 따라오지 못해. 억지 목표 bpm 대신 **페이스 · 착지 자세 · 완전 회복** 기준으로 진행해.",
-    coachTips: [
-      "매 세트 끝날 때 **자세가 무너지지 않게** — 호흡과 착지가 흐트러지면 세트를 멈춰.",
-      "**완전 회복**을 지켜서 젖산이 쌓이지 않게 해. 회복이 짧으면 R 훈련이 아니야.",
-      "**햄스트링·종아리 워밍업**을 철저히 하고 질주로 신경을 깨워.",
-    ],
+    mainValue: formatMinuteLabel(mainMinutes, locale),
+    mainCaption: en ? `${sets}×45 sec = ${mainSeconds} sec` : `${sets}×45초 = ${mainSeconds}초`,
+    mainLabelText: getSessionTab("R", locale).mainLabelText,
+    banner: en
+      ? "At 45 seconds, heart rate can't catch up. Instead of a forced bpm target, go by **pace · foot strike · full recovery**."
+      : "45초 짧은 질주는 심박이 따라오지 못해. 억지 목표 bpm 대신 **페이스 · 착지 자세 · 완전 회복** 기준으로 진행해.",
+    coachTips: en
+      ? [
+          "**Don't let your form break down** at the end of each set — stop the set if breathing and foot strike fall apart.",
+          "Respect **full recovery** so lactate doesn't build up. Short recovery isn't R training.",
+          "Warm up **hamstrings and calves** thoroughly and wake up the nervous system with strides.",
+        ]
+      : [
+          "매 세트 끝날 때 **자세가 무너지지 않게** — 호흡과 착지가 흐트러지면 세트를 멈춰.",
+          "**완전 회복**을 지켜서 젖산이 쌓이지 않게 해. 회복이 짧으면 R 훈련이 아니야.",
+          "**햄스트링·종아리 워밍업**을 철저히 하고 질주로 신경을 깨워.",
+        ],
   };
 }
 
@@ -787,6 +1085,7 @@ export function buildSessionForTab(
     useKarvonen?: boolean;
     value?: number;
     paces?: SessionPaces;
+    locale?: string | null;
   },
 ): TrainingSession {
   switch (tab) {
@@ -942,22 +1241,40 @@ export function buildSessionShareText(input: {
   hrMax: number;
   hrRest?: number | null;
   useKarvonen?: boolean;
+  locale?: string | null;
 }): string {
-  const tabDef = getSessionTab(input.tab);
+  const locale = input.locale;
+  const en = isEn(locale);
+  const tabDef = getSessionTab(input.tab, locale);
   const session = input.session;
   const hrMax = clampHrMax(input.hrMax);
   const karv = karvonenActive(hrMax, input.hrRest, Boolean(input.useKarvonen));
-  const basis = karv
-    ? `기준: HRmax ${hrMax} bpm + 안정시 ${Math.round(Number(input.hrRest))} bpm (카르보넨 %HRR)`
-    : `기준: HRmax ${hrMax} bpm`;
-  const lines: string[] = [`[CrewOne 트레이닝 랩] ${tabDef.label} · ${session.title}`, basis, ""];
+  const basis = en
+    ? karv
+      ? `Basis: HRmax ${hrMax} bpm + resting ${Math.round(Number(input.hrRest))} bpm (Karvonen %HRR)`
+      : `Basis: HRmax ${hrMax} bpm`
+    : karv
+      ? `기준: HRmax ${hrMax} bpm + 안정시 ${Math.round(Number(input.hrRest))} bpm (카르보넨 %HRR)`
+      : `기준: HRmax ${hrMax} bpm`;
+  const lines: string[] = [
+    en
+      ? `[CrewOne Training Lab] ${tabDef.label} · ${session.title}`
+      : `[CrewOne 트레이닝 랩] ${tabDef.label} · ${session.title}`,
+    basis,
+    "",
+  ];
   for (const b of session.blocks) {
     const detail = [b.detail, b.paceLabel].filter((v): v is string => Boolean(v && v.trim())).join(" · ");
     lines.push(`• ${b.name} ${b.timeLabel}${detail ? ` (${detail})` : ""}`);
   }
-  lines.push("", `총 ${formatMinuteLabel(session.totalMinutes)} · 본훈련 ${session.mainValue}`);
+  lines.push(
+    "",
+    en
+      ? `Total ${formatMinuteLabel(session.totalMinutes, locale)} · Main ${session.mainValue}`
+      : `총 ${formatMinuteLabel(session.totalMinutes)} · 본훈련 ${session.mainValue}`,
+  );
   const tip = session.coachTips[0] ? plainCoachText(session.coachTips[0]) : "";
-  if (tip) lines.push(`코치 팁: ${tip}`);
+  if (tip) lines.push(en ? `Coach tip: ${tip}` : `코치 팁: ${tip}`);
   lines.push("https://crewone.co.kr/pace");
   return lines.join("\n");
 }

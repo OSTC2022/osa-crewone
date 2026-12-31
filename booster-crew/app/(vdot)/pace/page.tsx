@@ -4,17 +4,17 @@ import { redirect } from "next/navigation";
 
 import { VdotDetailView } from "@/components/vdot-detail-view";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { loadVdotDetailData } from "@/lib/vdot-detail-data";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "CrewOne 트레이닝 랩 · 역치·심박·페이스 계산기",
-  description:
-    "역치 · 심박 · 페이스 실전 훈련 설계 — LT1·LT2 구분, Sub-Threshold 빌드업, 트레드밀 심박 드리프트 체크와 심박 7구간·VDOT 참고 페이스·E·M·T·I·R 훈련 세션 처방.",
+export async function generateMetadata(): Promise<Metadata> {
+  const pt = getMessages(await getRequestLocale()).pace;
   // 로그인 회원 전용(비회원 미공개) 페이지 — 검색엔진에는 수집하지 않는다
-  robots: { index: false, follow: false },
-};
+  return { title: pt.metaTitle, description: pt.metaDesc, robots: { index: false, follow: false } };
+}
 
 /** 카카오톡 인앱 브라우저 UA — 이 경우에만 짧은 「브라우저에서 열기」 보조 안내 1줄을 보여 준다 */
 function isKakaoTalkUserAgent(ua: string | null | undefined): boolean {
@@ -34,13 +34,13 @@ export default async function PacePage({
 }: {
   searchParams: Promise<{ garmin?: string; bf?: string; reason?: string }>;
 }) {
-  const [session, sp, hdrs] = await Promise.all([getSession(), searchParams, headers()]);
+  const [session, sp, hdrs, locale] = await Promise.all([getSession(), searchParams, headers(), getRequestLocale()]);
   if (!session) redirect("/login?next=/pace");
 
   const isKakaoTalk = isKakaoTalkUserAgent(hdrs.get("user-agent"));
   const garminResult =
     sp.garmin === "connected" ? "connected" : sp.garmin === "error" ? "error" : null;
-  const data = await loadVdotDetailData(session.member);
+  const data = await loadVdotDetailData(session.member, locale);
 
   return (
     <VdotDetailView
