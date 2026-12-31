@@ -95,7 +95,22 @@ export function normalizeRoomTabOrder(raw: unknown): RoomTabKey[] {
   return out;
 }
 
-export function roomTabLabel(key: RoomTabKey, memberCount?: number): string {
+export function roomTabLabel(key: RoomTabKey, memberCount?: number, locale?: string): string {
+  if (locale === "en") {
+    const en: Record<RoomTabKey, string> = {
+      ranking: "🏅 Crew room",
+      board: "💬 Board",
+      training: "🏃 Weekly training",
+      marathon: "🏆 Races",
+      calendar: "📅 Calendar",
+      votes: "🗳️ Votes",
+      challenge: "🔥 Challenge",
+      members:
+        memberCount !== undefined ? `👥 Members (${memberCount})` : "👥 Members",
+      mileage: "📊 Mileage",
+    };
+    return en[key];
+  }
   switch (key) {
     case "ranking":
       return "🏅 크루방";
@@ -153,3 +168,20 @@ export const ROOM_TAB_SHORT_LABEL: Record<RoomTabKey, string> = {
   members: "멤버",
   mileage: "마일리지",
 };
+
+/** 탭 짧은 이름 영문 — 편집 모드 칩·좌우 이동 aria 에 쓴다 (ko 는 ROOM_TAB_SHORT_LABEL 그대로) */
+export const ROOM_TAB_SHORT_LABEL_EN: Record<RoomTabKey, string> = {
+  ranking: "Crew room",
+  board: "Board",
+  training: "Training",
+  marathon: "Races",
+  calendar: "Calendar",
+  votes: "Votes",
+  challenge: "Challenge",
+  members: "Members",
+  mileage: "Mileage",
+};
+
+export function roomTabShortLabel(key: RoomTabKey, locale?: string): string {
+  return locale === "en" ? ROOM_TAB_SHORT_LABEL_EN[key] : ROOM_TAB_SHORT_LABEL[key];
+}

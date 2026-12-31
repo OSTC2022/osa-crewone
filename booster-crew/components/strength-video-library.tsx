@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { StrengthPoseGuideModal } from "@/components/strength-pose-guide-modal";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   addStrengthImports,
   parseStrengthImports,
@@ -80,6 +82,8 @@ function LibraryGrid({
   onToggleSelect?: (id: string) => void;
   onToggleVisibility?: (id: string) => void;
 }) {
+  const { m } = useI18n();
+  const st = m.strength;
   return (
     <ul className="grid grid-cols-2 gap-2" data-testid="strength-library-grid">
       {entries.map((e) => {
@@ -103,7 +107,7 @@ function LibraryGrid({
               <button
                 type="button"
                 data-testid={`strength-library-open-${e.id}`}
-                aria-label={`${e.shortName} 영상 보기`}
+                aria-label={formatMessage(st.videoAria, { name: e.shortName })}
                 onClick={() => onOpen(e)}
                 className="block w-full text-left"
               >
@@ -112,7 +116,7 @@ function LibraryGrid({
                   <img
                     data-testid={`strength-library-poster-${e.id}`}
                     src={e.poster}
-                    alt={`${e.shortName} 영상 미리보기`}
+                    alt={formatMessage(st.posterAlt, { name: e.shortName })}
                     loading="lazy"
                     decoding="async"
                     draggable={false}
@@ -122,7 +126,7 @@ function LibraryGrid({
                     data-testid={`strength-library-video-badge-${e.id}`}
                     className="absolute top-1.5 left-1.5 rounded-md bg-blue-600/90 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white"
                   >
-                    ▶ 영상
+                    {st.videoBadge}
                   </span>
                 </span>
                 <span className="block px-2 pt-1.5 text-[12px] leading-snug font-extrabold break-keep text-slate-900">
@@ -131,7 +135,7 @@ function LibraryGrid({
                 <span className="mt-1 flex flex-wrap items-center gap-1 px-2 pb-2 text-[9.5px] leading-none font-bold">
                   <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">{e.bodyPart}</span>
                   <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600 tabular-nums">
-                    {e.sets}세트 × {e.reps}
+                    {formatMessage(st.setsReps, { sets: e.sets, reps: e.reps })}
                   </span>
                   {savedMotionIds?.has(e.id) ? (
                     <span
@@ -146,7 +150,7 @@ function LibraryGrid({
                       data-testid={`strength-library-hidden-badge-${e.id}`}
                       className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800"
                     >
-                      비공개
+                      {st.hiddenBadge}
                     </span>
                   ) : null}
                 </span>
@@ -157,7 +161,13 @@ function LibraryGrid({
                   type="button"
                   data-testid={`strength-library-add-${e.id}`}
                   aria-pressed={selected}
-                  aria-label={existing ? `${e.shortName} 이미 루틴에 있음` : selected ? `${e.shortName} 선택 해제` : `${e.shortName} 선택`}
+                  aria-label={
+                    existing
+                      ? formatMessage(st.selectExistingAria, { name: e.shortName })
+                      : selected
+                        ? formatMessage(st.selectRemoveAria, { name: e.shortName })
+                        : formatMessage(st.selectAddAria, { name: e.shortName })
+                  }
                   disabled={existing}
                   onClick={() => onToggleSelect?.(e.id)}
                   className={
@@ -176,7 +186,7 @@ function LibraryGrid({
                   data-testid={`strength-library-added-${e.id}`}
                   className="absolute top-1.5 right-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-emerald-700"
                 >
-                  담김 ✓
+                  {st.addedBadge}
                 </span>
               ) : null}
 
@@ -185,7 +195,7 @@ function LibraryGrid({
                   type="button"
                   data-testid={`strength-library-visibility-toggle-${e.id}`}
                   aria-pressed={hiddenIds?.has(e.id) ? "true" : "false"}
-                  aria-label={`${e.shortName} 공개 상태 바꾸기`}
+                  aria-label={formatMessage(st.visibilityToggleAria, { name: e.shortName })}
                   onClick={(ev) => {
                     ev.stopPropagation();
                     onToggleVisibility?.(e.id);
@@ -197,17 +207,17 @@ function LibraryGrid({
                       : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100")
                   }
                 >
-                  {hiddenIds?.has(e.id) ? "🔒 비공개" : "🌐 공개"}
+                  {hiddenIds?.has(e.id) ? st.hiddenToggle : st.publicToggle}
                 </button>
               ) : studioTools ? (
                 <Link
                   href={`/strength/studio?exercise=${encodeURIComponent(e.id)}`}
                   data-testid={`strength-library-studio-${e.id}`}
-                  aria-label={`${e.shortName} 3D 모션 편집`}
+                  aria-label={formatMessage(st.studioEditAria, { name: e.shortName })}
                   onClick={(ev) => ev.stopPropagation()}
                   className="flex h-7 items-center justify-center gap-1 border-t border-sky-100 bg-sky-50/50 text-[10px] leading-none font-extrabold text-blue-700 transition hover:bg-sky-100"
                 >
-                  🧊 모션 편집
+                  {st.studioEdit}
                 </Link>
               ) : null}
             </div>
@@ -223,18 +233,20 @@ function LibraryGrid({
 /* ------------------------------------------------------------------ */
 
 export function StrengthLibraryAdminOnlyNotice() {
+  const { m } = useI18n();
+  const st = m.strength;
   return (
     <div className="mx-auto max-w-lg" data-testid="strength-library-admin-only">
       <div className="panel relative overflow-hidden p-6 text-center sm:p-8">
         <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
         <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
-          <span aria-hidden="true">🔒</span> 보강운동 영상 보관함
+          <span aria-hidden="true">🔒</span> {st.badgePlain}
         </span>
         <h1 data-testid="strength-library-admin-only-title" className="mt-3 text-[17px] leading-snug font-extrabold tracking-tight text-slate-900">
-          관리자 전용 메뉴예요.
+          {st.adminOnlyTitle}
         </h1>
         <p className="mt-1.5 text-[11.5px] leading-relaxed font-semibold break-keep text-slate-500">
-          보강운동 영상 보관함은 코치·관리자만 볼 수 있어요. 내 훈련 스케줄에 나온 운동의 영상은 내 플랜 루틴에서 바로 볼 수 있어요.
+          {st.adminOnlyBody}
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <Link
@@ -242,14 +254,14 @@ export function StrengthLibraryAdminOnlyNotice() {
             data-testid="strength-library-admin-only-my-plan"
             className="inline-flex h-10 items-center justify-center rounded-xl bg-blue-600 px-4 text-[12.5px] leading-none font-extrabold text-white hover:bg-blue-700"
           >
-            ← 내 플랜
+            {st.backToMyPlan}
           </Link>
           <Link
             href="/home"
             data-testid="strength-library-admin-only-home"
             className="inline-flex h-10 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] leading-none font-extrabold text-sky-700 hover:bg-sky-50"
           >
-            ← 홈
+            {st.backHome}
           </Link>
         </div>
       </div>
@@ -280,6 +292,8 @@ export function StrengthVideoLibraryView({
   initialHiddenIds?: string[];
 }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const st = m.strength;
   // 관리자가 저장한 자세 가이드 글 수정값 — 저장·되돌리기 직후 이 상태로 목록·모달에 즉시 반영한다
   const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
   function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
@@ -360,17 +374,22 @@ export function StrengthVideoLibraryView({
         body: JSON.stringify({ hiddenIds: Array.from(draftHiddenIds) }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; hiddenIds?: unknown; error?: string };
-      if (!res.ok || json.ok !== true) throw new Error(json.error || "공개 설정을 저장하지 못했어요.");
+      if (!res.ok || json.ok !== true) throw new Error(json.error || st.errSaveVisibility);
       const nextList = Array.isArray(json.hiddenIds)
         ? json.hiddenIds.filter((v): v is string => typeof v === "string")
         : Array.from(draftHiddenIds);
       const nextSet = new Set(nextList);
       setSavedHiddenIds(nextSet);
       setDraftHiddenIds(new Set(nextSet));
-      setVisibilityStatus(`저장했어요 — 공개 ${entries.length - nextSet.size}종 · 비공개 ${nextSet.size}종`);
+      setVisibilityStatus(
+        formatMessage(st.savedVisibilityStatus, {
+          public: entries.length - nextSet.size,
+          hidden: nextSet.size,
+        }),
+      );
     } catch (err) {
       setVisibilityError(true);
-      setVisibilityStatus(err instanceof Error ? err.message : "공개 설정을 저장하지 못했어요.");
+      setVisibilityStatus(err instanceof Error ? err.message : st.errSaveVisibility);
     } finally {
       setVisibilitySaving(false);
     }
@@ -430,7 +449,11 @@ export function StrengthVideoLibraryView({
       }
     }
     const ex = entries.find((e) => e.id === id);
-    setToast(added ? `${ex?.shortName ?? "운동"}을(를) 오늘 루틴에 담았어요` : "이미 오늘 루틴에 담겨 있어요");
+    setToast(
+      added
+        ? formatMessage(st.toastAdded, { name: ex?.shortName ?? st.exerciseFallback })
+        : st.toastAlready,
+    );
     setGuideId(null);
   }
 
@@ -441,22 +464,22 @@ export function StrengthVideoLibraryView({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
-              🎬 보강운동 영상 보관함
+              {st.badge}
             </span>
             <h1
               data-testid="strength-library-title"
               className="mt-2 text-xl leading-snug font-extrabold tracking-tight text-slate-900 sm:text-2xl"
             >
-              보강운동 영상 <span className="text-blue-600 tabular-nums">{entries.length}종</span>
+              {st.titlePrefix} <span className="text-blue-600 tabular-nums">{entries.length}</span>{st.titleSuffix}
             </h1>
             <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
-              집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 실사 영상과 자세 포인트를 볼 수 있어요.
+              {st.intro}
             </p>
             <p
               data-testid="strength-library-visibility-summary"
               className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-slate-600 tabular-nums"
             >
-              공개 {savedPublicCount}종 · 비공개 {savedHiddenIds.size}종
+              {formatMessage(st.visibilitySummary, { public: savedPublicCount, hidden: savedHiddenIds.size })}
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -465,7 +488,7 @@ export function StrengthVideoLibraryView({
               data-testid="strength-library-studio-link"
               className="rounded-xl bg-blue-600 px-2.5 py-1.5 text-[11px] leading-none font-extrabold text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700"
             >
-              🧊 3D 모션 스튜디오
+              {st.studioLink}
             </Link>
             <button
               type="button"
@@ -479,14 +502,14 @@ export function StrengthVideoLibraryView({
                   : "border border-sky-200 bg-white text-sky-700 hover:bg-sky-50")
               }
             >
-              ⚙️ 공개 관리
+              {st.manageBtn}
             </button>
             <Link
               href="/my-plan"
               data-testid="strength-library-back"
               className="rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] leading-none font-bold text-sky-700 hover:bg-sky-50"
             >
-              ← 내 플랜
+              {st.backToMyPlan}
             </Link>
           </div>
         </div>
@@ -502,15 +525,15 @@ export function StrengthVideoLibraryView({
             inputMode="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="운동명·부위 검색 (예: 종아리, 플랭크)"
-            aria-label="보강운동 검색"
+            placeholder={st.searchPh}
+            aria-label={st.searchAria}
             className="h-10 w-full rounded-xl border border-sky-200 bg-white pr-8 pl-8 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
           />
           {query ? (
             <button
               type="button"
               data-testid="strength-library-search-clear"
-              aria-label="검색어 지우기"
+              aria-label={st.clearAria}
               onClick={() => setQuery("")}
               className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 hover:bg-slate-100"
             >
@@ -524,7 +547,7 @@ export function StrengthVideoLibraryView({
           data-testid="strength-library-chips"
           data-no-swipe="1"
           role="group"
-          aria-label="부위 필터"
+          aria-label={st.chipAria}
           className="mt-2.5 flex flex-wrap gap-1.5"
         >
           {STRENGTH_LIBRARY_CHIPS.map((c) => {
@@ -543,13 +566,13 @@ export function StrengthVideoLibraryView({
                     : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                 }
               >
-                {c.label}
+                {chipLabel(c.key, c.label, st)}
               </button>
             );
           })}
         </div>
         <p data-testid="strength-library-count" className="mt-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums">
-          영상 {filtered.length}종 / 전체 {entries.length}종
+          {formatMessage(st.countText, { shown: filtered.length, total: entries.length })}
         </p>
       </header>
 
@@ -560,29 +583,29 @@ export function StrengthVideoLibraryView({
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-[13px] leading-snug font-extrabold text-slate-900">⚙️ 공개 관리</h2>
+              <h2 className="text-[13px] leading-snug font-extrabold text-slate-900">{st.manageTitle}</h2>
               <p className="mt-0.5 text-[10.5px] leading-relaxed font-semibold text-slate-600">
-                카드의 공개/비공개를 바꾸고 저장하면 회원 목록·검색·추천 루틴에 바로 반영돼요.
+                {st.manageBody}
               </p>
             </div>
             <span
               data-testid="strength-library-visibility-changes"
               className="shrink-0 rounded-full bg-white px-2 py-1 text-[10.5px] leading-none font-extrabold text-slate-700 tabular-nums"
             >
-              변경 {changedVisibilityCount}건
+              {formatMessage(st.changes, { count: changedVisibilityCount })}
             </span>
           </div>
           <p
             data-testid="strength-library-visibility-draft-count"
             className="mt-2 text-[11px] leading-none font-extrabold text-slate-700 tabular-nums"
           >
-            공개 {draftPublicCount}종 · 비공개 {draftHiddenIds.size}종
+            {formatMessage(st.visibilitySummary, { public: draftPublicCount, hidden: draftHiddenIds.size })}
           </p>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="공개 상태 필터">
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={st.visibilityFilterAria}>
             {([
-              { key: "all", label: `전체 ${entries.length}` },
-              { key: "public", label: `공개 ${draftPublicCount}` },
-              { key: "hidden", label: `비공개 ${draftHiddenIds.size}` },
+              { key: "all", label: formatMessage(st.filterAll, { count: entries.length }) },
+              { key: "public", label: formatMessage(st.filterPublic, { count: draftPublicCount }) },
+              { key: "hidden", label: formatMessage(st.filterHidden, { count: draftHiddenIds.size }) },
             ] as const).map((f) => {
               const active = visibilityFilter === f.key;
               return (
@@ -612,7 +635,11 @@ export function StrengthVideoLibraryView({
               onClick={() => void saveVisibility()}
               className="h-10 flex-1 rounded-xl bg-blue-600 px-4 text-[12.5px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-40"
             >
-              {visibilitySaving ? "저장 중…" : `저장${changedVisibilityCount > 0 ? ` (${changedVisibilityCount}건)` : ""}`}
+              {visibilitySaving
+                ? st.saving
+                : changedVisibilityCount > 0
+                  ? formatMessage(st.saveWithChanges, { count: changedVisibilityCount })
+                  : st.save}
             </button>
             <button
               type="button"
@@ -621,7 +648,7 @@ export function StrengthVideoLibraryView({
               onClick={closeVisibilityManage}
               className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-[12.5px] font-extrabold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
             >
-              취소
+              {m.common.cancel}
             </button>
           </div>
           {visibilityStatus ? (
@@ -653,9 +680,9 @@ export function StrengthVideoLibraryView({
           />
         ) : (
           <div data-testid="strength-library-empty" className="py-10 text-center">
-            <p className="text-[13px] font-extrabold text-slate-700">검색 결과가 없어요</p>
+            <p className="text-[13px] font-extrabold text-slate-700">{st.emptyTitle}</p>
             <p className="mt-1 text-[11.5px] font-semibold text-slate-500">
-              다른 운동 이름이나 부위로 찾아보거나, 전체를 눌러 보세요.
+              {st.emptyBody}
             </p>
             <button
               type="button"
@@ -665,15 +692,14 @@ export function StrengthVideoLibraryView({
               }}
               className="mt-3 h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50"
             >
-              전체 보기
+              {st.viewAll}
             </button>
           </div>
         )}
       </section>
 
       <p className="px-1 text-[10.5px] leading-relaxed font-semibold text-slate-400">
-        운동을 누르면 자세 가이드가 열리고, 그 자리에서 「+ 오늘 루틴에 담기」로 오늘의 루틴에 바로 추가할 수 있어요. 담은 운동은 내 플랜의 오늘 루틴에
-        그대로 보여요.
+        {st.footerNote}
       </p>
 
       {guideIndex >= 0 ? (
@@ -684,7 +710,7 @@ export function StrengthVideoLibraryView({
           onClose={() => setGuideId(null)}
           onAddToRoutine={(ex) => addToToday(ex.exerciseId ?? "")}
           isAddedToRoutine={(ex) => Boolean(ex.exerciseId && addedToday.has(ex.exerciseId))}
-          addToRoutineLabel={memberId ? "+ 오늘 루틴에 담기" : "+ 로그인하고 오늘 루틴에 담기"}
+          addToRoutineLabel={memberId ? st.addToday : st.addTodayGuest}
           adminStudioTools
           canEditGuide
           guideOverrides={guideOverrides}
@@ -702,7 +728,7 @@ export function StrengthVideoLibraryView({
         >
           <span className="min-w-0">{toast}</span>
           <Link href="/my-plan" className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px] leading-none text-white">
-            내 플랜 →
+            {st.toastMyPlan}
           </Link>
         </div>
       ) : null}
@@ -743,6 +769,8 @@ export function StrengthImportPickerModal({
   /** 플랫폼 관리자만 — 가이드 모달 「✏️ 글 수정」 버튼 */
   canEditGuide?: boolean;
 }) {
+  const { m } = useI18n();
+  const st = m.strength;
   const activeOverrides = guideOverrides ?? NO_OVERRIDES;
   const hiddenIdSet = useMemo(
     () => new Set(hiddenIds ?? DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS),
@@ -801,7 +829,7 @@ export function StrengthImportPickerModal({
       className="fixed inset-0 z-[180] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="보강운동 불러오기"
+      aria-label={st.pickerAria}
       onClick={onClose}
     >
       <div
@@ -813,19 +841,19 @@ export function StrengthImportPickerModal({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <span className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
-                🎬 보강운동 불러오기
+                {st.pickerBadge}
               </span>
               <h3 className="mt-1.5 text-[15px] leading-snug font-extrabold text-slate-900">
-                {dateLabel} 루틴에 담을 운동을 골라요
+                {formatMessage(st.pickerTitle, { date: dateLabel })}
               </h3>
               <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-slate-500">
-                여러 개 선택할 수 있어요. 카드를 누르면 영상 자세 가이드가 열려요.
+                {st.pickerSub}
               </p>
             </div>
             <button
               type="button"
               data-testid="strength-picker-close"
-              aria-label="닫기"
+              aria-label={m.common.close}
               onClick={onClose}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
             >
@@ -843,8 +871,8 @@ export function StrengthImportPickerModal({
               inputMode="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="운동명·부위 검색"
-              aria-label="보강운동 검색"
+              placeholder={st.pickerSearchPh}
+              aria-label={st.searchAria}
               className="h-9 w-full rounded-xl border border-sky-200 bg-white pr-3 pl-8 text-[12px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
             />
           </div>
@@ -852,7 +880,7 @@ export function StrengthImportPickerModal({
             data-testid="strength-picker-chips"
             data-no-swipe="1"
             role="group"
-            aria-label="부위 필터"
+            aria-label={st.chipAria}
             className="mt-2 flex flex-wrap gap-1.5"
           >
             {STRENGTH_LIBRARY_CHIPS.map((c) => {
@@ -871,7 +899,7 @@ export function StrengthImportPickerModal({
                       : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                   }
                 >
-                  {c.label}
+                  {chipLabel(c.key, c.label, st)}
                 </button>
               );
             })}
@@ -892,8 +920,8 @@ export function StrengthImportPickerModal({
             />
           ) : (
             <div data-testid="strength-picker-empty" className="py-10 text-center">
-              <p className="text-[13px] font-extrabold text-slate-700">검색 결과가 없어요</p>
-              <p className="mt-1 text-[11px] font-semibold text-slate-500">다른 이름이나 부위로 찾아보세요.</p>
+              <p className="text-[13px] font-extrabold text-slate-700">{st.emptyTitle}</p>
+              <p className="mt-1 text-[11px] font-semibold text-slate-500">{st.pickerEmptyBody}</p>
             </div>
           )}
         </div>
@@ -901,7 +929,9 @@ export function StrengthImportPickerModal({
         <div className="shrink-0 border-t border-sky-100 bg-white px-4 pt-2.5 pb-4">
           <div className="flex items-center justify-between gap-2">
             <p data-testid="strength-picker-status" className="text-[11px] leading-none font-extrabold text-slate-500 tabular-nums">
-              {selected.size > 0 ? `${selected.size}개 선택됨` : "운동을 1개 이상 선택하세요"}
+              {selected.size > 0
+                ? formatMessage(st.selectedCount, { count: selected.size })
+                : st.selectPrompt}
             </p>
             <button
               type="button"
@@ -915,7 +945,9 @@ export function StrengthImportPickerModal({
                   : "bg-blue-600 text-white")
               }
             >
-              {selected.size > 0 ? `${selected.size}개 루틴에 추가` : "루틴에 추가"}
+              {selected.size > 0
+                ? formatMessage(st.addSelected, { count: selected.size })
+                : st.addRoutine}
             </button>
           </div>
         </div>
@@ -932,7 +964,7 @@ export function StrengthImportPickerModal({
             isAddedToRoutine={(ex) =>
               Boolean(ex.exerciseId && (existingSet.has(ex.exerciseId) || selected.has(ex.exerciseId)))
             }
-            addToRoutineLabel="+ 이 날 루틴에 담기"
+            addToRoutineLabel={st.addThisDay}
             canEditGuide={canEditGuide}
             guideOverrides={guideOverrides}
             motionOverrides={motionOverrides}
@@ -943,4 +975,25 @@ export function StrengthImportPickerModal({
       ) : null}
     </div>
   );
+}
+
+/** 부위 필터 칩 라벨 — ko 는 라이브러리 원문 그대로, en 은 사전의 영문 라벨 */
+type StrengthMessages = ReturnType<typeof import("@/lib/i18n/messages").getMessages>;
+function chipLabel(key: StrengthLibraryChipKey, koLabel: string, st: StrengthMessages["strength"]): string {
+  switch (key) {
+    case "all":
+      return st.chipAll;
+    case "lower":
+      return st.chipLower;
+    case "ankle":
+      return st.chipAnkle;
+    case "core":
+      return st.chipCore;
+    case "warmup":
+      return st.chipWarmup;
+    case "stretch":
+      return st.chipStretch;
+    default:
+      return koLabel;
+  }
 }

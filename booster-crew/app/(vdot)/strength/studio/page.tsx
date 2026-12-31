@@ -4,17 +4,18 @@ import { redirect } from "next/navigation";
 import { StrengthMotionStudioLoader } from "@/components/strength-motion-studio-loader";
 import { StrengthLibraryAdminOnlyNotice } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { loadStrengthMotionOverrides } from "@/lib/strength-motion-overrides-server";
 import { resolveStrengthLibraryAccess } from "@/lib/strength-library-access";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "3D 모션 스튜디오 · CrewOne",
-  description: "보강운동 3D 모션 컨트롤러 — 관절 각도를 잡고 키프레임·루프 영상으로 저장하는 관리자 전용 스튜디오",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const st = getMessages(await getRequestLocale()).strength;
+  return { title: st.studioMetaTitle, description: st.studioMetaDesc, robots: { index: false, follow: false } };
+}
 
 /**
  * /strength/studio — 보강운동 3D 모션 에디터 MVP (관리자 전용)

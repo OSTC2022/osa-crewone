@@ -2,6 +2,9 @@
 
 import { useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+import { localizePlanRequestError, localizePlanRequestEventLabel, localizeWeekday } from "@/lib/i18n/labels";
+import { formatMessage } from "@/lib/i18n/messages";
 import { formatKoreanDate } from "@/lib/kst";
 import {
   MAX_POINT_DAYS,
@@ -46,6 +49,8 @@ export function PlanRequestForm({
   todayKst: string;
   raceOptions: PlanRequestRaceOption[];
 }) {
+  const { locale, m } = useI18n();
+  const pm = m.planRequest;
   const [name, setName] = useState(viewerName);
   const [heightCm, setHeightCm] = useState("");
   const [weightKg, setWeightKg] = useState("");
@@ -92,7 +97,7 @@ export function PlanRequestForm({
   function handleDayClick(day: PlannerWeekday) {
     const res = togglePlanPointDay(pointDays, day);
     if (res.error) {
-      setWeekdayError(res.error);
+      setWeekdayError(localizePlanRequestError(res.error, locale));
       return;
     }
     setPointDays(res.days);
@@ -128,7 +133,7 @@ export function PlanRequestForm({
     };
     const validated = validatePlanRequestInput(payload, { todayKey: todayKst });
     if (!validated.ok) {
-      setFormError(validated.error);
+      setFormError(localizePlanRequestError(validated.error, locale));
       return;
     }
 
@@ -140,16 +145,16 @@ export function PlanRequestForm({
         body: JSON.stringify(payload),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "신청서를 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || pm.errSubmit);
       setSubmitted({
         name: validated.value.name,
-        goalLabel: `${PLAN_REQUEST_EVENT_LABELS[validated.value.goalEvent]} ${formatGoalTimeLabel(validated.value.goalSeconds)}`,
+        goalLabel: `${localizePlanRequestEventLabel(validated.value.goalEvent, locale, PLAN_REQUEST_EVENT_LABELS[validated.value.goalEvent])} ${formatGoalTimeLabel(validated.value.goalSeconds)}`,
         raceName: validated.value.goalRaceName,
         raceDate: validated.value.goalRaceDate,
         pointDays: validated.value.pointDays,
       });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "신청서를 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      setFormError(err instanceof Error ? localizePlanRequestError(err.message, locale) : pm.errSubmit);
     } finally {
       setSubmitting(false);
     }
@@ -175,22 +180,22 @@ export function PlanRequestForm({
         <span className="text-[38px]" aria-hidden="true">
           ✅
         </span>
-        <h2 className="mt-1 text-[18px] font-extrabold text-slate-900">신청서를 보냈어요</h2>
+        <h2 className="mt-1 text-[18px] font-extrabold text-slate-900">{pm.successTitle}</h2>
         <p className="mt-1.5 text-[12.5px] leading-relaxed font-semibold text-slate-500">
-          코치가 확인한 뒤 맞춤 훈련 스케줄을 만들어 드려요.
+          {pm.successBody}
         </p>
         <dl className="mt-4 space-y-1.5 rounded-xl bg-sky-50/70 px-3 py-3 text-left text-[12.5px]">
           <div className="flex justify-between gap-2">
-            <dt className="font-semibold text-slate-500">이름</dt>
+            <dt className="font-semibold text-slate-500">{pm.fName}</dt>
             <dd className="font-extrabold text-slate-800">{submitted.name}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="font-semibold text-slate-500">목표</dt>
+            <dt className="font-semibold text-slate-500">{pm.fGoal}</dt>
             <dd className="font-extrabold text-slate-800">{submitted.goalLabel}</dd>
           </div>
           {submitted.raceName ? (
             <div className="flex justify-between gap-2">
-              <dt className="shrink-0 font-semibold text-slate-500">목표 대회</dt>
+              <dt className="shrink-0 font-semibold text-slate-500">{pm.fRace}</dt>
               <dd className="text-right font-extrabold text-slate-800">
                 {submitted.raceName}
                 {submitted.raceDate ? ` · ${submitted.raceDate.replace(/-/g, ".")}` : ""}
@@ -198,8 +203,10 @@ export function PlanRequestForm({
             </div>
           ) : null}
           <div className="flex justify-between gap-2">
-            <dt className="font-semibold text-slate-500">메인 훈련 요일</dt>
-            <dd className="font-extrabold text-slate-800">{submitted.pointDays.join(" · ")}</dd>
+            <dt className="font-semibold text-slate-500">{pm.fDays}</dt>
+            <dd className="font-extrabold text-slate-800">
+              {submitted.pointDays.map((d) => localizeWeekday(d, locale)).join(" · ")}
+            </dd>
           </div>
         </dl>
         <button
@@ -208,7 +215,7 @@ export function PlanRequestForm({
           onClick={resetForm}
           className="mt-4 h-11 w-full rounded-xl border border-sky-200 bg-white text-[13px] font-bold text-sky-700 hover:bg-sky-50"
         >
-          새 신청서 작성
+          {pm.newRequest}
         </button>
       </section>
     );
@@ -224,7 +231,7 @@ export function PlanRequestForm({
       {/* 1. 이름 */}
       <div className="space-y-1.5">
         <label className={labelClass} htmlFor="plan-request-name">
-          이름{loggedIn ? " (로그인 회원)" : ""}
+          {loggedIn ? pm.nameLoggedIn : pm.nameLabel}
         </label>
         <input
           id="plan-request-name"
@@ -236,7 +243,7 @@ export function PlanRequestForm({
             setFormError(null);
           }}
           maxLength={30}
-          placeholder="이름을 입력해 주세요"
+          placeholder={pm.namePh}
           autoComplete="name"
           className={inputClass}
         />
@@ -246,7 +253,7 @@ export function PlanRequestForm({
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1.5">
           <label className={labelClass} htmlFor="plan-request-height">
-            키
+            {pm.height}
           </label>
           <div className="relative">
             <input
@@ -271,7 +278,7 @@ export function PlanRequestForm({
         </div>
         <div className="space-y-1.5">
           <label className={labelClass} htmlFor="plan-request-weight">
-            체중
+            {pm.weight}
           </label>
           <div className="relative">
             <input
@@ -302,7 +309,8 @@ export function PlanRequestForm({
       {/* 3. 목표 대회 — 공용 대회 연관검색 + 자유 입력 */}
       <div className="space-y-1.5">
         <label className={labelClass} htmlFor="plan-request-race-name">
-          목표 대회 <span className="font-semibold text-slate-400">(선택 · 검색하거나 직접 입력)</span>
+          {pm.raceLabel}{" "}
+          <span className="font-semibold text-slate-400">{pm.raceOptional}</span>
         </label>
         <div
           className="relative"
@@ -322,7 +330,7 @@ export function PlanRequestForm({
             onChange={(e) => handleRaceInputChange(e.target.value)}
             onFocus={() => setRaceOpen(true)}
             maxLength={60}
-            placeholder="예: 서울 마라톤 (대회 이름을 치면 연관검색)"
+            placeholder={pm.racePh}
             autoComplete="off"
             className={inputClass}
           />
@@ -331,7 +339,7 @@ export function PlanRequestForm({
               id="plan-request-race-suggestions"
               data-testid="plan-request-race-suggestions"
               role="listbox"
-              aria-label="목표 대회 연관검색"
+              aria-label={pm.raceSuggestAria}
               className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-64 overflow-y-auto rounded-xl border border-sky-200 bg-white py-1 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.35)]"
             >
               {raceMatches.map((opt) => (
@@ -351,7 +359,7 @@ export function PlanRequestForm({
                         {opt.distances.length > 0 ? ` · ${opt.distances.slice(0, 3).join("/")}` : ""}
                       </span>
                     </span>
-                    <span className="shrink-0 text-[11px] font-bold text-sky-600">선택</span>
+                    <span className="shrink-0 text-[11px] font-bold text-sky-600">{pm.pick}</span>
                   </button>
                 </li>
               ))}
@@ -361,7 +369,7 @@ export function PlanRequestForm({
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
             <label className={labelClass + " text-[11px] text-slate-500"} htmlFor="plan-request-race-date">
-              대회 날짜 <span className="font-semibold text-slate-400">(선택)</span>
+              {pm.raceDateLabel} <span className="font-semibold text-slate-400">{pm.optional}</span>
             </label>
             <input
               id="plan-request-race-date"
@@ -382,11 +390,11 @@ export function PlanRequestForm({
                 data-testid="plan-request-race-date-label"
                 className="flex h-11 items-center rounded-xl bg-sky-50 px-2.5 text-[11.5px] font-bold text-sky-700"
               >
-                {formatKoreanDate(goalRaceDate)}
+                {formatKoreanDate(goalRaceDate, locale)}
               </p>
             ) : (
               <p className="flex h-11 items-center px-0.5 text-[11px] font-semibold text-slate-400">
-                대회를 고르면 자동으로 채워져요
+                {pm.raceDateHint}
               </p>
             )}
           </div>
@@ -396,8 +404,8 @@ export function PlanRequestForm({
       {/* 4. 종목 · 목표 기록 */}
       <div className="space-y-2">
         <div className="space-y-1.5">
-          <span className={labelClass}>목표 종목</span>
-          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="목표 종목">
+          <span className={labelClass}>{pm.eventLabel}</span>
+          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={pm.eventLabel}>
             {PLAN_REQUEST_EVENTS.map((ev) => {
               const active = goalEvent === ev;
               return (
@@ -417,19 +425,19 @@ export function PlanRequestForm({
                       : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                   }
                 >
-                  {PLAN_REQUEST_EVENT_LABELS[ev]}
+                  {localizePlanRequestEventLabel(ev, locale, PLAN_REQUEST_EVENT_LABELS[ev])}
                 </button>
               );
             })}
           </div>
         </div>
         <div className="space-y-1.5">
-          <span className={labelClass}>목표 기록</span>
+          <span className={labelClass}>{pm.goalTimeLabel}</span>
           <div className="flex items-center gap-1.5">
             <input
               type="number"
               inputMode="numeric"
-              aria-label="목표 기록 시"
+              aria-label={pm.goalHoursAria}
               data-testid="plan-request-goal-hours"
               value={goalHours}
               onChange={(e) => {
@@ -445,7 +453,7 @@ export function PlanRequestForm({
             <input
               type="number"
               inputMode="numeric"
-              aria-label="목표 기록 분"
+              aria-label={pm.goalMinutesAria}
               data-testid="plan-request-goal-minutes"
               value={goalMinutes}
               onChange={(e) => {
@@ -461,7 +469,7 @@ export function PlanRequestForm({
             <input
               type="number"
               inputMode="numeric"
-              aria-label="목표 기록 초"
+              aria-label={pm.goalSecondsAria}
               data-testid="plan-request-goal-seconds"
               value={goalSecondsPart}
               onChange={(e) => {
@@ -480,12 +488,12 @@ export function PlanRequestForm({
       {/* 5. 메인(포인트) 훈련 가능 요일 */}
       <div className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
-          <span className={labelClass}>메인(포인트) 훈련 가능 요일</span>
+          <span className={labelClass}>{pm.daysLabel}</span>
           <span className="text-[10.5px] font-semibold text-slate-400">
-            {pointDays.length}/{MAX_POINT_DAYS}일 · 주 2~3일 권장
+            {formatMessage(pm.daysCount, { count: pointDays.length, max: MAX_POINT_DAYS })}
           </span>
         </div>
-        <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="메인 훈련 가능 요일">
+        <div className="grid grid-cols-7 gap-1.5" role="group" aria-label={pm.daysAria}>
           {PLANNER_WEEKDAYS.map((day) => {
             const active = pointDays.includes(day);
             return (
@@ -493,7 +501,7 @@ export function PlanRequestForm({
                 key={day}
                 type="button"
                 aria-pressed={active}
-                aria-label={`메인 훈련 요일 ${day}`}
+                aria-label={formatMessage(pm.dayAria, { day: localizeWeekday(day, locale) })}
                 data-testid={`plan-request-day-${day}`}
                 onClick={() => handleDayClick(day)}
                 className={
@@ -503,7 +511,7 @@ export function PlanRequestForm({
                     : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                 }
               >
-                {day}
+                {localizeWeekday(day, locale)}
               </button>
             );
           })}
@@ -518,7 +526,7 @@ export function PlanRequestForm({
           </p>
         ) : (
           <p className="text-[11px] leading-relaxed font-semibold text-slate-400">
-            고강도(포인트) 훈련은 회복이 필요해서 연달아 고를 수 없어요. 하루 이상 띄워서 골라 주세요.
+            {pm.daysHint}
           </p>
         )}
       </div>
@@ -526,7 +534,7 @@ export function PlanRequestForm({
       {/* 6. 한 줄 메모 */}
       <div className="space-y-1.5">
         <label className={labelClass} htmlFor="plan-request-memo">
-          한 줄 메모 <span className="font-semibold text-slate-400">(선택)</span>
+          {pm.memoLabel} <span className="font-semibold text-slate-400">{pm.optional}</span>
         </label>
         <input
           id="plan-request-memo"
@@ -535,7 +543,7 @@ export function PlanRequestForm({
           value={memo}
           onChange={(e) => setMemo(e.target.value)}
           maxLength={200}
-          placeholder="예: 무릎이 조금 안 좋아요 / 첫 마라톤이에요"
+          placeholder={pm.memoPh}
           className={inputClass}
         />
       </div>
@@ -556,11 +564,11 @@ export function PlanRequestForm({
         disabled={submitting}
         className="h-12 w-full rounded-xl bg-sky-600 text-[15px] font-extrabold text-white shadow-[0_12px_24px_-14px_rgba(37,99,235,0.95)] transition hover:bg-sky-700 disabled:opacity-60"
       >
-        {submitting ? "보내는 중…" : "신청서 제출하기"}
+        {submitting ? pm.submitting : pm.submit}
       </button>
 
       <p className="text-center text-[10.5px] leading-relaxed font-semibold text-slate-400">
-        제출한 내용은 크루원 코치만 확인해요.
+        {pm.privacyNote}
       </p>
     </form>
   );

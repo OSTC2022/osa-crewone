@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
+
 export type OfficialPbItem = {
   id: string;
   distance: "full" | "half" | "10k" | "5k";
@@ -88,15 +91,23 @@ async function renderOfficialPbPng(input: {
   others: OfficialPbItem[];
   memberName: string;
   crewName: string;
+  labels: {
+    badgeSub: string;
+    verified: string;
+    pace: string;
+    watermark: string;
+    canvasError: string;
+    pngError: string;
+  };
 }): Promise<Blob> {
-  const { hero, others, memberName, crewName } = input;
+  const { hero, others, memberName, crewName, labels } = input;
   const W = 1080;
   const H = 1350;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D를 사용할 수 없습니다.");
+  if (!ctx) throw new Error(labels.canvasError);
 
   const bodyFont = getComputedStyle(document.body).fontFamily || "sans-serif";
   const monoFont =
@@ -217,7 +228,7 @@ async function renderOfficialPbPng(input: {
   ctx.fillText("★ OFFICIAL VERIFIED", badgeX + badgeW / 2, badgeY + 46);
   ctx.font = `800 25px ${bodyFont}`;
   ctx.fillStyle = "rgba(59, 37, 0, 0.82)";
-  ctx.fillText("공식 인증 기록", badgeX + badgeW / 2, badgeY + 82);
+  ctx.fillText(labels.badgeSub, badgeX + badgeW / 2, badgeY + 82);
   ctx.textAlign = "left";
 
   // 종목 칩 + 기록증 인증 칩
@@ -233,7 +244,7 @@ async function renderOfficialPbPng(input: {
   ctx.fillStyle = "#e0f2fe";
   ctx.fillText(chipText, 114, 342);
 
-  const verifyText = "✓ 기록증 인증 완료";
+  const verifyText = labels.verified;
   ctx.font = `800 26px ${bodyFont}`;
   const verifyW = ctx.measureText(verifyText).width + 44;
   if (84 + chipW + 16 + verifyW <= W - 84) {
@@ -260,7 +271,7 @@ async function renderOfficialPbPng(input: {
 
   ctx.font = `700 34px ${bodyFont}`;
   ctx.fillStyle = "#bae6fd";
-  ctx.fillText(`평균 페이스 ${hero.paceLabel} /km`, 88, 614);
+  ctx.fillText(formatMessage(labels.pace, { pace: hero.paceLabel }), 88, 614);
 
   // 구분선
   const divider = ctx.createLinearGradient(84, 0, W - 84, 0);
@@ -337,13 +348,13 @@ async function renderOfficialPbPng(input: {
   ctx.font = `700 26px ${bodyFont}`;
   ctx.fillStyle = "rgba(186, 230, 253, 0.75)";
   ctx.textAlign = "right";
-  ctx.fillText("크루원 공식 인증 PB 카드", W - 84, H - 78);
+  ctx.fillText(labels.watermark, W - 84, H - 78);
   ctx.textAlign = "left";
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("PNG 생성 실패"));
+      else reject(new Error(labels.pngError));
     }, "image/png");
   });
 }
@@ -361,6 +372,8 @@ export function OfficialPbCard({
   memberName: string;
   crewName: string;
 }) {
+  const { m } = useI18n();
+  const pb = m.pbCard;
   const [saving, setSaving] = useState(false);
   const proofHref = hero.proofUrl ?? `/ranking?event=${hero.distance}&me=1`;
 
@@ -368,7 +381,20 @@ export function OfficialPbCard({
     if (saving) return;
     setSaving(true);
     try {
-      const blob = await renderOfficialPbPng({ hero, others, memberName, crewName });
+      const blob = await renderOfficialPbPng({
+        hero,
+        others,
+        memberName,
+        crewName,
+        labels: {
+          badgeSub: pb.badgeSub,
+          verified: pb.verified,
+          pace: pb.pace,
+          watermark: pb.watermark,
+          canvasError: pb.canvasError,
+          pngError: pb.pngError,
+        },
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -379,7 +405,7 @@ export function OfficialPbCard({
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (err) {
       console.error("[official-pb-card] image save failed", err);
-      window.alert("이미지 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+      window.alert(pb.saveFailed);
     } finally {
       setSaving(false);
     }
@@ -433,7 +459,7 @@ export function OfficialPbCard({
             data-testid="official-pb-badge"
             className="inline-flex shrink-0 items-center rounded-full bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 px-2 py-1 text-[8.5px] font-black tracking-wide whitespace-nowrap text-amber-950 shadow-[0_6px_18px_-8px_rgba(245,166,35,0.9)]"
           >
-            ★ OFFICIAL VERIFIED · 공식 인증
+            {pb.badge}
           </span>
         </div>
 
@@ -445,7 +471,7 @@ export function OfficialPbCard({
             {hero.distanceLabel.toUpperCase()} · {DISTANCE_KM[hero.distance]}
           </span>
           <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-            ✓ 기록증 인증 완료
+            {pb.verified}
           </span>
         </div>
 
@@ -456,7 +482,7 @@ export function OfficialPbCard({
           {hero.timeLabel}
         </div>
         <div className="mt-1.5 text-[11.5px] font-bold text-sky-200">
-          평균 페이스 {hero.paceLabel} /km
+          {formatMessage(pb.pace, { pace: hero.paceLabel })}
         </div>
 
         <div className="mt-4 rounded-2xl border border-white/15 bg-white/[0.08] px-3.5 py-3 backdrop-blur-sm">
@@ -519,14 +545,14 @@ export function OfficialPbCard({
               data-testid="official-pb-proof-link"
               className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-2 text-[11.5px] font-extrabold text-blue-800 shadow-sm transition hover:bg-sky-50"
             >
-              📄 기록증 확인
+              {pb.proofLink}
             </Link>
             <Link
               href={`/ranking?event=${hero.distance}&me=1`}
               data-testid="official-pb-ranking-link"
               className="inline-flex items-center gap-1 rounded-xl border border-white/30 bg-white/10 px-3 py-2 text-[11.5px] font-extrabold text-white transition hover:bg-white/20"
             >
-              🏆 공식 랭킹 →
+              {pb.rankingLink}
             </Link>
             <button
               type="button"
@@ -535,11 +561,11 @@ export function OfficialPbCard({
               disabled={saving}
               className="ml-auto inline-flex items-center gap-1 rounded-xl border border-amber-200/70 bg-gradient-to-b from-amber-200/95 to-amber-400/95 px-3 py-2 text-[11.5px] font-extrabold text-amber-950 shadow-[0_8px_20px_-10px_rgba(245,166,35,0.9)] transition hover:brightness-105 disabled:opacity-60"
             >
-              {saving ? "저장 중..." : "📥 이미지 저장"}
+              {saving ? pb.saving : pb.save}
             </button>
           </div>
           <div className="mt-2 text-center text-[9px] font-bold tracking-[0.18em] text-sky-200/60">
-            CREWONE.CO.KR · 공식 인증 기록
+            {pb.footer}
           </div>
         </div>
       </div>

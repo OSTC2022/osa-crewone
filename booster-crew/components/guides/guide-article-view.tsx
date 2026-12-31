@@ -4,6 +4,9 @@ import { IconArrowRight, IconCheck } from "@/components/crewone-icons";
 import { GuideCard, GuideCategoryBadge } from "@/components/guides/guide-card";
 import { GuidesCta } from "@/components/guides/guides-cta";
 import { getGuideCategory, isAllowedGuideHref, type Guide, type GuideCardData, type GuideSection } from "@/lib/guides";
+import { localizeGuideCategoryLabel } from "@/lib/i18n/labels";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 function formatDate(value: string) {
   return value.replace(/-/g, ".");
@@ -98,18 +101,21 @@ function GuideSectionBlock({ section }: { section: GuideSection }) {
   );
 }
 
-export function GuideArticleView({
+export async function GuideArticleView({
   guide,
   related,
 }: {
   guide: Guide;
   related: GuideCardData[];
 }) {
+  const locale = await getRequestLocale();
+  const gt = getMessages(locale).guides;
   const category = getGuideCategory(guide.category);
+  const categoryLabel = localizeGuideCategoryLabel(category.id, locale, category.label);
   const toc = [
     ...guide.sections.map((section) => ({ id: section.id, label: section.heading })),
     { id: "checklist", label: guide.checklist.title },
-    { id: "faq", label: "자주 묻는 질문" },
+    { id: "faq", label: gt.faqTitle },
   ];
   const resources = guide.resources.filter((resource) => isAllowedGuideHref(resource.href));
 
@@ -119,18 +125,18 @@ export function GuideArticleView({
         <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] font-semibold text-slate-400">
           <li>
             <Link href="/" className="transition-colors hover:text-blue-700">
-              크루원 홈
+              {gt.breadcrumbHome}
             </Link>
           </li>
           <li aria-hidden="true">/</li>
           <li>
             <Link href="/guides" className="transition-colors hover:text-blue-700">
-              러닝 가이드
+              {gt.breadcrumbGuides}
             </Link>
           </li>
           <li aria-hidden="true">/</li>
           <li aria-current="page" className="text-slate-600">
-            {category.label}
+            {categoryLabel}
           </li>
         </ol>
       </nav>
@@ -138,13 +144,15 @@ export function GuideArticleView({
       <header className="panel relative mt-4 overflow-hidden p-5 sm:p-8">
         <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 to-sky-400" />
         <div className="flex flex-wrap items-center gap-2">
-          <GuideCategoryBadge category={guide.category} label={category.label} />
-          <span className="text-[11.5px] font-semibold text-slate-400">읽는 시간 {guide.readingMinutes}분</span>
+          <GuideCategoryBadge category={guide.category} label={categoryLabel} />
+          <span className="text-[11.5px] font-semibold text-slate-400">
+            {formatMessage(gt.readingTime, { minutes: guide.readingMinutes })}
+          </span>
           <span className="text-[11.5px] text-slate-300" aria-hidden="true">
             ·
           </span>
           <time dateTime={guide.updatedAt} className="text-[11.5px] font-semibold text-slate-400">
-            {formatDate(guide.updatedAt)} 업데이트
+            {formatMessage(gt.updated, { date: formatDate(guide.updatedAt) })}
           </time>
         </div>
         <h1 className="mt-2.5 text-[24px] leading-tight font-extrabold tracking-tight break-keep text-slate-900 sm:text-[30px]">
@@ -157,7 +165,7 @@ export function GuideArticleView({
       <section aria-labelledby="guide-key-points" className="panel mt-5 p-5 sm:p-6">
         <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-blue-600">KEY POINTS</p>
         <h2 id="guide-key-points" className="mt-1 text-[16px] font-extrabold tracking-tight text-slate-900">
-          핵심 요약
+          {gt.keyPoints}
         </h2>
         <ul className="mt-3 space-y-2">
           {guide.keyPoints.map((point) => (
@@ -170,7 +178,7 @@ export function GuideArticleView({
       </section>
 
       {/* 목차 */}
-      <nav aria-label="목차" className="panel-soft mt-4 p-4 sm:p-5">
+      <nav aria-label={gt.tocAria} className="panel-soft mt-4 p-4 sm:p-5">
         <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-slate-400">CONTENTS</p>
         <ol className="mt-2 grid gap-1.5 text-[12.5px] font-bold text-slate-600">
           {toc.map((item) => (
@@ -222,7 +230,7 @@ export function GuideArticleView({
       <section id="faq" aria-labelledby="guide-faq-title" className="panel mt-5 scroll-mt-20 p-5 sm:p-6">
         <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-blue-600">FAQ</p>
         <h2 id="guide-faq-title" className="mt-1 text-[18px] font-extrabold tracking-tight text-slate-900">
-          자주 묻는 질문
+          {gt.faqTitle}
         </h2>
         <div className="mt-3 divide-y divide-sky-100">
           {guide.faqs.map((faq) => (
@@ -245,7 +253,7 @@ export function GuideArticleView({
         <section id="resources" aria-labelledby="guide-resources-title" className="mt-5 scroll-mt-20">
           <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-slate-400">NEXT STEP</p>
           <h2 id="guide-resources-title" className="mt-1 text-[18px] font-extrabold tracking-tight text-slate-900">
-            함께 보면 좋은 링크
+            {gt.resourcesTitle}
           </h2>
           <div className="mt-3 grid gap-2.5">
             {resources.map((resource) => (
@@ -259,12 +267,12 @@ export function GuideArticleView({
                     {resource.label}
                     {resource.loginRequired ? (
                       <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-700">
-                        로그인 후 이용
+                        {gt.loginRequired}
                       </span>
                     ) : null}
                     {resource.adminOnly ? (
                       <span className="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
-                        운영자 전용
+                        {gt.adminOnly}
                       </span>
                     ) : null}
                   </span>
@@ -284,7 +292,7 @@ export function GuideArticleView({
         <section id="related" aria-labelledby="guide-related-title" className="mt-8 scroll-mt-20">
           <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-slate-400">RELATED</p>
           <h2 id="guide-related-title" className="mt-1 text-[18px] font-extrabold tracking-tight text-slate-900">
-            관련 가이드
+            {gt.relatedTitle}
           </h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {related.map((item) => (
@@ -295,7 +303,7 @@ export function GuideArticleView({
             href="/guides"
             className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-extrabold text-blue-600 transition hover:text-blue-800"
           >
-            가이드 전체 목록 보기
+            {gt.allGuidesLink}
             <IconArrowRight className="h-4 w-4" />
           </Link>
         </section>

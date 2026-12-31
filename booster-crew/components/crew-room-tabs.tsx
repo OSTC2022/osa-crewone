@@ -4,13 +4,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { HChipStrip, type HChipItem } from "@/components/h-scroll-chips";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewSwitcher, type SwitchCrewItem } from "@/components/crew-switcher";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   normalizeRoomTabOrder,
   ROOM_TABS_TWO_ROW_COOKIE,
   roomTabHref,
   roomTabLabel,
-  ROOM_TAB_SHORT_LABEL,
+  roomTabShortLabel,
   type RoomTabKey,
 } from "@/lib/room-tabs";
 
@@ -55,6 +57,8 @@ export function CrewRoomTabs({
   initialTwoRow?: boolean;
 }) {
   const router = useRouter();
+  const { locale, m } = useI18n();
+  const rt = m.crewRoom;
   const serverOrder = useMemo(() => normalizeRoomTabOrder(tabOrder), [tabOrder]);
   const serverSig = serverOrder.join(",");
 
@@ -164,7 +168,7 @@ export function CrewRoomTabs({
   const items: HChipItem[] = order.map((key) => ({
     key,
     href: roomTabHref(crewId, key),
-    label: roomTabLabel(key, key === "members" ? memberCount : undefined),
+    label: roomTabLabel(key, key === "members" ? memberCount : undefined, locale),
     active: key === effectiveActive,
     testId: `crew-tab-${key}`,
   }));
@@ -173,7 +177,7 @@ export function CrewRoomTabs({
     items.push({
       key: "manage",
       href: `/api/crew/switch?crewId=${encodeURIComponent(crewId)}&next=/crew`,
-      label: "⚙️ 크루 관리",
+      label: rt.manageTab,
       active: effectiveActive === "manage",
       testId: "crew-tab-manage",
       prefetch: false,
@@ -316,7 +320,7 @@ export function CrewRoomTabs({
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || (data && data.ok === false)) {
-        throw new Error(data?.error || "탭 순서를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data?.error || rt.saveErr);
       }
       showSavedFlash();
       router.refresh();
@@ -324,7 +328,7 @@ export function CrewRoomTabs({
       setOrder(prev);
       setDraft(next);
       setEditing(true);
-      setError(err instanceof Error ? err.message : "탭 순서를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setError(err instanceof Error ? err.message : rt.saveErr);
     } finally {
       setSaving(false);
     }
@@ -343,7 +347,7 @@ export function CrewRoomTabs({
         <div
           ref={listRef}
           role="list"
-          aria-label="크루방 탭 순서 편집"
+          aria-label={rt.editorAria}
           className="flex flex-wrap items-center gap-1.5"
           onClickCapture={(e) => {
             if (suppressClickRef.current) {
@@ -353,7 +357,7 @@ export function CrewRoomTabs({
           }}
         >
           {draft.map((key, index) => {
-            const short = ROOM_TAB_SHORT_LABEL[key];
+            const short = roomTabShortLabel(key, locale);
             const isDragging = pointerDragKey === key;
             return (
               <div
@@ -382,7 +386,7 @@ export function CrewRoomTabs({
                       data-testid="crew-tab-order-first-badge"
                       className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-extrabold leading-none text-white"
                     >
-                      첫 화면
+                      {rt.firstBadge}
                     </span>
                   ) : null}
                   {short}
@@ -390,7 +394,7 @@ export function CrewRoomTabs({
                 <button
                   type="button"
                   data-testid={`crew-tab-order-left-${key}`}
-                  aria-label={`${short} 왼쪽으로 이동`}
+                  aria-label={formatMessage(rt.moveLeftAria, { tab: short })}
                   disabled={index === 0 || saving}
                   onClick={() => moveDraft(index, index - 1)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-slate-600 transition hover:border-blue-300 hover:bg-sky-100 hover:text-blue-700 disabled:opacity-30"
@@ -402,7 +406,7 @@ export function CrewRoomTabs({
                 <button
                   type="button"
                   data-testid={`crew-tab-order-right-${key}`}
-                  aria-label={`${short} 오른쪽으로 이동`}
+                  aria-label={formatMessage(rt.moveRightAria, { tab: short })}
                   disabled={index === draft.length - 1 || saving}
                   onClick={() => moveDraft(index, index + 1)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-slate-600 transition hover:border-blue-300 hover:bg-sky-100 hover:text-blue-700 disabled:opacity-30"
@@ -422,7 +426,7 @@ export function CrewRoomTabs({
               onClick={cancelEdit}
               className="inline-flex h-9 items-center justify-center rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-40"
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -431,7 +435,7 @@ export function CrewRoomTabs({
               onClick={() => void saveOrder()}
               className="btn-primary !h-9 !px-3.5 !py-0 !text-[12px]"
             >
-              {saving ? "저장 중…" : "저장"}
+              {saving ? m.common.saving : m.common.save}
             </button>
           </div>
         </div>
@@ -442,8 +446,8 @@ export function CrewRoomTabs({
             </span>
           ) : (
             <>
-              <b className="text-slate-700">‹ ›</b> 버튼을 누르거나, 칩을 누른 채로 끌어(터치·마우스) 다른 칩 위로 옮기면 바로
-              자리가 바뀝니다. 맨 앞 탭이 크루방 첫 화면이 되고, ⚙️ 크루 관리 탭은 항상 탭 맨 뒤에 붙으며 순서 편집 · 1줄↔2줄 아이콘은 오른쪽 끝에 고정됩니다.
+              <b className="text-slate-700">{rt.hintBold}</b>
+              {rt.hintBody}
             </>
           )}
         </p>
@@ -456,7 +460,7 @@ export function CrewRoomTabs({
     <div className="relative" data-testid="crew-room-tabs-wrap">
       <HChipStrip
         items={items}
-        ariaLabel="크루방 메뉴"
+        ariaLabel={rt.menuAria}
         testId="crew-room-tabs"
         compact
         twoRow={twoRow}
@@ -476,8 +480,8 @@ export function CrewRoomTabs({
                 type="button"
                 onClick={startEdit}
                 data-testid="crew-tab-order-edit"
-                aria-label="탭 순서 편집"
-                title="순서 편집"
+                aria-label={rt.editOrderAria}
+                title={rt.editOrderTitle}
                 className="inline-flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-sky-50 p-0 text-blue-700 transition-colors hover:border-blue-300 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
               >
                 <svg
@@ -504,8 +508,8 @@ export function CrewRoomTabs({
             onClick={toggleTwoRow}
             data-testid="crew-tab-rows-toggle"
             aria-pressed={twoRow}
-            aria-label={twoRow ? "탭 1줄로 보기" : "탭 2줄로 보기"}
-            title={twoRow ? "1줄로 보기" : "2줄로 보기"}
+            aria-label={twoRow ? rt.viewOneRowAria : rt.viewTwoRowAria}
+            title={twoRow ? rt.viewOneRowTitle : rt.viewTwoRowTitle}
             className="inline-flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-sky-50 p-0 text-blue-700 transition-colors hover:border-blue-300 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
           >
             {twoRow ? (
@@ -546,7 +550,7 @@ export function CrewRoomTabs({
           data-testid="crew-tab-order-saved"
           className="absolute right-0 top-full z-20 mt-1 inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 text-[11.5px] leading-none font-extrabold text-emerald-700 shadow-sm"
         >
-          ✓ 저장됨
+          {rt.savedFlash}
         </span>
       ) : null}
     </div>

@@ -341,3 +341,103 @@ export function localizeFulfillmentStatus(
   if (!isEn(locale)) return koLabel;
   return FULFILLMENT_STATUS_EN[String(status ?? "")] ?? koLabel;
 }
+
+// ── 가이드 카테고리 · 요일 · 스케줄 신청 표시 라벨 (Batch 3) ────────────────
+
+export const GUIDE_CATEGORY_EN: Record<string, { label: string; desc: string }> = {
+  crew: {
+    label: "CREW OPERATIONS",
+    desc: "Practical guides for running crew operations — regular runs, attendance, votes and onboarding new members.",
+  },
+  running: {
+    label: "RUNNING & MARATHON",
+    desc: "Guides for planning your running — VDOT training paces and half marathon training plans.",
+  },
+  strength: {
+    label: "RUNNER STRENGTH",
+    desc: "Strength routines for runners — lower body, ankles and core to help prevent injuries.",
+  },
+  service: {
+    label: "CREWONE GUIDE",
+    desc: "What you can use for free on CrewOne and how to get started.",
+  },
+};
+
+export function localizeGuideCategoryLabel(id: string | null | undefined, locale: LocaleLike, koLabel: string): string {
+  if (!isEn(locale)) return koLabel;
+  return GUIDE_CATEGORY_EN[String(id ?? "")]?.label ?? koLabel;
+}
+
+export function localizeGuideCategoryDesc(id: string | null | undefined, locale: LocaleLike, koDesc: string): string {
+  if (!isEn(locale)) return koDesc;
+  return GUIDE_CATEGORY_EN[String(id ?? "")]?.desc ?? koDesc;
+}
+
+/** 요일 한 글자(월~일) → 영문 약어 (en 만 변환, ko 는 원문 유지) */
+const WEEKDAY_SHORT_EN: Record<string, string> = {
+  월: "Mon",
+  화: "Tue",
+  수: "Wed",
+  목: "Thu",
+  금: "Fri",
+  토: "Sat",
+  일: "Sun",
+};
+
+export function localizeWeekday(day: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(day ?? "");
+  if (!isEn(locale)) return raw;
+  return WEEKDAY_SHORT_EN[raw] ?? raw;
+}
+
+/** 목표 종목 라벨(풀·하프·10km·5km) 영문 표시 — ko 는 원문 유지 */
+const PLAN_REQUEST_EVENT_EN: Record<string, string> = {
+  full: "Full",
+  half: "Half",
+  "10k": "10km",
+  "5k": "5km",
+};
+
+export function localizePlanRequestEventLabel(event: string | null | undefined, locale: LocaleLike, koLabel: string): string {
+  if (!isEn(locale)) return koLabel;
+  return PLAN_REQUEST_EVENT_EN[String(event ?? "")] ?? koLabel;
+}
+
+const PLAN_REQUEST_ERROR_EN: Record<string, string> = {
+  "이름을 입력해 주세요.": "Please enter your name.",
+  "이름은 30자 이내로 입력해 주세요.": "Your name must be 30 characters or fewer.",
+  "키는 120~220cm 사이로 입력해 주세요.": "Please enter a height between 120 and 220 cm.",
+  "체중은 30~200kg 사이로 입력해 주세요.": "Please enter a weight between 30 and 200 kg.",
+  "목표 종목을 선택해 주세요.": "Please choose a goal event.",
+  "목표 기록(시:분:초)을 입력해 주세요.": "Please enter your goal time (h:m:s).",
+  "목표 대회 이름은 60자 이내로 입력해 주세요.": "The goal race name must be 60 characters or fewer.",
+  "목표 대회 날짜를 확인해 주세요.": "Please check the goal race date.",
+  "목표 대회 날짜는 오늘 이후로 골라 주세요.": "Please pick a goal race date of today or later.",
+  "메모는 200자 이내로 적어 주세요.": "Your note must be 200 characters or fewer.",
+  "고강도(포인트) 훈련은 회복 시간이 필요해서 연달아 붙일 수 없어요. 하루 이상 띄워서 골라 주세요.":
+    "High-intensity (key) sessions need recovery, so they can't be on back-to-back days. Please leave at least one day between them.",
+  "메인 훈련 요일은 최대 3일까지 고를 수 있어요.": "You can pick up to 3 key training days.",
+  "메인 훈련(포인트) 가능한 요일을 하나 이상 골라 주세요.": "Please pick at least one day you can do a key training session.",
+  "기준 종목을 선택해 주세요.": "Please choose a goal event.",
+  "기록은 0초보다 커야 합니다.": "Your time must be greater than 0 seconds.",
+  "입력한 기록이 너무 깁니다. 시·분·초를 다시 확인해 주세요.": "That time is too long. Please check the hours, minutes and seconds.",
+  "세계기록보다 빠른 시간은 계산할 수 없습니다.": "We can't calculate a time faster than the world record.",
+  "목표 기록: 기준 종목을 선택해 주세요.": "Goal time: please choose a goal event.",
+  "목표 기록: 기록은 0초보다 커야 합니다.": "Goal time: your time must be greater than 0 seconds.",
+  "목표 기록: 입력한 기록이 너무 깁니다. 시·분·초를 다시 확인해 주세요.":
+    "Goal time: that time is too long. Please check the hours, minutes and seconds.",
+};
+
+/** 스케줄 신청 검증 오류 표시 — ko 는 원문 그대로 · en 은 매핑된 영문(없으면 원문) */
+export function localizePlanRequestError(message: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(message ?? "");
+  if (!isEn(locale)) return raw;
+  if (PLAN_REQUEST_ERROR_EN[raw]) return PLAN_REQUEST_ERROR_EN[raw];
+  if (raw.startsWith("목표 기록: ") && raw.endsWith("세계기록보다 빠른 시간은 계산할 수 없습니다.")) {
+    return "Goal time: we can't calculate a time faster than the world record.";
+  }
+  if (raw.endsWith("세계기록보다 빠른 시간은 계산할 수 없습니다.")) {
+    return "We can't calculate a time faster than the world record.";
+  }
+  return raw;
+}
