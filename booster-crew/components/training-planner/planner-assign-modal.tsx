@@ -246,28 +246,26 @@ export function PlannerAssignModal({
             </span>{" "}
             · {plan.weeksCount}주 · {plan.weeks[0]?.startDate} ~ {lastWeek?.endDate}
           </div>
+          {/* 공개 방식 — 초컴팩트 2버튼 (모바일 390px 에서도 회원 목록이 넉넉히 보이도록) */}
           <div className="mt-2.5" data-testid="assign-delivery-mode">
-            <p className="text-[11px] font-extrabold text-slate-700">공개 방식</p>
-            <div className="mt-1.5 grid grid-cols-1 gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-extrabold text-slate-700">공개 방식</p>
+              <span className="text-[10px] font-semibold text-slate-400">매주 토요일 18:00 자동 공개</span>
+            </div>
+            <div className="mt-1 grid grid-cols-2 gap-1.5" role="group" aria-label="공개 방식">
               <button
                 type="button"
                 data-testid="assign-delivery-weekly"
                 aria-pressed={deliveryMode === "weekly"}
                 onClick={() => setDeliveryMode("weekly")}
                 className={
-                  "rounded-xl border px-3 py-2 text-left transition " +
+                  "rounded-xl border px-2.5 py-2 text-[12px] font-extrabold transition " +
                   (deliveryMode === "weekly"
-                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
-                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                    ? "border-blue-500 bg-blue-50/80 text-slate-900 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white text-slate-600 hover:bg-sky-50/60")
                 }
               >
-                <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-extrabold text-slate-900">
-                  1주씩 공개
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white">추천</span>
-                </span>
-                <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
-                  1주차부터 시작해, 매주 토요일 18:00에 다음 주가 열려요. 코치가 컨디션 피드백을 받아 다음 주를 다듬어 공개할 수도 있어요.
-                </span>
+                1주씩 공개 <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">추천</span>
               </button>
               <button
                 type="button"
@@ -275,42 +273,38 @@ export function PlannerAssignModal({
                 aria-pressed={deliveryMode === "full"}
                 onClick={() => setDeliveryMode("full")}
                 className={
-                  "rounded-xl border px-3 py-2 text-left transition " +
+                  "rounded-xl border px-2.5 py-2 text-[12px] font-extrabold transition " +
                   (deliveryMode === "full"
-                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
-                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                    ? "border-blue-500 bg-blue-50/80 text-slate-900 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white text-slate-600 hover:bg-sky-50/60")
                 }
               >
-                <span className="block text-[12.5px] font-extrabold text-slate-900">전체 한 번에 공개</span>
-                <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
-                  전체 주차를 저장해 두되, 회원 화면에는 매주 토요일 18:00에 한 주씩 열려요(코치 수동 공개는 즉시).
-                </span>
+                전체 한 번에 공개
               </button>
             </div>
           </div>
           {/* 070 — 보강운동 포함 선택: 러닝만(기본) ↔ 러닝 + 근력·보강운동 포함 */}
           <div className="mt-2.5" data-testid="assign-strength-mode">
-            <p className="text-[11px] font-extrabold text-slate-700">보강운동 포함</p>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="보강운동 포함 선택">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-extrabold text-slate-700">보강운동 포함</p>
+              <span className="text-[10px] font-semibold text-slate-400">
+                {includeStrength ? "회원 화면에 보강 루틴·영상까지 노출" : "회원 화면에 러닝 훈련만 노출"}
+              </span>
+            </div>
+            <div className="mt-1 grid grid-cols-2 gap-1.5" role="group" aria-label="보강운동 포함 선택">
               <button
                 type="button"
                 data-testid="assign-strength-running"
                 aria-pressed={!includeStrength}
                 onClick={() => setIncludeStrength(false)}
                 className={
-                  "rounded-xl border px-2.5 py-2 text-left transition " +
+                  "rounded-xl border px-2.5 py-2 text-[12px] font-extrabold transition " +
                   (!includeStrength
-                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
-                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                    ? "border-blue-500 bg-blue-50/80 text-slate-900 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white text-slate-600 hover:bg-sky-50/60")
                 }
               >
-                <span className="flex items-center gap-1 text-[12px] font-extrabold text-slate-900">
-                  🏃 러닝만
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">기본</span>
-                </span>
-                <span className="mt-0.5 block text-[10px] leading-snug font-semibold text-slate-500">
-                  회원 화면에 러닝 훈련만 노출 · 근력·보강운동(루틴·영상)은 숨김
-                </span>
+                🏃 러닝만 <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">기본</span>
               </button>
               <button
                 type="button"
@@ -318,16 +312,13 @@ export function PlannerAssignModal({
                 aria-pressed={includeStrength}
                 onClick={() => setIncludeStrength(true)}
                 className={
-                  "rounded-xl border px-2.5 py-2 text-left transition " +
+                  "rounded-xl border px-2.5 py-2 text-[12px] font-extrabold transition " +
                   (includeStrength
-                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
-                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                    ? "border-blue-500 bg-blue-50/80 text-slate-900 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white text-slate-600 hover:bg-sky-50/60")
                 }
               >
-                <span className="block text-[12px] font-extrabold text-slate-900">🏋️ 러닝 + 근력·보강운동</span>
-                <span className="mt-0.5 block text-[10px] leading-snug font-semibold text-slate-500">
-                  오늘의 보강운동 루틴과 운동 영상까지 함께 노출
-                </span>
+                🏋️ 러닝 + 근력·보강운동
               </button>
             </div>
           </div>
