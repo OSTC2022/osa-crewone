@@ -1,6 +1,7 @@
 import { MemberAvatar } from "@/components/member-avatar";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import type { AttendanceRankingEntry, CrewRankingMember } from "@/lib/crew-ranking";
+import { formatMessage, getMessages, type Messages } from "@/lib/i18n/messages";
 
 /**
  * 크루방 메인(월간 랭킹) 하단 — 마일리지 랭킹 카드 · 출석 랭킹 카드 (서버 컴포넌트)
@@ -19,18 +20,18 @@ const VARIANT_TEST_BASE: Record<RankingVariant, { podium: string; list: string; 
   attendance: { podium: "attendance-podium", list: "attendance-list", row: "attendance-row" },
 };
 
-function roleTag(role: string): string | null {
-  return role === "owner" ? "크루장" : role === "manager" ? "운영진" : null;
+function roleTag(role: string, rc: Messages["crewRanking"]): string | null {
+  return role === "owner" ? rc.roleOwner : role === "manager" ? rc.roleAdmin : null;
 }
 
 type RankedMember = { member: CrewRankingMember; rank: number };
 
-function metricMain(variant: RankingVariant, m: CrewRankingMember) {
+function metricMain(variant: RankingVariant, m: CrewRankingMember, rc: Messages["crewRanking"]) {
   if (variant === "attendance") {
     return (
       <>
         {m.attendanceCount}
-        <span className="ml-0.5 text-[10px] font-bold text-slate-500">회</span>
+        <span className="ml-0.5 text-[10px] font-bold text-slate-500">{rc.countUnit}</span>
       </>
     );
   }
@@ -42,9 +43,9 @@ function metricMain(variant: RankingVariant, m: CrewRankingMember) {
   );
 }
 
-function metricSub(variant: RankingVariant, m: CrewRankingMember): string {
-  if (variant === "attendance") return `🏃 ${m.runCount}회 · ${m.monthlyKm.toFixed(1)}km`;
-  return `🏃 ${m.runCount}회 · ✅ 출석 ${m.attendanceCount}회`;
+function metricSub(variant: RankingVariant, m: CrewRankingMember, rc: Messages["crewRanking"]): string {
+  if (variant === "attendance") return formatMessage(rc.subAttendance, { runs: m.runCount, km: m.monthlyKm.toFixed(1) });
+  return formatMessage(rc.subMileage, { runs: m.runCount, att: m.attendanceCount });
 }
 
 /**
@@ -58,10 +59,12 @@ function RankingPodium({
   variant,
   items,
   viewerId,
+  rc,
 }: {
   variant: RankingVariant;
   items: RankedMember[];
   viewerId: string;
+  rc: Messages["crewRanking"];
 }) {
   const testBase = VARIANT_TEST_BASE[variant].podium;
   const slots: (RankedMember | undefined)[] = [items[1], items[0], items[2]];
@@ -72,7 +75,7 @@ function RankingPodium({
         const m = item.member;
         const rank = item.rank;
         const isSelf = m.id === viewerId;
-        const role = roleTag(m.crewRole);
+        const role = roleTag(m.crewRole, rc);
         const first = slot === 1 && rank === 1;
         const podiumHeight = first ? "h-[256px]" : rank === 2 ? "h-[214px]" : "h-[178px]";
         const podiumAvatar = first ? 66 : rank === 2 ? 50 : 42;
@@ -108,7 +111,7 @@ function RankingPodium({
                     first ? "bg-amber-200/80 text-[10px] text-amber-900" : "bg-slate-100 text-[9.5px] text-slate-600"
                   }`}
                 >
-                  {rank}위
+                  {formatMessage(rc.rankBadge, { rank })}
                 </span>
               </span>
               <span
@@ -134,7 +137,7 @@ function RankingPodium({
                 </span>
                 {isSelf ? (
                   <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">
-                    나
+                    {rc.me}
                   </span>
                 ) : null}
               </span>
@@ -151,12 +154,12 @@ function RankingPodium({
               {/* 지표 — 카드 하단 고정 정렬 */}
               <span className="mt-auto flex w-full shrink-0 flex-col items-center">
                 <span className={`font-mono leading-none font-extrabold text-blue-600 ${first ? "text-[18px]" : "text-[14px]"}`}>
-                  {metricMain(variant, m)}
+                  {metricMain(variant, m, rc)}
                 </span>
                 <span
                   className={`text-[10px] leading-none font-semibold whitespace-nowrap text-slate-500 ${first ? "mt-1" : "mt-0.5"}`}
                 >
-                  {metricSub(variant, m)}
+                  {metricSub(variant, m, rc)}
                 </span>
               </span>
             </span>
@@ -173,11 +176,13 @@ function RankingList({
   items,
   viewerId,
   maxValue,
+  rc,
 }: {
   variant: RankingVariant;
   items: RankedMember[];
   viewerId: string;
   maxValue: number;
+  rc: Messages["crewRanking"];
 }) {
   const testBase = VARIANT_TEST_BASE[variant];
   const safeMax = Math.max(maxValue, 0.01);
@@ -185,7 +190,7 @@ function RankingList({
     <ol className="mt-3 space-y-2" data-testid={testBase.list}>
       {items.map(({ member: m, rank }) => {
         const isSelf = m.id === viewerId;
-        const role = roleTag(m.crewRole);
+        const role = roleTag(m.crewRole, rc);
         const value = variant === "attendance" ? m.attendanceCount : m.monthlyKm;
         const pct = Math.min(100, Math.max(0, (value / safeMax) * 100));
         return (
@@ -216,7 +221,7 @@ function RankingList({
                     <span className="truncate text-[13px] font-extrabold text-slate-900">{m.name}</span>
                     {isSelf ? (
                       <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
-                        나
+                        {rc.me}
                       </span>
                     ) : null}
                     {role ? (
@@ -239,10 +244,10 @@ function RankingList({
                 </span>
                 <span className="shrink-0 text-right whitespace-nowrap">
                   <span className="block font-mono text-[13.5px] font-extrabold text-blue-600">
-                    {metricMain(variant, m)}
+                    {metricMain(variant, m, rc)}
                   </span>
                   <span className="mt-0.5 block text-[10px] font-semibold text-slate-500">
-                    {metricSub(variant, m)}
+                    {metricSub(variant, m, rc)}
                   </span>
                 </span>
               </span>
@@ -258,11 +263,14 @@ function RankingList({
 export function MileageRankingCard({
   viewerId,
   members,
+  locale,
 }: {
   viewerId: string;
   /** sortMileageRanking 으로 정렬된 크루원 */
   members: CrewRankingMember[];
+  locale?: string | null;
 }) {
+  const rc = getMessages(locale).crewRanking;
   const top3: RankedMember[] = members.slice(0, 3).map((member, idx) => ({ member, rank: idx + 1 }));
   const rest: RankedMember[] = members.slice(3).map((member, idx) => ({ member, rank: idx + 4 }));
   const maxKm = Math.max(members[0]?.monthlyKm ?? 0, 0.01);
@@ -275,22 +283,22 @@ export function MileageRankingCard({
     >
       {members.length === 0 ? (
         <p className="mt-1 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center text-[12.5px] text-slate-500">
-          아직 크루원이 없습니다.
+          {rc.noMembers}
         </p>
       ) : (
         <>
-          <RankingPodium variant="mileage" items={top3} viewerId={viewerId} />
+          <RankingPodium variant="mileage" items={top3} viewerId={viewerId} rc={rc} />
 
           {rest.length > 0 ? (
-            <RankingList variant="mileage" items={rest} viewerId={viewerId} maxValue={maxKm} />
+            <RankingList variant="mileage" items={rest} viewerId={viewerId} maxValue={maxKm} rc={rc} />
           ) : members.length <= 3 ? (
             <p className="mt-2.5 text-center text-[11px] text-slate-400">
-              크루원이 3명 이하라 포디움에 모두 표시됐어요.
+              {rc.allOnPodium}
             </p>
           ) : null}
 
           <p className="mt-2.5 text-center text-[10px] text-slate-400">
-            이름을 누르면 멤버 프로필 카드가 열립니다 · 이번 달 인정 기록 {totalRuns}회
+            {formatMessage(rc.footnoteMileage, { runs: totalRuns })}
           </p>
         </>
       )}
@@ -302,11 +310,14 @@ export function MileageRankingCard({
 export function AttendanceRankingCard({
   viewerId,
   entries,
+  locale,
 }: {
   viewerId: string;
   /** rankAttendanceMembers 결과 — 출석 1회 이상인 크루원만, 공동 순위 포함 */
   entries: AttendanceRankingEntry<CrewRankingMember>[];
+  locale?: string | null;
 }) {
+  const rc = getMessages(locale).crewRanking;
   const top3: RankedMember[] = entries.slice(0, 3).map((e) => ({ member: e.member, rank: e.rank }));
   const rest: RankedMember[] = entries.slice(3).map((e) => ({ member: e.member, rank: e.rank }));
   const maxAttendance = Math.max(entries[0]?.attendanceCount ?? 0, 1);
@@ -325,25 +336,25 @@ export function AttendanceRankingCard({
           <span className="text-[22px] leading-none" aria-hidden="true">
             ✅
           </span>
-          <p className="mt-2 text-[12.5px] font-extrabold text-slate-600">이번 달 출석 기록이 아직 없어요</p>
+          <p className="mt-2 text-[12.5px] font-extrabold text-slate-600">{rc.attendanceEmptyTitle}</p>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-            정기런 출석체크가 승인되면 여기에 출석 랭킹이 차곡차곡 쌓여요.
+            {rc.attendanceEmptyBody}
           </p>
         </div>
       ) : (
         <>
-          <RankingPodium variant="attendance" items={top3} viewerId={viewerId} />
+          <RankingPodium variant="attendance" items={top3} viewerId={viewerId} rc={rc} />
 
           {rest.length > 0 ? (
-            <RankingList variant="attendance" items={rest} viewerId={viewerId} maxValue={maxAttendance} />
+            <RankingList variant="attendance" items={rest} viewerId={viewerId} maxValue={maxAttendance} rc={rc} />
           ) : entries.length <= 3 ? (
             <p className="mt-2.5 text-center text-[11px] text-slate-400">
-              출석한 크루원이 {entries.length}명이라 포디움에 모두 표시됐어요.
+              {formatMessage(rc.attendanceAllOnPodium, { count: entries.length })}
             </p>
           ) : null}
 
           <p className="mt-2.5 text-center text-[10px] text-slate-400">
-            이름을 누르면 멤버 프로필 카드가 열립니다 · 이번 달 출석 인정 {totalAttendance}회
+            {formatMessage(rc.footnoteAttendance, { att: totalAttendance })}
           </p>
         </>
       )}

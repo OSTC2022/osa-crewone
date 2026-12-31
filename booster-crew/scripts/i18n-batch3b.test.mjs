@@ -70,6 +70,10 @@ const BATCH3B_NAMESPACES = [
   "joinRequests",
   "roomCover",
   "roomHeroFlip",
+  "crewRanking",
+  "crewBadges",
+  "crewMileage",
+  "crewVotes",
 ];
 
 const HANGUL = /[\uAC00-\uD7A3]/;
