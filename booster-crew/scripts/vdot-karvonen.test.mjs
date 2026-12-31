@@ -466,3 +466,25 @@ test("산출 근거 문구 — 심박 출처·케이던스·보폭·보정 내�
   // 추정치(참고용)는 라벨 배열에 있다
   assert.equal(formatRaceTime(est.predictions[0].seconds).includes(":"), true);
 });
+
+test("화면 — /pace 예상 기록 카드에서 「산출 근거」 박스를 노출하지 않는다 (내부 계산·문구 생성은 유지)", () => {
+  const view = fs.readFileSync(path.join(ROOT, "components/vdot-detail-view.tsx"), "utf8");
+  // 최근 가민 기준·PB 기준 두 탭 모두 — 산출 근거 박스 UI 제거
+  assert.ok(!view.includes("산출 근거"), "산출 근거 문구가 화면 컴포넌트에 남으면 안 된다");
+  for (const id of [
+    "vdot-race-basis-box",
+    "vdot-race-basis-line",
+    "vdot-karvonen-hr-line",
+    "vdot-karvonen-adjust-line",
+    "vdot-race-low-sample-note",
+    "vdot-race-pb-note",
+  ]) {
+    assert.ok(!view.includes(`data-testid="${id}"`), `${id} 가 화면에 남아 있다`);
+  }
+  // 예상 기록 카드의 나머지 UI(두 탭·VDOT 배지·4종 기록·범위)는 그대로
+  assert.ok(view.includes('data-testid="vdot-race-predictions"'));
+  assert.ok(view.includes('data-testid="vdot-prediction-tab-garmin"'));
+  assert.ok(view.includes('data-testid="vdot-prediction-tab-pb"'));
+  assert.ok(view.includes('data-testid="vdot-race-grid"'));
+  assert.ok(view.includes('data-testid="vdot-race-basis"'));
+});

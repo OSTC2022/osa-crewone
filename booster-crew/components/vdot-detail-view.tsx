@@ -58,7 +58,7 @@ export type VdotDetailViewProps = {
   runs: VdotDetailRun[];
   vdot: number | null;
   vdotHint: string | null;
-  /** 최근 가민 기준 VDOT 산출 메타 — 표본 부족 배지·한 줄 산출 근거 */
+  /** 최근 가민 기준 VDOT 메타 — 표본 부족 배지 표시용 */
   vdotSource?: VdotSourceInfo | null;
   /** 수기 PB 기준 VDOT 예상 완주 기록 (PB 기준 탭) */
   pbVdot?: VdotPbSummary | null;
@@ -376,7 +376,7 @@ export function VdotDetailView({
 
   // 카르보넨(%HRR) VDOT 추정에 쓰는 유효 심박 설정
   //  · 최대심박: 사용자가 입력·변경한 설정값이 있으면 그것, 없으면 서버 기본값(가민 실측 최고 또는 나이 추정)
-  //  · 안정시심박: 입력값(유효) → 가민 웰니스 저장값 → 기본 추정 60 · 출처를 그대로 산출 근거에 표기한다
+  //  · 안정시심박: 입력값(유효) → 가민 웰니스 저장값 → 기본 추정 60 · 출처는 karvonen 추정 로직에 그대로 넘긴다
   const userHrRest = hrRestValid && hrRest != null ? Number(hrRestStr) : null;
   const garminRestingValid = garminRestingHr != null && isValidHrRest(garminRestingHr, hrMax);
   const effectiveHrRest = userHrRest ?? (garminRestingValid && garminRestingHr != null ? garminRestingHr : KARVONEN_DEFAULT_HR_REST);
@@ -544,12 +544,6 @@ export function VdotDetailView({
         : racePredictions;
   const activeVdotLabel =
     activePredictionSource === "pb" ? (pbVdot?.vdotLabel ?? null) : (vdotResult?.vdotLabel ?? null);
-  const activeBasisLine =
-    activePredictionSource === "pb"
-      ? (pbVdot?.basisLine ?? "")
-      : karvonen
-        ? karvonen.basisLine
-        : (vdotSource?.basisLine ?? "");
   const activeLowSample = !karvonenActiveForCard && garminTabActive && Boolean(vdotSource?.lowSample);
   const karvonenConfidenceClass =
     karvonen?.confidence === "high"
@@ -874,41 +868,6 @@ export function VdotDetailView({
                   ) : null}
                 </div>
               ))}
-            </div>
-
-            <div className="mt-3 rounded-xl bg-sky-50/70 px-3 py-2" data-testid="vdot-race-basis-box">
-              <p className="text-[11.5px] leading-relaxed font-semibold text-slate-600" data-testid="vdot-race-basis-line">
-                <span className="font-extrabold text-blue-700">산출 근거</span> · {activeBasisLine}
-              </p>
-              {karvonenActiveForCard && karvonen ? (
-                <>
-                  <p
-                    className="mt-1 text-[11px] leading-relaxed font-semibold text-slate-600"
-                    data-testid="vdot-karvonen-hr-line"
-                  >
-                    {karvonen.detailLine}
-                  </p>
-                  <p
-                    className="mt-1 text-[11px] leading-relaxed font-semibold text-slate-500"
-                    data-testid="vdot-karvonen-adjust-line"
-                  >
-                    {karvonen.adjustLine}
-                  </p>
-                </>
-              ) : null}
-              {activeLowSample && vdotSource?.lowSampleNote ? (
-                <p
-                  className="mt-1 text-[11px] leading-relaxed font-semibold text-amber-700"
-                  data-testid="vdot-race-low-sample-note"
-                >
-                  {vdotSource.lowSampleNote}
-                </p>
-              ) : null}
-              {activePredictionSource === "pb" ? (
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="vdot-race-pb-note">
-                  프로필에 직접 입력한 PB 기준이야. 대회 기록을 입력하면 더 정확해져요.
-                </p>
-              ) : null}
             </div>
 
             <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
