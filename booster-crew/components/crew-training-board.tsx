@@ -175,11 +175,15 @@ export function CrewTrainingBoard({
   const [draft, setDraft] = useState<TrainingDayInput[]>(() => draftFromBundle(initialBundle));
   const [dirty, setDirty] = useState(false);
   // 매주 정기런 고정 설정 · 이번 주만 수정 모달
-  const [regularRunModal, setRegularRunModal] = useState<RegularRunModalRequest | null>(() => {
+  //  · 캘린더 「수정」 직행(?editDate=)은 하이드레이션 뒤에 연다 — 서버 렌더에 없는 body 포털 모달을
+  //    첫 클라이언트 렌더에서 바로 그리면 하이드레이션 불일치(React #418)가 난다(다른 모달처럼 마운트 후 열기)
+  const [regularRunModal, setRegularRunModal] = useState<RegularRunModalRequest | null>(null);
+  useEffect(() => {
     const dateKey = normalizeDateKey(initialEditDate ?? null);
-    if (!dateKey || !initialBundle.canEdit) return null;
-    return { mode: "week", dateKey };
-  });
+    if (!dateKey || !initialBundle.canEdit) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRegularRunModal({ mode: "week", dateKey });
+  }, [initialEditDate, initialBundle.canEdit]);
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
