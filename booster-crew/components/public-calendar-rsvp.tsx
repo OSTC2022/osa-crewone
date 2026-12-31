@@ -866,13 +866,23 @@ export function PublicCalendarRsvp({
           ) : null}
 
           {viewer.mode === "guest" ? (
-            <Link
-              href={viewer.signupHref}
-              data-testid="public-entry-signup"
-              className="mt-2 flex h-11 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-            >
-              {et.signupCta}
-            </Link>
+            <>
+              <Link
+                href={viewer.signupHref}
+                data-testid="public-entry-signup"
+                className="mt-2 flex h-11 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+              >
+                {et.signupCta}
+              </Link>
+              {/* 기존 크루원이 새 기기·브라우저로 열었을 때 — 로그인 후 보던 날짜·일정 그대로 크루방 캘린더로 복귀 */}
+              <Link
+                href={viewer.loginHref}
+                data-testid="public-entry-login"
+                className="mt-1.5 flex h-9 w-full items-center justify-center rounded-xl text-[11.5px] font-bold text-slate-500 transition hover:bg-sky-50 hover:text-blue-700"
+              >
+                {et.loginCta}
+              </Link>
+            </>
           ) : viewer.mode === "nonMember" ? (
             <Link
               href={viewer.joinHref}

@@ -309,6 +309,7 @@ export type EntryText = {
   nicknameOnceHint: string;
   changeName: string;
   signupCta: string;
+  loginCta: string;
   joinCrewCta: string;
   privacyNote: string;
   moreHeading: string;
@@ -335,6 +336,7 @@ export const ENTRY_TEXT: Record<EntryLocale, EntryText> = {
     nicknameOnceHint: "이름(닉네임)은 한 번만 입력하면 다음부터 1탭으로 참석돼요.",
     changeName: "다른 이름으로 참석",
     signupCta: "1초 가입하고 참석 →",
+    loginCta: "이미 크루원이신가요? 로그인 →",
     joinCrewCta: "크루 가입 신청 →",
     privacyNote: "로그인 없이 이름만 남기면 참여 체크 완료 · 전화번호 같은 개인정보는 받지 않아요.",
     moreHeading: "이번 주 다른 일정",
@@ -359,6 +361,7 @@ export const ENTRY_TEXT: Record<EntryLocale, EntryText> = {
     nicknameOnceHint: "Enter your name once — after that it's one tap.",
     changeName: "Use another name",
     signupCta: "Sign up in 1 second →",
+    loginCta: "Already a crew member? Log in →",
     joinCrewCta: "Apply to join →",
     privacyNote: "No login needed — name only, no phone number or personal details.",
     moreHeading: "More this week",
