@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 
 export type HomeCrewSlide = { id: string; name: string; node: ReactNode };
 
@@ -22,21 +24,23 @@ export function HomeDualCarousel({
   myCard: ReactNode;
   officialPbCard?: ReactNode | null;
 }) {
+  const { m } = useI18n();
+  const hm = m.home;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0); // 모바일 스와이프 인덱스
   const [crewIndex, setCrewIndex] = useState(0); // 데스크톱 오른쪽 크루 카드 인덱스
 
   const crewCount = crewCards.length;
   const slides: { id: string; label: string; node: ReactNode; kind: "my" | "crew" | "official"; crewIdx?: number }[] = [
-    { id: "my", label: "내 카드 보기", node: myCard, kind: "my" },
+    { id: "my", label: hm.carMyCard, node: myCard, kind: "my" },
     ...crewCards.map((c, i) => ({
       id: `crew-${c.id}`,
-      label: `${c.name} 카드 보기`,
+      label: formatMessage(hm.carCrewCard, { name: c.name }),
       node: c.node,
       kind: "crew" as const,
       crewIdx: i,
     })),
-    ...(officialPbCard ? [{ id: "official", label: "공식 인증 PB 카드 보기", node: officialPbCard, kind: "official" as const }] : []),
+    ...(officialPbCard ? [{ id: "official", label: hm.carOfficialPb, node: officialPbCard, kind: "official" as const }] : []),
   ];
   const slideCount = slides.length;
 
@@ -71,7 +75,7 @@ export function HomeDualCarousel({
         data-testid="home-dual-cards"
         data-slide-count={slideCount}
         data-crew-count={crewCount}
-        aria-label="내 카드와 내 크루 카드, 공식 인증 PB 카드"
+        aria-label={hm.carAria}
         className={`-mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:mx-0 lg:grid lg:overflow-visible lg:px-0 lg:pb-0 ${desktopGridClass}`}
       >
         {slides.map((s, i) => {
@@ -115,12 +119,12 @@ export function HomeDualCarousel({
           className="mt-3 hidden items-center justify-center gap-2 lg:flex"
           data-testid="home-desktop-crew-nav"
           role="tablist"
-          aria-label="내 크루 카드 전환"
+          aria-label={hm.carCrewSwitchAria}
         >
           <button
             type="button"
             data-testid="home-desktop-crew-prev"
-            aria-label="이전 크루 카드"
+            aria-label={hm.carPrev}
             onClick={() => stepCrew(-1)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
           >
@@ -132,7 +136,7 @@ export function HomeDualCarousel({
               type="button"
               role="tab"
               aria-selected={crewIndex === i}
-              aria-label={`${c.name} 카드 보기`}
+              aria-label={formatMessage(hm.carCrewCard, { name: c.name })}
               data-testid={`home-desktop-crew-dot-${i}`}
               onClick={() => setCrewIndex(i)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-extrabold transition-colors ${
@@ -151,7 +155,7 @@ export function HomeDualCarousel({
           <button
             type="button"
             data-testid="home-desktop-crew-next"
-            aria-label="다음 크루 카드"
+            aria-label={hm.carNext}
             onClick={() => stepCrew(1)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
           >

@@ -11,6 +11,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { cartCount, cartLineKey, computeCartSummary, formatWon, type CartLine } from "@/lib/shop-store";
 
 const STORAGE_KEY = "crewone_shop_cart_v1";
@@ -168,18 +170,20 @@ export function ShopCartProvider({ children }: { children: ReactNode }) {
 /** 상단 장바구니 버튼 (담긴 수 배지) */
 export function ShopCartButton({ className = "" }: { className?: string }) {
   const { count, setOpen } = useShopCart();
+  const { m } = useI18n();
+  const t = m.shop;
   return (
     <button
       type="button"
       onClick={() => setOpen(true)}
-      aria-label={`장바구니 열기 (${count}개)`}
+      aria-label={formatMessage(t.cartOpenAria, { count })}
       data-testid="shop-cart-button"
       className={`relative inline-flex h-10 items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3.5 text-[12.5px] font-extrabold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 ${className}`}
     >
       <span aria-hidden="true" className="text-[15px] leading-none">
         🛒
       </span>
-      <span className="hidden sm:inline">장바구니</span>
+      <span className="hidden sm:inline">{t.cart}</span>
       {count > 0 ? (
         <span
           data-testid="shop-cart-badge"
@@ -196,6 +200,8 @@ export function ShopCartButton({ className = "" }: { className?: string }) {
 export function ShopCartDrawer() {
   const router = useRouter();
   const { lines, open, setOpen, setQty, removeLine } = useShopCart();
+  const { m, locale } = useI18n();
+  const t = m.shop;
   const summary = useMemo(() => computeCartSummary(lines), [lines]);
 
   if (!open) return null;
@@ -210,7 +216,7 @@ export function ShopCartDrawer() {
       className="fixed inset-0 z-[70] flex items-end justify-center sm:items-stretch sm:justify-end"
       role="dialog"
       aria-modal="true"
-      aria-label="장바구니"
+      aria-label={t.cart}
       data-testid="shop-cart-drawer"
     >
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
@@ -219,13 +225,13 @@ export function ShopCartDrawer() {
           <div>
             <p className="text-[10px] font-extrabold tracking-widest text-blue-600">CART</p>
             <h2 className="text-[16px] font-extrabold text-slate-900">
-              장바구니 <span className="text-blue-600">{summary.count}</span>
+              {t.cart} <span className="text-blue-600">{summary.count}</span>
             </h2>
           </div>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            aria-label="장바구니 닫기"
+            aria-label={t.cartCloseAria}
             data-testid="shop-cart-close"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-100 text-slate-500 hover:bg-sky-50 hover:text-blue-700"
           >
@@ -238,7 +244,7 @@ export function ShopCartDrawer() {
             <span className="text-[40px]" aria-hidden="true">
               🛒
             </span>
-            <p className="text-[13px] font-bold text-slate-600">장바구니가 비어 있어요.</p>
+            <p className="text-[13px] font-bold text-slate-600">{t.cartEmpty}</p>
             <button
               type="button"
               onClick={() => {
@@ -247,7 +253,7 @@ export function ShopCartDrawer() {
               }}
               className="btn-primary !px-4 !py-2 !text-[12.5px]"
             >
-              러닝 스토어 둘러보기
+              {t.browseStore}
             </button>
           </div>
         ) : (
@@ -263,9 +269,9 @@ export function ShopCartDrawer() {
                   <div className="flex items-center justify-between gap-2 text-[11.5px] font-extrabold">
                     <span className="truncate text-slate-700">🚚 {g.sellerName}</span>
                     {g.freeApplied ? (
-                      <span className="shrink-0 text-emerald-700">무료배송 적용 ✓</span>
+                      <span className="shrink-0 text-emerald-700">{t.freeApplied}</span>
                     ) : (
-                      <span className="shrink-0 text-blue-700">{formatWon(g.remainingForFree)} 더 담으면 무료배송!</span>
+                      <span className="shrink-0 text-blue-700">{formatMessage(t.addMoreForFree, { amount: formatWon(g.remainingForFree, locale) })}</span>
                     )}
                   </div>
                   <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
@@ -275,9 +281,11 @@ export function ShopCartDrawer() {
                     />
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-[10.5px] font-semibold text-slate-500">
-                    <span>상품 {formatWon(g.subtotal)}</span>
+                    <span>{formatMessage(t.cartItemsSubtotal, { amount: formatWon(g.subtotal, locale) })}</span>
                     <span>
-                      {g.freeShippingOverKrw > 0 ? `무료배송 기준 ${formatWon(g.freeShippingOverKrw)}` : "배송비 없음"}
+                      {g.freeShippingOverKrw > 0
+                        ? formatMessage(t.freeShippingThreshold, { amount: formatWon(g.freeShippingOverKrw, locale) })
+                        : t.noShippingFee}
                     </span>
                   </div>
                 </div>
@@ -309,17 +317,17 @@ export function ShopCartDrawer() {
                             <p className="truncate text-[11px] font-bold text-blue-600">{line.sellerName}</p>
                             <p className="truncate text-[12.5px] font-extrabold text-slate-900">{line.name}</p>
                             {line.optionLabel ? (
-                              <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-500">옵션: {line.optionLabel}</p>
+                              <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-500">{formatMessage(t.optionPrefix, { label: line.optionLabel })}</p>
                             ) : null}
                           </div>
                           <button
                             type="button"
                             onClick={() => removeLine(key)}
-                            aria-label={`${line.name} 장바구니에서 삭제`}
+                            aria-label={formatMessage(t.removeFromCartAria, { name: line.name })}
                             data-testid={`shop-cart-remove-${line.productId}`}
                             className="shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-slate-400 hover:bg-red-50 hover:text-red-600"
                           >
-                            삭제
+                            {t.remove}
                           </button>
                         </div>
                         <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -328,7 +336,7 @@ export function ShopCartDrawer() {
                               type="button"
                               onClick={() => setQty(key, line.qty - 1)}
                               disabled={line.qty <= 1}
-                              aria-label="수량 줄이기"
+                              aria-label={t.qtyDecAria}
                               data-testid={`shop-cart-dec-${line.productId}`}
                               className="h-7 w-7 text-[14px] font-extrabold text-slate-600 disabled:opacity-30"
                             >
@@ -341,7 +349,7 @@ export function ShopCartDrawer() {
                               type="button"
                               onClick={() => setQty(key, line.qty + 1)}
                               disabled={line.qty >= stockMax}
-                              aria-label="수량 늘리기"
+                              aria-label={t.qtyIncAria}
                               data-testid={`shop-cart-inc-${line.productId}`}
                               className="h-7 w-7 text-[14px] font-extrabold text-slate-600 disabled:opacity-30"
                             >
@@ -349,7 +357,7 @@ export function ShopCartDrawer() {
                             </button>
                           </div>
                           <span className="text-[13px] font-extrabold text-slate-900 tabular-nums">
-                            {formatWon(line.unitPrice * line.qty)}
+                            {formatWon(line.unitPrice * line.qty, locale)}
                           </span>
                         </div>
                       </div>
@@ -361,21 +369,21 @@ export function ShopCartDrawer() {
 
             <div className="shrink-0 space-y-2 border-t border-sky-100 bg-[#f7fbff] px-4 py-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom,0px))]">
               <div className="flex items-center justify-between text-[12px] font-semibold text-slate-600">
-                <span>상품 합계</span>
+                <span>{t.itemsSubtotal}</span>
                 <span data-testid="shop-cart-subtotal" className="tabular-nums">
-                  {formatWon(summary.subtotal)}
+                  {formatWon(summary.subtotal, locale)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[12px] font-semibold text-slate-600">
-                <span>배송비</span>
+                <span>{t.shipping}</span>
                 <span data-testid="shop-cart-shipping" className="tabular-nums">
-                  {summary.shippingFee === 0 ? "무료" : formatWon(summary.shippingFee)}
+                  {summary.shippingFee === 0 ? t.free : formatWon(summary.shippingFee, locale)}
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-dashed border-sky-200 pt-2 text-[15px] font-extrabold text-slate-900">
-                <span>결제 예정 금액</span>
+                <span>{t.totalDue}</span>
                 <span data-testid="shop-cart-total" className="text-blue-700 tabular-nums">
-                  {formatWon(summary.total)}
+                  {formatWon(summary.total, locale)}
                 </span>
               </div>
               <button
@@ -384,7 +392,7 @@ export function ShopCartDrawer() {
                 data-testid="shop-cart-checkout"
                 className="btn-primary mt-1 w-full !py-3 !text-[14px]"
               >
-                주문하기 →
+                {t.orderCta}
               </button>
             </div>
           </>

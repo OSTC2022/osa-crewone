@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import type { HomeRaceItem, HomeRaceKind } from "@/lib/home-races";
 
 const BAR_CLASS: Record<HomeRaceKind, string> = {
@@ -49,14 +51,16 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
  *  · 각 바를 누르면 대회 상세 모달(대회명·분류·일시·장소·종목·내 기록/등수·공식 인증·링크)
  */
 export function HomeRaceList({ items }: { items: HomeRaceItem[] }) {
+  const { m } = useI18n();
+  const hm = m.home;
   const [selected, setSelected] = useState<HomeRaceItem | null>(null);
 
   return (
-    <section className="space-y-2" data-testid="home-races" aria-label="최근 참가 대회 및 시즌">
+    <section className="space-y-2" data-testid="home-races" aria-label={hm.racesAria}>
       <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[12px] font-extrabold tracking-tight text-slate-500">최근 참가 대회 · 시즌</h2>
+        <h2 className="text-[12px] font-extrabold tracking-tight text-slate-500">{hm.racesTitle}</h2>
         <Link href="/me" className="whitespace-nowrap text-[11px] font-bold text-blue-600 hover:underline">
-          내 참가 대회 전체 →
+          {hm.racesAll}
         </Link>
       </div>
 
@@ -67,10 +71,10 @@ export function HomeRaceList({ items }: { items: HomeRaceItem[] }) {
           className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-sky-200 bg-white/80 px-4 py-3.5 text-[12.5px] font-bold text-slate-600 transition hover:border-sky-300 hover:bg-white"
         >
           <span className="min-w-0">
-            아직 참가 신청한 대회가 없어요
-            <span className="ml-1 font-semibold text-slate-400">· 광장 대회 일정에서 골라 보세요</span>
+            {hm.racesEmpty}
+            <span className="ml-1 font-semibold text-slate-400">{hm.racesEmptyHint}</span>
           </span>
-          <span className="shrink-0 text-blue-600">대회 일정 →</span>
+          <span className="shrink-0 text-blue-600">{hm.racesSchedule}</span>
         </Link>
       ) : (
         <div className="space-y-2">
@@ -152,16 +156,16 @@ export function HomeRaceList({ items }: { items: HomeRaceItem[] }) {
                   rel="noopener noreferrer"
                   className="btn-ghost !px-3.5 !py-2 !text-[12px]"
                 >
-                  {selected.linkLabel ?? "대회 정보 보기 ↗"}
+                  {selected.linkLabel ?? hm.raceInfoFallback}
                 </a>
               ) : null}
               {selected.href ? (
                 <Link href={selected.href} className="btn-primary !px-3.5 !py-2 !text-[12px]">
-                  {selected.hrefLabel ?? "자세히 보기 →"}
+                  {selected.hrefLabel ?? hm.raceMoreFallback}
                 </Link>
               ) : null}
               <button type="button" className="btn-ghost !px-3.5 !py-2 !text-[12px]" onClick={() => setSelected(null)}>
-                닫기
+                {m.common.close}
               </button>
             </>
           ) : null
@@ -169,33 +173,33 @@ export function HomeRaceList({ items }: { items: HomeRaceItem[] }) {
       >
         {selected ? (
           <div className="space-y-2" data-testid="home-race-modal">
-            <DetailRow label="분류" value={`${selected.kindLabel} (${selected.kind === "crew_battle" ? "크루 대항전 시즌" : selected.kind === "major" ? "메이저 대회" : "일반 대회"})`} />
-            <DetailRow label="일시" value={selected.eventDateLabel} />
+            <DetailRow label={hm.rowKind} value={`${selected.kindLabel} (${selected.kind === "crew_battle" ? hm.kindChipCrewBattle : selected.kind === "major" ? hm.kindChipMajor : hm.kindChipRegular})`} />
+            <DetailRow label={hm.rowDate} value={selected.eventDateLabel} />
             <DetailRow
-              label="장소"
+              label={hm.rowPlace}
               value={
                 selected.region || selected.location
                   ? [selected.region, selected.location].filter(Boolean).join(" · ")
                   : null
               }
             />
-            <DetailRow label="종목" value={selected.distances.length > 0 ? selected.distances.join(" · ") : null} />
+            <DetailRow label={hm.rowEvents} value={selected.distances.length > 0 ? selected.distances.join(" · ") : null} />
             <DetailRow
-              label={selected.kind === "crew_battle" ? "우리 크루" : "내 기록 · 등수"}
-              value={selected.myResult ?? (selected.kind === "crew_battle" ? null : "아직 기록 없음")}
+              label={selected.kind === "crew_battle" ? hm.rowOurCrew : hm.rowMyResult}
+              value={selected.myResult ?? (selected.kind === "crew_battle" ? null : hm.noResultYet)}
             />
             <DetailRow
-              label="공식 인증"
+              label={hm.rowOfficial}
               value={
                 selected.official ? (
-                  <span className="text-emerald-700">✓ 공식 인증 (기록증·기록 등록 확인)</span>
+                  <span className="text-emerald-700">{hm.officialVerified}</span>
                 ) : (
-                  <span className="text-slate-500">참여 신청 기준</span>
+                  <span className="text-slate-500">{hm.officialBySignup}</span>
                 )
               }
             />
-            <DetailRow label="주최" value={selected.organizer} />
-            <DetailRow label="비고" value={selected.notes} />
+            <DetailRow label={hm.rowOrganizer} value={selected.organizer} />
+            <DetailRow label={hm.rowNotes} value={selected.notes} />
           </div>
         ) : null}
       </CrewModal>

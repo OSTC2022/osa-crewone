@@ -5,6 +5,7 @@
  *    카드 지역 배지("전남 여수" · "경북 영주" · "서울")를 만든다.
  */
 import { PROVINCES } from "@/lib/regions";
+import { localizeLiveRegionBadge, localizeLiveRegionGroup } from "./i18n/labels";
 
 export type LiveRegionGroupId =
   | "seoul"
@@ -77,8 +78,9 @@ export function liveRegionGroupId(region: string | null | undefined): LiveRegion
   return (code && CODE_TO_GROUP.get(code)) || "etc";
 }
 
-export function liveRegionGroupLabel(id: LiveRegionGroupId): string {
-  return LIVE_REGION_GROUPS.find((g) => g.id === id)?.label ?? "기타";
+export function liveRegionGroupLabel(id: LiveRegionGroupId, locale: string = "ko"): string {
+  const ko = LIVE_REGION_GROUPS.find((g) => g.id === id)?.label ?? "기타";
+  return locale === "en" ? localizeLiveRegionGroup(id, "en", ko) : ko;
 }
 
 /** 시/군 이름을 찾을 때 쓰는 도(道) 매핑 — 광역시·특별시는 구 단위라 시/군 배지를 붙이지 않는다 */
@@ -129,11 +131,13 @@ export function liveRegionBadge(
   region: string | null | undefined,
   title?: string | null,
   location?: string | null,
+  locale: string = "ko",
 ): string {
   const code = normalizeLiveRegionCode(region);
   if (!code) return "";
   const city = liveRegionCity(region, title, location);
-  return city ? `${code} ${city}` : code;
+  const ko = city ? `${code} ${city}` : code;
+  return locale === "en" ? localizeLiveRegionBadge(code, city, "en", ko) : ko;
 }
 
 /** 검색어 매칭 — 대회명 · 지역(코드/묶음 라벨) · 장소 · 배지 (공백 무시, 대소문자 무시) */

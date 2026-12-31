@@ -1,4 +1,9 @@
+"use client";
+
 import { CrewEmblem } from "@/components/crew-emblem";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { localizeRegionLabel } from "@/lib/i18n/labels";
+import { formatMessage } from "@/lib/i18n/messages";
 import { CrewDdayPill } from "@/components/crew-dday-pill";
 import { CrewStatsRow, MonthlyMileageGauge, Sub3Badge } from "@/components/crew-card";
 import { CREW_BADGE_TONES, crewAchievementGlow } from "@/components/crew-card-utils";
@@ -8,6 +13,8 @@ import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 
 /** 크루방·크루 페이지 상단 — 인스타 프로필형 헤더 (대표사진 · 크루명 · 숫자 스탯 · 게이지 · 뱃지) */
 export function CrewProfileHeader({ entry: e, windowDays }: { entry: CrewDirectoryEntry; windowDays: number }) {
+  const { m, locale } = useI18n();
+  const ch = m.crewHeader;
   const emblemDisplay = resolveCrewEmblemDisplay({
     stored: e.emblemFrame,
     stats: e.emblemStats,
@@ -37,13 +44,14 @@ export function CrewProfileHeader({ entry: e, windowDays }: { entry: CrewDirecto
               {e.name}
             </h1>
             <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
-              📍 {e.regionCity ? `${e.region} ${e.regionCity}` : e.region}{(e.extraRegions ?? []).length > 0 ? ` 외 ${e.extraRegions.length}곳` : ""}
+              📍 {localizeRegionLabel(e.region, e.regionCity, locale)}
+              {(e.extraRegions ?? []).length > 0 ? formatMessage(ch.regionMore, { count: (e.extraRegions ?? []).length }) : ""}
             </span>
             <span
               className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold text-blue-700"
-              title={`최근 ${windowDays}일 활동 기준`}
+              title={formatMessage(ch.activeTitle, { days: windowDays })}
             >
-              ⚡ 활성 {e.score}
+              {formatMessage(ch.activeScore, { score: e.score })}
             </span>
             {e.dday ? <CrewDdayPill dday={e.dday} testId="crew-profile-dday" /> : null}
             {!e.acceptingMembers ? (
@@ -51,11 +59,11 @@ export function CrewProfileHeader({ entry: e, windowDays }: { entry: CrewDirecto
                 data-testid="crew-profile-recruiting-closed"
                 className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-600 ring-1 ring-slate-200"
               >
-                모집 마감
+                {ch.closed}
               </span>
             ) : null}
           </div>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">{e.tagline ?? "같이 달리는 사람들"}</p>
+          <p className="mt-0.5 text-[12.5px] text-slate-500">{e.tagline ?? ch.taglineFallback}</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <CrewStatsRow entry={e} size="lg" />
             {e.sub3Count > 0 ? <Sub3Badge count={e.sub3Count} compact /> : null}

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 
 import { CrewCard } from "@/components/crew-card";
 import { CrewIntroModal, type CrewDirectoryViewer } from "@/components/crew-directory";
@@ -26,6 +28,8 @@ export function HomeCrewDirectory({
   isCrewAdmin: boolean;
   viewer?: CrewDirectoryViewer;
 }) {
+  const { m } = useI18n();
+  const hm = m.home;
   const [region, setRegion] = useState<string>("전체");
   const [selected, setSelected] = useState<CrewDirectoryEntry | null>(null);
 
@@ -41,15 +45,15 @@ export function HomeCrewDirectory({
   if (others.length === 0) {
     return (
       <div className="mt-4 rounded-2xl border border-dashed border-sky-200 bg-white/70 px-5 py-9 text-center">
-        <p className="text-[14px] font-bold text-slate-800">아직 함께하는 다른 크루가 없어요</p>
+        <p className="text-[14px] font-bold text-slate-800">{hm.dirEmpty}</p>
         <p className="mt-1 text-[12.5px] text-slate-500">
-          크루 코드를 공유해 동료 크루를 초대하면 이곳에 함께 표시됩니다.
+          {hm.dirEmptyHint}
         </p>
         <Link
           href={isCrewAdmin ? "/crew" : "/lounge?tab=crews"}
           className="mt-4 inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-white px-4 py-2 text-[12.5px] font-bold text-blue-700 transition hover:bg-blue-50"
         >
-          {isCrewAdmin ? "내 크루 초대 코드 확인" : "광장에서 둘러보기"} <IconArrowRight className="h-3.5 w-3.5" />
+          {isCrewAdmin ? hm.dirInvite : hm.dirBrowse} <IconArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
     );
@@ -57,7 +61,7 @@ export function HomeCrewDirectory({
 
   return (
     <div className="mt-4">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="지역 선택">
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={hm.dirRegionAria}>
         {[{ name: "전체", count: others.length }, ...regions].map((r) => {
           const active = region === r.name;
           return (
@@ -82,7 +86,7 @@ export function HomeCrewDirectory({
 
       {filtered.length === 0 ? (
         <div className="mt-4 rounded-2xl border border-dashed border-sky-200 bg-white/70 px-5 py-8 text-center text-[13px] text-slate-500">
-          {region} 지역의 크루가 아직 없어요.
+          {formatMessage(hm.dirRegionEmpty, { region })}
         </div>
       ) : (
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { useMemo, useState } from "react";
 
 import { RaceCertificateModal, type RaceCertificatePrefill } from "@/components/race-certificate-modal";
@@ -37,6 +39,8 @@ export function LiveFinishRecords({
   officialRecords: RaceFinishRecord[];
   viewer: { memberId: string | null; memberName: string; crewName?: string | null };
 }) {
+  const { m, locale } = useI18n();
+  const lf = m.liveFinish;
   const [query, setQuery] = useState("");
   const [modalPrefill, setModalPrefill] = useState<RaceCertificatePrefill | null>(null);
 
@@ -73,7 +77,7 @@ export function LiveFinishRecords({
       bibNumber: record?.bibNumber ?? "",
       crewName: record?.crewName ?? asciiCrew,
       courseGpx: room.course_gpx_json,
-      contextLabel: `${room.title} · ${formatKoreanDate(room.race_date)}`,
+      contextLabel: `${room.title} · ${formatKoreanDate(room.race_date, locale)}`,
     };
   }
 
@@ -88,10 +92,8 @@ export function LiveFinishRecords({
       className="panel scroll-mt-20 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-50 px-3.5 py-3 sm:px-5">
-        <h2 className="text-[14.5px] font-extrabold text-slate-900">🏅 완주 기록 · 기록증</h2>
-        <span className="text-[10.5px] font-bold text-slate-400">
-          완주 기록 조회 · 자랑용 기록증 카드
-        </span>
+        <h2 className="text-[14.5px] font-extrabold text-slate-900">{lf.sectionTitle}</h2>
+        <span className="text-[10.5px] font-bold text-slate-400">{lf.sectionSub}</span>
       </div>
 
       <div className="space-y-2.5 p-3.5 sm:p-5">
@@ -105,7 +107,7 @@ export function LiveFinishRecords({
               data-testid="live-cert-official-link"
               className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-200 bg-white px-3 py-2 text-[12px] font-extrabold text-blue-700 shadow-sm transition-colors hover:border-blue-300 hover:bg-blue-50"
             >
-              📋 공식 기록·기록증 조회 ↗
+              {lf.officialLookup}
             </a>
           ) : null}
           <Link
@@ -115,7 +117,7 @@ export function LiveFinishRecords({
               room.official_results_url ? "" : "sm:col-span-2"
             }`}
           >
-            🏆 공식랭킹 인증 제출
+            {lf.rankingSubmit}
           </Link>
         </div>
 
@@ -137,17 +139,17 @@ export function LiveFinishRecords({
                 autoComplete="off"
                 spellCheck={false}
                 data-testid="live-cert-search"
-                aria-label="완주 기록 검색 — 이름·크루·배번"
+                aria-label={lf.searchAria}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="이름 · 크루 · 배번 검색..."
+                placeholder={lf.searchPh}
                 className="field !h-10 w-full !rounded-xl !pr-9 !pl-9 !text-[12.5px] font-semibold"
               />
               {query ? (
                 <button
                   type="button"
                   data-testid="live-cert-search-clear"
-                  aria-label="검색어 지우기"
+                  aria-label={lf.clearSearch}
                   onClick={() => setQuery("")}
                   className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100 bg-white text-[11px] font-bold text-slate-500 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                 >
@@ -161,7 +163,7 @@ export function LiveFinishRecords({
                 data-testid="live-cert-search-empty"
                 className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-4 py-5 text-center text-[12px] font-bold text-slate-500"
               >
-                “{query.trim()}” 에 해당하는 완주 기록이 없어요.
+                {formatMessage(lf.noMatch, { query: query.trim() })}
               </p>
             ) : (
               <ul className="divide-y divide-sky-50 overflow-hidden rounded-xl border border-sky-100" data-testid="live-cert-list">
@@ -179,7 +181,7 @@ export function LiveFinishRecords({
                           : "bg-blue-50 text-blue-700"
                       }`}
                     >
-                      {rec.source === "live" ? "실측" : "공식"}
+                      {rec.source === "live" ? lf.sourceLive : lf.sourceOfficial}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] font-extrabold text-slate-800">
@@ -189,7 +191,7 @@ export function LiveFinishRecords({
                         ) : null}
                       </div>
                       <div className="truncate text-[10.5px] font-semibold text-slate-500">
-                        {[rec.crewName, rec.paceLabel].filter(Boolean).join(" · ") || "완주"}
+                        {[rec.crewName, rec.paceLabel].filter(Boolean).join(" · ") || lf.finishedFallback}
                       </div>
                     </div>
                     <span className="shrink-0 font-mono text-[14.5px] leading-none font-extrabold tracking-tight text-blue-600">
@@ -201,7 +203,7 @@ export function LiveFinishRecords({
                       onClick={() => openCert(rec)}
                       className="shrink-0 rounded-lg border border-sky-200 bg-white px-2 py-1.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
                     >
-                      🏅 기록증
+                      {lf.certBtn}
                     </button>
                   </li>
                 ))}
@@ -217,16 +219,16 @@ export function LiveFinishRecords({
               🏅
             </div>
             <div className="text-[13px] font-extrabold text-slate-800">
-              {isUpcoming ? "아직 완주 기록이 없어요 — 대회 예정" : "아직 등록된 완주 기록이 없어요"}
+              {isUpcoming ? lf.emptyUpcoming : lf.emptyNone}
             </div>
             <p className="text-[11.5px] leading-relaxed text-slate-500">
               {isUpcoming ? (
                 <>
-                  {formatKoreanDate(room.race_date)} 대회가 열리면 라이브 골인 기록이 여기에 쌓여요.
+                  {formatMessage(lf.upcomingBody, { date: formatKoreanDate(room.race_date, locale) })}
                   <br />
                 </>
               ) : null}
-              기록을 직접 입력해 자랑용 기록증 카드를 바로 만들 수 있어요.
+              {lf.manualBody}
             </p>
           </div>
         )}
@@ -238,11 +240,11 @@ export function LiveFinishRecords({
           onClick={() => openCert()}
           className="btn-primary w-full !py-2.5 !text-[12.5px]"
         >
-          🏅 내 완주 기록 등록 · 기록증 만들기
+          {lf.openCta}
         </button>
 
         <p className="text-center text-[10.5px] leading-relaxed text-slate-400">
-          기록증은 9:16 스토리 · 4:5 피드 · 투명 PNG 스티커 3포맷으로 저장할 수 있어요. 로그인 없이도 만들 수 있어요.
+          {lf.certNote}
         </p>
       </div>
 

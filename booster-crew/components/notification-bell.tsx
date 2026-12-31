@@ -10,6 +10,8 @@ import {
   HeaderIconDot,
 } from "@/components/header-icon-badge";
 import { MemberAvatar } from "@/components/member-avatar";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { NOTIFICATION_CATEGORIES } from "@/lib/notification-shared";
 import { buildChromeIntentUrl, detectBrowserGuide, detectInAppBrowser, type PushBrowserGuide } from "@/lib/push-browser-guide";
 
@@ -35,25 +37,34 @@ type PushState =
   | "subscribed"
   | "unsubscribed";
 
-const PUSH_STATE_TEXT: Record<PushState, string> = {
-  loading: "확인 중…",
-  unsupported: "이 브라우저는 휴대폰 알림 미지원",
-  inapp: "인앱 브라우저에서는 알림 미지원",
-  ios_install: "홈 화면에 추가 후 켤 수 있어요",
-  server_disabled: "알림 서버 준비 중",
-  denied: "차단됨 · 아래 설정 경로에서 허용 필요",
-  subscribed: "구독중 · 이 기기로 알림이 와요",
-  unsubscribed: "꺼짐",
-};
+function pushStateText(state: PushState, t: (typeof import("@/lib/i18n/messages"))["KO"]["notify"]): string {
+  switch (state) {
+    case "loading": return t.stateLoading;
+    case "unsupported": return t.stateUnsupported;
+    case "inapp": return t.stateInapp;
+    case "ios_install": return t.stateIosInstall;
+    case "server_disabled": return t.stateServerDisabled;
+    case "denied": return t.stateDenied;
+    case "subscribed": return t.stateSubscribed;
+    default: return t.stateUnsubscribed;
+  }
+}
 
-function relativeTime(iso: string): string {
+function relativeTime(iso: string, locale: string = "ko"): string {
   const t = new Date(iso).getTime();
   if (!Number.isFinite(t)) return "";
   const diff = Date.now() - t;
-  if (diff < 60_000) return "방금 전";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}일 전`;
+  if (locale === "en") {
+    if (diff < 60_000) return "just now";
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+    if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}d ago`;
+  } else {
+    if (diff < 60_000) return "방금 전";
+    if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
+    if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
+    if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}일 전`;
+  }
   const d = new Date(t);
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -169,6 +180,10 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
  */
 export function NotificationBell({ initialUnread = 0, testId = "notification-bell" }: { initialUnread?: number; testId?: string }) {
   const router = useRouter();
+  const { m, locale } = useI18n();
+  const nt = m.notify;
+  const catLabel = (id: string, ko: string): string =>
+    ({ notice: nt.catNotice, schedule: nt.catSchedule, training: nt.catTraining, join: nt.catJoin, social: nt.catSocial, marathon: nt.catMarathon }[id] ?? ko);
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(initialUnread);
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -207,13 +222,13 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       const res = await fetch("/api/notifications", { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "알림을 불러오지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : nt.loadErr);
       }
       setItems(Array.isArray(data.items) ? (data.items as NotificationItem[]) : []);
       setUnread(Number(data.unreadCount ?? 0));
       setError(null);
     } catch (err) {
-      if (!silent) setError(err instanceof Error ? err.message : "알림을 불러오지 못했습니다.");
+      if (!silent) setError(err instanceof Error ? err.message : nt.loadErr);
     } finally {
       if (!silent) setLoading(false);
     }
@@ -224,13 +239,13 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       const res = await fetch("/api/notifications/preferences", { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; preferences?: Record<string, boolean>; error?: string };
       if (!res.ok || data.ok !== true || !data.preferences) {
-        throw new Error(data.error || "알림 설정을 불러오지 못했습니다.");
+        throw new Error(data.error || nt.prefsLoadErr);
       }
       setPrefs({ ...data.preferences });
       setPrefsLoaded(true);
       setPrefsError(null);
     } catch (err) {
-      setPrefsError(err instanceof Error ? err.message : "알림 설정을 불러오지 못했습니다.");
+      setPrefsError(err instanceof Error ? err.message : nt.prefsLoadErr);
     }
   }, []);
 
@@ -428,11 +443,11 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
         8000,
       );
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || `구독 저장 실패 (${res.status})`);
+      if (!res.ok || data.ok !== true) throw new Error(data.error || formatMessage(nt.subSaveFailed, { status: res.status }));
       setPushState("subscribed");
       setPushGuide(null);
       setPushDiag(null);
-      setPushNotice("휴대폰 알림을 켰어요. 새 소식이 오면 이 기기로 알려 드릴게요.");
+      setPushNotice(nt.pushOnNotice);
     } catch (err) {
       const perm = isPushSupported() ? Notification.permission : "denied";
       setPushState(perm === "denied" ? "denied" : "unsubscribed");
@@ -440,8 +455,8 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       const timedOut = err instanceof Error && err.message === "timeout";
       setPushNotice(
         timedOut
-          ? "알림 설정이 응답하지 않아요. 잠시 후 다시 시도하거나 아래 기종별 설정 경로를 확인해 주세요."
-          : "휴대폰 알림을 켜지 못했어요. 아래 기종별 설정 경로를 확인하거나 [권한 다시 확인]을 눌러 주세요.",
+          ? nt.pushTimeout
+            : nt.pushTurnOnFailed,
       );
       setPushDiag(timedOut ? `timeout: ${stage}` : `${stage}: ${pushDiagText(err)}`);
     } finally {
@@ -465,14 +480,14 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushState("inapp");
       setPushGuide(guide);
       setPushDiag("inapp");
-      setPushNotice("인앱 브라우저에서는 휴대폰 알림을 켤 수 없어요. 아래 안내대로 다른 브라우저로 열어 주세요.");
+      setPushNotice(nt.pushInappNotice);
       return;
     }
     if (!isPushSupported()) {
       setPushState("unsupported");
       setPushGuide(guide);
       setPushDiag("unsupported");
-      setPushNotice("이 브라우저는 휴대폰 알림을 지원하지 않아요. 아래 설정 경로를 확인해 주세요.");
+      setPushNotice(nt.pushUnsupportedNotice);
       return;
     }
     if (isIosDevice() && !isStandaloneMode()) {
@@ -487,7 +502,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushState("denied");
       setPushGuide(guide);
       setPushDiag("permission=denied");
-      setPushNotice("알림이 차단돼 있어요. 아래 설정 경로에서 허용한 뒤 [권한 다시 확인]을 눌러 주세요.");
+      setPushNotice(nt.pushDeniedNotice);
       return;
     }
     if (current === "granted") {
@@ -512,8 +527,8 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushDiag(`permission=${permission}`);
       setPushNotice(
         permission === "denied"
-          ? "알림 권한이 차단됐어요. 아래 기종별 설정 경로에서 허용한 뒤 [권한 다시 확인]을 눌러 주세요."
-          : "알림 권한을 허용해야 휴대폰 알림을 받을 수 있어요. 다시 켜고 [허용]을 눌러 주세요.",
+          ? nt.pushDeniedAfterAsk
+            : nt.pushAllowNeeded,
       );
     };
     const onRequestError = (err: unknown) => {
@@ -523,7 +538,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushState("unsubscribed");
       setPushGuide(guide);
       setPushDiag(`request: ${pushDiagText(err)}`);
-      setPushNotice("알림 권한 창을 열지 못했어요. 아래 기종별 설정 경로를 확인해 주세요.");
+      setPushNotice(nt.pushOpenFailed);
     };
     try {
       // ★ 최신 표준(Promise) 방식 우선 — 인자 없이 동기로 호출해야 삼성 인터넷·크롬·사파리에서 권한 팝업이 뜬다.
@@ -553,8 +568,8 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
         setPushDiag("timeout: permission");
         setPushNotice(
           guide.chromeCta
-            ? "삼성 인터넷에서 알림 권한 창이 응답하지 않아요. 위 [크롬(Chrome)으로 바로 열기]로 크롬에서 한 번만 켜 주세요."
-            : "알림 권한 창이 응답하지 않아요. 아래 기종별 설정 경로에서 허용한 뒤 [권한 다시 확인]을 눌러 주세요.",
+            ? nt.pushSamsungTimeout
+            : nt.pushPromptTimeout,
         );
       }, 12000);
     } catch (err) {
@@ -563,7 +578,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushState("unsubscribed");
       setPushGuide(guide);
       setPushDiag(`request: ${pushDiagText(err)}`);
-      setPushNotice("알림 권한을 요청하지 못했어요. 아래 기종별 설정 경로를 확인해 주세요.");
+      setPushNotice(nt.pushRequestFailed);
     }
   }
 
@@ -594,7 +609,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
     setPushGuide(guide);
     const perm = isPushSupported() ? Notification.permission : "unsupported";
     setPushDiag(`permission=${perm}`);
-    setPushNotice("아직 알림이 허용되지 않았어요. 위 경로에서 알림을 허용한 뒤 다시 눌러 주세요.");
+    setPushNotice(nt.pushNotYet);
   }
 
   async function disablePush() {
@@ -615,9 +630,9 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
         await sub.unsubscribe().catch(() => undefined);
       }
       setPushState("unsubscribed");
-      setPushNotice("휴대폰 알림을 껐어요.");
+      setPushNotice(nt.pushOffNotice);
     } catch {
-      setPushNotice("휴대폰 알림을 끄지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setPushNotice(nt.pushOffFailed);
     } finally {
       setPushBusy(false);
     }
@@ -637,11 +652,11 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
         body: JSON.stringify({ preferences: { [category]: next } }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; preferences?: Record<string, boolean>; error?: string };
-      if (!res.ok || data.ok !== true || !data.preferences) throw new Error(data.error || "저장에 실패했습니다.");
+      if (!res.ok || data.ok !== true || !data.preferences) throw new Error(data.error || nt.saveFailed);
       setPrefs({ ...data.preferences });
     } catch (err) {
       setPrefs((p) => ({ ...p, [category]: prev }));
-      setPrefsError(err instanceof Error ? err.message : "알림 설정을 저장하지 못했습니다.");
+      setPrefsError(err instanceof Error ? err.message : nt.prefsSaveErr);
     } finally {
       setPrefsBusy(null);
     }
@@ -656,7 +671,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       <button
         type="button"
         data-testid={testId}
-        aria-label={unread > 0 ? `알림 ${unread}개 읽지 않음` : "알림"}
+        aria-label={unread > 0 ? formatMessage(nt.bellUnread, { count: unread }) : nt.bellAria}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -678,13 +693,13 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       {open ? (
         <div
           role="menu"
-          aria-label="알림함"
+          aria-label={nt.panelAria}
           data-testid="notification-panel"
           className="absolute right-[-2.75rem] top-full z-50 mt-1.5 w-[min(22rem,calc(100vw-1.25rem))] overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-[0_20px_50px_-18px_rgba(37,99,235,0.45)] lg:right-0"
         >
           <div className="flex items-center justify-between gap-2 border-b border-sky-100 bg-sky-50/60 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900">
-              🔔 알림
+              {nt.heading}
               {unread > 0 ? (
                 <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-white">
                   {unread}
@@ -698,7 +713,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
               onClick={() => void markAllRead()}
               className="rounded-lg px-2 py-1 text-[11px] font-bold text-blue-600 transition-colors hover:bg-blue-50 disabled:opacity-40"
             >
-              전체 읽음
+              {nt.markAll}
             </button>
           </div>
 
@@ -706,13 +721,13 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
           <div className="border-b border-sky-100 bg-white px-3.5 py-2.5" data-testid="notif-push-bar">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[12px] font-extrabold text-slate-800">휴대폰 알림 받기</p>
+                <p className="text-[12px] font-extrabold text-slate-800">{nt.pushTitle}</p>
                 <p
                   data-testid="notif-push-state"
                   data-push-state={pushState}
                   className="truncate text-[10.5px] font-semibold text-slate-500"
                 >
-                  {pushBusy ? "처리 중…" : PUSH_STATE_TEXT[pushState]}
+                  {pushBusy ? nt.processing : pushStateText(pushState, nt)}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -720,7 +735,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                   type="button"
                   role="switch"
                   aria-checked={pushOn}
-                  aria-label="휴대폰 알림 받기"
+                  aria-label={nt.pushAria}
                   data-testid="notif-push-toggle"
                   disabled={pushToggleDisabled && !pushOn}
                   onClick={() => void (pushOn ? disablePush() : enablePush())}
@@ -745,7 +760,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                       : "border-sky-100 bg-white text-slate-600 hover:border-sky-300"
                   }`}
                 >
-                  ⚙️ 설정
+                  {nt.settings}
                 </button>
               </div>
             </div>
@@ -755,12 +770,12 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                 data-testid="notif-ios-hint"
                 className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10.5px] font-semibold leading-snug text-amber-800"
               >
-                아이폰은 사파리 → 홈 화면에 추가 후 켤 수 있어요
+                {nt.iphoneHint}
               </p>
             ) : null}
             {pushState === "server_disabled" ? (
               <p className="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[10.5px] font-semibold leading-snug text-slate-500">
-                알림 서버 준비 중이에요. 준비되면 인앱 알림(🔔)과 함께 휴대폰으로도 알려 드릴게요.
+                {nt.serverPreparing}
               </p>
             ) : null}
             {/* 기종·브라우저 맞춤 알림 설정 안내 — 차단 · 미지원 · 인앱 · iOS 홈 화면 · 실패 시 항상 눈에 띄게 */}
@@ -797,7 +812,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                   </div>
                 ) : null}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-extrabold">📱 {pushGuide.browser} 알림 켜는 방법</span>
+                  <span className="min-w-0 truncate font-extrabold">{formatMessage(nt.guideTitle, { browser: pushGuide.browser })}</span>
                   <button
                     type="button"
                     data-testid="notif-guide-recheck"
@@ -805,7 +820,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                     onClick={() => void recheckPush()}
                     className="shrink-0 rounded-lg border border-blue-300 bg-white px-2 py-1 text-[10.5px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-50"
                   >
-                    {pushBusy ? "확인 중…" : "권한 다시 확인"}
+                    {pushBusy ? nt.stateLoading : nt.recheck}
                   </button>
                 </div>
                 {pushGuide.chromeCta ? null : (
@@ -822,14 +837,14 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                 )}
                 <p className="mt-1 text-[10px] font-semibold opacity-75">
                   {pushGuide.chromeCta
-                    ? "크롬에서 열어 한 번만 허용해 두시면 이 기기로 알림이 와요. 인앱 알림(🔔)은 그대로 받습니다."
-                    : "휴대폰 시스템 설정은 보안상 자동으로 열 수 없어 이 화면에서 경로를 안내해요. 인앱 알림(🔔)은 그대로 받습니다."}
+                    ? nt.guideChromeNote
+                    : nt.guideSystemNote}
                 </p>
               </div>
             ) : null}
             {pushState === "unsupported" && !pushGuide ? (
               <p className="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[10.5px] font-semibold leading-snug text-slate-500">
-                이 브라우저는 휴대폰 알림을 지원하지 않아요. 인앱 알림(🔔)은 그대로 받습니다.
+                {nt.guideUnsupported}
               </p>
             ) : null}
             {pushNotice || pushDiag ? (
@@ -840,7 +855,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                 {pushNotice ? <p>{pushNotice}</p> : null}
                 {pushDiag ? (
                   <p data-testid="notif-push-diag" className="mt-0.5 break-all font-mono text-[10px] font-bold text-blue-500">
-                    사유: {pushDiag}
+                    {formatMessage(nt.diagReason, { diag: pushDiag })}
                   </p>
                 ) : null}
               </div>
@@ -852,8 +867,8 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                 data-testid="notif-prefs-panel"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-extrabold text-slate-700">알림 종류별 설정</p>
-                  <span className="text-[10px] font-semibold text-slate-400">끄면 인앱 · 푸시 모두 안 와요</span>
+                  <p className="text-[11px] font-extrabold text-slate-700">{nt.prefsTitle}</p>
+                  <span className="text-[10px] font-semibold text-slate-400">{nt.prefsSub}</span>
                 </div>
                 {prefsError ? (
                   <p data-testid="notif-prefs-error" className="text-[10.5px] font-semibold text-rose-600">
@@ -861,7 +876,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                   </p>
                 ) : null}
                 {!prefsLoaded && !prefsError ? (
-                  <p className="py-2 text-center text-[11px] text-slate-400">설정 불러오는 중…</p>
+                  <p className="py-2 text-center text-[11px] text-slate-400">{nt.prefsLoading}</p>
                 ) : null}
                 {prefsLoaded
                   ? NOTIFICATION_CATEGORIES.map((c) => {
@@ -880,7 +895,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                             type="button"
                             role="switch"
                             aria-checked={on}
-                            aria-label={`${c.label} 알림`}
+                            aria-label={formatMessage(nt.catAria, { label: catLabel(c.id, c.label) })}
                             data-testid={`notif-pref-switch-${c.id}`}
                             disabled={prefsBusy === c.id}
                             onClick={() => void togglePref(c.id)}
@@ -904,15 +919,16 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
 
           <div className="max-h-[60vh] overflow-y-auto" data-testid="notification-list">
             {loading ? (
-              <p className="px-4 py-8 text-center text-[12px] text-slate-500">알림 불러오는 중…</p>
+              <p className="px-4 py-8 text-center text-[12px] text-slate-500">{nt.listLoading}</p>
             ) : error ? (
               <p className="px-4 py-6 text-center text-[12px] text-rose-600">{error}</p>
             ) : items.length === 0 ? (
               <div className="px-4 py-8 text-center">
-                <p className="text-[13px] font-bold text-slate-700">아직 알림이 없어요.</p>
+                <p className="text-[13px] font-bold text-slate-700">{nt.emptyTitle}</p>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
-                  마음에 드는 크루원 프로필 카드에서 <b className="text-slate-700">🔔 팔로우</b>를 누르면
-                  새 글을 올릴 때 알려 드려요.
+                  {nt.emptyBodyBefore}
+                  <b className="text-slate-700">{nt.emptyBodyStrong}</b>
+                  {nt.emptyBodyAfter}
                 </p>
               </div>
             ) : (
@@ -946,7 +962,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
                         {n.body ? (
                           <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-relaxed text-slate-500">{n.body}</span>
                         ) : null}
-                        <span className="mt-1 block text-[10.5px] font-semibold text-slate-400">{relativeTime(n.createdAt)}</span>
+                        <span className="mt-1 block text-[10.5px] font-semibold text-slate-400">{relativeTime(n.createdAt, locale)}</span>
                       </span>
                     </button>
                   </li>

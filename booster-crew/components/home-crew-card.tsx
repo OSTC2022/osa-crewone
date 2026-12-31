@@ -12,6 +12,8 @@ import { InstagramIconButton } from "@/components/instagram-link";
 import { MemberAvatar } from "@/components/member-avatar";
 import { RoomHeroFlip } from "@/components/room-hero-flip";
 import { cardBorderClass, cardFontClass } from "@/lib/card-styles";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import type { CountryLocale } from "@/lib/i18n/countries";
 import {
   CREW_CARD_MIN_HEIGHT_CLASS,
   crewCardGlowClass,
@@ -43,11 +45,14 @@ export function HomeCrewCard({
   view,
   index,
   total,
+  locale = "ko",
 }: {
   view: HomeCrewCardView;
   index: number;
   total: number;
+  locale?: CountryLocale;
 }) {
+  const hc = getMessages(locale).home;
   const c = view.crew;
   const ms = view.membership;
   const entry = view.entry;
@@ -55,7 +60,7 @@ export function HomeCrewCard({
   const crewBadges = view.crewBadges;
   const crewBadgeStats = view.crewBadgeStats;
   const team = view.teams.find((t) => t.id === ms.teamId) ?? null;
-  const roleLabel = ms.role === "owner" ? "크루장" : ms.role === "manager" ? "운영진" : null;
+  const roleLabel = ms.role === "owner" ? hc.roleOwner : ms.role === "manager" ? hc.roleManager : null;
   const borderClass = entry?.borderClass ?? cardBorderClass(c.card_border_style);
   const fontClass = entry?.fontClass ?? cardFontClass(c.card_font_style);
   const achievementGlow = entry ? crewAchievementGlow(entry) : null;
@@ -100,41 +105,51 @@ export function HomeCrewCard({
   const showMemberCount = showMembersBlock && (memberVis === "full" || memberVis === "avatars" || memberVis === "count");
   const showMemberAvatars =
     showMembersBlock && (memberVis === "full" || memberVis === "avatars") && hero.memberAvatars.length > 0;
-  const crewRegionRankValue = crewRankAlone ? (showRegion ? `${crewRegionKey} 1위` : "1위") : `${hero.regionRank}위`;
+  const crewRegionRankValue = crewRankAlone
+    ? showRegion
+      ? formatMessage(hc.hcRegionFirst, { region: crewRegionKey })
+      : formatMessage(hc.hcRankN, { rank: 1 })
+    : formatMessage(hc.hcRankN, { rank: hero.regionRank });
   const crewRegionRankSub = crewRankAlone
-    ? `전국 ${hero.nationalRank}위 · ${hero.nationalCrewCount}크루`
+    ? formatMessage(hc.hcNationalSub, { national: hero.nationalRank, crews: hero.nationalCrewCount })
     : showRegion
-      ? `${crewRegionKey} ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위`
-      : `${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위`;
+      ? formatMessage(hc.hcRegionSub, { region: crewRegionKey, crews: hero.regionCrewCount, national: hero.nationalRank })
+      : formatMessage(hc.hcRegionSubNoRegion, { crews: hero.regionCrewCount, national: hero.nationalRank });
   const crewHeroStats = [
     {
       key: "region-rank",
       hideKey: "regionRank",
       icon: "",
-      label: "지역 순위",
+      label: hc.hcRegionRank,
       value: crewRegionRankValue,
       sub: crewRegionRankSub,
-      title: `${showRegion ? `${crewRegionKey} ` : ""}${hero.regionRank}위 / ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위 / ${hero.nationalCrewCount}크루 (이번 달 마일리지 기준)`,
+      title: formatMessage(hc.hcRegionTitle, {
+        region: showRegion ? `${crewRegionKey} ` : "",
+        rank: hero.regionRank,
+        crews: hero.regionCrewCount,
+        nationalRank: hero.nationalRank,
+        nationalCrews: hero.nationalCrewCount,
+      }),
       testId: "home-crew-stat-region-rank",
     },
     {
       key: "monthly-attendance",
       hideKey: "attendance",
       icon: "",
-      label: "이달 출석",
-      value: `${hero.monthlyAttendanceCount}회`,
-      sub: "정기런 출석 인정",
-      title: "이번 달(KST) 정기런 출석 인정 총 횟수",
+      label: hc.hcAttendance,
+      value: formatMessage(hc.hcAttendanceValue, { count: hero.monthlyAttendanceCount }),
+      sub: hc.hcAttendanceSub,
+      title: hc.hcAttendanceTitle,
       testId: "home-crew-stat-monthly-attendance",
     },
     {
       key: "member-badges",
       hideKey: "badgeCount",
       icon: "",
-      label: "크루 뱃지",
-      value: `총 ${hero.memberBadgeTotal}개`,
-      sub: memberVis === "hidden" ? "전체 합계" : `크루원 ${memberCountValue}명 합계`,
-      title: "크루원 전체가 획득한 뱃지 수 합계",
+      label: hc.hcBadge,
+      value: formatMessage(hc.hcBadgeValue, { count: hero.memberBadgeTotal }),
+      sub: memberVis === "hidden" ? hc.hcBadgeSumAll : formatMessage(hc.hcBadgeSumMembers, { count: memberCountValue }),
+      title: hc.hcBadgeTitle,
       testId: "home-crew-stat-member-badges",
     },
   ];
@@ -186,7 +201,7 @@ export function HomeCrewCard({
                     coverUrl={hero.coverImageUrl ?? ""}
                     crewBadges={crewBadges}
                     crewName={c.name}
-                    crewTagline={c.tagline ?? "같이 달리는 사람들"}
+                    crewTagline={c.tagline ?? hc.hcTaglineFallback}
                     crewColor={c.color}
                     crewAvatarUrl={entry?.avatarUrl ?? c.avatar_url ?? null}
                     crewBorderClass={borderClass}
@@ -208,9 +223,9 @@ export function HomeCrewCard({
                 ) : null}
               </>
             }
-            flipAriaLabel="카드 뒤집기"
-            flipTitle="뒤집어서 크루 단체사진(커버) 풀블리드로 보기"
-            backAriaLabel="앞면으로 돌아가기"
+            flipAriaLabel={hc.hcFlip}
+            flipTitle={hc.hcFlipTitle}
+            backAriaLabel={hc.hcBackAria}
             front={
               <>
                 {/* 은은한 크루 단체사진 커버 + 가독성 스크림 (크루방 히어로 카드와 동일한 풍부한 스타일) */}
@@ -243,7 +258,7 @@ export function HomeCrewCard({
                     data-testid="home-crew-action-row"
                   >
                     <div className="text-[10.5px] font-extrabold tracking-[0.2em] text-blue-600" data-testid="home-crew-label">
-                      {total > 1 ? `MY CREW · 크루 ${index + 1}` : "MY CREW"}
+                      {total > 1 ? formatMessage(hc.hcCrewN, { n: index + 1 }) : "MY CREW"}
                     </div>
                   </div>
                   <div className="mt-3 flex items-start gap-3">
@@ -259,7 +274,7 @@ export function HomeCrewCard({
                         <Link
                           href={`/crews/${c.id}/room`}
                           data-testid="home-my-crew-name-link"
-                          title="우리 크루방으로 이동"
+                          title={hc.hcCrewRoomTitle}
                           className={`min-w-0 max-w-full truncate text-[22px] font-extrabold tracking-tight text-slate-900 transition-colors hover:text-blue-700 hover:underline sm:text-[24px] ${fontClass}`}
                         >
                           {c.name}
@@ -279,11 +294,11 @@ export function HomeCrewCard({
                         )}
                         {isPendingCrew ? (
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-800">
-                            승인 대기
+                            {hc.hcPending}
                           </span>
                         ) : null}
                       </div>
-                      <p className={`mt-1 text-[12.5px] text-slate-500 ${fontClass}`}>{c.tagline ?? "같이 달리는 사람들"}</p>
+                      <p className={`mt-1 text-[12.5px] text-slate-500 ${fontClass}`}>{c.tagline ?? hc.hcTaglineFallback}</p>
                       {entry?.dday ? (
                         <div className="mt-1.5" data-testid="home-crew-dday-row">
                           <CrewDdayPill dday={entry.dday} testId="home-crew-dday" />
@@ -297,7 +312,7 @@ export function HomeCrewCard({
                           <span className="text-[17px] leading-none font-extrabold tabular-nums text-slate-900">
                             {memberCountValue}
                           </span>
-                          <span className="text-[11px] leading-none font-bold text-slate-400">크루원</span>
+                          <span className="text-[11px] leading-none font-bold text-slate-400">{hc.hcMembers}</span>
                         </div>
                         ) : null}
                         {showMemberAvatars ? (
@@ -335,7 +350,7 @@ export function HomeCrewCard({
                               <span className="absolute inline-flex h-full w-full animate-live-pulse rounded-full bg-emerald-500" />
                               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
                             </span>
-                            오늘 {hero.todayRunnerCount}명 달림
+                            {formatMessage(hc.hcTodayRunners, { count: hero.todayRunnerCount })}
                           </span>
                         ) : null}
                         {!hideCrewItem("sub3") && entry && entry.sub3Count > 0 ? (

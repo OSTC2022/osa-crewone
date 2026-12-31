@@ -1,3 +1,4 @@
+import { localizeProvince } from "@/lib/i18n/labels";
 import { diffDateKeys, formatKoreanDate } from "@/lib/kst";
 import { formatRecordTime, officialDistanceLabel } from "@/lib/official-records";
 import { isSharedScopeToken } from "@/lib/shared-marathon-scope";
@@ -96,7 +97,8 @@ export function classifyMarathon(title: string, customLabels?: unknown): "major"
   return "regular";
 }
 
-export function kindLabelOf(kind: HomeRaceKind): string {
+export function kindLabelOf(kind: HomeRaceKind, locale: string = "ko"): string {
+  if (locale === "en") return kind === "crew_battle" ? "Crew Battle" : kind === "major" ? "Major" : "Open race";
   if (kind === "crew_battle") return "크루대항전";
   if (kind === "major") return "메이저";
   return "일반 대회";
@@ -114,9 +116,9 @@ export function prettyDistance(raw: string): string {
   return t;
 }
 
-function shortDate(key: string | null | undefined): string {
+function shortDate(key: string | null | undefined, locale: string = "ko"): string {
   const k = String(key ?? "").slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k.replace(/-/g, ".") : "날짜 미정";
+  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k.replace(/-/g, ".") : locale === "en" ? "Date TBD" : "날짜 미정";
 }
 
 export type HomeRaceSeasonSource = {
@@ -167,23 +169,25 @@ export function buildHomeRaces(input: {
   signups: HomeRaceSignupSource[];
   officialRecords: HomeRaceOfficialSource[];
   maxItems?: number;
+  locale?: string;
 }): HomeRaceItem[] {
   const { today, season, signups, officialRecords } = input;
+  const en = input.locale === "en";
   const maxItems = input.maxItems ?? 5;
   const items: HomeRaceItem[] = [];
 
   if (season) {
-    const barDate = `${shortDate(season.startDate)} ~ ${shortDate(season.endDate)}`;
+    const barDate = `${shortDate(season.startDate, en ? "en" : "ko")} ~ ${shortDate(season.endDate, en ? "en" : "ko")}`;
     items.push({
       id: `season-${season.id}`,
       kind: "crew_battle",
-      kindLabel: kindLabelOf("crew_battle"),
+      kindLabel: kindLabelOf("crew_battle", en ? "en" : "ko"),
       icon: "🏆",
       title: season.name,
       dateLabel: barDate,
-      statusLabel: season.ddayLabel || (season.phase === "ended" ? "종료" : "진행 중"),
+      statusLabel: season.ddayLabel || (en ? (season.phase === "ended" ? "Ended" : "In progress") : season.phase === "ended" ? "종료" : "진행 중"),
       subtitle: season.rankLabel,
-      eventDateLabel: `${formatKoreanDate(season.startDate)} ~ ${formatKoreanDate(season.endDate)}`,
+      eventDateLabel: `${formatKoreanDate(season.startDate, en ? "en" : "ko")} ~ ${formatKoreanDate(season.endDate, en ? "en" : "ko")}`,
       location: null,
       region: null,
       distances: [],
@@ -192,9 +196,9 @@ export function buildHomeRaces(input: {
       linkUrl: null,
       linkLabel: null,
       href: "/board",
-      hrefLabel: "크루대항전 보드 보기 →",
-      notes: season.seasonCrewCount > 0 ? `참전 크루 ${season.seasonCrewCount}개 크루` : null,
-      organizer: "크루원",
+      hrefLabel: en ? "View Crew Battle board →" : "크루대항전 보드 보기 →",
+      notes: season.seasonCrewCount > 0 ? (en ? `${season.seasonCrewCount} crews competing` : `참전 크루 ${season.seasonCrewCount}개 크루`) : null,
+      organizer: en ? "CrewOne" : "크루원",
     });
   }
 
@@ -236,22 +240,26 @@ export function buildHomeRaces(input: {
       item: {
         id: `event-${ev.id}`,
         kind,
-        kindLabel: kindLabelOf(kind),
+        kindLabel: kindLabelOf(kind, en ? "en" : "ko"),
         icon: kind === "major" ? "👑" : "🏃",
         title: ev.title,
-        dateLabel: shortDate(dateKey),
-        statusLabel: isPast ? (official ? "완주" : "지난 대회") : (dday ?? "참가 신청"),
-        subtitle: [distances.join(" · "), ev.region ? `📍 ${ev.region}` : ""].filter(Boolean).join(" · ") || (isPast ? "참가" : "참가 신청"),
-        eventDateLabel: validDate ? formatKoreanDate(dateKey) : "날짜 미정",
+        dateLabel: shortDate(dateKey, en ? "en" : "ko"),
+        statusLabel: isPast
+          ? en ? (official ? "Finished" : "Past race") : official ? "완주" : "지난 대회"
+          : (dday ?? (en ? "Registered" : "참가 신청")),
+        subtitle:
+          [distances.join(" · "), ev.region ? `📍 ${en ? localizeProvince(ev.region, "en") : ev.region}` : ""].filter(Boolean).join(" · ") ||
+          (en ? (isPast ? "Joined" : "Registered") : isPast ? "참가" : "참가 신청"),
+        eventDateLabel: validDate ? formatKoreanDate(dateKey, en ? "en" : "ko") : en ? "Date TBD" : "날짜 미정",
         location: ev.location_label ?? null,
         region: ev.region ?? null,
         distances,
         myResult,
         official: Boolean(official),
         linkUrl: /^https?:\/\//i.test(linkUrl ?? "") ? linkUrl : linkUrl ? `https://${linkUrl}` : null,
-        linkLabel: "대회 정보 보기 ↗",
+        linkLabel: en ? "Race info ↗" : "대회 정보 보기 ↗",
         href: "/lounge?tab=marathon",
-        hrefLabel: "광장 대회 일정 보기 →",
+        hrefLabel: en ? "View race calendar →" : "광장 대회 일정 보기 →",
         notes: ev.notes ?? null,
         organizer: null,
       },
@@ -274,22 +282,22 @@ export function buildHomeRaces(input: {
       item: {
         id: `official-${r.id}`,
         kind,
-        kindLabel: kindLabelOf(kind),
+        kindLabel: kindLabelOf(kind, en ? "en" : "ko"),
         icon: "🏅",
         title: r.race_name,
-        dateLabel: shortDate(dateKey),
-        statusLabel: "공식 인증",
+        dateLabel: shortDate(dateKey, en ? "en" : "ko"),
+        statusLabel: en ? "Official" : "공식 인증",
         subtitle: result,
-        eventDateLabel: validDate ? formatKoreanDate(dateKey) : "날짜 미정",
+        eventDateLabel: validDate ? formatKoreanDate(dateKey, en ? "en" : "ko") : en ? "Date TBD" : "날짜 미정",
         location: null,
         region: null,
         distances: [officialDistanceLabel(r.distance)],
         myResult: result,
         official: true,
         linkUrl: proofUrl,
-        linkLabel: "기록 증빙 보기 ↗",
+        linkLabel: en ? "View proof ↗" : "기록 증빙 보기 ↗",
         href: "/ranking",
-        hrefLabel: "공식기록 랭킹 보기 →",
+        hrefLabel: en ? "View official ranking →" : "공식기록 랭킹 보기 →",
         notes: null,
         organizer: null,
       },

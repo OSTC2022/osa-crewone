@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 
 import { ShopOrdersView } from "@/components/shop-orders-view";
 import { getSession } from "@/lib/auth";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { getMessages } from "@/lib/i18n/messages";
 import { listOrdersForMember } from "@/lib/shop-store-server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "주문 조회 — 크루원 스토어",
-  robots: { index: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: getMessages(await getRequestLocale()).shop.ordersMetaTitle, robots: { index: false } };
+}
 
 export default async function ShopOrdersPage({
   searchParams,

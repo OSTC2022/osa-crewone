@@ -1,6 +1,8 @@
 "use client";
 
 import { CrewAvatar } from "@/components/crew-avatar";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { CrewDdayPill } from "@/components/crew-dday-pill";
 import { CrewBadgeSummary } from "@/components/crew-badge-summary";
 import { CrewCardFlipBack } from "@/components/crew-card-flip-back";
@@ -108,8 +110,11 @@ export function CrewLiveHeroCard({
 }) {
   const borderClass = cardBorderClass(cardBorderStyle);
   const fontClass = cardFontClass(cardFontStyle);
-  const displayName = name.trim() || "크루 이름";
-  const displayTagline = tagline.trim() || "같이 달리는 사람들";
+  const { m } = useI18n();
+  const ch = m.crewHeader;
+  const hc = m.home;
+  const displayName = name.trim() || ch.nameFallback;
+  const displayTagline = tagline.trim() || ch.taglineFallback;
   const hasCover = Boolean(coverUrl);
   // MY CREW 카드 꾸미기 — 크루 뱃지 해금 해석 후 상단 바·글로우·대표 뱃지에 반영
   const cardCustom = resolveCrewCardCustomization(
@@ -170,9 +175,9 @@ export function CrewLiveHeroCard({
           )
         }
         frontActions={<InstagramIconButton handle={instagramHandle} testId="crew-live-hero-instagram" />}
-        flipAriaLabel="카드 뒤집기"
-        flipTitle="뒤집어서 크루 단체사진(커버) 풀블리드로 보기"
-        backAriaLabel="앞면으로 돌아가기"
+        flipAriaLabel={hc.hcFlip}
+        flipTitle={hc.hcFlipTitle}
+        backAriaLabel={hc.hcBackAria}
         front={
           <>
             {/* 은은한 크루 단체사진 커버 + 가독성 스크림 — 업로드·교체 즉시 반영 */}
@@ -207,8 +212,8 @@ export function CrewLiveHeroCard({
                   code={inviteCode}
                   inviteLink={inviteLink}
                   testIdPrefix="crew-live-hero-code"
-                  label="크루 코드"
-                  linkLabel="입장 링크"
+                  label={ch.crewCode}
+                  linkLabel={ch.inviteLink}
                   className="justify-end"
                   buttonClassName="inline-flex h-[30px] items-center rounded-lg border border-sky-200 bg-white/95 px-2.5 text-[11px] font-extrabold leading-none text-slate-700 shadow-sm transition hover:border-blue-300 hover:text-blue-700"
                   linkButtonClassName="inline-flex h-[30px] items-center rounded-lg border border-sky-200 bg-white/95 px-2.5 text-[11px] font-extrabold leading-none text-slate-700 shadow-sm transition hover:border-blue-300 hover:text-blue-700"
@@ -225,11 +230,11 @@ export function CrewLiveHeroCard({
                       MY CREW
                     </span>
                     <span className="rounded-full border border-blue-200 bg-blue-50/90 px-2 py-0.5 text-[9.5px] font-extrabold text-blue-700">
-                      LIVE 미리보기
+                      {ch.livePreview}
                     </span>
                     {pending ? (
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[9.5px] font-extrabold text-amber-700">
-                        개설 승인 대기
+                        {ch.pendingApproval}
                       </span>
                     ) : null}
                   </div>
@@ -268,7 +273,7 @@ export function CrewLiveHeroCard({
                       <span className="text-[17px] leading-none font-extrabold tabular-nums text-slate-900">
                         {memberCount}
                       </span>
-                      <span className="text-[11px] leading-none font-bold text-slate-400">크루원</span>
+                      <span className="text-[11px] leading-none font-bold text-slate-400">{ch.members}</span>
                     </div>
                     ) : null}
                     {showMemberAvatars ? (
@@ -306,7 +311,7 @@ export function CrewLiveHeroCard({
                           <span className="absolute inline-flex h-full w-full animate-live-pulse rounded-full bg-emerald-500" />
                           <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
                         </span>
-                        오늘 {todayRunnerCount}명 달림
+                        {formatMessage(ch.todayRunners, { count: todayRunnerCount })}
                       </span>
                     ) : null}
                     {!hideCrewItem("sub3") && sub3Count > 0 ? <Sub3Badge count={sub3Count} compact /> : null}
@@ -364,7 +369,7 @@ export function CrewLiveHeroCard({
             crewName={displayName}
             canManage={false}
             testIdPrefix="crew-live-hero"
-            emptyHint="기본정보·사진 탭에서 크루 단체사진을 올리면 카드 배경과 뒷면에 즉시 보입니다."
+            emptyHint={ch.coverHint}
           />
         }
       />

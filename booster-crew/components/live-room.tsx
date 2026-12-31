@@ -12,6 +12,8 @@ import { LiveFinishRecords } from "@/components/live-finish-records";
 import { PublicGrowthCta } from "@/components/public-growth-cta";
 import type { RaceFinishRecord } from "@/lib/race-certificate";
 import { formatKoreanDate, todayKstDateKey } from "@/lib/kst";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import {
   LIVE_CHEER_REACTIONS,
   LIVE_DISTANCE_PRESETS,
@@ -28,6 +30,7 @@ import {
   parseGpxToCourse,
   parsePaceInput,
   projectRunner,
+  distanceShortLabel,
   type CoursePoint,
   type LiveCheer,
   type LiveRoom,
@@ -58,10 +61,10 @@ export type LiveRoomViewer = {
 
 type ApiResult = { ok: boolean; data: Record<string, unknown> };
 
-function splitSourceLabel(source: LiveSplit["source"]): string {
-  if (source === "official") return "공식";
+function splitSourceLabel(source: LiveSplit["source"], t: Messages["liveRoom"]): string {
+  if (source === "official") return t.sourceOfficial;
   if (source === "gps") return "GPS";
-  return "실측";
+  return t.sourceMeasured;
 }
 
 async function apiSend(path: string, method: string, payload?: unknown): Promise<ApiResult> {
@@ -164,6 +167,9 @@ export default function LiveRoomClient({
   }, [runners]);
 
   const todayKey = todayKstDateKey();
+  const { m, locale } = useI18n();
+  const lr = m.liveRoom;
+  const lv = m.live;
 
   // UI 상태
   const [expandedRunnerId, setExpandedRunnerId] = useState<string | null>(null);
@@ -184,10 +190,10 @@ export default function LiveRoomClient({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      showToast("공유 링크를 복사했어요");
+      showToast(lr.toastCopied);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      showToast("주소창의 링크를 복사해 주세요");
+      showToast(lr.toastCopyManual);
     }
   }
 
@@ -237,10 +243,10 @@ export default function LiveRoomClient({
     const res = await apiSend(`/api/live/${room.id}/splits`, "POST", { runnerId: runner.id, checkpointKm, passedAt });
     setSplitBusy(false);
     if (!res.ok) {
-      setSplitError(String(res.data.error ?? "통과 기록을 저장하지 못했습니다."));
+      setSplitError(String(res.data.error ?? lr.errSaveSplit));
       return;
     }
-    showToast(`${runner.display_name} · ${label} 통과를 기록했어요 (${formatKstClock(Date.parse(passedAt))})`);
+    showToast(formatMessage(lr.toastSplitRecordedAt, { name: runner.display_name, label, time: formatKstClock(Date.parse(passedAt)) }));
     markMutated();
     await refresh();
   }
@@ -249,11 +255,11 @@ export default function LiveRoomClient({
     if (splitBusy) return;
     const km = Number(manualKm);
     if (!Number.isFinite(km) || km <= 0) {
-      setSplitError("통과 지점을 선택해 주세요.");
+      setSplitError(lr.errPickCheckpoint);
       return;
     }
     if (!manualAt) {
-      setSplitError("통과 시각을 입력해 주세요.");
+      setSplitError(lr.errPassTime);
       return;
     }
     setSplitBusy(true);
@@ -261,11 +267,11 @@ export default function LiveRoomClient({
     const res = await apiSend(`/api/live/${room.id}/splits`, "POST", { runnerId: runner.id, checkpointKm: km, passedAt: manualAt });
     setSplitBusy(false);
     if (!res.ok) {
-      setSplitError(String(res.data.error ?? "통과 기록을 저장하지 못했습니다."));
+      setSplitError(String(res.data.error ?? lr.errSaveSplit));
       return;
     }
     const label = checkpointOptions(room.distance_km).find((o) => Math.abs(o.km - km) <= 0.08)?.label ?? `${km}K`;
-    showToast(`${runner.display_name} · ${label} 통과를 기록했어요`);
+    showToast(formatMessage(lr.toastSplitRecorded, { name: runner.display_name, label }));
     markMutated();
     await refresh();
   }
@@ -276,10 +282,10 @@ export default function LiveRoomClient({
     const res = await apiSend(`/api/live/${room.id}/splits/${splitId}`, "DELETE");
     setSplitBusy(false);
     if (!res.ok) {
-      setSplitError(String(res.data.error ?? "기록을 삭제하지 못했습니다."));
+      setSplitError(String(res.data.error ?? lr.errDeleteRecord));
       return;
     }
-    showToast("통과 기록을 삭제했어요");
+    showToast(lr.toastSplitDeleted);
     markMutated();
     await refresh();
   }
@@ -314,7 +320,7 @@ export default function LiveRoomClient({
     setCheerError(null);
     const name = cleanCheerText(cheerName, 20);
     if (!name) {
-      setCheerError("응원하는 분의 이름을 먼저 입력해 주세요.");
+      setCheerError(lr.errCheerName);
       cheerNameRef.current?.focus();
       return;
     }
@@ -327,7 +333,7 @@ export default function LiveRoomClient({
     });
     setCheerSending(false);
     if (!res.ok) {
-      setCheerError(String(res.data.error ?? "응원을 남기지 못했습니다."));
+      setCheerError(String(res.data.error ?? lr.errCheerSave));
       return;
     }
     const cheer = res.data.cheer as LiveCheer | undefined;
@@ -364,7 +370,7 @@ export default function LiveRoomClient({
 
   async function patchRoom(patch: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
     const res = await apiSend(`/api/live/${room.id}`, "PATCH", patch);
-    if (!res.ok) return { ok: false, error: String(res.data.error ?? "방 설정을 저장하지 못했습니다.") };
+    if (!res.ok) return { ok: false, error: String(res.data.error ?? lr.errSaveSettings) };
     const updated = res.data.room as LiveRoom | undefined;
     if (updated) setBundle((prev) => ({ ...prev, room: { ...prev.room, ...updated } }));
     markMutated();
@@ -376,8 +382,8 @@ export default function LiveRoomClient({
       mode === "add"
         ? await apiSend(`/api/live/${room.id}/runners`, "POST", payload)
         : await apiSend(`/api/live/${room.id}/runners/${runnerId}`, "PATCH", payload);
-    if (!res.ok) return { ok: false, error: String(res.data.error ?? "러너 정보를 저장하지 못했습니다.") };
-    showToast(mode === "add" ? "러너를 등록했어요" : "러너 정보를 수정했어요");
+    if (!res.ok) return { ok: false, error: String(res.data.error ?? lr.errSaveRunner) };
+    showToast(mode === "add" ? lr.toastRunnerAdded : lr.toastRunnerUpdated);
     markMutated();
     await refresh();
     return { ok: true };
@@ -390,12 +396,12 @@ export default function LiveRoomClient({
     const res = await apiSend(`/api/live/${room.id}/runners/${deletingRunner.id}`, "DELETE");
     setDeleteBusy(false);
     if (!res.ok) {
-      setDeleteError(String(res.data.error ?? "러너를 삭제하지 못했습니다."));
+      setDeleteError(String(res.data.error ?? lr.errDeleteRunner));
       return;
     }
     if (expandedRunnerId === deletingRunner.id) setExpandedRunnerId(null);
     setDeletingRunner(null);
-    showToast("러너를 삭제했어요");
+    showToast(lr.toastRunnerDeleted);
     markMutated();
     await refresh();
   }
@@ -407,7 +413,7 @@ export default function LiveRoomClient({
     const res = await apiSend(`/api/live/${room.id}`, "DELETE");
     setDeleteBusy(false);
     if (!res.ok) {
-      setDeleteError(String(res.data.error ?? "응원방을 삭제하지 못했습니다."));
+      setDeleteError(String(res.data.error ?? lr.errDeleteRoom));
       return;
     }
     setDeletingRoom(false);
@@ -425,7 +431,7 @@ export default function LiveRoomClient({
       <header className="space-y-1.5">
         <div className="flex items-center gap-2 text-[11.5px] font-bold text-slate-500">
           <Link href="/live" className="rounded-md transition hover:text-blue-700" data-testid="live-back-link">
-            ← 라이브 트래킹
+            {lr.backLive}
           </Link>
           <span className="text-slate-300" aria-hidden="true">
             ·
@@ -435,7 +441,7 @@ export default function LiveRoomClient({
               <span className="absolute inline-flex h-full w-full animate-live-pulse rounded-full bg-emerald-500" />
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
             </span>
-            15초마다 자동 갱신
+            {lr.autoRefresh}
           </span>
         </div>
 
@@ -443,7 +449,7 @@ export default function LiveRoomClient({
           <LiveStatusPill room={room} todayKey={todayKey} size="md" />
           <LiveDistanceChip distanceKm={room.distance_km} className="!text-[11.5px]" />
           <span className="text-[11.5px] font-semibold text-slate-500">
-            {formatKoreanDate(room.race_date)} {room.start_time} 출발
+            {formatMessage(lr.startLine, { date: formatKoreanDate(room.race_date, locale), time: room.start_time })}
           </span>
         </div>
 
@@ -460,9 +466,9 @@ export default function LiveRoomClient({
               onClick={copyShareLink}
               data-testid="live-share-copy"
               className="btn-ghost !px-2.5 !py-1.5 !text-[11.5px] whitespace-nowrap"
-              aria-label="공유 링크 복사"
+              aria-label={lr.copyLinkAria}
             >
-              {copied ? "✅ 복사됨" : "🔗 공유"}
+              {copied ? lr.copied : lr.share}
             </button>
             {viewer.canManage ? (
               <button
@@ -470,9 +476,9 @@ export default function LiveRoomClient({
                 onClick={() => setSettingsOpen(true)}
                 data-testid="live-settings-open"
                 className="btn-ghost !px-2.5 !py-1.5 !text-[11.5px] whitespace-nowrap"
-                aria-label="응원방 설정"
+                aria-label={lr.settingsAria}
               >
-                ⚙ 설정
+                {lr.settings}
               </button>
             ) : null}
           </div>
@@ -486,7 +492,7 @@ export default function LiveRoomClient({
             data-testid="live-official-results-link"
             className="inline-flex items-center gap-1 text-[11.5px] font-bold text-blue-600 hover:underline"
           >
-            📋 공식 기록 조회 ↗
+            {lr.officialLookup}
           </a>
         ) : null}
       </header>
@@ -510,14 +516,14 @@ export default function LiveRoomClient({
                   />
                   <div className="pointer-events-none absolute top-2.5 left-2.5 z-[500] flex items-center gap-1.5 rounded-full border border-sky-100 bg-white/90 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-600 shadow-sm backdrop-blur">
                     <span className="inline-block h-2 w-2 rounded-full bg-blue-600" />
-                    코스 지도
-                    <span className="font-bold text-slate-400">· 핀 = 예상 위치</span>
+                    {lr.courseMapTitle}
+                    <span className="font-bold text-slate-400">{lr.pinLegend}</span>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t border-sky-50 px-3.5 py-2 text-[10.5px] font-semibold text-slate-500 sm:px-4">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="inline-block h-2 w-2 rounded-full border-2 border-blue-600 bg-white" />
-                    동그라미 = 실측 통과 지점
+                    {lr.circleLegend}
                   </span>
                   <span className="hidden text-slate-400 sm:inline">© OpenStreetMap</span>
                 </div>
@@ -543,11 +549,11 @@ export default function LiveRoomClient({
             </div>
             <div className="flex items-center justify-between gap-2 px-3.5 pt-2 pb-2 sm:px-5 sm:pt-3.5">
               <h2 className="text-[14.5px] font-extrabold text-slate-900">
-                러너 <span className="text-blue-600">{runners.length}</span>
+                {lr.runnersTitle} <span className="text-blue-600">{runners.length}</span>
               </h2>
               <div className="flex items-center gap-1.5">
                 <span className="hidden text-[10.5px] font-bold text-slate-400 sm:inline">
-                  실측 = 통과 기록 · 예상 = 페이스 추정
+                  {lr.legend}
                 </span>
                 {viewer.canManage ? (
                   <button
@@ -556,7 +562,7 @@ export default function LiveRoomClient({
                     data-testid="live-add-runner-open"
                     className="btn-primary !px-2.5 !py-1.5 !text-[11.5px] whitespace-nowrap"
                   >
-                    ＋ 러너 추가
+                    {lr.addRunner}
                   </button>
                 ) : null}
               </div>
@@ -567,11 +573,11 @@ export default function LiveRoomClient({
                 <div className="text-[24px]" aria-hidden="true">
                   🏃
                 </div>
-                <p className="mt-1 text-[13px] font-extrabold text-slate-700">아직 등록된 러너가 없어요</p>
+                <p className="mt-1 text-[13px] font-extrabold text-slate-700">{lr.emptyRunnersTitle}</p>
                 <p className="mt-0.5 text-[11.5px] text-slate-400">
                   {viewer.canManage
-                    ? "러너의 이름·배번·목표 페이스를 등록하면 코스 위에 예상 위치가 표시돼요."
-                    : "방장이 러너 배번을 등록하면 여기에 표시돼요."}
+                    ? lr.emptyRunnersBodyOwner
+                    : lr.emptyRunnersBodyGuest}
                 </p>
               </div>
             ) : (
@@ -588,20 +594,20 @@ export default function LiveRoomClient({
                   let badgeText: string;
                   let badgeKind: "actual" | "estimate" | "wait";
                   if (proj.finished) {
-                    positionValue = "완주";
-                    badgeText = "실측";
+                    positionValue = lr.posFinished;
+                    badgeText = lr.badgeMeasured;
                     badgeKind = "actual";
                   } else if (proj.progressIsActual) {
                     positionValue = `${proj.progressKm.toFixed(1)} km`;
-                    badgeText = "실측";
+                    badgeText = lr.badgeMeasured;
                     badgeKind = "actual";
                   } else if (isWaiting) {
                     positionValue = "0.0 km";
-                    badgeText = "출발 전";
+                    badgeText = lr.badgeBeforeStart;
                     badgeKind = "wait";
                   } else {
                     positionValue = `${proj.progressKm.toFixed(1)} km`;
-                    badgeText = "예상";
+                    badgeText = lr.badgeEstimated;
                     badgeKind = "estimate";
                   }
                   const etaText = proj.finishEtaMs != null ? formatKstClockWithDate(proj.finishEtaMs, proj.startMs) : "-";
@@ -661,7 +667,7 @@ export default function LiveRoomClient({
                               </span>
                               {proj.finished && finishSplit ? (
                                 <span className="text-[10.5px] font-bold text-slate-400">
-                                  {formatKstClockWithDate(finishSplit.passedAtMs, proj.startMs)} 통과
+                                  {formatMessage(lr.passedAt, { time: formatKstClockWithDate(finishSplit.passedAtMs, proj.startMs) })}
                                 </span>
                               ) : null}
                             </span>
@@ -671,7 +677,7 @@ export default function LiveRoomClient({
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           <div className="text-right leading-tight">
                             <div className="text-[9.5px] font-bold text-slate-400">
-                              {proj.finishEtaIsActual ? "완주 실측" : "완주 예상"}
+                              {proj.finishEtaIsActual ? lr.finishActual : lr.finishEstimate}
                             </div>
                             <div
                               className="text-[12.5px] font-extrabold text-slate-800"
@@ -686,7 +692,7 @@ export default function LiveRoomClient({
                             data-testid={`live-cheer-runner-${runner.bib_number}`}
                             className="rounded-full border border-rose-100 bg-rose-50 px-2.5 py-1 text-[11px] leading-none font-extrabold text-rose-600 transition hover:border-rose-200 hover:bg-rose-100"
                           >
-                            👏 응원
+                            {lr.cheerBtn}
                           </button>
                         </div>
                       </div>
@@ -698,9 +704,9 @@ export default function LiveRoomClient({
                         >
                           <div className="grid gap-3.5 sm:grid-cols-2">
                             <div>
-                              <div className="text-[11px] font-extrabold text-slate-600">통과 기록 · 스플릿</div>
+                              <div className="text-[11px] font-extrabold text-slate-600">{lr.splitsTitle}</div>
                               {runnerSplits.length === 0 ? (
-                                <p className="mt-1.5 text-[11.5px] text-slate-400">아직 통과 기록이 없어요.</p>
+                                <p className="mt-1.5 text-[11.5px] text-slate-400">{lr.noSplits}</p>
                               ) : (
                                 <ul className="mt-1.5 space-y-1" data-testid={`live-splits-${runner.bib_number}`}>
                                   {proj.splits.map((s) => (
@@ -717,14 +723,14 @@ export default function LiveRoomClient({
                                         {s.segmentPaceSecPerKm ? `${formatPace(s.segmentPaceSecPerKm)}/km` : "-"}
                                       </span>
                                       <span className="ml-auto rounded-full bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-blue-700">
-                                        {splitSourceLabel(s.source)}
+                                        {splitSourceLabel(s.source, lr)}
                                       </span>
                                       {canRecord ? (
                                         <button
                                           type="button"
                                           onClick={() => removeSplit(runner, s.id)}
                                           disabled={splitBusy}
-                                          aria-label={`${s.checkpointLabel} 기록 삭제`}
+                                          aria-label={formatMessage(lr.deleteSplitAria, { label: s.checkpointLabel })}
                                           data-testid={`live-split-delete-${runner.bib_number}-${s.checkpointLabel}`}
                                           className="px-1 text-[11px] font-bold text-slate-300 transition hover:text-rose-500 disabled:opacity-40"
                                         >
@@ -737,20 +743,22 @@ export default function LiveRoomClient({
                               )}
                               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] font-semibold text-slate-500">
                                 <span>
-                                  페이스 <b className="text-slate-800">{formatPace(proj.paceSecPerKm)}/km</b>{" "}
+                                  {lr.paceLabel}
+                                  <b className="text-slate-800">{formatPace(proj.paceSecPerKm)}/km</b>{" "}
                                   <span className="text-[10px] text-slate-400">
-                                    ({proj.paceSource === "measured" ? "실측 구간" : proj.paceSource === "target" ? "목표" : "정보 없음"})
+                                    ({proj.paceSource === "measured" ? lr.paceMeasured : proj.paceSource === "target" ? lr.paceTarget : lr.paceNone})
                                   </span>
                                 </span>
                                 {proj.nextCheckpoint ? (
                                   <span data-testid={`live-next-cp-${runner.bib_number}`}>
-                                    다음 <b className="text-slate-800">{proj.nextCheckpoint.label}</b>{" "}
+                                    {lr.nextCpBefore}
+                                    <b className="text-slate-800">{proj.nextCheckpoint.label}</b>{" "}
                                     <b className="text-blue-700">
                                       {Number.isFinite(proj.nextCheckpoint.etaMs)
                                         ? formatKstClockWithDate(proj.nextCheckpoint.etaMs, proj.startMs)
                                         : "-"}
                                     </b>
-                                    {proj.nextCheckpoint.overdue ? " · 통과 기록 대기" : ""}
+                                    {proj.nextCheckpoint.overdue ? lr.overdue : ""}
                                   </span>
                                 ) : null}
                               </div>
@@ -760,8 +768,8 @@ export default function LiveRoomClient({
                               {canRecord ? (
                                 <>
                                   <div className="text-[11px] font-extrabold text-slate-600">
-                                    통과 기록 빠른 입력{" "}
-                                    <span className="font-semibold text-slate-400">— 누르면 지금 시각으로 기록</span>
+                                    {lr.quickSplit}{" "}
+                                    <span className="font-semibold text-slate-400">{lr.quickSplitHint}</span>
                                   </div>
                                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                                     {checkpointOptions(room.distance_km).map((opt) => {
@@ -789,7 +797,7 @@ export default function LiveRoomClient({
                                     <select
                                       value={manualKm}
                                       onChange={(e) => setManualKm(e.target.value)}
-                                      aria-label="통과 지점 선택"
+                                      aria-label={lr.checkpointSelectAria}
                                       data-testid={`live-split-manual-km-${runner.bib_number}`}
                                       className="field !w-auto !px-2 !py-1.5 !text-[11.5px]"
                                     >
@@ -803,7 +811,7 @@ export default function LiveRoomClient({
                                       type="datetime-local"
                                       value={manualAt}
                                       onChange={(e) => setManualAt(e.target.value)}
-                                      aria-label="통과 시각"
+                                      aria-label={lr.passTimeAria}
                                       data-testid={`live-split-manual-at-${runner.bib_number}`}
                                       className="field !w-auto !px-2 !py-1.5 !text-[11.5px]"
                                     />
@@ -814,7 +822,7 @@ export default function LiveRoomClient({
                                       data-testid={`live-split-manual-submit-${runner.bib_number}`}
                                       className="btn-primary !px-2.5 !py-1.5 !text-[11.5px] whitespace-nowrap"
                                     >
-                                      직접 입력
+                                      {lr.manualInput}
                                     </button>
                                   </div>
                                   {splitError ? (
@@ -825,7 +833,7 @@ export default function LiveRoomClient({
                                 </>
                               ) : (
                                 <p className="text-[11px] leading-relaxed text-slate-400">
-                                  통과 기록 입력은 방장·크루 운영진 또는 이 러너 계정 본인만 할 수 있어요.
+                                  {lr.entryPermission}
                                 </p>
                               )}
 
@@ -837,7 +845,7 @@ export default function LiveRoomClient({
                                     data-testid={`live-runner-edit-${runner.bib_number}`}
                                     className="btn-ghost !px-2.5 !py-1.5 !text-[11.5px]"
                                   >
-                                    러너 수정
+                                    {lr.editRunner}
                                   </button>
                                   <button
                                     type="button"
@@ -848,7 +856,7 @@ export default function LiveRoomClient({
                                     data-testid={`live-runner-delete-${runner.bib_number}`}
                                     className="btn-danger !px-2.5 !py-1.5 !text-[11.5px]"
                                   >
-                                    러너 삭제
+                                    {lr.deleteRunner}
                                   </button>
                                 </div>
                               ) : null}
@@ -881,9 +889,9 @@ export default function LiveRoomClient({
         >
           <div className="flex items-center justify-between gap-2 border-b border-sky-50 px-4 py-3">
             <h2 className="text-[14px] font-extrabold text-slate-900">
-              응원 피드 <span className="text-rose-500">{cheers.length}</span>
+              {lr.cheerFeed} <span className="text-rose-500">{cheers.length}</span>
             </h2>
-            <span className="text-[10.5px] font-bold text-slate-400">15초 자동 갱신</span>
+            <span className="text-[10.5px] font-bold text-slate-400">{lr.autoRefreshShort}</span>
           </div>
 
           <form
@@ -902,12 +910,12 @@ export default function LiveRoomClient({
                 data-testid="live-cheer-target"
               >
                 <span className="truncate">
-                  → {cheerTarget.display_name} #{cheerTarget.bib_number}에게 응원
+                  {formatMessage(lr.cheerFor, { name: cheerTarget.display_name, bib: cheerTarget.bib_number })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setCheerTargetId(null)}
-                  aria-label="응원 대상 해제"
+                  aria-label={lr.cheerTargetClear}
                   className="shrink-0 text-slate-400 hover:text-slate-600"
                 >
                   ✕
@@ -920,8 +928,8 @@ export default function LiveRoomClient({
               value={cheerName}
               onChange={(e) => setCheerName(e.target.value)}
               maxLength={20}
-              placeholder="응원하는 분 이름 (예: 엄마)"
-              aria-label="응원하는 분 이름"
+              placeholder={lr.cheerNamePh}
+              aria-label={lr.cheerNameAria}
               data-testid="live-cheer-name"
               className="field !py-2 !text-[12.5px]"
             />
@@ -950,8 +958,8 @@ export default function LiveRoomClient({
                 value={cheerMessage}
                 onChange={(e) => setCheerMessage(e.target.value)}
                 maxLength={120}
-                placeholder="한 줄 응원 (선택)"
-                aria-label="한 줄 응원 메시지"
+                placeholder={lr.cheerMsgPh}
+                aria-label={lr.cheerMsgAria}
                 data-testid="live-cheer-message"
                 className="field min-w-0 flex-1 !py-2 !text-[12.5px]"
               />
@@ -961,7 +969,7 @@ export default function LiveRoomClient({
                 data-testid="live-cheer-send"
                 className="btn-primary shrink-0 !px-3 !py-2 !text-[12px] whitespace-nowrap"
               >
-                보내기
+                {lr.send}
               </button>
             </div>
 
@@ -971,7 +979,7 @@ export default function LiveRoomClient({
               </p>
             ) : null}
             <p className="text-[10px] leading-relaxed text-slate-400">
-              로그인 없이도 이름만 입력하면 박수·불꽃·화이팅 응원을 바로 남길 수 있어요.
+              {lr.cheerNote}
             </p>
           </form>
 
@@ -981,7 +989,7 @@ export default function LiveRoomClient({
           >
             {sortedCheers.length === 0 ? (
               <li className="px-4 py-8 text-center text-[12px] font-semibold text-slate-400" data-testid="live-cheer-empty">
-                첫 응원을 남겨 보세요 👏
+                {lr.cheerEmpty}
               </li>
             ) : (
               sortedCheers.map((c) => {
@@ -999,11 +1007,11 @@ export default function LiveRoomClient({
                             className="rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold"
                             style={{ backgroundColor: `${targetRunner.color}1a`, color: targetRunner.color }}
                           >
-                            {targetRunner.display_name} #{targetRunner.bib_number}에게
+                            {formatMessage(lr.cheerTo, { name: targetRunner.display_name, bib: targetRunner.bib_number })}
                           </span>
                         ) : null}
                         <span className="ml-auto shrink-0 text-[10px] font-semibold text-slate-400">
-                          {formatRelativeTime(c.created_at, nowMs || serverNowMs)}
+                          {formatRelativeTime(c.created_at, nowMs || serverNowMs, locale)}
                         </span>
                       </div>
                       {c.message ? (
@@ -1064,13 +1072,13 @@ export default function LiveRoomClient({
       <ConfirmDeleteModal
         open={deletingRoom}
         onClose={() => setDeletingRoom(false)}
-        title="응원방 삭제"
-        targetLabel="대회명"
+        title={lr.deleteRoomTitle}
+        targetLabel={lr.deleteRoomTarget}
         targetName={room.title}
-        warning="러너·통과 기록·응원 메시지가 모두 함께 삭제되며 되돌릴 수 없어요."
+        warning={lr.deleteRoomWarning}
         busy={deleteBusy}
         error={deleteError}
-        confirmLabel="삭제"
+        confirmLabel={lr.deleteConfirm}
         testIdPrefix="live-room-delete"
         onConfirm={() => void deleteRoom()}
       />
@@ -1079,13 +1087,13 @@ export default function LiveRoomClient({
       <ConfirmDeleteModal
         open={Boolean(deletingRunner)}
         onClose={() => setDeletingRunner(null)}
-        title="러너 삭제"
-        targetLabel="러너"
+        title={lr.deleteRunner}
+        targetLabel={lr.deleteRunnerTarget}
         targetName={deletingRunner ? `${deletingRunner.display_name} (#${deletingRunner.bib_number})` : ""}
-        warning="이 러너의 통과 기록도 함께 삭제돼요."
+        warning={lr.deleteRunnerWarning}
         busy={deleteBusy}
         error={deleteError}
-        confirmLabel="삭제"
+        confirmLabel={lr.deleteConfirm}
         testIdPrefix="live-runner-delete"
         onConfirm={() => void deleteRunner()}
       />
@@ -1121,6 +1129,7 @@ function ModalShell({
   children: React.ReactNode;
   testId: string;
 }) {
+  const { m } = useI18n();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape" && !disabled) onClose();
@@ -1144,7 +1153,7 @@ function ModalShell({
           <h2 className="text-[16px] font-extrabold text-slate-900">{title}</h2>
           <button
             type="button"
-            aria-label="닫기"
+            aria-label={m.liveRoom.closeAria}
             disabled={disabled}
             onClick={onClose}
             data-testid={`${testId}-close`}
@@ -1173,6 +1182,8 @@ function RoomSettingsModal({
   onSavedToast: (msg: string) => void;
   onRequestDelete: () => void;
 }) {
+  const { m, locale } = useI18n();
+  const lr = m.liveRoom;
   const [title, setTitle] = useState(room.title);
   const [raceDate, setRaceDate] = useState(room.race_date);
   const [startTime, setStartTime] = useState(room.start_time);
@@ -1188,9 +1199,9 @@ function RoomSettingsModal({
   const [statusSaving, setStatusSaving] = useState(false);
 
   const STATUS_OPTIONS: { value: LiveRoomStatus; label: string; className: string }[] = [
-    { value: "upcoming", label: "준비중", className: "border-slate-200 bg-slate-50 text-slate-600" },
+    { value: "upcoming", label: lr.statusUpcoming, className: "border-slate-200 bg-slate-50 text-slate-600" },
     { value: "live", label: "● LIVE", className: "border-emerald-300 bg-emerald-50 text-emerald-700" },
-    { value: "ended", label: "종료", className: "border-slate-300 bg-slate-100 text-slate-600" },
+    { value: "ended", label: lr.statusEnded, className: "border-slate-300 bg-slate-100 text-slate-600" },
   ];
 
   async function changeStatus(status: LiveRoomStatus) {
@@ -1200,17 +1211,17 @@ function RoomSettingsModal({
     const res = await onPatch({ status });
     setStatusSaving(false);
     if (!res.ok) {
-      setError(res.error ?? "상태를 변경하지 못했습니다.");
+      setError(res.error ?? lr.errStatusChange);
       return;
     }
-    onSavedToast(status === "live" ? "LIVE로 전환했어요" : status === "ended" ? "종료로 전환했어요" : "준비중으로 되돌렸어요");
+    onSavedToast(status === "live" ? lr.toastStatusLive : status === "ended" ? lr.toastStatusEnded : lr.toastStatusUpcoming);
   }
 
   async function onGpxFile(file: File | null) {
     setGpxError(null);
     if (!file) return;
     if (file.size > 2_500_000) {
-      setGpxError("GPX 파일은 2.5MB 이하만 올릴 수 있어요.");
+      setGpxError(lr.errGpxSize);
       return;
     }
     try {
@@ -1220,9 +1231,9 @@ function RoomSettingsModal({
         return;
       }
       setGpxPoints(parsed.points);
-      setGpxName(`${file.name} · 총 ${parsed.totalKm}km`);
+      setGpxName(formatMessage(lr.gpxName, { file: file.name, km: parsed.totalKm }));
     } catch {
-      setGpxError("GPX 파일을 읽지 못했어요.");
+      setGpxError(lr.errGpxRead);
     }
   }
 
@@ -1231,13 +1242,13 @@ function RoomSettingsModal({
     setError(null);
     const trimmed = title.trim();
     if (trimmed.length < 2) {
-      setError("대회명을 2자 이상 입력해 주세요.");
+      setError(lr.errEventName);
       return;
     }
     const preset = LIVE_DISTANCE_PRESETS.find((p) => p.id === distanceMode);
     const distanceKm = preset ? preset.km : Number(customKm);
     if (!Number.isFinite(distanceKm) || distanceKm < 0.5 || distanceKm > 500) {
-      setError("거리를 입력해 주세요(0.5~500km).");
+      setError(lr.errDistance);
       return;
     }
     setSaving(true);
@@ -1251,20 +1262,20 @@ function RoomSettingsModal({
     });
     setSaving(false);
     if (!res.ok) {
-      setError(res.error ?? "방 설정을 저장하지 못했습니다.");
+      setError(res.error ?? lr.errSaveSettings);
       return;
     }
-    onSavedToast("방 설정을 저장했어요");
+    onSavedToast(lr.toastSettingsSaved);
     onClose();
   }
 
   const gpxTotal = gpxPoints ? gpxPoints[gpxPoints.length - 1][2] : null;
 
   return (
-    <ModalShell title="⚙ 응원방 설정" onClose={onClose} disabled={saving} testId="live-settings-modal">
+    <ModalShell title={lr.settingsTitle} onClose={onClose} disabled={saving} testId="live-settings-modal">
       <div className="mt-4 space-y-4">
         <div>
-          <span className="mb-1.5 block text-[11.5px] font-bold text-slate-600">진행 상태</span>
+          <span className="mb-1.5 block text-[11.5px] font-bold text-slate-600">{lr.statusLabel}</span>
           <div className="grid grid-cols-3 gap-1.5">
             {STATUS_OPTIONS.map((opt) => (
               <button
@@ -1286,11 +1297,11 @@ function RoomSettingsModal({
               </button>
             ))}
           </div>
-          <p className="mt-1 text-[10.5px] text-slate-400">누르면 바로 저장돼요 — LIVE로 바꾸면 목록에 초록 LIVE 배지가 표시돼요.</p>
+          <p className="mt-1 text-[10.5px] text-slate-400">{lr.statusHint}</p>
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">대회명</span>
+          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.eventNameLabel}</span>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -1302,7 +1313,7 @@ function RoomSettingsModal({
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">대회 날짜</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.eventDateLabel}</span>
             <input
               type="date"
               value={raceDate}
@@ -1312,7 +1323,7 @@ function RoomSettingsModal({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">출발 시각 (KST)</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.startTimeLabel}</span>
             <input
               type="time"
               value={startTime}
@@ -1324,7 +1335,7 @@ function RoomSettingsModal({
         </div>
 
         <div>
-          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">거리</span>
+          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.distanceLabel}</span>
           <div className="flex flex-wrap gap-1.5">
             {LIVE_DISTANCE_PRESETS.map((preset) => (
               <button
@@ -1339,7 +1350,7 @@ function RoomSettingsModal({
                     : "border-sky-100 bg-white text-slate-600 hover:border-sky-300"
                 }`}
               >
-                {preset.label}
+                {distanceShortLabel(preset.km, locale)}
               </button>
             ))}
             <button
@@ -1353,7 +1364,7 @@ function RoomSettingsModal({
                   : "border-sky-100 bg-white text-slate-600 hover:border-sky-300"
               }`}
             >
-              직접입력
+              {lr.distanceManual}
             </button>
           </div>
           {distanceMode === "custom" ? (
@@ -1366,7 +1377,7 @@ function RoomSettingsModal({
                 max="500"
                 value={customKm}
                 onChange={(e) => setCustomKm(e.target.value)}
-                placeholder="예: 12.5"
+                placeholder={lr.distancePh}
                 data-testid="live-settings-custom-km"
                 className="field !w-32 !py-2 !text-[13px]"
               />
@@ -1376,10 +1387,10 @@ function RoomSettingsModal({
         </div>
 
         <div>
-          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">코스 GPX</span>
+          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.gpxLabel}</span>
           <div className="flex flex-wrap items-center gap-2">
             <label className="btn-ghost cursor-pointer !px-3 !py-1.5 !text-[12px]">
-              GPX 올리기
+              {lr.gpxUpload}
               <input
                 type="file"
                 accept=".gpx,application/gpx+xml,application/xml,text/xml"
@@ -1391,7 +1402,7 @@ function RoomSettingsModal({
             {gpxPoints ? (
               <>
                 <span className="text-[11.5px] font-bold text-emerald-700" data-testid="live-settings-gpx-status">
-                  {gpxName || "등록된 코스"} · {gpxPoints.length}개 지점 · {gpxTotal != null ? `총 ${gpxTotal}km` : ""}
+                  {gpxName || lr.gpxRegistered} · {formatMessage(lr.gpxPoints, { count: gpxPoints.length })} · {gpxTotal != null ? formatMessage(lr.gpxTotal, { km: gpxTotal }) : ""}
                 </span>
                 <button
                   type="button"
@@ -1402,11 +1413,11 @@ function RoomSettingsModal({
                   data-testid="live-settings-gpx-clear"
                   className="text-[11.5px] font-bold text-slate-400 hover:text-rose-500"
                 >
-                  코스 빼기
+                  {lr.gpxRemove}
                 </button>
               </>
             ) : (
-              <span className="text-[11px] text-slate-400">없으면 구간 눈금 진행 레일로 표시해요</span>
+              <span className="text-[11px] text-slate-400">{lr.gpxHint}</span>
             )}
           </div>
           {gpxError ? (
@@ -1417,7 +1428,7 @@ function RoomSettingsModal({
         </div>
 
         <label className="block">
-          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">공식 기록 조회 URL</span>
+          <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.recordUrlLabel}</span>
           <input
             type="url"
             value={officialUrl}
@@ -1442,11 +1453,11 @@ function RoomSettingsModal({
             data-testid="live-settings-delete"
             className="btn-danger !px-3 !py-2 !text-[12px]"
           >
-            응원방 삭제
+            {lr.deleteRoom}
           </button>
           <div className="flex items-center gap-1.5">
             <button type="button" onClick={onClose} disabled={saving} className="btn-ghost !px-3.5 !py-2 !text-[12.5px]">
-              취소
+              {lr.cancel}
             </button>
             <button
               type="button"
@@ -1455,7 +1466,7 @@ function RoomSettingsModal({
               data-testid="live-settings-save"
               className="btn-primary !px-4 !py-2 !text-[12.5px]"
             >
-              {saving ? "저장 중..." : "설정 저장"}
+              {saving ? lr.saving : lr.saveSettings}
             </button>
           </div>
         </div>
@@ -1483,6 +1494,8 @@ function RunnerFormModal({
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>;
 }) {
+  const { m } = useI18n();
+  const lr = m.liveRoom;
   const [displayName, setDisplayName] = useState(runner?.display_name ?? "");
   const [bibNumber, setBibNumber] = useState(runner?.bib_number ?? "");
   const [paceText, setPaceText] = useState(formatSecPerKmInput(runner?.target_pace_sec_per_km));
@@ -1498,26 +1511,26 @@ function RunnerFormModal({
     setError(null);
     const name = displayName.trim();
     if (name.length < 1) {
-      setError("이름을 입력해 주세요.");
+      setError(lr.errRunnerName);
       return;
     }
     const bib = bibNumber.trim().replace(/\s+/g, "");
     if (bib.length < 1) {
-      setError("배번을 입력해 주세요.");
+      setError(lr.errBib);
       return;
     }
     let targetPaceSecPerKm: number | null = null;
     if (paceText.trim()) {
       const parsed = parsePaceInput(paceText);
       if (parsed == null) {
-        setError("목표 페이스는 5:30 형식(2:00~30:00/km)으로 입력해 주세요.");
+        setError(lr.errTargetPace);
         return;
       }
       targetPaceSecPerKm = parsed;
     }
     const offset = offsetText.trim() === "" ? 0 : Number(offsetText);
     if (!Number.isFinite(offset) || offset < 0 || offset > 86400) {
-      setError("출발 오프셋은 0~86400초(24시간) 사이로 입력해 주세요.");
+      setError(lr.errStartOffset);
       return;
     }
     setSaving(true);
@@ -1531,12 +1544,12 @@ function RunnerFormModal({
     if (mode === "add") payload.linkSelf = linkSelf;
     const res = await onSubmit(payload);
     setSaving(false);
-    if (!res.ok) setError(res.error ?? "러너 정보를 저장하지 못했습니다.");
+    if (!res.ok) setError(res.error ?? lr.errSaveRunner);
   }
 
   return (
     <ModalShell
-      title={mode === "add" ? "🏃 러너 등록" : "🏃 러너 수정"}
+      title={mode === "add" ? lr.runnerAddTitle : lr.runnerEditTitle}
       onClose={onClose}
       disabled={saving}
       testId="live-runner-modal"
@@ -1544,24 +1557,24 @@ function RunnerFormModal({
       <form onSubmit={submit} className="mt-4 space-y-3.5" data-testid="live-runner-form">
         <div className="grid grid-cols-[1fr_120px] gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">이름 (표시명) *</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.runnerNameLabel}</span>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               maxLength={30}
-              placeholder="예: 김철수"
+              placeholder={lr.runnerNamePh}
               data-testid="live-runner-name-input"
               className="field !py-2 !text-[13px]"
               required
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">배번 *</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.bibLabel}</span>
             <input
               value={bibNumber}
               onChange={(e) => setBibNumber(e.target.value)}
               maxLength={12}
-              placeholder="예: 1024"
+              placeholder={lr.bibPh}
               data-testid="live-runner-bib-input"
               className="field !py-2 !text-[13px]"
               required
@@ -1571,18 +1584,18 @@ function RunnerFormModal({
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">목표 페이스 (분:초/km, 선택)</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.targetPaceLabel}</span>
             <input
               value={paceText}
               onChange={(e) => setPaceText(e.target.value)}
-              placeholder="예: 5:30"
+              placeholder={lr.targetPacePh}
               inputMode="decimal"
               data-testid="live-runner-pace-input"
               className="field !py-2 !text-[13px]"
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">출발 오프셋(초, 선택)</span>
+            <span className="mb-1 block text-[11.5px] font-bold text-slate-600">{lr.startOffsetLabel}</span>
             <input
               type="number"
               inputMode="numeric"
@@ -1596,18 +1609,20 @@ function RunnerFormModal({
           </label>
         </div>
         <p className="-mt-2 text-[10.5px] leading-relaxed text-slate-400">
-          목표 페이스는 실측 통과 기록이 아직 없을 때 <b>예상 위치·완주 시각</b>을 계산하는 데 쓰고, 비워두면 첫 통과 기록이 찍힌 뒤부터 계산해요.
+          {lr.paceNoteBefore}
+          <b>{lr.paceNoteStrong}</b>
+          {lr.paceNoteAfter}
         </p>
 
         <div>
-          <span className="mb-1.5 block text-[11.5px] font-bold text-slate-600">러너 색상</span>
+          <span className="mb-1.5 block text-[11.5px] font-bold text-slate-600">{lr.runnerColor}</span>
           <div className="flex flex-wrap gap-1.5">
             {LIVE_RUNNER_COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
                 onClick={() => setColor(c)}
-                aria-label={`색상 ${c}`}
+                aria-label={formatMessage(lr.colorAria, { color: c })}
                 aria-pressed={color.toLowerCase() === c.toLowerCase()}
                 data-testid={`live-runner-color-${c.slice(1)}`}
                 className={`h-7 w-7 rounded-full border-2 transition ${
@@ -1629,7 +1644,9 @@ function RunnerFormModal({
               className="mt-0.5 h-4 w-4 accent-blue-600"
             />
             <span className="text-[11.5px] leading-relaxed font-semibold text-slate-600">
-              내 계정({viewerName})과 연결 — 내가 직접 내 통과 기록을 입력할 수 있게 해요
+              {lr.linkSelfBefore}
+              {viewerName}
+              {lr.linkSelfAfter}
             </span>
           </label>
         ) : null}
@@ -1642,10 +1659,10 @@ function RunnerFormModal({
 
         <div className="flex items-center justify-end gap-1.5 pt-1">
           <button type="button" onClick={onClose} disabled={saving} className="btn-ghost !px-3.5 !py-2 !text-[12.5px]">
-            취소
+            {lr.cancel}
           </button>
           <button type="submit" disabled={saving} data-testid="live-runner-submit" className="btn-primary !px-4 !py-2 !text-[12.5px]">
-            {saving ? "저장 중..." : mode === "add" ? "러너 등록" : "수정 저장"}
+            {saving ? lr.saving : mode === "add" ? lr.runnerRegister : lr.runnerSave}
           </button>
         </div>
       </form>

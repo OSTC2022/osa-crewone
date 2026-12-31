@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 
 import { ShopProductView } from "@/components/shop-product-view";
 import { getSession } from "@/lib/auth";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { getMessages } from "@/lib/i18n/messages";
 import { getSellerByMember } from "@/lib/seller-server";
 import { getStoreProductById, getStoreProducts } from "@/lib/shop-store-server";
 
@@ -11,9 +13,10 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const p = await getStoreProductById(id);
-  if (!p) return { title: "상품을 찾을 수 없습니다 — 크루원 스토어" };
+  const shop = getMessages(await getRequestLocale()).shop;
+  if (!p) return { title: shop.notFoundTitle };
   return {
-    title: `${p.name} — 크루원 스토어`,
+    title: `${p.name}${shop.storeSuffix}`,
     description: p.summary ?? `${p.brand ?? ""} ${p.name} · ${p.sellerName}`.trim(),
     alternates: { canonical: `/shop/${p.id}` },
   };

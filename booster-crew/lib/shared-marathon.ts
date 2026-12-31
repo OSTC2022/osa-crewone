@@ -104,7 +104,19 @@ export function formatSharedDistancesLabel(distances: string[]): string {
   return distances.map(formatSharedDistanceLabel).join(" · ");
 }
 
-export function sharedMarathonStatusLabel(status: string | null | undefined): string {
+export function sharedMarathonStatusLabel(status: string | null | undefined, locale: string = "ko"): string {
+  if (locale === "en") {
+    switch (status) {
+      case "open":
+        return "Open";
+      case "closed":
+        return "Closed";
+      case "cancelled":
+        return "Canceled";
+      default:
+        return "Check date";
+    }
+  }
   switch (status) {
     case "open":
       return "접수중";

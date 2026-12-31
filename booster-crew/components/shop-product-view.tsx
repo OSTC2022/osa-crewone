@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { ShopCartButton, cartLineFromProduct, useShopCart } from "@/components/shop-cart";
+import { localizeStoreCategory } from "@/lib/i18n/labels";
+import { formatMessage } from "@/lib/i18n/messages";
 import { StoreProductCard } from "@/components/shop-store-view";
 import {
   effectiveOptionStock,
@@ -81,6 +84,9 @@ export function ShopProductView({
 }) {
   const router = useRouter();
   const cart = useShopCart();
+  const { m, locale } = useI18n();
+  const t = m.shop;
+  const categoryLabel = localizeStoreCategory(p.category, locale, p.categoryLabel);
   const [imageIndex, setImageIndex] = useState(0);
   const [optionLabel, setOptionLabel] = useState<string | null>(() => {
     if (p.options.length === 1) return p.options[0].label;
@@ -118,17 +124,17 @@ export function ShopProductView({
   function addToCart(openDrawer: boolean): boolean {
     if (!canOrder) return false;
     if (needsOption) {
-      setError("옵션을 먼저 선택해 주세요.");
+      setError(t.optionRequired);
       return false;
     }
     if (stock === 0) {
-      setError("선택한 옵션은 품절입니다.");
+      setError(t.optionSoldOut);
       return false;
     }
     setError(null);
     cart.addLine(cartLineFromProduct(p, optionLabel, unitPrice, stock), qty);
     if (openDrawer) {
-      showToast("장바구니에 담았어요!");
+      showToast(t.addedToCart);
       cart.setOpen(true);
     }
     return true;
@@ -150,9 +156,9 @@ export function ShopProductView({
             data-testid="shop-back-link"
             className="inline-flex h-9 items-center gap-1 rounded-xl border border-sky-200 bg-white px-3 font-extrabold text-slate-700 transition hover:bg-sky-50 hover:text-blue-700"
           >
-            ← 러닝 스토어
+            {t.backToStore}
           </Link>
-          <span className="hidden truncate text-slate-400 sm:inline">{p.categoryLabel}</span>
+          <span className="hidden truncate text-slate-400 sm:inline">{categoryLabel}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {viewer.isSeller ? (
@@ -160,7 +166,7 @@ export function ShopProductView({
               href="/seller"
               className="inline-flex h-10 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[12px] font-extrabold text-emerald-700"
             >
-              🏪 판매자 센터
+              {t.sellerCenter}
             </Link>
           ) : null}
           <ShopCartButton />
@@ -182,7 +188,7 @@ export function ShopProductView({
                 <span className="text-[92px] leading-none" aria-hidden="true">
                   {p.emoji || storeCategoryEmoji(p.category)}
                 </span>
-                <span className="text-[12px] font-extrabold tracking-[0.2em] text-blue-500/70">{p.categoryLabel}</span>
+                <span className="text-[12px] font-extrabold tracking-[0.2em] text-blue-500/70">{categoryLabel}</span>
               </div>
             )}
             {p.discountPct > 0 ? (
@@ -192,7 +198,7 @@ export function ShopProductView({
             ) : null}
             {p.soldOut ? (
               <div className="absolute inset-0 flex items-center justify-center bg-slate-900/45">
-                <span className="rounded-full bg-white px-5 py-2 text-[15px] font-extrabold text-slate-800 shadow">품절</span>
+                <span className="rounded-full bg-white px-5 py-2 text-[15px] font-extrabold text-slate-800 shadow">{t.soldOut}</span>
               </div>
             ) : null}
           </div>
@@ -204,7 +210,7 @@ export function ShopProductView({
                   key={url}
                   type="button"
                   onClick={() => setImageIndex(i)}
-                  aria-label={`${i + 1}번째 이미지 보기`}
+                  aria-label={formatMessage(t.nthImageAria, { n: i + 1 })}
                   className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 transition ${
                     i === imageIndex ? "border-blue-600" : "border-sky-100 opacity-70 hover:opacity-100"
                   }`}
@@ -225,13 +231,13 @@ export function ShopProductView({
                 <span className="text-[12px] font-extrabold tracking-wide text-blue-600">{p.brand}</span>
               ) : null}
               <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
-                {storeCategoryEmoji(p.category)} {p.categoryLabel}
+                {storeCategoryEmoji(p.category)} {categoryLabel}
               </span>
               <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-900 px-2 py-0.5 text-[10.5px] font-bold text-white">
                 🏪 {p.sellerName}
               </span>
               {p.isFeatured ? (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-700">⭐ 추천</span>
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-700">{t.featured}</span>
               ) : null}
             </div>
 
@@ -246,24 +252,24 @@ export function ShopProductView({
                 <>
                   {p.originalPriceKrw && p.originalPriceKrw > (p.priceKrw ?? 0) ? (
                     <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-400">
-                      <span className="line-through">{formatWon(p.originalPriceKrw)}</span>
+                      <span className="line-through">{formatWon(p.originalPriceKrw, locale)}</span>
                       <span className="font-extrabold text-red-500">{p.discountPct}%</span>
                     </div>
                   ) : null}
                   <div className="flex items-end gap-1.5">
                     <span className="text-[28px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums">
-                      {formatWon(p.priceKrw)}
+                      {formatWon(p.priceKrw, locale)}
                     </span>
                     {p.originalPriceKrw && p.originalPriceKrw > (p.priceKrw ?? 0) ? (
                       <span className="pb-0.5 text-[12px] font-bold text-slate-400 line-through">
-                        {formatWon(p.originalPriceKrw)}
+                        {formatWon(p.originalPriceKrw, locale)}
                       </span>
                     ) : null}
                   </div>
                 </>
               ) : (
                 <div className="text-[18px] font-extrabold text-slate-700">
-                  {p.legacyPriceText || "가격 문의"}
+                  {p.legacyPriceText || t.priceInquiry}
                 </div>
               )}
             </div>
@@ -272,27 +278,28 @@ export function ShopProductView({
             <div className="mt-3 rounded-2xl border border-sky-100 bg-[#f7fbff] px-3.5 py-2.5 text-[12px] font-semibold text-slate-600" data-testid="shop-detail-shipping">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
-                  🚚 배송비{" "}
-                  <b className="text-slate-800">{p.shippingFeeKrw === 0 ? "무료" : formatWon(p.shippingFeeKrw)}</b>
+                  {t.shippingPrefix}
+                  <b className="text-slate-800">{p.shippingFeeKrw === 0 ? t.free : formatWon(p.shippingFeeKrw, locale)}</b>
                 </span>
                 {p.freeShippingOverKrw > 0 ? (
                   <span>
-                    <b className="text-blue-700">{formatWon(p.freeShippingOverKrw)}</b> 이상 구매 시{" "}
-                    <b className="text-emerald-700">무료배송</b>
+                    {formatMessage(t.freeOverPrefix, { amount: formatWon(p.freeShippingOverKrw, locale) })}
+                    <b className="text-emerald-700">{t.freeOverSuffix.trim()}</b>
                   </span>
                 ) : null}
               </div>
-              <div className="mt-1 text-[11px] font-semibold text-slate-500">판매자({p.sellerName}) 직배송</div>
+              <div className="mt-1 text-[11px] font-semibold text-slate-500">{formatMessage(t.sellerDirect, { name: p.sellerName })}</div>
             </div>
 
             {/* 옵션 */}
             {p.options.length > 0 ? (
               <div className="mt-4" data-testid="shop-detail-options">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-extrabold text-slate-800">옵션 선택</span>
+                  <span className="text-[12px] font-extrabold text-slate-800">{t.optionSelect}</span>
                   {selectedOption ? (
                     <span className="text-[11px] font-semibold text-slate-500">
-                      선택: <b className="text-blue-700">{selectedOption.label}</b>
+                      {t.selectedPrefix}
+                      <b className="text-blue-700">{selectedOption.label}</b>
                     </span>
                   ) : null}
                 </div>
@@ -325,10 +332,10 @@ export function ShopProductView({
                         {o.priceDelta !== 0 ? (
                           <span className={active ? "text-white/80" : "text-slate-500"}>
                             {o.priceDelta > 0 ? "+" : "−"}
-                            {formatWon(Math.abs(o.priceDelta))}
+                            {formatWon(Math.abs(o.priceDelta), locale)}
                           </span>
                         ) : null}
-                        {oSoldOut ? <span className="text-[10px]">품절</span> : null}
+                        {oSoldOut ? <span className="text-[10px]">{t.soldOut}</span> : null}
                       </button>
                     );
                   })}
@@ -344,7 +351,7 @@ export function ShopProductView({
                     type="button"
                     onClick={() => setQty((q) => Math.max(1, q - 1))}
                     disabled={qty <= 1 || soldOut}
-                    aria-label="수량 줄이기"
+                    aria-label={t.qtyDecAria}
                     data-testid="shop-qty-dec"
                     className="h-9 w-9 text-[16px] font-extrabold text-slate-600 disabled:opacity-30"
                   >
@@ -357,7 +364,7 @@ export function ShopProductView({
                     type="button"
                     onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
                     disabled={qty >= maxQty || soldOut}
-                    aria-label="수량 늘리기"
+                    aria-label={t.qtyIncAria}
                     data-testid="shop-qty-inc"
                     className="h-9 w-9 text-[16px] font-extrabold text-slate-600 disabled:opacity-30"
                   >
@@ -366,10 +373,10 @@ export function ShopProductView({
                 </div>
                 <div className="text-right">
                   <div className="text-[10.5px] font-bold text-slate-500">
-                    {stock === null ? "재고 여유" : selectedOption || p.options.length === 0 ? `남은 수량 ${stock}개` : "옵션 선택 후 수량 확인"}
+                    {stock === null ? t.stockPlenty : selectedOption || p.options.length === 0 ? formatMessage(t.stockLeft, { count: stock }) : t.stockAfterOption}
                   </div>
                   <div className="text-[19px] font-extrabold text-blue-700 tabular-nums" data-testid="shop-detail-total">
-                    {formatWon(lineTotal)}
+                    {formatWon(lineTotal, locale)}
                   </div>
                 </div>
               </div>
@@ -391,7 +398,7 @@ export function ShopProductView({
                   data-testid="shop-add-to-cart"
                   className="btn-ghost flex-1 !border-blue-300 !py-3 !text-[13px] !font-extrabold !text-blue-700"
                 >
-                  🛒 장바구니 담기
+                  {t.addToCart}
                 </button>
                 <button
                   type="button"
@@ -400,14 +407,14 @@ export function ShopProductView({
                   data-testid="shop-buy-now"
                   className="btn-primary flex-1 !py-3 !text-[13px]"
                 >
-                  바로 구매
+                  {t.buyNow}
                 </button>
               </div>
             ) : null}
 
             {p.status === "soldout" || p.soldOut ? (
               <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-center text-[12.5px] font-extrabold text-slate-500" data-testid="shop-detail-soldout">
-                품절된 상품입니다
+                {t.soldOutProduct}
               </div>
             ) : null}
 
@@ -418,7 +425,7 @@ export function ShopProductView({
                 rel="sponsored nofollow noopener noreferrer"
                 className="btn-primary mt-4 w-full"
               >
-                {p.legacyPurchaseLabel || "구매하기"} →
+                {p.legacyPurchaseLabel || t.buy} →
               </a>
             ) : null}
           </div>
@@ -434,22 +441,23 @@ export function ShopProductView({
                   <p className="text-[14px] font-extrabold text-slate-900">{p.sellerName}</p>
                   {p.sellerId ? (
                     <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-emerald-700">
-                      크루원 인증 판매자
+                      {t.verifiedSeller}
                     </span>
                   ) : (
                     <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-blue-700">
-                      공식 스토어
+                      {t.officialStore}
                     </span>
                   )}
                 </div>
                 {p.sellerBio ? (
                   <p className="mt-1 text-[12px] leading-relaxed text-slate-600">{p.sellerBio}</p>
                 ) : (
-                  <p className="mt-1 text-[12px] text-slate-500">크루원이 지정한 전문 판매자입니다.</p>
+                  <p className="mt-1 text-[12px] text-slate-500">{t.sellerIntro}</p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] font-semibold text-slate-500">
                   <span>
-                    📮 CS · <b className="text-slate-700">{p.sellerCsContact || "크루원 스토어 고객센터"}</b>
+                    {t.csLabel}
+                    <b className="text-slate-700">{p.sellerCsContact || t.csDefault}</b>
                   </span>
                 </div>
               </div>
@@ -468,13 +476,13 @@ export function ShopProductView({
           <div className="relative">
             <p className="text-[10.5px] font-extrabold tracking-[0.2em] text-sky-300">NUTRITION · INTAKE GUIDE</p>
             <h2 className="mt-1 flex items-center gap-1.5 text-[17px] font-extrabold">
-              <span aria-hidden="true">🧬</span> 영양 · 섭취 가이드
+              <span aria-hidden="true">🧬</span> {t.nutritionTitle}
             </h2>
 
             <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
               {p.nutrition.servingSize ? (
                 <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-3">
-                  <div className="text-[10.5px] font-extrabold tracking-wide text-sky-200">1회 제공량</div>
+                  <div className="text-[10.5px] font-extrabold tracking-wide text-sky-200">{t.servingSize}</div>
                   <div className="mt-0.5 text-[15px] font-extrabold" data-testid="shop-nutrition-serving">
                     {p.nutrition.servingSize}
                   </div>
@@ -482,7 +490,7 @@ export function ShopProductView({
               ) : null}
               {p.nutrition.timing ? (
                 <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-3">
-                  <div className="text-[10.5px] font-extrabold tracking-wide text-sky-200">섭취 타이밍</div>
+                  <div className="text-[10.5px] font-extrabold tracking-wide text-sky-200">{t.timing}</div>
                   <div className="mt-0.5 text-[15px] font-extrabold" data-testid="shop-nutrition-timing">
                     {p.nutrition.timing}
                   </div>
@@ -495,8 +503,8 @@ export function ShopProductView({
                 <table className="w-full text-left text-[12.5px]" data-testid="shop-nutrition-table">
                   <thead>
                     <tr className="border-b border-white/15 text-[10.5px] font-extrabold tracking-wide text-sky-200">
-                      <th className="px-3.5 py-2">주요 성분</th>
-                      <th className="px-3.5 py-2 text-right">함량</th>
+                      <th className="px-3.5 py-2">{t.ingredient}</th>
+                      <th className="px-3.5 py-2 text-right">{t.amount}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -519,8 +527,7 @@ export function ShopProductView({
               </p>
             ) : null}
             <p className="mt-2 text-[10px] text-sky-200/70">
-              ※ 섭취 가이드는 판매자가 제공한 정보이며, 의약품이 아닌 건강·영양 보조 식품입니다. 질환이 있거나 약을
-              복용 중이면 전문가와 상담하세요.
+              {t.nutritionNote}
             </p>
           </div>
         </section>
@@ -529,7 +536,7 @@ export function ShopProductView({
       {/* ── 상세 설명 ─────────────────────────────────────────────────── */}
       {parseDetailMd(p.detailMd).length > 0 ? (
         <section className="panel p-4 sm:p-5" data-testid="shop-detail-description">
-          <h2 className="text-[15px] font-extrabold text-slate-900">📝 상품 상세 설명</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{t.detailTitle}</h2>
           <div className="mt-2">
             <ProductDetailBody p={p} />
           </div>
@@ -540,7 +547,7 @@ export function ShopProductView({
       {related.length > 0 ? (
         <section data-testid="shop-related">
           <h2 className="mb-2.5 text-[15px] font-extrabold text-slate-900">
-            {p.categoryLabel} 다른 상품
+            {formatMessage(t.relatedTitle, { category: categoryLabel })}
           </h2>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {related.map((r) => (
