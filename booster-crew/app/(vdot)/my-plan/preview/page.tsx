@@ -6,6 +6,8 @@ import { buildMemberAssignedPlan, type AssignedPlanRow } from "@/lib/assigned-tr
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { buildTrainingPlan, type PlannerInput } from "@/lib/training-planner";
+import { applyMemberRaceSetup, normalizeRaceSetupRequest, type RaceSetupRequest } from "@/lib/training-plan-race-setup";
+import type { RaceOptionLite } from "@/components/my-plan-race-setup";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +30,24 @@ const PREVIEW_TODAY = "2026-12-28";
 /** 2026-12-28 12:00 KST = 2026-12-28 03:00 UTC — 2주차 공개(2027-01-02 18:00 KST) 전 */
 const PREVIEW_NOW_MS = Date.UTC(2026, 11, 28, 3, 0, 0);
 
-function buildPreviewPlan(isAdmin: boolean) {
+const PREVIEW_RACE_OPTIONS: RaceOptionLite[] = [
+  { id: "preview-race-1", title: "2027 서울 국제마라톤", date: "2027-04-18", region: "서울", distances: ["full", "10km"] },
+  { id: "preview-race-2", title: "2027 봄 하프마라톤", date: "2027-03-28", region: "경기", distances: ["half", "10km"] },
+  { id: "preview-race-3", title: "2027 신년 10km 레이스", date: "2027-01-17", region: "서울", distances: ["10km"] },
+];
+
+const PREVIEW_DEMO_RACE_SETUP: RaceSetupRequest = {
+  event: "10k",
+  mainName: "2027 봄 마라톤",
+  mainDate: "2027-04-25",
+  mainRaceId: null,
+  subs: [
+    { id: "sub-preview-1", name: "신년 10km", date: "2027-01-03", distance: "10k", intensity: "training" },
+    { id: "sub-preview-2", name: "봄 하프", date: "2027-03-14", distance: "half", intensity: "check" },
+  ],
+};
+
+function buildPreviewPlan(isAdmin: boolean, demo?: string) {
   const input: PlannerInput = {
     athleteName: "테스트회원",
     goalDistance: "full",
@@ -49,9 +68,9 @@ function buildPreviewPlan(isAdmin: boolean) {
     duration: "4m",
     startDate: PREVIEW_TODAY,
   };
-  const plan = buildTrainingPlan(input);
-  const lastWeek = plan.weeks[plan.weeks.length - 1];
-  const row: AssignedPlanRow = {
+  let plan = buildTrainingPlan(input);
+  let lastWeek = plan.weeks[plan.weeks.length - 1];
+  let row: AssignedPlanRow = {
     id: "preview-plan",
     member_id: "preview-member",
     assigned_by: null,
@@ -69,18 +88,46 @@ function buildPreviewPlan(isAdmin: boolean) {
     created_at: "2026-12-27T00:00:00.000Z",
     updated_at: "2026-12-27T00:00:00.000Z",
   };
+  // E2E·QA 결정론 시연 — 10km 종목 + 서브 대회 2개(2027-01-03 10km · 2027-03-14 하프)로 다시 짠 상태
+  if (demo === "10k-subs") {
+    const normalized = normalizeRaceSetupRequest(PREVIEW_DEMO_RACE_SETUP, { today: PREVIEW_TODAY });
+    if (normalized.ok) {
+      const applied = applyMemberRaceSetup({
+        plan,
+        row: { start_date: row.start_date, race_date: row.race_date, weeks: row.weeks },
+        request: normalized.value,
+        today: PREVIEW_TODAY,
+        nowIso: "2026-12-27T00:00:00.000Z",
+        updatedBy: "member",
+      });
+      if (applied.ok) {
+        plan = applied.plan;
+        lastWeek = plan.weeks[plan.weeks.length - 1];
+        row = {
+          ...row,
+          title: applied.title,
+          goal_event: applied.goalEvent,
+          goal_time_sec: applied.goalTimeSec,
+          weeks: applied.weeks,
+          start_date: applied.startDate,
+          race_date: applied.raceDate,
+          plan_json: plan,
+        };
+      }
+    }
+  }
   return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [], isAdmin, nowMs: PREVIEW_NOW_MS });
 }
 
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string; motion?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string; demo?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
   const isAdmin = sp.admin === "1";
-  const plan = buildPreviewPlan(isAdmin);
+  const plan = buildPreviewPlan(isAdmin, sp.demo);
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },
@@ -95,6 +142,7 @@ export default async function MyPlanPreviewPage({
       memberId="preview-member"
       isAdmin={isAdmin}
       initialMotionOverrides={previewMotionOverrides(sp.motion)}
+      raceOptions={PREVIEW_RACE_OPTIONS}
     />
   );
 }

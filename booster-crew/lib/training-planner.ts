@@ -78,9 +78,122 @@ export type PlannerInput = {
   duration: PlannerDurationKey
   /** 시작일 YYYY-MM-DD */
   startDate: string
+  /**
+   * 069 — 기간 프리셋 대신 정확한 주수(4~26주)로 스케줄을 만들 때.
+   *  회원이 대회 날짜를 직접 골라 「그 날이 마지막 날」이 되도록 다시 짤 때 사용한다(주기화 단계는 거리별로 자동 배분).
+   */
+  weeksOverride?: number | null
 }
 
 export type PlannerValidation = { ok: true; errors: [] } | { ok: false; errors: string[] }
+
+/* ------------------------------------------------------------------ */
+/*  거리별 강도 · 주기화 프로필 (풀 / 하프 / 10km)                        */
+/* ------------------------------------------------------------------ */
+
+export const MIN_PLAN_WEEKS = 4
+export const MAX_PLAN_WEEKS = 26
+
+/**
+ * 종목(거리)에 따라 달라지는 훈련 강도 — 실제 마라톤 훈련 이론(다니엘스 주기화)을 따름.
+ *  · 풀코스: 지구력·장거리 LSD·M 페이스 비중↑, 주간 거리 최대, 테이퍼 2~3주
+ *  · 하프: 템포·크루즈 인터벌(T) 비중↑, LSD 상한 20km, 테이퍼 2주
+ *  · 10km: 스피드·역치(I/T/R) 비중↑, 주간 거리 짧고 LSD 상한 16km, 테이퍼 1주
+ */
+export type DistanceIntensityProfile = {
+  id: PlannerGoalDistance
+  /** 선택 UI 라벨 */
+  selectionLabel: string
+  /** 강조 훈련 한 줄 */
+  emphasis: string
+  /** 강도 조절 요약(거리·LSD·포인트 훈련·테이퍼) */
+  detail: string
+  /** 포인트(품질) 훈련 비중 배율 — 기준은 풀코스 1.0 */
+  qualityShareMultiplier: number
+  /** 기간 배분용 기본 가중치(기초·언덕·지구력·VO₂·특화) */
+  phaseWeights: Record<'base' | 'hills' | 'endurance' | 'vo2' | 'specific', number>
+}
+
+export const DISTANCE_INTENSITY_PROFILES: Record<PlannerGoalDistance, DistanceIntensityProfile> = {
+  full: {
+    id: 'full',
+    selectionLabel: '풀코스 42.2km',
+    emphasis: '지구력 · 장거리 LSD · M 페이스 중심',
+    detail: '주간 목표 거리 가장 큼 · LSD 최대 32km · M/T 페이스 비중↑ · 테이퍼 2~3주',
+    qualityShareMultiplier: 1,
+    phaseWeights: { base: 6, hills: 4, endurance: 5, vo2: 5, specific: 4 },
+  },
+  half: {
+    id: 'half',
+    selectionLabel: '하프 21.1km',
+    emphasis: '템포 · 크루즈 인터벌(T) 중심',
+    detail: '주간 목표 거리 중간 · LSD 최대 20km · 템포·크루즈 인터벌 비중↑ · 테이퍼 2주',
+    qualityShareMultiplier: 1.12,
+    phaseWeights: { base: 5, hills: 4, endurance: 5, vo2: 5, specific: 5 },
+  },
+  '10k': {
+    id: '10k',
+    selectionLabel: '10km',
+    emphasis: '스피드 · 역치(I/T/R) 중심',
+    detail: '주간 목표 거리 짧음 · LSD 최대 16km · I/R 스피드·역치 비중↑ · 테이퍼 1주',
+    qualityShareMultiplier: 1.25,
+    phaseWeights: { base: 4, hills: 4, endurance: 4, vo2: 6, specific: 4 },
+  },
+  '5k': {
+    id: '5k',
+    selectionLabel: '5km',
+    emphasis: '스피드(I/R) · 짧고 빠르게',
+    detail: '주간 목표 거리 가장 짧음 · LSD 최대 14km · I/R 스피드 비중↑ · 테이퍼 1주',
+    qualityShareMultiplier: 1.3,
+    phaseWeights: { base: 4, hills: 4, endurance: 3, vo2: 6, specific: 4 },
+  },
+}
+
+/**
+ * 거리별 테이퍼링 주수 — 풀 2~3주 / 하프 2주 / 10km·5km 1주.
+ *  · 풀코스는 22주 이상 장기 플랜이면 3주, 그 외 2주(최소 8주 미만은 1주)
+ */
+export function taperWeeksFor(goalDistance: PlannerGoalDistance, totalWeeks: number): number {
+  const weeks = Math.max(1, Math.round(Number(totalWeeks) || 1))
+  if (goalDistance === 'full') return weeks >= 22 ? 3 : weeks >= 8 ? 2 : 1
+  if (goalDistance === 'half') return weeks >= 8 ? 2 : 1
+  return 1
+}
+
+/** 가중치 비례로 정수 주수를 배분(최대잉여법) — 합은 항상 target */
+function allocateWeeksByWeight(weights: number[], target: number): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0) || 1
+  const raw = weights.map((w) => (w / sum) * target)
+  const base = raw.map((v) => Math.floor(v))
+  let remain = target - base.reduce((a, b) => a + b, 0)
+  const order = raw
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i)
+  let k = 0
+  while (remain > 0 && order.length > 0) {
+    base[order[k % order.length].i] += 1
+    remain -= 1
+    k += 1
+  }
+  return base
+}
+
+/** 커스텀 주수(4~26주) → 거리별 강도에 맞는 주기화 슬라이스 */
+export function buildWeekSlicesForWeeks(totalWeeksInput: number, goalDistance: PlannerGoalDistance): WeekSlice[] {
+  const total = Math.min(MAX_PLAN_WEEKS, Math.max(MIN_PLAN_WEEKS, Math.round(Number(totalWeeksInput) || MIN_PLAN_WEEKS)))
+  const taper = Math.min(total - 1, Math.max(1, taperWeeksFor(goalDistance, total)))
+  const buildWeeks = total - taper
+  const profile = DISTANCE_INTENSITY_PROFILES[goalDistance] ?? DISTANCE_INTENSITY_PROFILES.full
+  const order: Array<'base' | 'hills' | 'endurance' | 'vo2' | 'specific'> = ['base', 'hills', 'endurance', 'vo2', 'specific']
+  const weights = order.map((p) => profile.phaseWeights[p])
+  const alloc = allocateWeeksByWeight(weights, buildWeeks)
+  const blocks: Array<{ phase: PlannerPhaseId; weeks: number }> = []
+  order.forEach((phase, i) => {
+    if (alloc[i] > 0) blocks.push({ phase, weeks: alloc[i] })
+  })
+  blocks.push({ phase: 'taper', weeks: taper })
+  return slicesFromBlocks(blocks)
+}
 
 export function normalizePointDays(days: PlannerWeekday[] | null | undefined): PlannerWeekday[] {
   const picked = PLANNER_WEEKDAYS.filter((d) => (days ?? []).includes(d))
@@ -126,6 +239,12 @@ export function validatePlannerInput(input: PlannerInput): PlannerValidation {
   }
   if (!PLANNER_DURATIONS[input.duration]) errors.push('훈련 기간을 선택해 주세요.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate ?? '')) errors.push('시작일을 확인해 주세요.')
+  if (input.weeksOverride != null) {
+    const w = Number(input.weeksOverride)
+    if (!Number.isInteger(w) || w < MIN_PLAN_WEEKS || w > MAX_PLAN_WEEKS) {
+      errors.push(`훈련 주수는 ${MIN_PLAN_WEEKS}~${MAX_PLAN_WEEKS}주 사이로 선택해 주세요.`)
+    }
+  }
   if (input.age != null && input.age !== undefined && Number(input.age) > 0) {
     if (input.age < 10 || input.age > 90) errors.push('나이는 10~90세 사이로 입력해 주세요.')
   }
@@ -406,16 +525,39 @@ export type WeekSlice = {
   phaseWeeks: number
 }
 
-export function buildWeekSlices(duration: PlannerDurationKey): WeekSlice[] {
+function slicesFromBlocks(blocks: Array<{ phase: PlannerPhaseId; weeks: number }>): WeekSlice[] {
   const slices: WeekSlice[] = []
   let week = 1
-  for (const block of DURATION_PHASE_SPLIT[duration]) {
+  for (const block of blocks) {
     for (let i = 1; i <= block.weeks; i += 1) {
       slices.push({ index: week, phase: block.phase, phaseWeek: i, phaseWeeks: block.weeks })
       week += 1
     }
   }
   return slices
+}
+
+/**
+ * 기간 프리셋 → 주기화 슬라이스.
+ *  · goalDistance 를 넘기면 거리별 테이퍼 주수(풀 2~3 · 하프 2 · 10km 1)로 테이퍼만 조정하고 나머지 단계 비율은 유지한다.
+ *  · goalDistance 를 생략하면 기존 DURATION_PHASE_SPLIT 그대로(하위호환).
+ */
+export function buildWeekSlices(duration: PlannerDurationKey, goalDistance?: PlannerGoalDistance): WeekSlice[] {
+  const split = DURATION_PHASE_SPLIT[duration]
+  if (!goalDistance) return slicesFromBlocks(split)
+  const total = split.reduce((sum, b) => sum + b.weeks, 0)
+  const existingTaper = split.find((b) => b.phase === 'taper')?.weeks ?? 0
+  const taper = taperWeeksFor(goalDistance, total)
+  if (taper === existingTaper) return slicesFromBlocks(split)
+  const buildBlocks = split.filter((b) => b.phase !== 'taper')
+  const buildTotal = Math.max(1, total - taper)
+  const alloc = allocateWeeksByWeight(
+    buildBlocks.map((b) => b.weeks),
+    buildTotal,
+  )
+  const blocks = buildBlocks.map((b, i) => ({ phase: b.phase, weeks: alloc[i] })).filter((b) => b.weeks > 0)
+  blocks.push({ phase: 'taper', weeks: taper })
+  return slicesFromBlocks(blocks)
 }
 
 export function splitWeeksIntoMonths(totalWeeks: number): number[] {
@@ -473,7 +615,10 @@ export function resolveVdotPlan(input: PlannerInput): VdotPlan {
     Number(input.currentSeconds) > 0 &&
     Boolean(input.currentDistance)
 
-  const weeks = PLANNER_DURATIONS[input.duration].weeks
+  const weeks =
+    input.weeksOverride != null && Number.isFinite(Number(input.weeksOverride))
+      ? Math.round(Number(input.weeksOverride))
+      : PLANNER_DURATIONS[input.duration].weeks
   const achievableGain = maxAchievableVdotGain(weeks, input)
 
   if (!hasCurrent) {
@@ -917,7 +1062,7 @@ function buildQualitySession(ctx: WeekCtx, slot: 1 | 2, targetKm: number): Quali
     if (cycle === 0) {
       return buildContinuousBlock({
         ctx,
-        minutes: g === '5k' || g === '10k' ? 15 : 20,
+        minutes: g === 'full' ? 20 : 15,
         sets: 2,
         key: 'T',
         setRecoveryMin: 4,
@@ -925,7 +1070,8 @@ function buildQualitySession(ctx: WeekCtx, slot: 1 | 2, targetKm: number): Quali
       })
     }
     if (cycle === 1) {
-      const targetReps = g === 'full' || g === 'half' ? 8 : 6
+      // 하프는 크루즈 인터벌(1000m T) 반복수를 더 많이 — 템포·역치 비중↑
+      const targetReps = g === 'full' ? 8 : g === 'half' ? 10 : 6
       return buildIntervalBlock({
         ctx,
         meters: 1000,
@@ -939,11 +1085,27 @@ function buildQualitySession(ctx: WeekCtx, slot: 1 | 2, targetKm: number): Quali
       })
     }
     if (cycle === 2) {
-      // M 페이스 지속주 (엑셀: 템포주 20,000m · Sub 330 5:20/km)
-      const min = g === 'full' || g === 'half' ? 30 : 20
-      return buildContinuousBlock({ ctx, minutes: min, sets: 1, key: 'M', setRecoveryMin: 0, targetKm })
+      // M 페이스 지속주(풀·하프) / 10km·5km 는 역치 지속주로 대체 — 스피드·역치 비중↑
+      if (g === '10k' || g === '5k') {
+        return buildContinuousBlock({
+          ctx,
+          minutes: g === '10k' ? 20 : 15,
+          sets: 1,
+          key: 'T',
+          setRecoveryMin: 0,
+          targetKm,
+        })
+      }
+      return buildContinuousBlock({
+        ctx,
+        minutes: g === 'full' ? 30 : 25,
+        sets: 1,
+        key: 'M',
+        setRecoveryMin: 0,
+        targetKm,
+      })
     }
-    const targetReps = g === 'full' || g === 'half' ? 8 : 5
+    const targetReps = g === 'full' ? 8 : g === 'half' ? 10 : 5
     return buildIntervalBlock({
       ctx,
       meters: 1000,
@@ -960,6 +1122,33 @@ function buildQualitySession(ctx: WeekCtx, slot: 1 | 2, targetKm: number): Quali
   if (phase === 'vo2') {
     if (slot === 2) {
       const alt = phaseWeek % 2 === 1
+      if (g === '10k' || g === '5k') {
+        // 10km·5km 는 두 번째 품질도 스피드(I/R) 중심
+        if (alt) {
+          return buildIntervalBlock({
+            ctx,
+            meters: 400,
+            key: 'I',
+            minReps: 8,
+            maxReps: 12,
+            recoveryText: 'r 100m 60~90초',
+            recoverySecBetween: 75,
+            recoveryMeters: 100,
+            targetKm,
+          })
+        }
+        return buildIntervalBlock({
+          ctx,
+          meters: 200,
+          key: 'R',
+          minReps: 12,
+          maxReps: 20,
+          recoveryText: 'r 200m 걷기·가벼운 조깅 90초',
+          recoverySecBetween: 90,
+          recoveryMeters: 200,
+          targetKm,
+        })
+      }
       if (alt) return buildContinuousBlock({ ctx, minutes: 20, sets: 1, key: 'M', setRecoveryMin: 0, targetKm })
       return buildIntervalBlock({
         ctx,
@@ -974,13 +1163,63 @@ function buildQualitySession(ctx: WeekCtx, slot: 1 | 2, targetKm: number): Quali
       })
     }
     const cycle = (phaseWeek - 1) % 4
+    if (g === '10k' || g === '5k') {
+      // 10km: 스피드(R)·VO₂(I)·역치(T) 위주로 400m/200m/1000m/600m 순환
+      if (cycle === 0)
+        return buildIntervalBlock({
+          ctx,
+          meters: 400,
+          key: 'I',
+          minReps: 10,
+          maxReps: 16,
+          recoveryText: 'r 100m 60~90초',
+          recoverySecBetween: 75,
+          recoveryMeters: 100,
+          targetKm,
+        })
+      if (cycle === 1)
+        return buildIntervalBlock({
+          ctx,
+          meters: 200,
+          key: 'R',
+          minReps: 16,
+          maxReps: 30,
+          recoveryText: 'r 90~120초 걷기·가벼운 조깅',
+          recoverySecBetween: 105,
+          recoveryMeters: 200,
+          targetKm,
+        })
+      if (cycle === 2)
+        return buildIntervalBlock({
+          ctx,
+          meters: 1000,
+          key: 'I',
+          minReps: 5,
+          maxReps: 8,
+          recoveryText: 'r 200m 조깅 2분',
+          recoverySecBetween: 120,
+          recoveryMeters: 200,
+          targetKm,
+        })
+      return buildIntervalBlock({
+        ctx,
+        meters: 600,
+        key: 'I',
+        minReps: 5,
+        maxReps: 8,
+        recoveryText: 'r 200m 조깅 2분',
+        recoverySecBetween: 120,
+        recoveryMeters: 200,
+        targetKm,
+      })
+    }
     if (cycle === 0) {
       return buildIntervalBlock({
         ctx,
         meters: 1000,
         key: 'I',
-        minReps: g === 'full' || g === 'half' ? 5 : 5,
-        maxReps: g === 'full' || g === 'half' ? 8 : 8,
+        minReps: 5,
+        maxReps: g === 'half' ? 9 : 8,
         recoveryText: 'r 200m 조깅 90~120초',
         recoverySecBetween: 105,
         recoveryMeters: 200,
@@ -1159,6 +1398,16 @@ const QUALITY_SHARE: Record<PlannerPhaseId, number> = {
   vo2: 0.2,
   specific: 0.22,
   taper: 0.2,
+}
+
+/**
+ * 종목별 포인트(품질) 훈련 비중 — 거리별 강도 조절의 핵심.
+ *  · 10km: 스피드·역치 비중↑(×1.25) / 하프: 템포·크루즈 인터벌↑(×1.12) / 풀: 기준(×1.0)
+ *  · 이지런 비중은 (1 − 장거리 − 품질)으로 자동 감소한다.
+ */
+function qualityShareFor(goalDistance: PlannerGoalDistance, phase: PlannerPhaseId): number {
+  const mult = DISTANCE_INTENSITY_PROFILES[goalDistance]?.qualityShareMultiplier ?? 1
+  return Math.round(QUALITY_SHARE[phase] * mult * 1000) / 1000
 }
 
 function buildLongSession(ctx: WeekCtx, targetKm: number): SessionDraft {
@@ -1344,6 +1593,16 @@ export type PlannerDay = {
   durationMin: number | null
   note: string | null
   strength: string | null
+  /** 069 — 서브 대회(튠업 레이스)로 대체된 날 */
+  isSubRace?: boolean
+  /** 서브 대회 id (raceSetup.subs[].id) */
+  subRaceId?: string
+  /** 서브 대회 목표 강도 — training(훈련 페이스) / check(85~90% 체크) / lsd(LSD 대체) */
+  subRaceIntensity?: 'training' | 'check' | 'lsd'
+  /** 서브 대회 전후 자동 조정 — 미니 테이퍼 · 직후 회복 · 직후 장거리 축소 */
+  raceAdjust?: 'mini_taper' | 'post_recovery' | 'long_capped'
+  /** 레이스 데이 메인 대회 이름 (회원이 고른 이름) */
+  raceName?: string
 }
 
 export type PlannerWeek = {
@@ -1410,6 +1669,8 @@ export type TrainingPlan = {
   principles: typeof ONESTEP_COACHING_RULES
   sources: typeof PLANNER_SOURCE_SERIES
   sourceTotals: typeof PLANNER_SOURCE_TOTALS
+  /** 069 — 회원이 고른 메인 대회·종목·서브 대회 설정 (plan_json 루트에 함께 저장, 없으면 하위호환 기본값) */
+  raceSetup?: import('@/lib/training-plan-race-setup').PlanRaceSetup
 }
 
 function weekVdotFor(input: PlannerInput, week: WeekSlice, vdotPlan: VdotPlan): number {
@@ -1577,7 +1838,7 @@ function buildWeek(args: {
   } else {
     // 일반 주: 볼륨 배분
     let longShare = LONG_SHARE[input.goalDistance][phase]
-    const q1Share = QUALITY_SHARE[phase]
+    const q1Share = qualityShareFor(input.goalDistance, phase)
     const q2Share = qualityDays.length === 2 ? q1Share * 0.85 : 0
     let easyShare = 1 - longShare - q1Share - q2Share
     // 이지런 날이 하루뿐이면(3일 훈련 등) 하루 볼륨이 과해지지 않게 32%로 제한하고 나머지는 장거리로 넘긴다(장거리 상한에 걸리면 자연히 감소)
@@ -1763,17 +2024,24 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
   if (!validation.ok) {
     throw new Error(validation.errors.join(' '))
   }
+  const normalizedWeeksOverride =
+    rawInput.weeksOverride != null && Number.isFinite(Number(rawInput.weeksOverride))
+      ? Math.min(MAX_PLAN_WEEKS, Math.max(MIN_PLAN_WEEKS, Math.round(Number(rawInput.weeksOverride))))
+      : null
   const input: PlannerInput = {
     ...rawInput,
     athleteName: (rawInput.athleteName ?? '').trim() || undefined,
     pointDays: normalizePointDays(rawInput.pointDays),
     currentDistance: rawInput.currentSeconds ? rawInput.currentDistance ?? null : null,
     currentSeconds: rawInput.currentSeconds ? Number(rawInput.currentSeconds) : null,
+    weeksOverride: normalizedWeeksOverride,
   }
 
   const dur = PLANNER_DURATIONS[input.duration]
-  const totalWeeks = dur.weeks
-  const weekSlices = buildWeekSlices(input.duration)
+  const totalWeeks = normalizedWeeksOverride ?? dur.weeks
+  const weekSlices = normalizedWeeksOverride
+    ? buildWeekSlicesForWeeks(totalWeeks, input.goalDistance)
+    : buildWeekSlices(input.duration, input.goalDistance)
   const goalDef = PLANNER_GOAL_DISTANCES[input.goalDistance]
   const goalMeters = RACE_DISTANCES[input.goalDistance as RaceDistanceKey].meters
   const goalPace = input.goalSeconds / goalDef.km
@@ -1810,27 +2078,32 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     })
   })
 
-  // 단계 요약
+  // 단계 요약 — weekSlices 를 그대로 묶는다(커스텀 주수 · 거리별 테이퍼 반영)
   const phases: PhaseSlice[] = []
   {
-    let startWeek = 1
-    for (const block of DURATION_PHASE_SPLIT[input.duration]) {
-      const def = PLANNER_PHASES[block.phase]
-      const endWeek = startWeek + block.weeks - 1
+    let i = 0
+    while (i < weekSlices.length) {
+      const phaseId = weekSlices[i].phase
+      let j = i
+      while (j + 1 < weekSlices.length && weekSlices[j + 1].phase === phaseId) j += 1
+      const blockWeeks = j - i + 1
+      const def = PLANNER_PHASES[phaseId]
+      const startWeek = weekSlices[i].index
+      const endWeek = weekSlices[j].index
       phases.push({
-        id: block.phase,
+        id: phaseId,
         name: def.name,
         shortName: def.shortName,
         focus: def.focus,
         coachNote: def.coachNote,
         startWeek,
         endWeek,
-        weeks: block.weeks,
+        weeks: blockWeeks,
         startDate: addDaysKey(input.startDate, (startWeek - 1) * 7),
         endDate: addDaysKey(input.startDate, endWeek * 7 - 1),
         sourceSessions: def.sourceSessions,
       })
-      startWeek = endWeek + 1
+      i = j + 1
     }
   }
 

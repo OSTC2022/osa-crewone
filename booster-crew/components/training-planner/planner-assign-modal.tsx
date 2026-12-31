@@ -2,6 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import {
+  ALL_CREW_KEY,
+  NO_CREW_KEY,
+  crewFilterLabel,
+  filterAssignableMembers,
+  listAssignableCrewChips,
+} from "@/lib/assign-member-filter";
 import type { TrainingPlan } from "@/lib/training-planner";
 
 type AssignableMember = {
@@ -9,6 +16,7 @@ type AssignableMember = {
   name: string;
   crews: string[];
   platformRole: string | null;
+  email?: string | null;
 };
 
 type ActivePlanBrief = {
@@ -17,6 +25,11 @@ type ActivePlanBrief = {
   title: string;
   startDate: string;
   raceDate: string;
+  /** 069 — 기존 플랜 요약: 종목 · 메인 대회 · 서브 대회 수 */
+  eventLabel?: string | null;
+  mainName?: string | null;
+  mainDate?: string | null;
+  subRaceCount?: number;
 };
 
 export type AssignModalResult = {
@@ -27,9 +40,11 @@ export type AssignModalResult = {
 };
 
 /**
- * 관리자 /pace/planner — 「회원에게 배정」 모달
- *  · 크루원 전체 회원을 이름·소속 크루로 검색해 다중 선택 → 배정하기
- *  · 이미 활성 플랜이 있는 회원은 행에 안내 표시 + 하단 경고(기존 플랜은 종료(보관) 후 새 플랜으로 교체)
+ * 관리자 /pace/planner — 「회원에게 배정」 모달 (069 개선)
+ *  · 크루 필터 칩(전체 크루 / 특정 크루 / 무소속)으로 그 크루 승인 멤버만 좁혀 보고, 이름·크루·이메일로 검색
+ *  · 각 회원 행에 소속 크루 배지 · 기존 활성 플랜 요약(종목 · 메인 대회 · 서브 대회 수) → 「업데이트(교체)」 표시
+ *  · 특정 회원 1명 선택 또는 크루 전체 선택(다중 선택 일괄 배정) → 배정하기
+ *  · 이미 활성 플랜이 있는 회원은 배정 시 기존 플랜을 종료(보관)하고 새 플랜으로 교체
  */
 export function PlannerAssignModal({
   open,
@@ -47,6 +62,7 @@ export function PlannerAssignModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [crewFilter, setCrewFilter] = useState<string>(ALL_CREW_KEY);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -96,19 +112,27 @@ export function PlannerAssignModal({
   }, [open, busy, onClose]);
 
   const activeByMember = useMemo(() => new Map(activePlans.map((a) => [a.memberId, a])), [activePlans]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter(
-      (m) => m.name.toLowerCase().includes(q) || m.crews.some((c) => c.toLowerCase().includes(q)),
-    );
-  }, [members, query]);
+
+  // 크루 필터 칩 목록 — 회원들의 소속 크루별 인원수 (많은 순 → 이름순). 무소속은 있을 때만.
+  const crewChips = useMemo(() => listAssignableCrewChips(members), [members]);
+  const crewFiltered = useMemo(() => filterAssignableMembers(members, { crew: crewFilter }), [members, crewFilter]);
+  const filtered = useMemo(
+    () => filterAssignableMembers(members, { crew: crewFilter, query }),
+    [members, crewFilter, query],
+  );
+
   const selectedExistingCount = useMemo(
     () => Array.from(selected).filter((id) => activeByMember.has(id)).length,
     [selected, activeByMember],
   );
+  const selectedInCrewCount = useMemo(() => {
+    const ids = new Set(crewFiltered.map((m) => m.id));
+    return Array.from(selected).filter((id) => ids.has(id)).length;
+  }, [selected, crewFiltered]);
 
   if (!open) return null;
+
+  const crewFilterLabelText = crewFilterLabel(crewFilter);
 
   function toggleMember(id: string) {
     setSelected((prev) => {
@@ -125,6 +149,10 @@ export function PlannerAssignModal({
       for (const m of filtered) next.add(m.id);
       return next;
     });
+  }
+
+  function toggleCrewFilter(key: string) {
+    setCrewFilter((cur) => (cur === key ? ALL_CREW_KEY : key));
   }
 
   async function submit() {
@@ -188,7 +216,8 @@ export function PlannerAssignModal({
             <div className="min-w-0">
               <h2 className="text-[16px] font-extrabold text-slate-900">회원에게 맞춤 훈련 배정</h2>
               <p className="mt-0.5 text-[11.5px] leading-relaxed font-semibold text-slate-500">
-                선택한 회원이 크루원에 접속하면 오늘의 훈련과 공개된 주차 스케줄을 바로 볼 수 있어요. 대회 다음 날부터는 자동으로 숨겨집니다.
+                크루를 고르면 그 크루 승인 회원만 보여요. 회원을 고르면(1명 또는 여러 명) 크루원 접속 시 오늘의
+                훈련과 공개 주차 스케줄이 바로 보이고, 대회 다음 날부터 자동 숨김돼요.
               </p>
             </div>
             <button
@@ -262,14 +291,60 @@ export function PlannerAssignModal({
               data-testid="assign-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="이름 · 소속 크루 검색"
+              placeholder="이름 · 소속 크루 · 이메일 검색"
               aria-label="회원 검색"
               className="h-10 w-full rounded-xl border border-sky-200 bg-white pr-3 pl-8 text-[13px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400"
             />
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-500">
+
+          {/* 069 — 크루 필터: 전체 크루 / 특정 크루(승인 멤버만) / 무소속 */}
+          <div
+            data-testid="assign-crew-filters"
+            className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1"
+            role="group"
+            aria-label="크루 필터"
+          >
+            <button
+              type="button"
+              data-testid="assign-crew-all"
+              data-crew=""
+              aria-pressed={crewFilter === ALL_CREW_KEY}
+              onClick={() => setCrewFilter(ALL_CREW_KEY)}
+              className={
+                "h-8 shrink-0 rounded-full border px-2.5 text-[11px] font-bold whitespace-nowrap transition " +
+                (crewFilter === ALL_CREW_KEY
+                  ? "border-blue-500 bg-blue-600 text-white shadow-[0_6px_14px_-10px_rgba(37,99,235,0.95)]"
+                  : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+              }
+            >
+              전체 크루 <span className="tabular-nums opacity-80">{members.length}</span>
+            </button>
+            {crewChips.map((chip) => {
+              const active = crewFilter === chip.key;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  data-testid="assign-crew-chip"
+                  data-crew={chip.name}
+                  aria-pressed={active}
+                  onClick={() => toggleCrewFilter(chip.key)}
+                  className={
+                    "h-8 shrink-0 rounded-full border px-2.5 text-[11px] font-bold whitespace-nowrap transition " +
+                    (active
+                      ? "border-blue-500 bg-blue-600 text-white shadow-[0_6px_14px_-10px_rgba(37,99,235,0.95)]"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {chip.name} <span className="tabular-nums opacity-80">{chip.count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-500">
             <span data-testid="assign-count">
-              검색 {filtered.length}명 · 선택 {selected.size}명
+              <b className="text-blue-700">{crewFilterLabelText}</b> · 검색 {filtered.length}명 · 선택 {selected.size}명
             </span>
             <div className="flex gap-2.5">
               <button
@@ -279,7 +354,7 @@ export function PlannerAssignModal({
                 onClick={selectFiltered}
                 className="text-blue-600 hover:underline disabled:opacity-40"
               >
-                검색 결과 전체 선택
+                {crewFilter === ALL_CREW_KEY ? "검색 결과 전체 선택" : `${crewFilterLabelText} 전체 선택`}
               </button>
               <button
                 type="button"
@@ -302,16 +377,26 @@ export function PlannerAssignModal({
               {loadError}
             </p>
           ) : filtered.length === 0 ? (
-            <p className="py-8 text-center text-[12px] font-semibold text-slate-400">검색 결과가 없습니다.</p>
+            <p className="py-8 text-center text-[12px] font-semibold text-slate-400" data-testid="assign-empty">
+              {crewFilter === ALL_CREW_KEY ? "검색 결과가 없습니다." : `${crewFilterLabelText} 크루에 검색 결과가 없습니다.`}
+            </p>
           ) : (
             <ul className="space-y-1.5">
               {filtered.map((m) => {
                 const checked = selected.has(m.id);
                 const existing = activeByMember.get(m.id);
+                const summaryParts = existing
+                  ? [
+                      existing.eventLabel ? existing.eventLabel : null,
+                      existing.mainName ? `🏆 ${existing.mainName}` : `🏆 ${existing.mainDate ?? existing.raceDate} 대회`,
+                      `🏁 서브 ${existing.subRaceCount ?? 0}개`,
+                    ].filter(Boolean)
+                  : [];
                 return (
                   <li key={m.id}>
                     <label
                       data-testid={`assign-member-${m.id}`}
+                      data-crews={m.crews.join("|")}
                       className={
                         "flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 transition " +
                         (checked ? "border-blue-500 bg-blue-50/70" : "border-sky-100 bg-white hover:bg-sky-50/50")
@@ -328,19 +413,42 @@ export function PlannerAssignModal({
                           <span className="text-[13px] font-extrabold text-slate-900">{m.name}</span>
                           {m.crews.length > 0 ? (
                             m.crews.map((c) => (
-                              <span key={c} className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-sky-700">
+                              <span
+                                key={c}
+                                data-testid={`assign-member-crew-${m.id}`}
+                                className={
+                                  "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold " +
+                                  (crewFilter !== ALL_CREW_KEY && crewFilter === c
+                                    ? "bg-blue-600 text-white"
+                                    : "bg-sky-100 text-sky-700")
+                                }
+                              >
                                 {c}
                               </span>
                             ))
                           ) : (
-                            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-slate-500">
+                            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] leading-none font-bold text-slate-500">
                               무소속
                             </span>
                           )}
+                          {existing ? (
+                            <span
+                              data-testid={`assign-existing-badge-${m.id}`}
+                              className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-amber-700"
+                            >
+                              🔄 업데이트(교체)
+                            </span>
+                          ) : null}
                         </div>
+                        {m.email ? (
+                          <p className="mt-0.5 truncate text-[10px] leading-snug font-semibold text-slate-400">{m.email}</p>
+                        ) : null}
                         {existing ? (
-                          <p className="mt-0.5 text-[10.5px] leading-snug font-semibold text-amber-700">
-                            기존 활성 플랜: {existing.title} · 새 배정 시 종료(보관)됨
+                          <p
+                            data-testid={`assign-existing-summary-${m.id}`}
+                            className="mt-0.5 text-[10.5px] leading-snug font-semibold text-amber-700"
+                          >
+                            현재 플랜: {summaryParts.join(" · ")} · {existing.title} — 새 배정 시 업데이트(교체)돼요
                           </p>
                         ) : null}
                       </div>
@@ -358,8 +466,8 @@ export function PlannerAssignModal({
               data-testid="assign-replace-warning"
               className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed font-semibold text-amber-800"
             >
-              선택한 회원 중 {selectedExistingCount}명은 기존 활성 플랜이 있어요. 배정하면 기존 플랜은 종료(보관)되고 새 플랜으로
-              교체됩니다.
+              선택한 회원 중 {selectedExistingCount}명은 기존 활성 플랜이 있어요. 배정하면 기존 플랜은 종료(보관)되고 새
+              플랜으로 <b>업데이트(교체)</b>됩니다.
             </p>
           ) : null}
           {submitError ? (
@@ -383,9 +491,18 @@ export function PlannerAssignModal({
               disabled={busy || selected.size === 0}
               className="h-11 flex-[2] rounded-xl bg-blue-600 text-[13.5px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] transition hover:bg-blue-700 disabled:opacity-50"
             >
-              {busy ? "배정 중…" : `배정하기 (${selected.size}명)`}
+              {busy
+                ? "배정 중…"
+                : selectedExistingCount > 0
+                  ? `업데이트(교체) 배정 (${selected.size}명)`
+                  : `배정하기 (${selected.size}명)`}
             </button>
           </div>
+          {selectedInCrewCount > 0 && crewFilter !== ALL_CREW_KEY && selectedExistingCount > 0 ? (
+            <p className="mt-1.5 text-[10px] font-semibold text-slate-400">
+              {crewFilterLabelText}에서 선택된 {selectedInCrewCount}명 중 {selectedExistingCount}명이 기존 플랜을 교체해요.
+            </p>
+          ) : null}
         </div>
       </div>
     </div>

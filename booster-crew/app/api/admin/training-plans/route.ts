@@ -9,7 +9,8 @@ import {
   updateAssignedPlanStatus,
 } from "@/lib/assigned-training-plans-server";
 import { normalizeAssignPlanPayload, resolveAssignDelivery, resolveNextAssignedPlanStatus } from "@/lib/assigned-training-plans";
-import { isPlatformAdmin, type SessionContext } from "@/lib/auth";
+import type { SessionContext } from "@/lib/auth";
+import { adminTrainingPlanAccessError } from "@/lib/admin-training-plan-access";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -31,9 +32,11 @@ async function requirePlatformAdmin(): Promise<
 > {
   const auth = await requireSession();
   if (auth.error) return { session: null, error: auth.error };
-  if (!isPlatformAdmin(auth.session.member)) {
-    return { session: null, error: jsonError("플랫폼 관리자만 맞춤 훈련을 관리할 수 있습니다.", 403) };
-  }
+  const denied = adminTrainingPlanAccessError({
+    hasSession: true,
+    platformRole: auth.session.member.platform_role,
+  });
+  if (denied) return { session: null, error: jsonError(denied.error, denied.status) };
   return { session: auth.session, error: null };
 }
 

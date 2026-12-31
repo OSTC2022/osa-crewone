@@ -421,7 +421,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             setAssignRefresh((n) => n + 1)
             const base =
               replacedCount > 0
-                ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 종료(보관)`
+                ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 업데이트(교체)`
                 : `✅ ${createdCount}명에게 배정 완료`
             const msg = `${base}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
             setAssignToast(msg)

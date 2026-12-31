@@ -10,6 +10,7 @@
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import type { PlannerDay, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
   adjustedDaysMatchWeek,
   normalizeAdjustedDays,
@@ -203,6 +204,8 @@ export type MemberAssignedPlan = {
   nextReleaseAtMs: number | null;
   weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }>;
   feedbackByWeek: Record<number, MemberWeekFeedback>;
+  /** 069 — 회원이 고른 메인 대회·종목·서브 대회 설정(저장값이 없으면 플랜 종목·대회일 기본값) */
+  raceSetup: PlanRaceSetup;
 };
 
 export type AdminAssignedPlanMeta = {
@@ -969,6 +972,7 @@ export function buildMemberAssignedPlan(
     nextReleaseAtMs: prepared.nextReleaseAtMs,
     weekNotes: prepared.weekNotes,
     feedbackByWeek: prepared.feedbackByWeek,
+    raceSetup: readPlanRaceSetup(rawPlan, race),
   };
 }
 

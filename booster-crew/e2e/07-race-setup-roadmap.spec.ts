@@ -1,0 +1,128 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
+
+/**
+ * 2단계 QA — 069 「내 대회 설정(풀/하프/10km) · 서브 대회 훈련 연결 · 대회 로드맵」 390×844 모바일 E2E
+ *
+ *  · CI(로컬 next start · VERCEL_ENV 미설정)에서만 열리는 /my-plan/preview 를 검증한다(실DB 0).
+ *  · 기본 미리보기: 로드맵에 메인 대회(🏆) · 서브 대회 배지 없음 · 내 대회 설정 카드(종목 3개) 노출.
+ *  · ?demo=10k-subs: 10km 종목 + 서브 대회 2개(2027-01-03 10km · 2027-03-14 하프)로 다시 짠 결정론 시연.
+ *      - 로드맵: 서브 10km → 서브 하프 → 메인 10km
+ *      - 1주차 훈련표: 🏁 서브 대회 (훈련 연결) 배지, 1/3 서브 대회로 대체, 1/1~1/2 미니 테이퍼, 1/4~1/5 회복 조깅
+ *      - 내 대회 설정 폼: 종목 버튼 3개 · 메인 대회 목록/직접 입력 · 서브 대회 2행 · 강도 요약
+ */
+
+async function stubPlanApis(page: Page) {
+  await page.route("**/api/training-plans/me/seen", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, state: "off" }) });
+  });
+  await page.route("**/api/training-plans/me/state", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, state: null }) });
+  });
+}
+
+test.describe("069 대회 설정 · 서브 대회 · 로드맵 (390×844)", () => {
+  test("기본 미리보기 — 대회 로드맵(메인 대회) + 내 대회 설정 카드 · 390px 넘침 0", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+
+    // 로드맵 — 기본 플랜은 메인 대회만 (서브 대회 없음)
+    const roadmap = page.locator('[data-testid="race-roadmap"]');
+    await expect(roadmap).toBeVisible();
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("🏆");
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("메인 풀코스");
+    await expect(page.locator('[data-testid^="race-roadmap-sub-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="week-subrace-badge"]')).toHaveCount(0);
+
+    // 내 대회 설정 카드 — 종목 · 대회 · 서브 개요
+    await expect(page.locator('[data-testid="race-setup-card"]')).toBeVisible();
+    await expect(page.locator('[data-testid="race-setup-current-event"]')).toHaveText("풀코스");
+    await page.locator('[data-testid="race-setup-toggle"]').click();
+    await expect(page.locator('[data-testid="race-setup-form"]')).toBeVisible();
+    await expect(page.locator('[data-testid="race-event-full"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-testid="race-event-half"]')).toBeVisible();
+    await expect(page.locator('[data-testid="race-event-10k"]')).toBeVisible();
+
+    await expectNoHorizontalOverflow(page, "기본 미리보기");
+    expectNoPageIssues(issues, "기본 미리보기");
+  });
+
+  test("10km + 서브 대회 2개 — 로드맵 · 주간 훈련표 자동 조절(서브 대회 · 미니 테이퍼 · 회복) · 설정 폼", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/my-plan/preview?demo=10k-subs", { waitUntil: "networkidle" });
+    expect(res?.status(), "/my-plan/preview?demo=10k-subs HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+
+    // 로드맵: 서브 10km(1/3) → 서브 하프(3/14) → 메인 10km(4/25)
+    const roadmap = page.locator('[data-testid="race-roadmap"]');
+    await expect(roadmap).toContainText("🏁 대회 로드맵");
+    await expect(page.locator('[data-testid^="race-roadmap-sub-"]')).toHaveCount(2);
+    const subItems = page.locator('[data-testid^="race-roadmap-sub-"]');
+    await expect(subItems.nth(0)).toContainText("서브 10km");
+    await expect(subItems.nth(0)).toContainText("신년 10km");
+    await expect(subItems.nth(0)).toContainText("D-6");
+    await expect(subItems.nth(1)).toContainText("서브 하프");
+    await expect(subItems.nth(1)).toContainText("봄 하프");
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("🏆");
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("메인 10km");
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("2027 봄 마라톤");
+    await expect(page.locator('[data-testid="race-roadmap-main"]')).toContainText("D-118");
+
+    // 내 대회 설정 요약 — 10km · 서브 2개
+    await expect(page.locator('[data-testid="race-setup-current-event"]')).toHaveText("10km");
+    const setupText = await page.locator('[data-testid="race-setup-card"]').innerText();
+    expect(setupText).toContain("서브 2개");
+
+    // 1주차 훈련표: 🏁 서브 대회 (훈련 연결) 배지 + 자동 조절된 날들
+    await expect(page.locator('[data-testid="week-subrace-badge"]')).toHaveText("🏁 서브 대회 (훈련 연결)");
+    const subDay = page.locator('[data-testid="plan-day-2027-01-03"]');
+    await expect(subDay).toHaveAttribute("data-subrace", "1");
+    await expect(subDay).toHaveAttribute("data-race", "0");
+    await expect(subDay).toContainText("🏁 서브");
+    await expect(subDay).toContainText("10k");
+    // 직전 미니 테이퍼(1/1 가벼운 조깅 · 1/2 휴식)
+    const d2 = page.locator('[data-testid="plan-day-2027-01-01"]');
+    await expect(d2).toHaveAttribute("data-race-adjust", "mini_taper");
+    const d1 = page.locator('[data-testid="plan-day-2027-01-02"]');
+    await expect(d1).toHaveAttribute("data-race-adjust", "mini_taper");
+    await expect(d1).toContainText("휴식");
+
+    // 서브 대회 상세 시트 — 훈련 연결 배지 · 목표 강도 · 자동 조절 안내
+    await subDay.click();
+    const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText("🏁 서브 대회 (훈련 연결)");
+    await expect(page.locator('[data-testid="day-sheet-subrace-intensity"]')).toHaveText("훈련 페이스");
+    await expect(sheet).toContainText("서브 대회 (훈련 연결)");
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+    await expect(sheet).toHaveCount(0);
+
+    // 내 대회 설정 폼 — 종목 10km 선택됨 · 서브 대회 2행 · 10km 강도 안내(테이퍼 1주)
+    await page.locator('[data-testid="race-setup-toggle"]').click();
+    await expect(page.locator('[data-testid="race-setup-form"]')).toBeVisible();
+    await expect(page.locator('[data-testid="race-event-10k"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-testid="race-event-full"]')).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-testid="race-event-intensity-note"]')).toContainText("테이퍼 1주");
+    await expect(page.locator('[data-testid="race-main-name"]')).toHaveValue("2027 봄 마라톤");
+    await expect(page.locator('[data-testid="race-main-date"]')).toHaveValue("2027-04-25");
+    await expect(page.locator('[data-testid="subrace-row-0"]')).toBeVisible();
+    await expect(page.locator('[data-testid="subrace-row-1"]')).toBeVisible();
+    await expect(page.locator('[data-testid="subrace-name-0"]')).toHaveValue("신년 10km");
+    await expect(page.locator('[data-testid="subrace-distance-0"]')).toHaveValue("10k");
+    await expect(page.locator('[data-testid="subrace-intensity-0"]')).toHaveValue("training");
+    await expect(page.locator('[data-testid="subrace-distance-1"]')).toHaveValue("half");
+    await expect(page.locator('[data-testid="subrace-intensity-1"]')).toHaveValue("check");
+    await expect(page.locator('[data-testid="race-current-summary"]')).toContainText("테이퍼 1주");
+    await expect(page.locator('[data-testid="race-setup-save"]')).toBeEnabled();
+
+    await expectNoHorizontalOverflow(page, "10km + 서브 대회 2개");
+    expectNoPageIssues(issues, "10km + 서브 대회 2개");
+  });
+});

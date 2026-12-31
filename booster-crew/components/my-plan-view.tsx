@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
@@ -8,6 +9,8 @@ import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/componen
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
+import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
+import { SUB_RACE_INTENSITY_LABELS, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
@@ -87,6 +90,16 @@ function dayNumberLabel(dateKey: string, prevDateKey: string | null): string {
   return monthChanged ? `${month}/${day}` : `${day}`;
 }
 
+/** 069 — 셀 접근성 라벨용 짧은 배지 */
+function doneBadge(day: PlannerDay): string {
+  if (day.isRace) return "🏆 메인 대회";
+  if (day.isSubRace) return "🏁 서브 대회 (훈련 연결)";
+  if (day.raceAdjust === "mini_taper") return "서브 대회 미니 테이퍼";
+  if (day.raceAdjust === "post_recovery") return "서브 대회 후 회복";
+  if (day.raceAdjust === "long_capped") return "서브 대회 직후 거리 축소";
+  return "";
+}
+
 /** 달력 셀 — 깔끔한 3단(날짜 · 종류 · 거리) + 겹침 없는 인라인 아이콘 + 실제 기록 점 */
 function CalendarDayCell({
   day,
@@ -107,7 +120,10 @@ function CalendarDayCell({
   actual?: ActualDaySummary | null;
   onOpen: (dateKey: string) => void;
 }) {
-  const style = planKindStyle(day.kind);
+  // 069 — 서브 대회(훈련 연결)는 메인 대회(빨간 RACE)와 다른 하늘색 계열로 구분한다
+  const style = day.isSubRace
+    ? { cell: "border-sky-400 bg-sky-100 text-sky-900", chip: "border-sky-500 bg-sky-600 text-white", dot: "bg-sky-600", short: "서브" }
+    : planKindStyle(day.kind);
   const actualKm = actual && actual.distanceKm > 0 ? actual.distanceKm : null;
   return (
     <button
@@ -116,9 +132,13 @@ function CalendarDayCell({
       data-completed={completed ? "1" : "0"}
       data-strength={hasStrength ? "1" : "0"}
       data-actual={actualKm ? "1" : "0"}
+      data-race={day.isRace ? "1" : "0"}
+      data-subrace={day.isSubRace ? "1" : "0"}
+      data-race-adjust={day.raceAdjust ?? undefined}
       aria-label={
         `${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}` +
         (day.kind !== "rest" ? ` ${formatPlanKm(day.distanceKm)}` : "") +
+        (doneBadge(day) ? ` ${doneBadge(day)}` : "") +
         (completed ? " 완료" : "") +
         (hasStrength ? " 근력 있음" : "") +
         (actualKm ? ` 실제 ${compactActualKm(actualKm)}` : "")
@@ -153,14 +173,14 @@ function CalendarDayCell({
           ) : null}
         </span>
       </span>
-      {/* 2단: 종류 라벨 (한 줄 고정) */}
+      {/* 2단: 종류 라벨 (한 줄 고정) — 069 서브 대회 / 메인 대회 표시 */}
       <span className="mt-1 block truncate text-[9.5px] leading-none font-extrabold whitespace-nowrap">
-        {planKindShortLabel(day.kind, day.kindLabel)}
+        {day.isRace ? "🏆 메인" : day.isSubRace ? "🏁 서브" : planKindShortLabel(day.kind, day.kindLabel)}
       </span>
       {/* 3단: 거리 + 아주 작은 근력 표시 (인라인 · 겹침 0) */}
       <span className="mt-auto flex w-full items-center justify-between gap-0.5 pt-1 leading-none">
         <span className="min-w-0 truncate text-[10px] font-bold tabular-nums whitespace-nowrap opacity-90">
-          {day.isRace ? "RACE" : day.kind === "rest" ? "—" : compactKm(day.distanceKm)}
+          {day.isRace ? "RACE" : day.isSubRace ? (day.distanceKm > 0 ? compactKm(day.distanceKm) : "🏁") : day.kind === "rest" ? "—" : compactKm(day.distanceKm)}
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
           {day.isKey && !day.isRace ? (
@@ -211,6 +231,7 @@ export function MyPlanView({
   isAdmin = false,
   initialGuideOverrides,
   initialMotionOverrides,
+  raceOptions = [],
 }: {
   plan: MemberAssignedPlan;
   today: string;
@@ -225,7 +246,11 @@ export function MyPlanView({
   initialGuideOverrides?: StrengthGuideOverrides;
   /** 서버에서 미리 읽어 온 저장된 3D 모션(운동 id 별) — 있으면 그 운동 모달이 3D 모션을 먼저 보여 준다 */
   initialMotionOverrides?: StrengthMotionOverrides;
+  /** 069 — 「내 대회 설정」 메인 대회 선택지(공용 대회 일정, 오늘 이후) */
+  raceOptions?: RaceOptionLite[];
 }) {
+  const router = useRouter();
+  const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
   const showLibraryTools = canUseStrengthLibraryTools(isAdmin);
   // 자세 가이드 글 수정값 — 관리자가 저장·되돌리기 하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
@@ -766,6 +791,17 @@ export function MyPlanView({
         ) : null}
       </header>
 
+      {/* 069 — 대회 로드맵(서브 → 메인) · 내 대회 설정(종목 풀/하프/10km · 메인 대회 · 서브 대회) */}
+      <RaceRoadmapBar setup={plan.raceSetup} today={today} />
+      <MyPlanRaceSetup
+        key={`${plan.id}-${plan.raceSetup.updatedAt || "default"}`}
+        setup={plan.raceSetup}
+        today={today}
+        raceOptions={raceOptions}
+        summary={planIntensitySummary}
+        onSaved={() => router.refresh()}
+      />
+
       {/* 오늘의 훈련 카드 */}
       <section
         data-testid="my-plan-today-card"
@@ -1181,6 +1217,38 @@ export function MyPlanView({
                 )}
               </div>
 
+              {/* 069 — 이 주의 대회 연결 배지: 서브 대회(훈련 연결) · 메인 대회 */}
+              {week.days.some((d) => d.isSubRace) || week.days.some((d) => d.isRace) ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="my-plan-week-race-badges">
+                  {week.days.some((d) => d.isSubRace) ? (
+                    <>
+                      <span
+                        data-testid="week-subrace-badge"
+                        className="inline-flex items-center rounded-full border border-sky-500 bg-sky-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
+                      >
+                        🏁 서브 대회 (훈련 연결)
+                      </span>
+                      {week.days.some((d) => d.raceAdjust === "mini_taper") ? (
+                        <span
+                          data-testid="week-minitaper-badge"
+                          className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700"
+                        >
+                          직전 미니 테이퍼 · 직후 회복 자동 조절
+                        </span>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {week.days.some((d) => d.isRace) ? (
+                    <span
+                      data-testid="week-mainrace-badge"
+                      className="inline-flex items-center rounded-full border border-red-600 bg-red-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
+                    >
+                      🏆 메인 대회
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
               {weekLockNotice ? (
                 <p
                   data-testid="my-plan-week-lock-notice"
@@ -1521,15 +1589,44 @@ export function MyPlanView({
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${planKindStyle(selectedDay.kind).chip}`}
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${
+                      selectedDay.isSubRace
+                        ? "border-sky-500 bg-sky-600 text-white"
+                        : planKindStyle(selectedDay.kind).chip
+                    }`}
                   >
-                    {selectedDay.kindLabel}
+                    {selectedDay.isSubRace ? "🏁 서브 대회 (훈련 연결)" : selectedDay.kindLabel}
                   </span>
-                  {selectedDay.isKey && !selectedDay.isRace ? (
+                  {selectedDay.isKey && !selectedDay.isRace && !selectedDay.isSubRace ? (
                     <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">포인트</span>
                   ) : null}
                   {selectedDay.isRace ? (
-                    <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">RACE DAY</span>
+                    <span
+                      data-testid="day-sheet-mainrace-badge"
+                      className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white"
+                    >
+                      🏆 메인 대회
+                    </span>
+                  ) : null}
+                  {selectedDay.isSubRace && selectedDay.subRaceIntensity ? (
+                    <span
+                      data-testid="day-sheet-subrace-intensity"
+                      className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-sky-700"
+                    >
+                      {SUB_RACE_INTENSITY_LABELS[selectedDay.subRaceIntensity]}
+                    </span>
+                  ) : null}
+                  {selectedDay.raceAdjust ? (
+                    <span
+                      data-testid="day-sheet-race-adjust"
+                      className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-amber-700"
+                    >
+                      {selectedDay.raceAdjust === "mini_taper"
+                        ? "서브 대회 미니 테이퍼"
+                        : selectedDay.raceAdjust === "post_recovery"
+                          ? "서브 대회 후 회복"
+                          : "서브 대회 직후 거리 축소"}
+                    </span>
                   ) : null}
                 </div>
                 <h3 className="mt-1.5 text-[16px] leading-snug font-extrabold break-keep text-slate-900">{selectedDay.title}</h3>

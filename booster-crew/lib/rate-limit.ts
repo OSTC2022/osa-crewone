@@ -211,6 +211,8 @@ export const RATE_LIMIT_POLICIES = {
   "training-plan:check": { limit: 30, windowMs: 60_000 },
   "training-plan:seen": { limit: 30, windowMs: 60_000 },
   "training-plan:feedback": { limit: 30, windowMs: 60_000 },
+  // 069 — 회원 「내 대회 설정」(메인 대회·종목·서브 대회) 저장 — 종목/날짜 변경 시 스케줄 재생성
+  "training-plan:race-setup": { limit: 20, windowMs: 60_000 },
   "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
   // 활동 파일(.FIT/.GPX) 업로드 · 원스텝 가민 기록 가져오기
   "activity:import": { limit: 20, windowMs: 60_000 },
