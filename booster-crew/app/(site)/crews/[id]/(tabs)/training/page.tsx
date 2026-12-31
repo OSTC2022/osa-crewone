@@ -16,7 +16,7 @@ export default async function CrewTrainingPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ week?: string }>;
+  searchParams: Promise<{ week?: string; editDate?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -65,7 +65,7 @@ export default async function CrewTrainingPage({
 
   return (
     <div className="space-y-5">
-      <CrewTrainingBoard initialBundle={bundle} />
+      <CrewTrainingBoard initialBundle={bundle} initialEditDate={sp.editDate ?? null} />
     </div>
   );
 }

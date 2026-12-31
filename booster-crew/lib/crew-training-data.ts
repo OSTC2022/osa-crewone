@@ -1,5 +1,20 @@
 import { todayKstDateKey } from "@/lib/kst";
 import { getCrewApprovedMembers, isApprovedMemberOfCrew } from "@/lib/crew-memberships";
+import {
+  decideRegularRunDay,
+  hasRecurringRegularRun,
+  isRegularRunDefaultContent,
+  isRegularRunScheduledOn,
+  isRegularRunWeekday,
+  normalizeCrewRegularRunSetting,
+  regularRunDefaultContent,
+  trainingWeekdayOfDateKey,
+  withAutoCreatedDates,
+  withSkippedDate,
+  type CrewRegularRunSchedule,
+} from "@/lib/crew-regular-run";
+import { loadCrewRegularRunSchedule, saveCrewRegularRunSchedule } from "@/lib/crew-regular-run-server";
+import { invalidateTtlCache } from "@/lib/server-cache";
 import { getDb } from "@/lib/supabase";
 import {
   TRAINING_WEEKDAY_LABELS,
@@ -13,7 +28,9 @@ import {
   mergeDaysIntoWeek,
   normalizeDateKey,
   normalizeSnapshotDays,
+  normalizeTrainingTime,
   resolveTrainingMapHref,
+  serializeTrainingTimes,
   trainingDayHasContent,
   type TrainingDayInput,
   type TrainingDayView,
@@ -162,7 +179,7 @@ export async function loadTrainingWeekBundle(
   const weekLabel = formatWeekRangeLabel(weekStart);
   const dates = TRAINING_WEEKDAY_LABELS.map((_, i) => addDays(weekStart, i));
 
-  const [daysRes, signupsRes, attendanceRes, snapsRes, placesRes, membersRes, prevRes, recentDaysRes] = await Promise.all([
+  const [daysRes, signupsRes, attendanceRes, snapsRes, placesRes, membersRes, prevRes, recentDaysRes, regularRunLoad] = await Promise.all([
     db.from("crew_training_days").select("*").eq("crew_id", crew.id).in("schedule_date", dates),
     db
       .from("crew_training_signups")
@@ -206,6 +223,8 @@ export async function loadTrainingWeekBundle(
       .eq("crew_id", crew.id)
       .order("schedule_date", { ascending: false })
       .limit(400),
+    // 매주 정기런 고정 설정 — 저장된 행이 없는 요일은 조회 시점에 가상으로 채워 훈련표에 보여 준다
+    loadCrewRegularRunSchedule(crew.id),
   ]);
 
   if (daysRes.error) console.error("[crew-training] load days", daysRes.error.message);
@@ -272,6 +291,55 @@ export async function loadTrainingWeekBundle(
       is_signed_up: viewer ? signups.some((s) => s.member_id === viewer.id) : false,
       attended_member_ids: guest ? [] : (attendedByDayId.get(row.id) ?? []),
     };
+  });
+
+  // 매주 정기런 고정 전개 — 저장된 행이 없는 고정 요일은 가상 정기런으로 채우고,
+  // 같은 날 일반 훈련이 있으면 덮지 않고 병기(alongside), 이번 주 휴런은 skip 으로 표시한다.
+  const regularRun = regularRunLoad.schedule;
+  const daysWithRegularRun: TrainingDayView[] = days.map((day) => {
+    if (!hasRecurringRegularRun(regularRun)) {
+      return day.is_regular_run ? { ...day, regular_run_customized: false } : day;
+    }
+    const dateKey = day.schedule_date ?? "";
+    const row = dayByDate.get(dateKey) ?? null;
+    const decision = decideRegularRunDay(regularRun, dateKey, row);
+    switch (decision.kind) {
+      case "virtual": {
+        const content = decision.content;
+        return {
+          ...day,
+          training_summary: content.training_summary,
+          training_time: content.training_time,
+          target_distance: content.target_distance,
+          target_pace: content.target_pace,
+          location_label: content.location_label,
+          map_url: content.map_url,
+          is_hidden: false,
+          is_regular_run: true,
+          map_href: resolveTrainingMapHref({
+            map_url: content.map_url,
+            location_label: content.location_label,
+          }),
+          is_projected_regular_run: true,
+          regular_run_skipped: false,
+          regular_run_alongside: null,
+          regular_run_customized: false,
+        };
+      }
+      case "skip":
+        return { ...day, regular_run_skipped: true, regular_run_alongside: null };
+      case "override":
+        return {
+          ...day,
+          regular_run_skipped: false,
+          regular_run_alongside: null,
+          regular_run_customized: decision.customized,
+        };
+      case "alongside":
+        return { ...day, regular_run_skipped: false, regular_run_alongside: decision.hint };
+      default:
+        return day;
+    }
   });
 
   // 직전 작성 주
@@ -354,7 +422,7 @@ export async function loadTrainingWeekBundle(
     weekLabel,
     currentWeekStart: getMondayKeyForDateKey(todayKey),
     isCurrentWeek: weekStart === getMondayKeyForDateKey(todayKey),
-    days,
+    days: daysWithRegularRun,
     // 비로그인 미리보기 — 그 주 일정만 보여 주고 지난 주차·라이브러리는 내보내지 않는다
     previousWritten: guest ? null : previousWritten,
     recentWeeks: guest ? [] : recentWeeks,
@@ -363,6 +431,7 @@ export async function loadTrainingWeekBundle(
     members: guest ? [] : members,
     viewerMemberId: viewer?.id ?? "",
     viewerName: viewer?.name ?? "",
+    regularRun,
   };
 }
 
@@ -402,6 +471,9 @@ export async function saveTrainingWeek(
   }));
   const payload = buildWeekPayload(merged);
 
+  // 매주 정기런 고정 — 가상 정기런 기본값 그대로인 날은 실제 행을 만들지 않는다(설정을 바꾸면 다음 주에도 바로 반영)
+  const { schedule: regularRun } = await loadCrewRegularRunSchedule(crewId);
+
   const db = getDb();
   const { data: existingData, error: existingError } = await db
     .from("crew_training_days")
@@ -424,6 +496,14 @@ export async function saveTrainingWeek(
   for (const day of payload) {
     const date = day.schedule_date!;
     const existing = existingByDate.get(date);
+    if (
+      hasRecurringRegularRun(regularRun) &&
+      isRegularRunScheduledOn(regularRun, date) &&
+      isRegularRunDefaultContent(day, regularRun)
+    ) {
+      // 가상 정기런을 그대로 둔 날 — 기존 행이 있으면 유지하고, 없으면 새로 만들지 않는다
+      continue;
+    }
     if (!trainingDayHasContent(day)) {
       if (existing) datesToDelete.push(date);
       continue;
@@ -572,6 +652,309 @@ export async function toggleTrainingSignup(
   await acceptRsvpAttendance(crewId, day, actor.id);
   const signups = await fetchDaySignups(crewId, day.id);
   return { ok: true, signedUp: true, signupCount: signups.length, signups };
+}
+
+/* ─────────────────────────── 매주 정기런 고정 (주간 반복) ─────────────────────────── */
+
+function revalidateCrewDdayCaches(): void {
+  // 크루 카드 D-Day 일괄 계산(crew-directory)이 새 정기런 설정을 곧바로 반영하도록
+  invalidateTtlCache("crew-directory");
+}
+
+/** 요청값(raw) → 저장할 설정. skippedDates 는 명시적으로 넘어온 경우에만 갈아 끼우고, autoCreatedDates 는 서버가 관리한다 */
+function buildNextRegularRunSchedule(raw: unknown, previous: CrewRegularRunSchedule): CrewRegularRunSchedule {
+  const next = normalizeCrewRegularRunSetting(raw);
+  const rec = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  return {
+    ...next,
+    skippedDates: rec && "skippedDates" in rec ? next.skippedDates : previous.skippedDates,
+    autoCreatedDates: previous.autoCreatedDates,
+  };
+}
+
+/**
+ * 매주 정기런 고정 설정 저장 (크루장·운영진)
+ *  · 요일 복수 선택 · 기본 시간 · 장소 · 정기런 이름 · 메모 · 매주 같은 훈련 반복(훈련 내용/거리/페이스)
+ *  · 참여 신청 때 자동 생성된 앞날의 행(autoCreatedDates)은 새 기본값으로 함께 맞춘다
+ */
+export async function saveRegularRunSchedule(
+  crewId: string,
+  actor: CrewMemberRow,
+  rawSchedule: unknown,
+): Promise<TrainingResult<{ schedule: CrewRegularRunSchedule }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 매주 정기런을 설정할 수 있습니다." };
+  }
+  const loaded = await loadCrewRegularRunSchedule(crewId);
+  if (loaded.storage !== "db") {
+    return { ok: false, error: "정기런 설정 저장소에 지금 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
+  }
+  const rawRec = rawSchedule && typeof rawSchedule === "object" ? (rawSchedule as Record<string, unknown>) : {};
+  const rawTime = typeof rawRec.time === "string" ? rawRec.time.trim() : "";
+  if (rawTime && !normalizeTrainingTime(rawTime)) {
+    return { ok: false, error: "시간은 HH:MM 형식으로 입력해 주세요." };
+  }
+  const previous = loaded.schedule;
+  const next = buildNextRegularRunSchedule(rawSchedule, previous);
+  if (next.enabled && next.weekdays.length === 0) {
+    return { ok: false, error: "매주 정기런 요일을 하나 이상 선택해 주세요." };
+  }
+
+  // 참여 신청 때 자동 생성된 앞날의 행을 새 설정 기본값에 맞춘다
+  const db = getDb();
+  const todayKey = todayKstDateKey();
+  const remainingAuto: string[] = [];
+  for (const dateKey of previous.autoCreatedDates) {
+    if (dateKey < todayKey) continue; // 지난 날짜 행은 그대로 둔다
+    const { data: rowData } = await db
+      .from("crew_training_days")
+      .select("*")
+      .eq("crew_id", crewId)
+      .eq("schedule_date", dateKey)
+      .maybeSingle();
+    const row = rowData as CrewTrainingDayRow | null;
+    if (!row || row.is_regular_run !== true) continue;
+    if (!isRegularRunScheduledOn(next, dateKey)) {
+      // 더 이상 정기런 날이 아님 — 참여 신청이 없으면 행을 지우고, 있으면 실제 일정으로 남긴다
+      const { count } = await db
+        .from("crew_training_signups")
+        .select("id", { count: "exact", head: true })
+        .eq("day_id", row.id);
+      if (!count) {
+        const { error: delError } = await db
+          .from("crew_training_days")
+          .delete()
+          .eq("id", row.id)
+          .eq("crew_id", crewId);
+        if (delError) console.error("[crew-training] auto regular run delete", delError.message);
+      }
+      continue;
+    }
+    const content = regularRunDefaultContent(next);
+    const { error: updError } = await db
+      .from("crew_training_days")
+      .update({
+        weekday: trainingWeekdayOfDateKey(dateKey),
+        training_summary: content.training_summary,
+        training_time: content.training_time,
+        target_distance: content.target_distance,
+        target_pace: content.target_pace,
+        location_label: content.location_label,
+        map_url: content.map_url,
+        is_hidden: false,
+        is_regular_run: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("crew_id", crewId);
+    if (updError) console.error("[crew-training] auto regular run update", updError.message);
+    else remainingAuto.push(dateKey);
+  }
+
+  const saved = await saveCrewRegularRunSchedule(crewId, { ...next, autoCreatedDates: remainingAuto });
+  if (!saved.ok) return { ok: false, error: saved.error };
+  revalidateCrewDdayCaches();
+  return { ok: true, schedule: saved.schedule };
+}
+
+export type RegularRunWeekInput = {
+  training_summary: string;
+  training_time: string | null;
+  target_distance: string;
+  target_pace: string;
+  location_label: string;
+};
+
+/**
+ * 이번 주만 정기런 수정 (크루장·운영진) — 그 날짜에만 crew_training_days 행(정기런)을 저장한다.
+ *  · 매주 반복 설정은 그대로 두고 그 주 하루만 내용을 바꾼다
+ *  · 휴런으로 표시돼 있던 날짜를 고치면 휴런도 함께 풀린다
+ */
+export async function saveRegularRunWeekOverride(
+  crewId: string,
+  actor: CrewMemberRow,
+  scheduleDateInput: string,
+  input: RegularRunWeekInput,
+): Promise<TrainingResult<{ scheduleDate: string }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 정기런을 수정할 수 있습니다." };
+  }
+  const scheduleDate = normalizeDateKey(scheduleDateInput);
+  if (!scheduleDate) return { ok: false, error: "정기런 날짜를 올바르게 선택해 주세요." };
+  const timeRaw = (input.training_time ?? "").trim();
+  const time = serializeTrainingTimes(timeRaw || null);
+  if (timeRaw && !time) {
+    return { ok: false, error: "시간은 HH:MM 형식으로 입력해 주세요." };
+  }
+
+  const loaded = await loadCrewRegularRunSchedule(crewId);
+  const schedule = loaded.schedule;
+  const summary = input.training_summary.trim().slice(0, 600) || schedule.title.trim() || "정기런";
+
+  const db = getDb();
+  const { data: existingData, error: findError } = await db
+    .from("crew_training_days")
+    .select("*")
+    .eq("crew_id", crewId)
+    .eq("schedule_date", scheduleDate)
+    .maybeSingle();
+  if (findError) {
+    console.error("[crew-training] regular run week lookup", findError.message);
+    return { ok: false, error: "정기런을 수정하지 못했습니다." };
+  }
+  const existing = existingData as CrewTrainingDayRow | null;
+  const { error: upsertError } = await db.from("crew_training_days").upsert(
+    {
+      crew_id: crewId,
+      schedule_date: scheduleDate,
+      weekday: trainingWeekdayOfDateKey(scheduleDate),
+      training_summary: summary,
+      training_time: time,
+      target_distance: input.target_distance.trim().slice(0, 40),
+      target_pace: input.target_pace.trim().slice(0, 40),
+      location_label: input.location_label.trim().slice(0, 120),
+      map_url: existing?.map_url ?? "",
+      is_hidden: false,
+      is_regular_run: true,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "crew_id,schedule_date" },
+  );
+  if (upsertError) {
+    console.error("[crew-training] regular run week upsert", upsertError.message);
+    return { ok: false, error: "정기런을 수정하지 못했습니다." };
+  }
+
+  if (loaded.storage === "db") {
+    let nextSchedule = schedule;
+    if (schedule.skippedDates.includes(scheduleDate)) nextSchedule = withSkippedDate(nextSchedule, scheduleDate, false);
+    if (schedule.autoCreatedDates.includes(scheduleDate)) nextSchedule = withAutoCreatedDates(nextSchedule, scheduleDate, false);
+    if (nextSchedule !== schedule) {
+      const saved = await saveCrewRegularRunSchedule(crewId, nextSchedule);
+      if (!saved.ok) return { ok: false, error: saved.error };
+    }
+  }
+  revalidateCrewDdayCaches();
+  return { ok: true, scheduleDate };
+}
+
+/**
+ * 이번 주만 휴런 (크루장·운영진) — 그 날짜 하루만 매주 정기런을 건너뛴다(skippedDates).
+ *  · 그 날짜에 실제 정기런 행이 있으면 지운다(참여·출석 포함). 일반 훈련 행은 건드리지 않는다.
+ */
+export async function skipRegularRunWeek(
+  crewId: string,
+  actor: CrewMemberRow,
+  scheduleDateInput: string,
+  skip: boolean,
+): Promise<TrainingResult<{ scheduleDate: string }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 정기런 휴런을 설정할 수 있습니다." };
+  }
+  const scheduleDate = normalizeDateKey(scheduleDateInput);
+  if (!scheduleDate) return { ok: false, error: "정기런 날짜를 올바르게 선택해 주세요." };
+  const loaded = await loadCrewRegularRunSchedule(crewId);
+  if (loaded.storage !== "db") {
+    return { ok: false, error: "정기런 설정 저장소에 지금 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
+  }
+  const schedule = loaded.schedule;
+  if (!hasRecurringRegularRun(schedule) || !isRegularRunWeekday(schedule, trainingWeekdayOfDateKey(scheduleDate))) {
+    return { ok: false, error: "이 날짜는 매주 정기런 요일이 아니에요." };
+  }
+  let next = withSkippedDate(schedule, scheduleDate, skip);
+  if (skip) {
+    const db = getDb();
+    const { data: rowData } = await db
+      .from("crew_training_days")
+      .select("*")
+      .eq("crew_id", crewId)
+      .eq("schedule_date", scheduleDate)
+      .maybeSingle();
+    const row = rowData as CrewTrainingDayRow | null;
+    if (row && row.is_regular_run === true) {
+      const { error: delError } = await db.from("crew_training_days").delete().eq("id", row.id).eq("crew_id", crewId);
+      if (delError) {
+        console.error("[crew-training] skip regular run delete", delError.message);
+        return { ok: false, error: "휴런을 설정하지 못했습니다." };
+      }
+    }
+    next = withAutoCreatedDates(next, scheduleDate, false);
+  }
+  const saved = await saveCrewRegularRunSchedule(crewId, next);
+  if (!saved.ok) return { ok: false, error: saved.error };
+  revalidateCrewDdayCaches();
+  return { ok: true, scheduleDate };
+}
+
+/**
+ * 가상 정기런(매주 고정 · 저장된 행 없음) 날짜의 참여 신청 — 그 날짜 행이 없으면 기본값으로 처음 만들어 참여시킨다.
+ *  · 이렇게 만들어진 행 날짜는 autoCreatedDates 에 남고, 매주 정기런 설정을 바꾸면 새 기본값으로 함께 맞춰진다.
+ */
+export async function toggleTrainingSignupByDate(
+  crewId: string,
+  actor: CrewMemberRow,
+  scheduleDateInput: string,
+): Promise<TrainingResult<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[]; dayId: string }>> {
+  if (actor.crew_id !== crewId) return { ok: false, error: "이 크루의 크루원만 참여할 수 있습니다." };
+  const scheduleDate = normalizeDateKey(scheduleDateInput);
+  if (!scheduleDate) return { ok: false, error: "훈련 일정을 찾을 수 없습니다." };
+  const db = getDb();
+  const { data: rowData, error: rowError } = await db
+    .from("crew_training_days")
+    .select("*")
+    .eq("crew_id", crewId)
+    .eq("schedule_date", scheduleDate)
+    .maybeSingle();
+  if (rowError) {
+    console.error("[crew-training] signup by date lookup", rowError.message);
+    return { ok: false, error: "참여 신청에 실패했습니다." };
+  }
+  let dayRow = rowData as CrewTrainingDayRow | null;
+  if (!dayRow) {
+    const { schedule, storage } = await loadCrewRegularRunSchedule(crewId);
+    const decision = decideRegularRunDay(schedule, scheduleDate, null);
+    if (decision.kind !== "virtual") return { ok: false, error: "훈련 일정을 찾을 수 없습니다." };
+    const { data: inserted, error: insertError } = await db
+      .from("crew_training_days")
+      .insert({
+        crew_id: crewId,
+        schedule_date: scheduleDate,
+        weekday: decision.weekday,
+        training_summary: decision.content.training_summary,
+        training_time: decision.content.training_time,
+        target_distance: decision.content.target_distance,
+        target_pace: decision.content.target_pace,
+        location_label: decision.content.location_label,
+        map_url: decision.content.map_url,
+        is_hidden: false,
+        is_regular_run: true,
+        updated_at: new Date().toISOString(),
+      })
+      .select("*")
+      .maybeSingle();
+    if (insertError && insertError.code !== "23505") {
+      console.error("[crew-training] signup by date insert", insertError.message);
+      return { ok: false, error: "참여 신청에 실패했습니다." };
+    }
+    dayRow = (inserted as CrewTrainingDayRow | null) ?? null;
+    if (!dayRow) {
+      // 동시에 다른 크루원이 먼저 만든 경우 — 그 행을 다시 읽어 쓴다
+      const { data: again } = await db
+        .from("crew_training_days")
+        .select("*")
+        .eq("crew_id", crewId)
+        .eq("schedule_date", scheduleDate)
+        .maybeSingle();
+      dayRow = (again as CrewTrainingDayRow | null) ?? null;
+    }
+    if (!dayRow) return { ok: false, error: "참여 신청에 실패했습니다." };
+    if (storage === "db") {
+      await saveCrewRegularRunSchedule(crewId, withAutoCreatedDates(schedule, scheduleDate, true));
+    }
+  }
+  const result = await toggleTrainingSignup(crewId, actor, dayRow.id);
+  if (!result.ok) return result;
+  return { ...result, dayId: dayRow.id };
 }
 
 /** 운영진 — 크루원 대리 참여 처리 */

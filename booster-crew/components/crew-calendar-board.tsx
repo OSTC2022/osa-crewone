@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
@@ -31,6 +32,7 @@ import {
   type CrewGuestRsvp,
 } from "@/lib/crew-events";
 import { formatShortDate, weekdayOfDateKey } from "@/lib/kst";
+import { getMondayKeyForDateKey } from "@/lib/training-shared";
 
 type EventForm = {
   id: string | null;
@@ -1122,6 +1124,7 @@ export function CrewCalendarBoard({
               <li
                 key={`regular-${run.id}`}
                 data-testid={`calendar-regular-item-${run.id}`}
+                data-projected={run.projected ? "true" : "false"}
                 className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-white px-3.5 py-3"
               >
                 <div className="flex flex-wrap items-start gap-2">
@@ -1130,17 +1133,41 @@ export function CrewCalendarBoard({
                     정기런
                   </span>
                   <div className="min-w-0 flex-1">
-                    <span className="text-[13.5px] font-extrabold text-slate-900">
-                      🏃 {run.summary || "정기런"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[13.5px] font-extrabold text-slate-900">
+                        🏃 {run.summary || "정기런"}
+                      </span>
+                      {run.projected ? (
+                        <span
+                          data-testid={`calendar-regular-recurring-${run.id}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700"
+                        >
+                          🔁 매주 정기런
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] font-semibold text-slate-600">
                       {run.time ? <span>🕐 {run.time}</span> : null}
                       {run.location ? <span>📍 {run.location}</span> : null}
                       {run.targetDistance ? <span>🎯 {run.targetDistance}</span> : null}
                     </div>
+                    {run.memo ? (
+                      <p className="mt-1 text-[11.5px] font-semibold leading-snug text-slate-500">{run.memo}</p>
+                    ) : null}
                   </div>
                 </div>
                 {renderGuestRsvps(run.guestRsvps, `calendar-regular-rsvps-${run.id}-${run.dateKey}`)}
+                {canManage && !isPublicView ? (
+                  <div className="mt-2.5 flex justify-end border-t border-emerald-100/70 pt-2.5">
+                    <Link
+                      href={`/crews/${crewId}/training?week=${getMondayKeyForDateKey(run.dateKey)}&editDate=${run.dateKey}`}
+                      data-testid={`calendar-regular-edit-${run.id}`}
+                      className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
+                    >
+                      ✏️ 수정
+                    </Link>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

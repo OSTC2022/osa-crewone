@@ -4,6 +4,17 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import {
+  RegularRunCard,
+  RegularRunSettingsModal,
+  type RegularRunModalRequest,
+} from "@/components/crew-regular-run-editor";
+import {
+  hasRecurringRegularRun,
+  isRegularRunScheduledOn,
+  isRegularRunWeekday,
+  type CrewRegularRunSchedule,
+} from "@/lib/crew-regular-run";
 import { formatKstDateTime } from "@/lib/kst";
 import {
   TRAINING_WEEKDAY_LABELS,
@@ -13,6 +24,7 @@ import {
   getMondayKeyForDateKey,
   isTrainingDayVotable,
   mergeDaysIntoWeek,
+  normalizeDateKey,
   trainingDayHasContent,
   type TrainingDayInput,
   type TrainingDayView,
@@ -40,6 +52,45 @@ type DeleteTarget =
 
 function draftFromBundle(bundle: TrainingWeekBundle): TrainingDayInput[] {
   return mergeDaysIntoWeek(bundle.days, bundle.weekStart);
+}
+
+/** 훈련표 행(화면 모델) → 편집기 초안 요일 */
+function draftDayFromView(day: TrainingDayView, scheduleDate: string | null): TrainingDayInput {
+  return {
+    weekday: day.weekday,
+    schedule_date: scheduleDate ?? day.schedule_date,
+    training_summary: day.training_summary,
+    training_time: day.training_time,
+    target_distance: day.target_distance,
+    target_pace: day.target_pace,
+    location_label: day.location_label,
+    map_url: day.map_url,
+    is_hidden: day.is_hidden,
+    is_regular_run: day.is_regular_run,
+  };
+}
+
+/** 초안 요일이 이전 화면과 같은지 (편집기에서 손댔는지) 비교하는 지문 */
+function draftDayFingerprint(day: {
+  training_summary?: string | null;
+  training_time?: string | null;
+  target_distance?: string | null;
+  target_pace?: string | null;
+  location_label?: string | null;
+  map_url?: string | null;
+  is_hidden?: boolean | null;
+  is_regular_run?: boolean | null;
+}): string {
+  return JSON.stringify([
+    (day.training_summary ?? "").trim(),
+    day.training_time ?? null,
+    (day.target_distance ?? "").trim(),
+    (day.target_pace ?? "").trim(),
+    (day.location_label ?? "").trim(),
+    (day.map_url ?? "").trim(),
+    Boolean(day.is_hidden),
+    Boolean(day.is_regular_run),
+  ]);
 }
 
 function restLabel(day: TrainingDayView): string {
@@ -105,18 +156,27 @@ export function CrewTrainingBoard({
   initialBundle,
   guestLoginHref,
   weekHrefBase,
+  initialEditDate,
 }: {
   initialBundle: TrainingWeekBundle;
   /** 비로그인 공개 미리보기 — 참여 토글 대신 로그인 후 참여 링크를 보여 준다 */
   guestLoginHref?: string;
   /** 공유 링크(/t/{crewCode}, 직렬화 가능한 문자열) — 주차 이동을 서버 페이지 링크로 처리한다 */
   weekHrefBase?: string;
+  /** 캘린더에서 「수정」으로 들어올 때 — 그 날짜(YYYY-MM-DD)의 정기런 수정 모달을 바로 연다 */
+  initialEditDate?: string | null;
 }) {
   const crewId = initialBundle.crewId;
   const isGuest = Boolean(guestLoginHref);
   const [bundle, setBundle] = useState<TrainingWeekBundle>(initialBundle);
   const [draft, setDraft] = useState<TrainingDayInput[]>(() => draftFromBundle(initialBundle));
   const [dirty, setDirty] = useState(false);
+  // 매주 정기런 고정 설정 · 이번 주만 수정 모달
+  const [regularRunModal, setRegularRunModal] = useState<RegularRunModalRequest | null>(() => {
+    const dateKey = normalizeDateKey(initialEditDate ?? null);
+    if (!dateKey || !initialBundle.canEdit) return null;
+    return { mode: "week", dateKey };
+  });
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
@@ -255,6 +315,106 @@ export function CrewTrainingBoard({
             days: prev.days.map((d) => (d.id === dayId ? { ...d, ...patch } : d)),
           }
         : prev,
+    );
+  }
+
+  /** 요일 기준 패치 — 저장된 행 id 가 없는 가상 정기런 날(참여 신청 때 서버가 행을 쓰기 전)에도 바로 반영 */
+  function patchDayFor(dayRef: { id: string | null; weekday: TrainingWeekday }, patch: Partial<TrainingDayView>) {
+    setBundle((prev) =>
+      prev
+        ? {
+            ...prev,
+            days: prev.days.map((d) => {
+              if (dayRef.id && d.id === dayRef.id) return { ...d, ...patch };
+              if (!dayRef.id && d.weekday === dayRef.weekday) return { ...d, ...patch };
+              return d;
+            }),
+          }
+        : prev,
+    );
+  }
+
+  /**
+   * 정기런 모달 저장 결과 반영 — 저장 안 한 편집이 있는 요일은 그대로 두고,
+   * 손대지 않은 요일만 새 번들 내용으로 맞춘다.
+   */
+  function applyRegularRunBundle(next: TrainingWeekBundle) {
+    const prev = bundle;
+    setBundle(next);
+    if (!dirty) {
+      setDraft(draftFromBundle(next));
+      return;
+    }
+    setDraft((current) =>
+      current.map((d) => {
+        const prevDay = prev.days.find((pd) => pd.weekday === d.weekday);
+        const nextDay = next.days.find((nd) => nd.weekday === d.weekday);
+        if (!nextDay) return d;
+        if (prevDay && draftDayFingerprint(d) !== draftDayFingerprint(prevDay)) return d;
+        return draftDayFromView(nextDay, d.schedule_date);
+      }),
+    );
+  }
+
+  /** 크루원 화면의 「수정」 버튼 — 정기런 날은 정기런 모달, 일반 훈련 날은 편집기 그 요일을 펼친다 */
+  function editScheduleDay(day: TrainingDayView) {
+    if (day.is_regular_run || day.is_projected_regular_run || day.regular_run_alongside || day.regular_run_skipped) {
+      setRegularRunModal({ mode: "week", dateKey: day.schedule_date ?? undefined });
+      return;
+    }
+    setView("back");
+    setOpenEditorDay(day.weekday);
+    window.setTimeout(() => {
+      document
+        .querySelector(`[data-testid="editor-day-${day.weekday}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  }
+
+  /** 편집기 — 「매주 이 요일 고정」 원터치 토글 (처음 설정이면 지금 편집 중인 요일 내용을 기본값으로 함께 저장) */
+  async function quickToggleWeeklyFix(day: TrainingDayInput) {
+    if (!canEdit || !day.schedule_date) return;
+    const schedule = bundle.regularRun;
+    const isFixed = hasRecurringRegularRun(schedule) && isRegularRunWeekday(schedule, day.weekday);
+    const nextWeekdays = isFixed
+      ? schedule.weekdays.filter((w) => w !== day.weekday)
+      : ([...schedule.weekdays, day.weekday].sort((a, b) => a - b) as TrainingWeekday[]);
+    // 처음 설정하는 경우 — 지금 편집 중인 요일 내용을 기본값으로 함께 저장한다
+    const firstTime =
+      !isFixed &&
+      !hasRecurringRegularRun(schedule) &&
+      !schedule.time &&
+      !schedule.location &&
+      !schedule.trainingSummary.trim();
+    const timeFromDay = formatTrainingTimesLabel(day.training_time).split(" · ")[0] ?? "";
+    setBusy(`weekly-fix-${day.weekday}`);
+    const result = await post<{ bundle: TrainingWeekBundle }>({
+      action: "save-regular-run",
+      weekStart: bundle.weekStart,
+      schedule: {
+        enabled: isFixed ? schedule.enabled && nextWeekdays.length > 0 : true,
+        weekdays: nextWeekdays,
+        time: firstTime ? timeFromDay : (schedule.time ?? ""),
+        location: firstTime ? day.location_label : schedule.location,
+        title: schedule.title,
+        memo: schedule.memo,
+        repeatTraining: firstTime ? Boolean(day.training_summary.trim()) : schedule.repeatTraining,
+        trainingSummary: firstTime ? day.training_summary : schedule.trainingSummary,
+        targetDistance: firstTime ? day.target_distance : schedule.targetDistance,
+        targetPace: firstTime ? day.target_pace : schedule.targetPace,
+        skippedDates: schedule.skippedDates,
+      },
+    });
+    setBusy(null);
+    if (!result.ok) {
+      showMessage({ type: "err", text: result.error });
+      return;
+    }
+    applyRegularRunBundle(result.bundle);
+    showToast(
+      isFixed
+        ? `🔁 ${TRAINING_WEEKDAY_LABELS[day.weekday]}요일을 매주 정기런에서 뺐어요`
+        : `🔁 매주 ${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 정기런으로 고정했어요 · 이제 매주 자동으로 떠요`,
     );
   }
 
@@ -509,18 +669,30 @@ export function CrewTrainingBoard({
   }
 
   async function toggleSignup(day: TrainingDayView) {
-    if (!day.id) return;
-    setBusy(`signup-${day.id}`);
-    const result = await post<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[] }>({
+    if (!day.id && !day.is_projected_regular_run) return;
+    const busyKey = `signup-${day.id ?? day.schedule_date ?? day.weekday}`;
+    setBusy(busyKey);
+    const result = await post<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[]; dayId?: string }>({
       action: "toggle-signup",
-      dayId: day.id,
+      ...(day.id ? { dayId: day.id } : { scheduleDate: day.schedule_date }),
     });
     setBusy(null);
     if (!result.ok) {
       showMessage({ type: "err", text: result.error });
       return;
     }
-    patchDay(day.id, { is_signed_up: result.signedUp, signup_count: result.signupCount, signups: result.signups });
+    const patch: Partial<TrainingDayView> = {
+      is_signed_up: result.signedUp,
+      signup_count: result.signupCount,
+      signups: result.signups,
+    };
+    if (result.dayId && !day.id) {
+      // 가상 정기런 날을 누르면 서버가 그 날짜 행을 처음 만든다 — 이제 실제 행 id 로 이어서 쓴다
+      patch.id = result.dayId;
+      patch.is_projected_regular_run = false;
+      patch.regular_run_customized = false;
+    }
+    patchDayFor(day, patch);
     showMessage({
       type: "ok",
       text: result.signedUp
@@ -594,7 +766,10 @@ export function CrewTrainingBoard({
   }
 
   const visibleDays = bundle.days.filter((day) => isTrainingDayVotable(day));
-  const hasAnySchedule = bundle.days.some((day) => day.id !== null);
+  // 저장된 행이 없어도 매주 정기런 가상 전개 날(또는 이번 주 휴런 표시)이 있으면 훈련 일정이 있는 주로 본다
+  const hasAnySchedule = bundle.days.some(
+    (day) => day.id !== null || isTrainingDayVotable(day) || Boolean(day.regular_run_skipped),
+  );
   const mySignedCount = visibleDays.filter((d) => d.is_signed_up).length;
   // 저장된 장소 [장소만 넣기] 대상 요일 — 직접 고른 요일이 없으면 현재 펼쳐진 요일(없으면 월요일)
   const libraryTargetDay: TrainingWeekday = placeTargetDay ?? openEditorDay ?? 0;
@@ -778,6 +953,13 @@ export function CrewTrainingBoard({
         ) : null}
       </section>
 
+      {/* 매주 정기런 카드 — 고정 요일·시간·장소·매주 같은 훈련 반복 설정 (운영진: 설정/수정 · 크루원: 읽기 전용) */}
+      <RegularRunCard
+        schedule={bundle.regularRun}
+        canEdit={canEdit}
+        onOpen={() => setRegularRunModal({ mode: "schedule" })}
+      />
+
       {/* 카드 뒷면(크루장·운영진·총관리자 전용) — 요일별 편집기 · 장소 저장/불러오기 · 저장된 훈련 · 훈련표 저장 */}
       {canEdit && view === "back" ? (
         <div className="board-flip-scene" data-testid="training-card" data-view="back">
@@ -832,6 +1014,8 @@ export function CrewTrainingBoard({
             const hasContent = trainingDayHasContent(day);
             const firstLine = day.training_summary.trim().split("\n")[0] ?? "";
             const timeText = formatTrainingTimesLabel(day.training_time);
+            const weeklyFixed = hasRecurringRegularRun(bundle.regularRun) && isRegularRunWeekday(bundle.regularRun, day.weekday);
+            const weeklyScheduledDate = Boolean(day.schedule_date && isRegularRunScheduledOn(bundle.regularRun, day.schedule_date));
             return (
               <div
                 key={day.weekday}
@@ -859,6 +1043,22 @@ export function CrewTrainingBoard({
                   {day.is_regular_run ? (
                     <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
                       🏃 정기런
+                    </span>
+                  ) : null}
+                  {weeklyFixed ? (
+                    <span
+                      data-testid={`editor-day-weekly-${day.weekday}`}
+                      className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                    >
+                      🔁 매주
+                    </span>
+                  ) : null}
+                  {savedDay?.regular_run_skipped ? (
+                    <span
+                      data-testid={`editor-day-skipped-${day.weekday}`}
+                      className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
+                    >
+                      휴런
                     </span>
                   ) : null}
                   {day.is_hidden ? (
@@ -907,6 +1107,20 @@ export function CrewTrainingBoard({
                           />
                           🏃 정기런
                         </label>
+                        <label
+                          className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-bold text-blue-700"
+                          title="매주 이 요일을 정기런으로 고정 (매주 정기런 설정에 바로 저장)"
+                        >
+                          <input
+                            type="checkbox"
+                            data-testid={`day-weekly-fix-${day.weekday}`}
+                            className="h-3.5 w-3.5 accent-blue-600"
+                            checked={weeklyFixed}
+                            disabled={busy === `weekly-fix-${day.weekday}`}
+                            onChange={() => void quickToggleWeeklyFix(day)}
+                          />
+                          🔁 매주 이 요일 고정
+                        </label>
                         <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-semibold text-slate-500">
                           <input
                             type="checkbox"
@@ -918,6 +1132,43 @@ export function CrewTrainingBoard({
                         </label>
                       </div>
                     </div>
+
+                    {weeklyScheduledDate ? (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50/60 px-2.5 py-1.5">
+                        <span className="text-[10.5px] font-bold text-emerald-800">
+                          🔁 매주 정기런 요일 · 여기서 고치고 [훈련표 저장]하면 이번 주만 바뀌어요
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid={`editor-day-week-settings-${day.weekday}`}
+                            className="rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10.5px] font-extrabold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                            onClick={() =>
+                              setRegularRunModal({
+                                mode: "week",
+                                dateKey: day.schedule_date ?? undefined,
+                              })
+                            }
+                          >
+                            ✏️ 이번 주만 수정 · 휴런
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`editor-day-schedule-settings-${day.weekday}`}
+                            className="rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+                            onClick={() =>
+                              setRegularRunModal({
+                                mode: "schedule",
+                                weekday: day.weekday,
+                                seed: day,
+                              })
+                            }
+                          >
+                            🔁 매주 반복 설정
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="space-y-2">
                       <textarea
@@ -1083,23 +1334,52 @@ export function CrewTrainingBoard({
           ) : (
             bundle.days.map((day) => {
               if (!isTrainingDayVotable(day)) {
+                const skippedRegular = Boolean(day.regular_run_skipped);
                 return (
                   <div
                     key={`rest-${day.weekday}`}
                     data-testid={`view-day-${day.weekday}`}
-                    className="flex items-center gap-2 rounded-xl border border-dashed border-sky-100 bg-white/60 px-2.5 py-1.5"
+                    data-skipped-regular={skippedRegular ? "true" : "false"}
+                    className={`flex items-center gap-2 rounded-xl border border-dashed px-2.5 py-1.5 ${
+                      skippedRegular ? "border-emerald-200 bg-emerald-50/40" : "border-sky-100 bg-white/60"
+                    }`}
                   >
-                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-extrabold text-slate-400">
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-extrabold ${
+                        skippedRegular ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-400"
+                      }`}
+                    >
                       {day.weekday_label}
                     </span>
                     <span className="w-9 text-[10.5px] font-semibold tabular-nums text-slate-400">
                       {day.schedule_date ? day.schedule_date.slice(5).replace("-", ".") : ""}
                     </span>
-                    <span className="text-[11.5px] text-slate-400">{restLabel(day)}</span>
+                    {skippedRegular ? (
+                      <span
+                        data-testid={`view-day-skipped-${day.weekday}`}
+                        className="min-w-0 flex-1 truncate text-[11.5px] font-extrabold text-emerald-700"
+                      >
+                        🏃 정기런 · 이번 주 휴런
+                      </span>
+                    ) : (
+                      <span className="text-[11.5px] text-slate-400">{restLabel(day)}</span>
+                    )}
+                    {canEdit && skippedRegular ? (
+                      <button
+                        type="button"
+                        data-testid={`view-day-edit-${day.weekday}`}
+                        onClick={() =>
+                          setRegularRunModal({ mode: "week", dateKey: day.schedule_date ?? undefined })
+                        }
+                        className="ml-auto shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                      >
+                        수정
+                      </button>
+                    ) : null}
                   </div>
                 );
               }
-              const pending = busy === `signup-${day.id}`;
+              const pending = busy === `signup-${day.id ?? day.schedule_date ?? day.weekday}`;
               const timesLabel = formatTrainingTimesLabel(day.training_time);
               const firstLine = day.training_summary.trim().split("\n")[0] ?? "";
               return (
@@ -1137,6 +1417,30 @@ export function CrewTrainingBoard({
                               className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700"
                             >
                               🏃 정기런
+                            </span>
+                          ) : null}
+                          {day.is_projected_regular_run ? (
+                            <span
+                              data-testid={`view-day-recurring-${day.weekday}`}
+                              className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                            >
+                              🔁 매주
+                            </span>
+                          ) : null}
+                          {day.regular_run_customized ? (
+                            <span
+                              data-testid={`view-day-customized-${day.weekday}`}
+                              className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
+                            >
+                              이번 주만 수정
+                            </span>
+                          ) : null}
+                          {day.regular_run_skipped ? (
+                            <span
+                              data-testid={`view-day-skipped-${day.weekday}`}
+                              className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
+                            >
+                              🚫 정기런 휴런
                             </span>
                           ) : null}
                           <span className="min-w-0 truncate text-[13.5px] font-extrabold text-slate-900" title={day.training_summary}>
@@ -1178,15 +1482,43 @@ export function CrewTrainingBoard({
                           {day.is_regular_run ? (
                             <span
                               data-testid={`view-day-attendance-${day.weekday}`}
-                              className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-slate-400"}
+                              className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
                             >
                               ✅ 출석 {day.attended_member_ids.length}명
                             </span>
                           ) : null}
                         </span>
+                        {day.regular_run_alongside ? (
+                          <span
+                            data-testid={`view-day-alongside-${day.weekday}`}
+                            className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-extrabold text-emerald-700"
+                          >
+                            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5">🏃 정기런</span>
+                            {day.regular_run_alongside.time ? (
+                              <span className="tabular-nums">🕒 {day.regular_run_alongside.time}</span>
+                            ) : null}
+                            {day.regular_run_alongside.location ? (
+                              <span>📍 {day.regular_run_alongside.location}</span>
+                            ) : null}
+                          </span>
+                        ) : null}
                       </span>
                     </button>
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          data-testid={`view-day-edit-${day.weekday}`}
+                          aria-label={`${day.weekday_label}요일 일정 수정`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            editScheduleDay(day);
+                          }}
+                          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-sky-200 bg-white px-2 text-[11px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
+                        >
+                          수정
+                        </button>
+                      ) : null}
                       {isGuest && guestLoginHref ? (
                         <Link
                           href={guestLoginHref}
@@ -1201,7 +1533,7 @@ export function CrewTrainingBoard({
                           testId={`signup-toggle-${day.weekday}`}
                           active={day.is_signed_up}
                           pending={pending}
-                          disabled={!day.id}
+                          disabled={!day.id && !day.is_projected_regular_run}
                           onToggle={() => toggleSignup(day)}
                         />
                       )}
@@ -1713,8 +2045,8 @@ export function CrewTrainingBoard({
               <ParticipationToggle
                 testId="modal-signup-toggle"
                 active={participantDay.is_signed_up}
-                pending={busy === `signup-${participantDay.id}`}
-                disabled={!participantDay.id}
+                pending={busy === `signup-${participantDay.id ?? participantDay.schedule_date ?? participantDay.weekday}`}
+                disabled={!participantDay.id && !participantDay.is_projected_regular_run}
                 onToggle={() => toggleSignup(participantDay)}
               />
             </div>
@@ -1866,6 +2198,22 @@ export function CrewTrainingBoard({
       >
         <p className="text-[12.5px] text-slate-500">삭제 후에는 되돌릴 수 없습니다.</p>
       </CrewModal>
+
+      {/* 매주 정기런 고정 설정 · 이번 주만 수정 모달 */}
+      <RegularRunSettingsModal
+        request={regularRunModal}
+        crewId={crewId}
+        weekStart={bundle.weekStart}
+        schedule={bundle.regularRun}
+        day={
+          regularRunModal?.dateKey
+            ? bundle.days.find((d) => d.schedule_date === regularRunModal.dateKey) ?? null
+            : null
+        }
+        onClose={() => setRegularRunModal(null)}
+        onApplied={applyRegularRunBundle}
+        onToast={(text, tone = "ok") => showToast(text, tone)}
+      />
 
       {/* 장소 저장·불러오기·수정·삭제 — 상단 고정 플로팅 토스트(2.4초 후 사라짐, 레이아웃 밀림 없음) */}
       {toast ? (

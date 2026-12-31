@@ -26,6 +26,13 @@ import {
   type CrewGuestRsvp,
 } from "@/lib/crew-events";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
+import {
+  hasRecurringRegularRun,
+  nextRegularRunDateOnOrAfter,
+  projectRegularRunCalendarDates,
+  regularRunHeadline,
+} from "@/lib/crew-regular-run";
+import { loadAllCrewRegularRunSchedules, loadCrewRegularRunSchedule } from "@/lib/crew-regular-run-server";
 import { getMembersByCrew } from "@/lib/data";
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
 import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
@@ -278,7 +285,7 @@ export async function loadCrewCalendarMonth(
   const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonthKey ?? "") ? (rawMonthKey as string) : todayKey.slice(0, 7);
   const { start: from, end: to } = monthRangeOf(monthKey);
 
-  const [members, eventsRes, regularRes] = await Promise.all([
+  const [members, eventsRes, regularRes, regularRunLoad] = await Promise.all([
     publicView ? Promise.resolve([] as MemberLite[]) : loadMemberLites(crew.id),
     // 반복 일정은 시작일이 이 달보다 이전이어도 이 달에 회차가 있을 수 있어 event_date <= 말일 까지 읽고 JS에서 펼친다
     db
@@ -297,6 +304,8 @@ export async function loadCrewCalendarMonth(
       .gte("schedule_date", from)
       .lte("schedule_date", to)
       .order("schedule_date", { ascending: true }),
+    // 매주 정기런 고정 설정 — 저장된 행이 없는 고정 요일은 이 달의 날짜로 가상 전개한다
+    loadCrewRegularRunSchedule(crew.id),
   ]);
   if (eventsRes.error) console.error("[crew-events] month events", eventsRes.error.message);
   if (regularRes.error) console.error("[crew-events] month regular runs", regularRes.error.message);
@@ -397,6 +406,31 @@ export async function loadCrewCalendarMonth(
     };
   });
 
+  // 매주 정기런 고정 — 조회 시점 가상 전개. 이미 실제 정기런 행이나 '정기런' 크루 일정이 있는 날은 두 번 띄우지 않는다
+  const regularRunSchedule = regularRunLoad.schedule;
+  if (hasRecurringRegularRun(regularRunSchedule)) {
+    const realRegularDates = regularRuns.map((run) => run.dateKey);
+    const regularEventDates = events.filter((ev) => ev.isRegularRun).map((ev) => ev.dateKey);
+    const headline = regularRunHeadline(regularRunSchedule);
+    for (const dateKey of projectRegularRunCalendarDates(regularRunSchedule, from, to, {
+      realRegularDates,
+      regularEventDates,
+    })) {
+      regularRuns.push({
+        id: `recurring:${crew.id}:${dateKey}`,
+        dateKey,
+        summary: headline,
+        time: regularRunSchedule.time,
+        location: regularRunSchedule.location || null,
+        targetDistance: regularRunSchedule.repeatTraining ? regularRunSchedule.targetDistance || null : null,
+        memo: regularRunSchedule.memo || null,
+        projected: true,
+        guestRsvps: [],
+      });
+    }
+    regularRuns.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  }
+
   const pinnedEventId = events.find((e) => e.isPinnedDday)?.id ?? null;
 
   return {
@@ -430,11 +464,11 @@ export async function loadCrewDdayContext(
   const todayKey = todayKstDateKey();
   const setting = parseCrewDdaySetting(parseCrewCardCustomization(crew.card_customization).ddaySetting);
 
-  const [members, eventsRes, regularRes] = await Promise.all([
+  const [members, eventsRes, regularRes, regularRunLoad] = await Promise.all([
     loadMemberLites(crew.id),
     db
       .from("crew_events")
-      .select("id, title, event_date, is_pinned_dday, recurrence, recurrence_until")
+      .select("id, title, event_date, is_pinned_dday, is_regular_run, recurrence, recurrence_until")
       .eq("crew_id", crew.id)
       // 다가오는 일정 + 지난 시작일의 반복 일정(다음 회차가 오늘 이후일 수 있음)
       .or(`recurrence.neq.none,event_date.gte.${todayKey}`)
@@ -449,6 +483,7 @@ export async function loadCrewDdayContext(
       .gte("schedule_date", todayKey)
       .order("schedule_date", { ascending: true })
       .limit(10),
+    loadCrewRegularRunSchedule(crew.id),
   ]);
   if (eventsRes.error) console.error("[crew-events] dday events", eventsRes.error.message);
   if (regularRes.error) console.error("[crew-events] dday regular runs", regularRes.error.message);
@@ -460,6 +495,7 @@ export async function loadCrewDdayContext(
     title: string;
     event_date: string;
     is_pinned_dday: boolean;
+    is_regular_run?: boolean | null;
     recurrence?: string | null;
     recurrence_until?: string | null;
   };
@@ -470,9 +506,17 @@ export async function loadCrewDdayContext(
       const until = row.recurrence_until ? String(row.recurrence_until).slice(0, 10) : null;
       const dateKey = nextCrewEventOccurrenceOnOrAfter(startDate, recurrence, until, todayKey);
       if (!dateKey) return null;
-      return { id: row.id, title: row.title, dateKey, pinned: row.is_pinned_dday === true };
+      return {
+        id: row.id,
+        title: row.title,
+        dateKey,
+        pinned: row.is_pinned_dday === true,
+        isRegularRun: row.is_regular_run === true,
+      };
     })
-    .filter((e): e is { id: string; title: string; dateKey: string; pinned: boolean } => e !== null)
+    .filter(
+      (e): e is { id: string; title: string; dateKey: string; pinned: boolean; isRegularRun: boolean } => e !== null,
+    )
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.title.localeCompare(b.title, "ko"));
   const regularRuns = ((regularRes.data ?? []) as { id: string; schedule_date: string; training_summary: string | null }[]).map(
     (row) => ({
@@ -481,6 +525,23 @@ export async function loadCrewDdayContext(
       label: (row.training_summary ?? "").trim() || "정기런",
     }),
   );
+  // 매주 정기런 고정 — 다음 회차를 정기런 후보로 보탠다 (이미 실제 정기런 행·정기런 일정이 있는 날은 건너뜀)
+  const regularRunSchedule = regularRunLoad.schedule;
+  if (hasRecurringRegularRun(regularRunSchedule)) {
+    const nextDate = nextRegularRunDateOnOrAfter(regularRunSchedule, todayKey);
+    const covered =
+      nextDate != null &&
+      (regularRuns.some((r) => r.dateKey === nextDate) ||
+        events.some((e) => e.isRegularRun && e.dateKey === nextDate));
+    if (nextDate && !covered) {
+      regularRuns.push({
+        id: `recurring:${crew.id}:${nextDate}`,
+        dateKey: nextDate,
+        label: regularRunHeadline(regularRunSchedule),
+      });
+      regularRuns.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    }
+  }
 
   const dday = resolveCrewDday({
     setting,
@@ -548,10 +609,10 @@ export async function loadCrewDdayMap(
       ? "event_id, member_id, crew_id, distances, event:crew_shared_marathons(id, title, event_date, status, is_hidden)"
       : "event_id, member_id, distances, event:crew_shared_marathons(id, title, event_date, status, is_hidden)";
 
-    const [eventsRes, regularRes, signupsRes, pinsRes, crewRaceRes] = await Promise.all([
+    const [eventsRes, regularRes, signupsRes, pinsRes, crewRaceRes, regularRunSchedules] = await Promise.all([
       db
         .from("crew_events")
-        .select("id, crew_id, title, event_date, is_pinned_dday, recurrence, recurrence_until")
+        .select("id, crew_id, title, event_date, is_pinned_dday, is_regular_run, recurrence, recurrence_until")
         .or(`recurrence.neq.none,event_date.gte.${todayKey}`),
       db
         .from("crew_training_days")
@@ -568,6 +629,8 @@ export async function loadCrewDdayMap(
         .select("id, crew_id, title, event_date, is_hidden")
         .eq("is_hidden", false)
         .gte("event_date", todayKey),
+      // 매주 정기런 고정 설정 일괄 조회 (크루별 key prefix)
+      loadAllCrewRegularRunSchedules(),
     ]);
     if (eventsRes.error) console.error("[crew-events] dday map events", eventsRes.error.message);
     if (regularRes.error) console.error("[crew-events] dday map regular", regularRes.error.message);
@@ -576,12 +639,14 @@ export async function loadCrewDdayMap(
     if (crewRaceRes.error) console.error("[crew-events] dday map crew races", crewRaceRes.error.message);
 
     const eventsByCrew = new Map<string, { id: string; title: string; dateKey: string; pinned: boolean }[]>();
+    const regularEventDatesByCrew = new Map<string, Set<string>>();
     for (const row of ((eventsRes.data ?? []) as {
       id: string;
       crew_id: string;
       title: string;
       event_date: string;
       is_pinned_dday: boolean;
+      is_regular_run?: boolean | null;
       recurrence?: string | null;
       recurrence_until?: string | null;
     }[])) {
@@ -591,6 +656,11 @@ export async function loadCrewDdayMap(
       const until = row.recurrence_until ? String(row.recurrence_until).slice(0, 10) : null;
       const dateKey = nextCrewEventOccurrenceOnOrAfter(startDate, recurrence, until, todayKey);
       if (!dateKey) continue;
+      if (row.is_regular_run === true) {
+        const dates = regularEventDatesByCrew.get(row.crew_id) ?? new Set<string>();
+        dates.add(dateKey);
+        regularEventDatesByCrew.set(row.crew_id, dates);
+      }
       const list = eventsByCrew.get(row.crew_id) ?? [];
       list.push({
         id: row.id,
@@ -611,6 +681,19 @@ export async function loadCrewDdayMap(
         label: (row.training_summary ?? "").trim() || "정기런",
       });
       regularByCrew.set(row.crew_id, list);
+    }
+
+    // 매주 정기런 고정 — 크루마다 다음 회차 하나를 정기런 후보로 보탠다 (실제 행·정기런 일정이 이미 있는 날은 건너뜀)
+    for (const crew of crewRows) {
+      const schedule = regularRunSchedules.get(crew.id);
+      if (!schedule || !hasRecurringRegularRun(schedule)) continue;
+      const nextDate = nextRegularRunDateOnOrAfter(schedule, todayKey);
+      if (!nextDate) continue;
+      const list = regularByCrew.get(crew.id) ?? [];
+      if (list.some((r) => r.dateKey === nextDate)) continue;
+      if (regularEventDatesByCrew.get(crew.id)?.has(nextDate)) continue;
+      list.push({ id: `recurring:${crew.id}:${nextDate}`, dateKey: nextDate, label: regularRunHeadline(schedule) });
+      regularByCrew.set(crew.id, list);
     }
 
     const racesByCrew = new Map<string, { id: string; title: string; dateKey: string }[]>();
