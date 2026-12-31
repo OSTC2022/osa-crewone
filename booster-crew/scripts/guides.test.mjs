@@ -316,7 +316,7 @@ test("/guides 허브 페이지 — (guides) 공개 레이아웃 · 비로그인 
   // GuidesHub (클라이언트) 카테고리 필터: 전체 + 4개 카테고리
   const hub = readSrc("components/guides/guides-hub.tsx");
   assert.match(hub, /guide-filter-all/);
-  assert.match(hub, /"전체"/);
+  assert.match(hub, /gt\.allLabel/);
   assert.match(hub, /categories\.map/);
   assert.match(hub, /aria-pressed/);
   assert.match(hub, /GuidesCta/);
@@ -340,13 +340,14 @@ test("/guides/[slug] 상세 — 정적 생성 · generateMetadata · Article/Bre
   // 상세 본문 컴포넌트 — Article · BreadcrumbList · FAQPage 텍스트가 화면에 노출됨
   const view = readSrc("components/guides/guide-article-view.tsx");
   assert.match(view, /data-testid="guide-article"/);
-  assert.match(view, /핵심 요약/);
-  assert.match(view, /자주 묻는 질문/);
+  // 화면 문구는 i18n 사전(guides 네임스페이스 · 한국어 원문 유지)으로 옮겨졌다
+  assert.match(view, /gt\.keyPoints/);
+  assert.match(view, /gt\.faqTitle/);
   assert.match(view, /<details/);
-  assert.match(view, /관련 가이드/);
+  assert.match(view, /gt\.relatedTitle/);
   assert.match(view, /isAllowedGuideHref\(resource\.href\)/);
-  assert.match(view, /로그인 후 이용/);
-  assert.match(view, /운영자 전용/);
+  assert.match(view, /gt\.loginRequired/);
+  assert.match(view, /gt\.adminOnly/);
 });
 
 test("sitemap.xml — /guides 허브 + 6편 상세 자동 포함 · robots 허용", () => {

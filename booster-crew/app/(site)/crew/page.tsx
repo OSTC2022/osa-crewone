@@ -18,18 +18,25 @@ import { loadCrewDdayContext } from "@/lib/crew-events-server";
 import { DEFAULT_CREW_DDAY_SETTING } from "@/lib/crew-events";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { buildMemberStats, buildTeamStats } from "@/lib/stats";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { localizeRegionLabel } from "@/lib/i18n/labels";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { resolveSiteUrl } from "@/lib/site-url";
 import { getDb } from "@/lib/supabase";
 import type { CrewGarminConnectionRow, CrewMileageLogRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "크루 관리" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: getMessages(await getRequestLocale()).crewManage.metaTitle };
+}
 export default async function CrewConsolePage({
   searchParams,
 }: {
   searchParams: Promise<{ created?: string; crewId?: string; create?: string; tab?: string }>;
 }) {
   const sp = await searchParams;
+  const locale = await getRequestLocale();
+  const cm = getMessages(locale).crewManage;
   // /crew?tab=approvals(가입 승인 직행) · tab=badges 등 특정 탭으로 바로 열기
   const initialTab: ConsoleTab | undefined =
     sp.tab === "approvals" ||
@@ -72,12 +79,12 @@ export default async function CrewConsolePage({
     return (
       <div className="mx-auto max-w-lg space-y-4">
         <div className="panel p-8 text-center">
-          <h1 className="text-lg font-extrabold text-slate-900">크루 관리 화면은 크루장·운영진만 볼 수 있습니다</h1>
+          <h1 className="text-lg font-extrabold text-slate-900">{cm.noPermissionTitle}</h1>
           <p className="mt-2 text-[13px] text-slate-500">
-            {crew.name}의 크루장·운영진에게 권한을 요청하세요.
+            {formatMessage(cm.noPermissionBody, { crew: crew.name })}
           </p>
           <Link href="/me" className="btn-primary mt-5">
-            내 기록으로 돌아가기
+            {cm.backToMyRecords}
           </Link>
         </div>
         {canCreateCrew ? <CrewCreatePanel defaultOpen={openCreateForm} /> : null}
@@ -134,11 +141,11 @@ export default async function CrewConsolePage({
   const viewerTeam = viewerMember.team_id ? teams.find((t) => t.id === viewerMember.team_id) ?? null : null;
   const roleLabel =
     viewerMember.crew_role === "owner"
-      ? "크루장"
+      ? cm.roleOwner
       : viewerMember.crew_role === "manager"
-        ? "운영진"
+        ? cm.roleManager
         : managed?.viaPlatformAdmin
-          ? "총관리자"
+          ? cm.rolePlatformAdmin
           : null;
 
   const hero = heroTask ?? {
@@ -155,37 +162,50 @@ export default async function CrewConsolePage({
   };
   const crewRegionKey = crewEntry?.region ?? crew.region;
   const crewRankAlone = hero.regionCrewCount <= 1 && hero.regionRank === 1;
-  const crewRegionRankValue = crewRankAlone ? `${crewRegionKey} 1위` : `${hero.regionRank}위`;
+  const localRegion = localizeRegionLabel(crewRegionKey, null, locale);
+  const crewRegionRankValue = crewRankAlone
+    ? formatMessage(cm.rankFirstIn, { region: localRegion })
+    : formatMessage(cm.rankNth, { rank: hero.regionRank });
   const crewRegionRankSub = crewRankAlone
-    ? `전국 ${hero.nationalRank}위 · ${hero.nationalCrewCount}크루`
-    : `${crewRegionKey} ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위`;
+    ? formatMessage(cm.rankSubAlone, { nationalRank: hero.nationalRank, nationalCount: hero.nationalCrewCount })
+    : formatMessage(cm.rankSubWithRegion, {
+        region: localRegion,
+        regionCount: hero.regionCrewCount,
+        nationalRank: hero.nationalRank,
+      });
   const memberCountValue = crewEntry?.memberCount ?? members.length;
   const liveHeroStats = [
     {
       key: "region-rank",
       icon: "",
-      label: "지역 순위",
+      label: cm.statRegionRank,
       value: crewRegionRankValue,
       sub: crewRegionRankSub,
-      title: `${crewRegionKey} ${hero.regionRank}위 / ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위 / ${hero.nationalCrewCount}크루 (이번 달 마일리지 기준)`,
+      title: formatMessage(cm.statRegionRankTitle, {
+        region: localRegion,
+        rank: hero.regionRank,
+        regionCount: hero.regionCrewCount,
+        nationalRank: hero.nationalRank,
+        nationalCount: hero.nationalCrewCount,
+      }),
       testId: "crew-live-stat-region-rank",
     },
     {
       key: "monthly-attendance",
       icon: "",
-      label: "이달 출석",
-      value: `${hero.monthlyAttendanceCount}회`,
-      sub: "정기런 출석 인정",
-      title: "이번 달(KST) 정기런 출석 인정 총 횟수",
+      label: cm.statMonthlyAttendance,
+      value: formatMessage(cm.statMonthlyAttendanceValue, { count: hero.monthlyAttendanceCount }),
+      sub: cm.statMonthlyAttendanceSub,
+      title: cm.statMonthlyAttendanceTitle,
       testId: "crew-live-stat-monthly-attendance",
     },
     {
       key: "member-badges",
       icon: "",
-      label: "크루 뱃지",
+      label: cm.statCrewBadges,
       value: `${crewBadgeTask.badges.filter((b) => b.earned).length} / ${crewBadgeTask.badges.length}`,
-      sub: "단체 뱃지 획득",
-      title: "크루 전용 단체 뱃지 획득 현황",
+      sub: cm.statCrewBadgesSub,
+      title: cm.statCrewBadgesTitle,
       testId: "crew-live-stat-crew-badges",
     },
   ];

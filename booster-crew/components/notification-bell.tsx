@@ -115,14 +115,25 @@ function isPushSupported(): boolean {
 }
 
 /** 현재 접속 기종·브라우저에 맞는 알림 설정 안내 — 삼성 인터넷 · 안드로이드 크롬 · iOS · 인앱 · PC */
-function currentBrowserGuide(): PushBrowserGuide {
+function currentBrowserGuide(locale: string = "ko"): PushBrowserGuide {
   if (typeof navigator === "undefined") {
-    return { id: "desktop", browser: "브라우저", summary: "브라우저 사이트 설정에서 알림을 허용해 주세요", steps: ["주소창 왼쪽 자물쇠 · 설정 아이콘 → 사이트 설정 → 알림 → 허용"], inApp: false };
+    return {
+      id: "desktop",
+      browser: locale === "en" ? "Browser" : "브라우저",
+      summary: locale === "en" ? "Please allow notifications in your browser's site settings" : "브라우저 사이트 설정에서 알림을 허용해 주세요",
+      steps: [
+        locale === "en"
+          ? "Lock · settings icon left of the address bar → Site settings → Notifications → Allow"
+          : "주소창 왼쪽 자물쇠 · 설정 아이콘 → 사이트 설정 → 알림 → 허용",
+      ],
+      inApp: false,
+    };
   }
   return detectBrowserGuide(navigator.userAgent, {
     standalone: isStandaloneMode(),
     platform: navigator.platform,
     maxTouchPoints: navigator.maxTouchPoints,
+    locale,
   });
 }
 
@@ -252,7 +263,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
   /** 웹 푸시 지원·권한·서버키·구독 상태 판별 (패널을 열 때만 호출) */
   const refreshPushState = useCallback(async () => {
     setPushDiag(null);
-    const guide = currentBrowserGuide();
+    const guide = currentBrowserGuide(locale);
     if (detectInAppBrowser(navigator.userAgent)) {
       setPushState("inapp");
       setPushGuide(guide);
@@ -301,7 +312,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
       setPushState("unsubscribed");
       setPushGuide(null);
     }
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     if (!open) return;
@@ -393,7 +404,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
     setPushBusy(true);
     setPushNotice(null);
     setPushDiag(null);
-    const guide = currentBrowserGuide();
+    const guide = currentBrowserGuide(locale);
     let stage = "key";
     try {
       const keyRes = await withTimeout(fetch("/api/notifications/push/key", { cache: "no-store" }), 8000);
@@ -474,7 +485,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
     if (pushBusy) return;
     setPushNotice(null);
     setPushDiag(null);
-    const guide = currentBrowserGuide();
+    const guide = currentBrowserGuide(locale);
 
     if (detectInAppBrowser(navigator.userAgent)) {
       setPushState("inapp");
@@ -597,7 +608,7 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
     }
     setPushDiag(null);
     await refreshPushState();
-    const guide = currentBrowserGuide();
+    const guide = currentBrowserGuide(locale);
     if (isPushSupported() && Notification.permission === "granted") {
       void completeSubscribe();
       return;

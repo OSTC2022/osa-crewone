@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 
 import { MemberBadgeMiniRow } from "@/components/badge-collection";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { FlipPhotoBack } from "@/components/flip-photo-back";
 import { InstagramIconButton } from "@/components/instagram-link";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -21,6 +24,7 @@ import {
   type MemberCardCustomization,
 } from "@/lib/card-custom";
 import { formatKm } from "@/lib/format";
+import { formatMessage } from "@/lib/i18n/messages";
 import { todayKstDateKey } from "@/lib/kst";
 import type { MyCardDefaultShoe } from "@/lib/my-card-items";
 import type { PbDetail } from "@/lib/pb";
@@ -158,6 +162,8 @@ export function MemberCard({
   /** MY CARD 꾸미기 상단 라이브 미리보기용 — 뒤집기 버튼을 숨기고 링크 이동을 끈다(겉모습만). MY CREW ⚙ 모달 미리보기와 동일하게 'MY CARD' 라벨 줄 없이 p-4 pt-4 · 아바타 44px 로 카드 상단 바로 아래에 원형을 배치한다 */
   previewMode?: boolean;
 }) {
+  const { m } = useI18n();
+  const mc = m.myCard;
   const isHome = testIdPrefix === "home-my-card";
   // MY CARD 3칸 링크 → /me focus 모드에서 ← 아이콘으로 원래 누른 화면(/home · /account)으로 바로 돌아오게 from 을 붙인다
   const focusFrom = testIdPrefix.startsWith("account") ? "account" : "home";
@@ -288,9 +294,9 @@ export function MemberCard({
             ) : null}
           </>
         }
-        flipAriaLabel="카드 뒤집기"
-        flipTitle="뒤집어서 카드 배경 사진 보기"
-        backAriaLabel="앞면으로 돌아가기"
+        flipAriaLabel={mc.flipAria}
+        flipTitle={mc.flipTitle}
+        backAriaLabel={mc.backAria}
         showFlipButton={showFlipButton}
         front={
           <>
@@ -348,7 +354,7 @@ export function MemberCard({
                         <Link
                           href={nameHref}
                           data-testid={tid.nameLink}
-                          title="개인전 공식기록 랭킹으로 이동"
+                          title={mc.nameLinkTitle}
                           className={`font-extrabold tracking-tight text-slate-900 transition-colors hover:text-blue-700 hover:underline ${
                             previewMode ? "text-[19px]" : "text-[22px] sm:text-[24px]"
                           }`}
@@ -381,7 +387,7 @@ export function MemberCard({
                     </div>
                     {!hideItem("bio") && (hasBio || !viewerMode) ? (
                       <p className={previewMode ? "mt-0.5 text-[11.5px] text-slate-500" : "mt-1 text-[12.5px] text-slate-500"}>
-                        {hasBio ? `“${bio}”` : "한 줄 소개는 계정 설정에서 채울 수 있어요"}
+                        {hasBio ? `“${bio}”` : mc.bioEmpty}
                       </p>
                     ) : null}
                     {/* ⏳ D-Day 알약 배지 — MY CREW 카드 D-Day 와 같은 톤·규격 (D-87 · 서울마라톤) */}
@@ -455,7 +461,7 @@ export function MemberCard({
                         viewerMode ? (
                           <span
                             data-testid={tid.badgesLink}
-                            aria-label={`획득한 뱃지 ${myBadgeEarned}개`}
+                            aria-label={formatMessage(mc.badgesEarnedAria, { count: myBadgeEarned })}
                             className="inline-flex items-center gap-1.5 rounded-full"
                           >
                             {badgeRowMini}
@@ -464,8 +470,8 @@ export function MemberCard({
                           <Link
                             href={withFrom("/me?tab=badges&focus=1", focusFrom)}
                             data-testid={tid.badgesLink}
-                            aria-label={`내 뱃지 전체 보기 (${myBadgeEarned}개 획득)`}
-                            title="내 뱃지 전체 보기"
+                            aria-label={formatMessage(mc.myBadgesAria, { count: myBadgeEarned })}
+                            title={mc.myBadgesTitle}
                             className="inline-flex items-center gap-1.5 rounded-full transition-opacity hover:opacity-80 active:scale-[0.98]"
                           >
                             {badgeRowMini}
@@ -512,16 +518,16 @@ export function MemberCard({
                   const mileageBody = (
                     <>
                       <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-500">
-                        <span>마일리지</span>
+                        <span>{mc.mileage}</span>
                         {cardMileageHref ? (
-                          <MyCardSectionArrow label="러닝 기록 보기" />
+                          <MyCardSectionArrow label={mc.viewRecordsArrow} />
                         ) : previewMode ? (
-                          <span className="shrink-0 text-[10.5px] font-bold text-slate-400">이번 달 › 오늘</span>
+                          <span className="shrink-0 text-[10.5px] font-bold text-slate-400">{mc.monthToday}</span>
                         ) : null}
                       </div>
                       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                         <div>
-                          <div className="flex h-[22px] items-center text-[10.5px] font-bold text-slate-500">이번 달</div>
+                          <div className="flex h-[22px] items-center text-[10.5px] font-bold text-slate-500">{mc.thisMonth}</div>
                           <div data-testid={tid.monthKm} className="mt-0.5 text-[22px] leading-none font-extrabold text-blue-600">
                             {formatKm(monthKm)}
                             <span className="ml-0.5 text-[11.5px] font-bold text-slate-500">km</span>
@@ -535,7 +541,7 @@ export function MemberCard({
                             {defaultShoe ? (
                               <MileageShoeBadge shoe={defaultShoe} testId={tid.mileageShoe} disabled={previewMode} />
                             ) : null}
-                            <span>오늘</span>
+                            <span>{mc.today}</span>
                           </div>
                           <div data-testid={tid.todayKm} className="mt-0.5 text-[22px] leading-none font-extrabold text-emerald-600">
                             {formatKm(todayKm)}
@@ -554,8 +560,8 @@ export function MemberCard({
                         <Link
                           href={withFrom(cardMileageHref, focusFrom)}
                           data-testid={tid.mileageLink}
-                          title="내 러닝 기록으로 이동"
-                          aria-label="내 러닝 기록 보기"
+                          title={mc.mileageLinkTitle}
+                          aria-label={mc.mileageLinkAria}
                           className="absolute inset-0 z-0 rounded-2xl"
                         />
                       ) : null}
@@ -571,7 +577,7 @@ export function MemberCard({
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-extrabold text-slate-500">VDOT</span>
-                          {cardVdotHref || previewMode ? <MyCardSectionArrow label="트레이닝 랩 보기" /> : null}
+                          {cardVdotHref || previewMode ? <MyCardSectionArrow label={mc.viewTrainingLab} /> : null}
                         </div>
                         <div className="mt-1.5 flex items-baseline gap-1.5">
                           <span
@@ -600,10 +606,10 @@ export function MemberCard({
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-extrabold text-slate-500">VDOT</span>
-                        {cardVdotHref || previewMode ? <MyCardSectionArrow label="트레이닝 랩 보기" /> : null}
+                        {cardVdotHref || previewMode ? <MyCardSectionArrow label={mc.viewTrainingLab} /> : null}
                       </div>
                       <div className="mt-1 text-[11.5px] font-bold text-slate-600">
-                        시계 연동 시 최근 러닝 기준 VDOT 자동 계산
+                        {mc.vdotAutoNote}
                       </div>
                     </>
                   );
@@ -629,7 +635,7 @@ export function MemberCard({
             /* 뒷면 사진 — 타인 카드(viewerMode)도 순수 보기 전용: 사진만 표시하고 변경·업로드·삭제 버튼은 없다 */
             <FlipPhotoBack
               src={coverPhotoUrl ?? ""}
-              alt={`${name} 카드 배경 사진`}
+              alt={formatMessage(mc.coverAlt, { name })}
               testId={tid.photoBack}
             />
           ) : viewerMode ? null : (
@@ -640,16 +646,16 @@ export function MemberCard({
               <span className="text-[28px] leading-none" aria-hidden="true">
                 🖼️
               </span>
-              <p className="text-[13px] font-extrabold text-slate-700">카드 배경 사진이 없어요</p>
+              <p className="text-[13px] font-extrabold text-slate-700">{mc.coverEmptyTitle}</p>
               <p className="text-[11px] leading-relaxed font-semibold text-slate-500">
-                카드 배경 사진을 올리면 MY CARD 앞면에 은은하게 깔리고, 뒤집었을 때 사진이 크게 보입니다.
+                {mc.coverEmptyBody}
               </p>
               <Link
                 href={coverUploadHref}
                 data-testid={tid.coverUploadLink}
                 className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-blue-700"
               >
-                + 카드 배경 사진 올리기
+                {mc.coverUpload}
               </Link>
             </div>
           )

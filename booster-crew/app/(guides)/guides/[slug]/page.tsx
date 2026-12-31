@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { GuideArticleView } from "@/components/guides/guide-article-view";
 import { GUIDES, getGuideBySlug, getRelatedGuides, toGuideCardData } from "@/lib/guides";
 import { buildGuideDetailJsonLd, serializeJsonLd } from "@/lib/guides-jsonld";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import {
   SITE_LOCALE,
   SITE_NAME,
@@ -27,7 +29,7 @@ type GuidePageProps = {
 export async function generateMetadata({ params }: GuidePageProps): Promise<Metadata> {
   const { slug } = await params;
   const guide = getGuideBySlug(slug);
-  if (!guide) return { title: "가이드를 찾을 수 없습니다" };
+  if (!guide) return { title: getMessages(await getRequestLocale()).guides.notFoundTitle };
 
   const url = `/guides/${guide.slug}`;
   return {

@@ -61,9 +61,10 @@ export function isIosUa(uaRaw?: string | null, platform?: string | null, maxTouc
   return platform === "MacIntel" && maxTouchPoints > 1;
 }
 
-export function detectBrowserGuide(uaRaw?: string | null, opts?: { standalone?: boolean; platform?: string | null; maxTouchPoints?: number }): PushBrowserGuide {
+export function detectBrowserGuide(uaRaw?: string | null, opts?: { standalone?: boolean; platform?: string | null; maxTouchPoints?: number; locale?: string }): PushBrowserGuide {
   const ua = String(uaRaw ?? "");
   const ios = isIosUa(ua, opts?.platform, opts?.maxTouchPoints ?? 0);
+  if (opts?.locale === "en") return detectBrowserGuideEn(ua, ios, Boolean(opts?.standalone));
 
   // 1) 인앱 브라우저 — 푸시 미지원, 다른 브라우저로 열기 안내
   const inApp = detectInAppBrowser(ua);
@@ -151,6 +152,98 @@ export function detectBrowserGuide(uaRaw?: string | null, opts?: { standalone?: 
     browser: "PC 브라우저",
     summary: "브라우저 사이트 설정에서 알림을 허용해 주세요",
     steps: ["주소창 왼쪽 자물쇠 · 설정 아이콘 → 사이트 설정 → 알림 → 허용"],
+    inApp: false,
+  };
+}
+
+/** 영문(글로벌) 안내 — 같은 판별 결과를 English 문구로 돌려준다 (ko 기본 문구는 위 함수 그대로 유지) */
+function detectBrowserGuideEn(ua: string, ios: boolean, standalone: boolean): PushBrowserGuide {
+  const inApp = detectInAppBrowser(ua);
+  if (inApp) {
+    const browser =
+      inApp === "kakao"
+        ? "KakaoTalk in-app browser"
+        : inApp === "instagram"
+          ? "Instagram in-app browser"
+          : inApp === "naver"
+            ? "Naver in-app browser"
+            : "In-app browser";
+    return {
+      id: inApp === "kakao" ? "inapp_kakao" : inApp === "instagram" ? "inapp_instagram" : inApp === "naver" ? "inapp_naver" : "inapp_other",
+      browser,
+      summary: "Phone notifications can't be turned on in an in-app browser",
+      steps: [
+        "Top right ⋮ (or bottom ⋯) → Open in external browser",
+        "Open crewone.co.kr in Chrome or Samsung Internet and turn on notifications",
+      ],
+      inApp: true,
+    };
+  }
+
+  if (ios) {
+    if (standalone) {
+      return {
+        id: "ios_homeapp",
+        browser: "iPhone home app",
+        summary: "Please allow notifications in the iPhone Settings app",
+        steps: ["Settings app → Notifications → CrewOne → Allow Notifications"],
+        inApp: false,
+      };
+    }
+    return {
+      id: "ios_safari",
+      browser: "iPhone Safari",
+      summary: "Add CrewOne to your Home Screen and open it from the home icon to turn on notifications",
+      steps: ["Share button at the bottom → Add to Home Screen", "Open the CrewOne icon on your Home Screen"],
+      inApp: false,
+    };
+  }
+
+  if (/SamsungBrowser/i.test(ua)) {
+    return {
+      id: "samsung",
+      browser: "Samsung Internet",
+      summary: "Please allow notifications in Samsung Internet site settings",
+      steps: [
+        "Bottom ⋮ → Settings → Sites and downloads → Notifications → Allowed or blocked sites",
+        "Turn off auto-block for website notifications · if crewone.co.kr is blocked, allow it",
+      ],
+      inApp: false,
+      chromeCta: {
+        message:
+          "A bug in the latest Samsung Internet may stop the permission prompt from appearing. Turn notifications on once in Chrome below and they will arrive right away.",
+        actionLabel: "Open in Chrome",
+        helper: "If you don't have Chrome or keep using Samsung Internet: ⋮ → Settings → Sites and downloads → Notifications",
+      },
+    };
+  }
+
+  if (/Android/i.test(ua) && /Chrome\//i.test(ua) && !/EdgA|OPR|Firefox|FxiOS|Whale/i.test(ua)) {
+    return {
+      id: "android_chrome",
+      browser: "Android Chrome",
+      summary: "Please allow notifications in Chrome site permissions",
+      steps: ["Site settings icon left of the address bar (🔒 · ⓘ) → Permissions → Notifications → Allow"],
+      inApp: false,
+    };
+  }
+
+  if (/Android/i.test(ua)) {
+    const name = /Whale/i.test(ua) ? "Whale" : /EdgA/i.test(ua) ? "Edge" : /Firefox/i.test(ua) ? "Firefox" : "Android browser";
+    return {
+      id: "android_other",
+      browser: name,
+      summary: `Please allow notifications in ${name} site settings`,
+      steps: ["🔒 next to the address bar · Settings → Site settings → Notifications → Allow"],
+      inApp: false,
+    };
+  }
+
+  return {
+    id: "desktop",
+    browser: "Desktop browser",
+    summary: "Please allow notifications in your browser's site settings",
+    steps: ["Lock · settings icon left of the address bar → Site settings → Notifications → Allow"],
     inApp: false,
   };
 }

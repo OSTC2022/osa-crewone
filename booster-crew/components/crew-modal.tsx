@@ -3,6 +3,8 @@
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+
 /** 크루원 공용 모달 — 블루톤 라이트 테마 (확인·입력·참여자 명단 등) */
 export function CrewModal({
   open,
@@ -12,6 +14,7 @@ export function CrewModal({
   children,
   footer,
   maxWidthClass = "max-w-md",
+  closeLabel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -20,7 +23,10 @@ export function CrewModal({
   children: ReactNode;
   footer?: ReactNode;
   maxWidthClass?: string;
+  /** 닫기 버튼 aria-label — 없으면 현재 화면 언어의 기본값(닫기/Close) */
+  closeLabel?: string;
 }) {
+  const { m } = useI18n();
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -54,7 +60,7 @@ export function CrewModal({
           </div>
           <button
             type="button"
-            aria-label="닫기"
+            aria-label={closeLabel ?? m.common.close}
             onClick={() => onOpenChange(false)}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-100 bg-white text-[14px] font-bold text-slate-500 transition-colors hover:border-sky-300 hover:bg-sky-50 hover:text-blue-700"
           >

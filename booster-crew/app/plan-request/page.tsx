@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 
+import { LocaleProvider } from "@/components/i18n/locale-provider";
 import { PlanRequestForm } from "@/components/plan-request/plan-request-form";
 import { CrewOneMark } from "@/components/crewone-logo";
 import { getSession } from "@/lib/auth";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestCountry, getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { loadPlanRequestRaceOptions } from "@/lib/plan-requests-server";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "맞춤 훈련 스케줄 신청 · CrewOne",
-  description: "이름·키/체중·목표 대회·목표 기록·메인 훈련 가능 요일만 적으면 코치가 맞춤 훈련 스케줄을 만들어 드려요.",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const pm = getMessages(await getRequestLocale()).planRequest;
+  return { title: pm.metaTitle, description: pm.metaDesc, robots: { index: false, follow: false } };
+}
 
 /**
  * /plan-request — 간편 스케줄 신청 링크 (비로그인 · 로그인 모두 접근 가능)
@@ -26,8 +28,11 @@ export default async function PlanRequestPage() {
   const today = todayKstDateKey();
   const session = await getSession().catch(() => null);
   const raceOptions = await loadPlanRequestRaceOptions(getDb(), today).catch(() => []);
+  const [locale, initialCountry] = await Promise.all([getRequestLocale(), getRequestCountry()]);
+  const pm = getMessages(locale).planRequest;
 
   return (
+    <LocaleProvider initialCountry={initialCountry}>
     <div
       data-testid="plan-request-page"
       className="min-h-svh bg-[linear-gradient(180deg,#eff7ff_0%,#ffffff_42%)] text-slate-900"
@@ -37,10 +42,10 @@ export default async function PlanRequestPage() {
           <CrewOneMark className="h-8 w-8" />
           <div className="min-w-0">
             <h1 className="text-[16px] leading-tight font-extrabold tracking-tight text-slate-900">
-              맞춤 훈련 스케줄 신청
+              {pm.pageTitle}
             </h1>
             <p className="mt-0.5 text-[11.5px] leading-snug font-semibold text-slate-500">
-              간단히 알려 주시면 코치가 1:1 스케줄을 만들어 드려요.
+              {pm.pageSub}
             </p>
           </div>
         </header>
@@ -53,5 +58,6 @@ export default async function PlanRequestPage() {
         />
       </main>
     </div>
+    </LocaleProvider>
   );
 }
