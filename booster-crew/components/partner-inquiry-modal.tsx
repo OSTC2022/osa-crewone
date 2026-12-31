@@ -8,7 +8,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 const INQUIRY_TYPES = ["입점", "협찬", "할인쿠폰", "광고"] as const;
 const INQUIRY_TYPE_KEY: Record<(typeof INQUIRY_TYPES)[number], string> = { 입점: "typeListing", 협찬: "typeSponsor", 할인쿠폰: "typeCoupon", 광고: "typeAd" };
 
-/** /shop 상단 [{pt.trigger}] 버튼 + 접수 모달 */
+/** /shop 상단 [🤝 입점·제휴 문의] 버튼 + 접수 모달 */
 export function PartnerInquiryModal({
   triggerClassName = "btn-primary !px-3.5 !py-2 !text-[12px]",
 }: {
@@ -72,7 +72,7 @@ export function PartnerInquiryModal({
         }}
         className={triggerClassName}
       >
-        🤝 입점·제휴 문의
+        {pt.trigger}
       </button>
 
       <CrewModal
