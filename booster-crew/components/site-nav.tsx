@@ -13,7 +13,8 @@ import { LogoutButton } from "@/components/logout-button";
 import { NotificationBell } from "@/components/notification-bell";
 import { PlanNavButton } from "@/components/plan-nav-button";
 import type { PlanNavState } from "@/lib/assigned-training-plans";
-import { getCountryLabels, type CountryCode } from "@/lib/i18n/countries";
+import { getLocaleFromCountry, type CountryCode } from "@/lib/i18n/countries";
+import { getMessages } from "@/lib/i18n/messages";
 
 type NavItem = { href: string; label: string; testId?: string; mobileTestId?: string };
 
@@ -66,7 +67,8 @@ export function SiteNav({
   const pathname = usePathname() ?? "";
   // 🌐 공개 헤더(비로그인) 국가 스위처 — 선택하면 한국어/English 로그인·가입 버튼과 가입 폼이 바로 바뀐다
   const { country: liveCountry, setCountry: setLiveCountry } = useCountryPreference(country);
-  const countryLabels = getCountryLabels(liveCountry);
+  // 🌍 화면 문구 — KR 은 한국어, SG·MY·PH 는 English (국가를 바꾸면 즉시 리렌더)
+  const m = getMessages(getLocaleFromCountry(liveCountry));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -124,32 +126,32 @@ export function SiteNav({
   //  모바일 2열: 홈|우리 크루방 · 광장|공식랭킹 · 트레이닝 랩|대항전 · 상점|플랫폼 관리(관리자)
   const trainingLabItem: NavItem = {
     href: "/pace",
-    label: "트레이닝 랩",
+    label: m.nav.trainingLab,
     testId: "nav-training-lab",
     mobileTestId: "mobile-training-lab",
   };
   const links: NavItem[] = isLoggedIn
     ? pendingCrew
       ? [
-          { href: "/home", label: "홈" },
-          { href: "/account", label: "계정 설정" },
-          { href: "/ranking", label: "공식랭킹" },
+          { href: "/home", label: m.nav.home },
+          { href: "/account", label: m.nav.accountSettings },
+          { href: "/ranking", label: m.nav.ranking },
           trainingLabItem,
-          { href: "/shop", label: "상점" },
+          { href: "/shop", label: m.nav.shop },
         ]
       : [
-          { href: "/home", label: "홈" },
-          ...(crewId ? [{ href: `/crews/${crewId}/room`, label: "우리 크루방" }] : []),
-          { href: "/lounge", label: "광장" },
-          { href: "/ranking", label: "공식랭킹" },
+          { href: "/home", label: m.nav.home },
+          ...(crewId ? [{ href: `/crews/${crewId}/room`, label: m.nav.ourRoom }] : []),
+          { href: "/lounge", label: m.nav.lounge },
+          { href: "/ranking", label: m.nav.ranking },
           trainingLabItem,
-          { href: "/board", label: "대항전" },
-          { href: "/shop", label: "상점" },
+          { href: "/board", label: m.nav.board },
+          { href: "/shop", label: m.nav.shop },
         ]
     : [
-        { href: "/lounge", label: "광장" },
-        { href: "/ranking", label: "공식랭킹" },
-        { href: "/shop", label: "상점" },
+        { href: "/lounge", label: m.nav.lounge },
+        { href: "/ranking", label: m.nav.ranking },
+        { href: "/shop", label: m.nav.shop },
       ];
 
   // 관리 드롭다운 — 크루장·운영진·플랫폼 관리자뿐 아니라 새 크루를 만들 수 있는 회원(0~1개 크루)에게도 연다 (+ 크루 생성)
@@ -179,7 +181,7 @@ export function SiteNav({
         {/* 데스크톱 메뉴 */}
         <nav
           className="ml-auto hidden items-center gap-0.5 text-[13px] font-semibold lg:flex"
-          aria-label="주요 메뉴"
+          aria-label={m.nav.mainMenuAria}
         >
           {links.map((l) => (
             <Link
@@ -207,7 +209,7 @@ export function SiteNav({
                   adminOpen ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-sky-50 hover:text-blue-700"
                 }`}
               >
-                관리
+                {m.nav.admin}
                 <span className="text-[9px] text-slate-400">▼</span>
               </button>
               {adminOpen && (
@@ -222,7 +224,7 @@ export function SiteNav({
                       onClick={() => setAdminOpen(false)}
                       className="block rounded-lg px-3 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-sky-50 hover:text-blue-700"
                     >
-                      크루 관리
+                      {m.nav.crewManage}
                     </Link>
                   )}
                   {isPlatformAdmin && (
@@ -232,7 +234,7 @@ export function SiteNav({
                       onClick={() => setAdminOpen(false)}
                       className="block rounded-lg px-3 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-sky-50 hover:text-blue-700"
                     >
-                      플랫폼 관리
+                      {m.nav.platformAdmin}
                     </Link>
                   )}
                   {showCreateCrewLink && (
@@ -243,7 +245,7 @@ export function SiteNav({
                       onClick={() => setAdminOpen(false)}
                       className="block rounded-lg px-3 py-2 text-[12.5px] font-semibold text-blue-600 hover:bg-blue-50 hover:text-blue-700"
                     >
-                      + 크루 생성
+                      {m.nav.createCrew}
                     </Link>
                   )}
                 </div>
@@ -263,8 +265,8 @@ export function SiteNav({
                   onClick={() => setProfileOpen((v) => !v)}
                   aria-haspopup="menu"
                   aria-expanded={profileOpen}
-                  title="내 메뉴 · 프로필 · 내 기록 · 로그아웃"
-                  aria-label="내 메뉴 열기"
+                  title={m.nav.profileEditTitle}
+                  aria-label={m.nav.profileEditAria}
                   data-testid="header-profile-button"
                   className={`inline-flex max-w-[9.5rem] items-center gap-1 truncate rounded-full bg-blue-50 px-2.5 py-1 text-[12px] font-bold transition-colors xl:max-w-[12rem] ${
                     profileOpen ? "bg-blue-100 text-blue-700" : "text-blue-600 hover:bg-blue-100 hover:text-blue-700"
@@ -303,7 +305,7 @@ export function SiteNav({
                       onClick={() => window.setTimeout(() => setProfileOpen(false), 0)}
                       className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-sky-50 hover:text-blue-700"
                     >
-                      ⚙️ 프로필 · 기본정보 수정
+                      {m.nav.profileEdit}
                     </Link>
                     {!pendingCrew ? (
                       <Link
@@ -313,7 +315,7 @@ export function SiteNav({
                         onClick={() => window.setTimeout(() => setProfileOpen(false), 0)}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-sky-50 hover:text-blue-700"
                       >
-                        🏃 내 기록
+                        {m.nav.myRecords}
                       </Link>
                     ) : null}
                     {isSeller ? (
@@ -324,13 +326,13 @@ export function SiteNav({
                         onClick={() => window.setTimeout(() => setProfileOpen(false), 0)}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-extrabold text-emerald-700 hover:bg-emerald-50"
                       >
-                        🏪 판매자 센터
+                        {m.nav.sellerCenter}
                       </Link>
                     ) : null}
                     <div className="mt-1 border-t border-sky-100 pt-1">
                       <LogoutButton
                         className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] font-bold text-slate-600 hover:bg-red-50 hover:text-red-600"
-                        label="🚪 로그아웃"
+                        label={m.common.logout}
                       />
                     </div>
                   </div>
@@ -346,13 +348,13 @@ export function SiteNav({
                 className="ml-2"
               />
               <Link href="/login?tab=login" className={`${linkClass("/login")} ml-1.5`}>
-                {liveCountry === "KR" ? "로그인" : countryLabels.loginSubmit}
+                {m.nav.login}
               </Link>
               <Link
                 href="/login?tab=signup"
                 className="ml-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:bg-blue-700"
               >
-                {liveCountry === "KR" ? "회원가입" : countryLabels.tabSignup}
+                {m.nav.signup}
               </Link>
             </>
           )}
@@ -365,7 +367,7 @@ export function SiteNav({
           <NotificationBell initialUnread={unreadCount} testId="notification-bell-mobile" />
           <button
             type="button"
-            aria-label={mobileOpen ? "메뉴 닫기" : "메뉴 열기"}
+            aria-label={mobileOpen ? m.nav.menuCloseAria : m.nav.menuOpenAria}
             aria-expanded={mobileOpen}
             aria-controls="site-mobile-menu"
             onClick={() => setMobileOpen((v) => !v)}
@@ -397,13 +399,13 @@ export function SiteNav({
               href="/login?tab=login"
               className="whitespace-nowrap rounded-lg px-2 py-1.5 text-[12px] font-bold text-slate-700 hover:bg-sky-50"
             >
-              {liveCountry === "KR" ? "로그인" : countryLabels.loginSubmit}
+              {m.nav.login}
             </Link>
             <Link
               href="/login?tab=signup"
               className="whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-bold text-white"
             >
-              {liveCountry === "KR" ? "회원가입" : countryLabels.tabSignup}
+              {m.nav.signup}
             </Link>
           </div>
         )}
@@ -421,8 +423,8 @@ export function SiteNav({
               <Link
                 href="/account"
                 onClick={closeMobileSoon}
-                title="프로필 · 기본정보 수정"
-                aria-label="프로필 · 기본정보 수정"
+                title={m.nav.profileEditShort}
+                aria-label={m.nav.profileEditShort}
                 data-testid="mobile-profile-link"
                 className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] font-bold text-blue-700"
               >
@@ -431,7 +433,7 @@ export function SiteNav({
                   {crewName ? ` · ${crewName}` : ""}
                 </span>
                 <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-blue-600">
-                  프로필 수정 ✎
+                  {m.nav.profileEditBadge}
                 </span>
               </Link>
               <LogoutButton />
@@ -451,7 +453,7 @@ export function SiteNav({
                 />
               </div>
             ) : null}
-            <nav className="grid grid-cols-2 gap-1.5" aria-label="모바일 메뉴">
+            <nav className="grid grid-cols-2 gap-1.5" aria-label={m.nav.mobileMenuAria}>
               {links.map((l) => (
                 <Link
                   key={l.href}
@@ -476,7 +478,7 @@ export function SiteNav({
                     isActivePath(pathname, "/crew") ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-sky-50"
                   }`}
                 >
-                  크루 관리
+                  {m.nav.crewManage}
                 </Link>
               )}
               {isPlatformAdmin && (
@@ -487,7 +489,7 @@ export function SiteNav({
                     isActivePath(pathname, "/admin") ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-sky-50"
                   }`}
                 >
-                  플랫폼 관리
+                  {m.nav.platformAdmin}
                 </Link>
               )}
               {isSeller && (
@@ -499,7 +501,7 @@ export function SiteNav({
                     isActivePath(pathname, "/seller") ? "bg-emerald-50 text-emerald-700" : "text-emerald-700 hover:bg-emerald-50"
                   }`}
                 >
-                  🏪 판매자 센터
+                  {m.nav.sellerCenter}
                 </Link>
               )}
               {showCreateCrewLink && (
@@ -509,7 +511,7 @@ export function SiteNav({
                   onClick={closeMobileSoon}
                   className="rounded-xl px-3.5 py-2.5 text-[13px] font-semibold text-blue-600 hover:bg-blue-50"
                 >
-                  + 크루 생성
+                  {m.nav.createCrew}
                 </Link>
               )}
             </nav>
@@ -521,7 +523,7 @@ export function SiteNav({
     {isLoggedIn && mobileOpen && (
       <button
         type="button"
-        aria-label="메뉴 닫기"
+        aria-label={m.nav.menuCloseAria}
         data-testid="site-mobile-menu-overlay"
         onClick={() => setMobileOpen(false)}
         className="fixed inset-x-0 top-14 bottom-0 z-30 cursor-default bg-slate-900/25 backdrop-blur-[2px] lg:hidden"

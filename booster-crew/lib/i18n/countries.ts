@@ -314,6 +314,19 @@ export function isCountryCode(value: unknown): value is CountryCode {
   return value === "KR" || value === "SG" || value === "MY" || value === "PH";
 }
 
+/**
+ * 🌍 화면 언어 결정 — 한국(KR)은 한국어(ko), 그 외 글로벌(SG·MY·PH)은 English(en).
+ *  · 모르는 값·빈 값은 KR 로 정규화되므로 한국어로 안전하게 떨어진다(기존 화면 100% 유지).
+ */
+export function getLocaleFromCountry(country: CountryCode | string | null | undefined): CountryLocale {
+  return getCountry(country).code === "KR" ? "ko" : "en";
+}
+
+/** 쿠키 값(crewone_country) → Locale */
+export function getLocaleFromCountryCookie(value: string | null | undefined): CountryLocale {
+  return getLocaleFromCountry(normalizeCountryCode(value));
+}
+
 export function getCountry(code: CountryCode | string | null | undefined): CountryConfig {
   return COUNTRIES[normalizeCountryCode(code)];
 }

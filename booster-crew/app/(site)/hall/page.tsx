@@ -11,15 +11,20 @@ import { getEndedSeasons, getSeasonEntries, getSeasonLogs } from "@/lib/data";
 import { buildCrewStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow, CrewSeasonRow } from "@/lib/types";
+import { getRequestMessages } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "명예의 전당",
-  description: "역대 러닝 크루 대항전 우승 크루와 포디움 — 명예의 전당에서 지난 시즌 챔피언을 확인해 보세요.",
-  alternates: { canonical: "/hall" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const hl = (await getRequestMessages()).hall;
+  return {
+    title: hl.metaTitle,
+    description: hl.metaDescription,
+    alternates: { canonical: "/hall" },
+  };
+}
 
 export default async function HallPage() {
+  const hl = (await getRequestMessages()).hall;
   const session = await getSession();
   if (!session) redirect("/login?next=/hall");
   if (isPendingCrewMember(session)) redirect("/home");
@@ -57,14 +62,13 @@ export default async function HallPage() {
         <div className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[460px] -translate-x-1/2 rounded-full bg-amber-50 blur-3xl" />
         <div className="relative">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-extrabold tracking-wide text-amber-700">
-            HALL OF FAME
+            {hl.tag}
           </span>
           <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            🏆 크루원 명예의 전당
+            {hl.heading}
           </h1>
           <p className="mx-auto mt-2 max-w-xl text-[13px] leading-relaxed text-slate-700 sm:text-[14px]">
-            종료된 시즌의 최종 순위를 포디움으로 보관합니다. 1위(금) · 2위(은) · 3위(동) 주인공과
-            전체 순위를 한눈에 확인하세요.
+            {hl.intro}
           </p>
           <div className="mt-4 flex justify-center">
             <BackButton fallbackHref="/board" testId="hall-back" />
@@ -74,12 +78,12 @@ export default async function HallPage() {
 
       {items.length === 0 ? (
         <section className="panel p-10 text-center">
-          <p className="text-[15px] font-bold text-slate-900">아직 종료된 시즌이 없습니다.</p>
+          <p className="text-[15px] font-bold text-slate-900">{hl.noSeasonsTitle}</p>
           <p className="mt-1 text-[13px] text-slate-500">
-            시즌이 끝나면 여기에 포디움과 최종 순위가 정리됩니다.
+            {hl.noSeasonsBody}
           </p>
           <Link href="/board" className="btn-primary mt-4">
-            진행 중인 대항전 보기
+            {hl.viewActive}
           </Link>
         </section>
       ) : (
@@ -88,7 +92,7 @@ export default async function HallPage() {
             key={item.season.id}
             season={item.season}
             ranked={item.ranked}
-            badge={i === 0 ? "🏆 최신 명예의 전당" : "🏆 명예의 전당"}
+            badge={i === 0 ? hl.badgeLatest : hl.badgeHall}
             entryMap={entryMap}
             viewer={modalViewer}
             seasonName={directory.seasonName}

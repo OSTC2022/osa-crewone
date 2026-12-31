@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   AGE_GROUP_TABS,
   GENDER_TABS,
@@ -65,6 +67,23 @@ export function RankingFilterBar({
   counts,
 }: Props) {
   const router = useRouter();
+  const { locale, m } = useI18n();
+  const rk = m.ranking;
+  const ageLabel = (id: string): string => {
+    if (locale !== "en") return AGE_GROUP_TABS.find((t) => t.id === id)?.label ?? id;
+    switch (id) {
+      case "all": return rk.ageAll;
+      case "10s": return rk.age10s;
+      case "20s": return rk.age20s;
+      case "30s": return rk.age30s;
+      case "40s": return rk.age40s;
+      case "50plus": return rk.age50plus;
+      default: return id;
+    }
+  };
+  const genderLabel = (id: string): string =>
+    locale === "en" ? (id === "male" ? rk.male : id === "female" ? rk.female : rk.ageAll) : (GENDER_TABS.find((g) => g.id === id)?.label ?? id);
+  const provinceLabel = (id: string, fallback: string): string => (locale === "en" ? (rk.provinces[id] ?? fallback) : fallback);
 
   function buildHref(overrides: Partial<{ distance: OfficialDistanceId; scope: "all" | "crew"; age: AgeTabId; gender: GenderTabId; region: string }> = {}) {
     const p = new URLSearchParams();
@@ -86,24 +105,24 @@ export function RankingFilterBar({
   return (
     <section className="panel p-4 sm:p-5" data-testid="ranking-filters">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[14px] font-extrabold text-slate-900">🔎 랭킹 필터</h2>
+        <h2 className="text-[14px] font-extrabold text-slate-900">{rk.filterTitle}</h2>
         {active ? (
           <Link
             href="/ranking?event=full"
             data-testid="ranking-filter-reset"
             className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-500 transition-colors hover:border-blue-300 hover:text-blue-700"
           >
-            ↺ 필터 초기화
+            {rk.filterReset}
           </Link>
         ) : (
-          <span className="text-[11px] font-semibold text-slate-400">옵션을 조합해 원하는 랭킹만 볼 수 있어요</span>
+          <span className="text-[11px] font-semibold text-slate-400">{rk.filterHint}</span>
         )}
       </div>
 
       <div className="mt-3 space-y-3">
         {/* 범위 — 한 줄 가로 슬라이드 */}
-        <div className={FILTER_ROW} role="group" aria-label="범위 선택">
-          <span className={FILTER_LABEL}>범위</span>
+        <div className={FILTER_ROW} role="group" aria-label={rk.filterScopeAria}>
+          <span className={FILTER_LABEL}>{rk.filterScope}</span>
           <div className={FILTER_SCROLL} data-testid="ranking-scope-row">
             <Link
               href={buildHref({ scope: "all" })}
@@ -111,17 +130,17 @@ export function RankingFilterBar({
               aria-current={scope === "all" ? "true" : undefined}
               className={pillClass(scope === "all")}
             >
-              전체 회원 <span className={countClass(scope === "all")}>{counts.scope.all}</span>
+              {rk.allMembers} <span className={countClass(scope === "all")}>{counts.scope.all}</span>
             </Link>
             {hasCrew ? (
               <Link
                 href={buildHref({ scope: "crew" })}
                 data-testid="ranking-scope-crew"
                 aria-current={scope === "crew" ? "true" : undefined}
-                title={myCrewName ? `${myCrewName} 크루원만` : undefined}
+                title={myCrewName ? formatMessage(rk.myCrewTitle, { crew: myCrewName }) : undefined}
                 className={pillClass(scope === "crew")}
               >
-                우리 크루 내{myCrewName ? ` (${myCrewName})` : ""}{" "}
+                {rk.myCrew}{myCrewName ? ` (${myCrewName})` : ""}{" "}
                 <span className={countClass(scope === "crew")}>{counts.scope.crew}</span>
               </Link>
             ) : (
@@ -129,15 +148,15 @@ export function RankingFilterBar({
                 data-testid="ranking-scope-crew-disabled"
                 className="inline-flex shrink-0 cursor-not-allowed items-center rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-1.5 text-[12px] font-bold whitespace-nowrap text-slate-400"
               >
-                우리 크루 내 (소속 크루 없음)
+                {rk.myCrewNone}
               </span>
             )}
           </div>
         </div>
 
         {/* 종목 — 한 줄 가로 슬라이드 */}
-        <div className={FILTER_ROW} role="group" aria-label="종목 선택">
-          <span className={FILTER_LABEL}>종목</span>
+        <div className={FILTER_ROW} role="group" aria-label={rk.filterEventAria}>
+          <span className={FILTER_LABEL}>{rk.filterEvent}</span>
           <div className={FILTER_SCROLL} data-testid="ranking-event-row">
             {OFFICIAL_DISTANCES.map((d) => {
               const isActive = d.id === distance;
@@ -159,8 +178,8 @@ export function RankingFilterBar({
         </div>
 
         {/* 나이대 — 한 줄 가로 슬라이드 */}
-        <div className={FILTER_ROW} role="group" aria-label="나이대 선택">
-          <span className={FILTER_LABEL}>나이대</span>
+        <div className={FILTER_ROW} role="group" aria-label={rk.filterAgeAria}>
+          <span className={FILTER_LABEL}>{rk.filterAge}</span>
           <div className={FILTER_SCROLL} data-testid="ranking-age-row">
             {AGE_GROUP_TABS.map((t) => {
               const isActive = t.id === age;
@@ -173,7 +192,7 @@ export function RankingFilterBar({
                   data-testid={`ranking-age-${t.id}`}
                   className={pillClass(isActive)}
                 >
-                  {t.label}
+                  {ageLabel(t.id)}
                   <span className={countClass(isActive)}>{counts.age[t.id] ?? 0}</span>
                 </Link>
               );
@@ -183,8 +202,8 @@ export function RankingFilterBar({
 
         {/* 성별 + 지역 */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex w-full min-w-0 max-w-full items-center gap-2 sm:w-auto" role="group" aria-label="성별 선택">
-            <span className={FILTER_LABEL}>성별</span>
+          <div className="flex w-full min-w-0 max-w-full items-center gap-2 sm:w-auto" role="group" aria-label={rk.filterGenderAria}>
+            <span className={FILTER_LABEL}>{rk.filterGender}</span>
             <div className={FILTER_SCROLL} data-testid="ranking-gender-row">
               {GENDER_TABS.map((g) => {
                 const isActive = g.id === gender;
@@ -197,7 +216,7 @@ export function RankingFilterBar({
                     data-testid={`ranking-gender-${g.id}`}
                     className={pillClass(isActive)}
                   >
-                    {g.label}
+                    {genderLabel(g.id)}
                     <span className={countClass(isActive)}>{counts.gender[g.id] ?? 0}</span>
                   </Link>
                 );
@@ -207,7 +226,7 @@ export function RankingFilterBar({
 
           <div className="flex min-w-[200px] flex-1 items-center gap-2">
             <label htmlFor="ranking-region" className="shrink-0 text-[11px] font-extrabold text-slate-500">
-              지역
+              {rk.filterRegion}
             </label>
             <select
               id="ranking-region"
@@ -218,10 +237,10 @@ export function RankingFilterBar({
               }}
               className="field !w-auto min-w-0 flex-1 !py-1.5 text-[12px] font-bold"
             >
-              <option value="all">전체 지역 · 소속 크루 활동 지역 기준</option>
+              <option value="all">{rk.allRegions}</option>
               {REGION_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
-                  {opt.label} ({counts.region[opt.id] ?? 0})
+                  {provinceLabel(opt.id, opt.label)} ({counts.region[opt.id] ?? 0})
                 </option>
               ))}
             </select>

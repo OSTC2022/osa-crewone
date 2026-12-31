@@ -3,14 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+
 export function LogoutButton({
   className = "rounded-lg px-2 py-1.5 text-[12px] font-semibold text-slate-500 hover:bg-sky-50 hover:text-blue-700",
-  label = "로그아웃",
+  label,
 }: {
   className?: string;
   label?: string;
 }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const shownLabel = label ?? m.common.logoutPlain;
   const [busy, setBusy] = useState(false);
 
   return (
@@ -29,7 +33,7 @@ export function LogoutButton({
       }}
       className={className}
     >
-      {busy ? "…" : label}
+      {busy ? "…" : shownLabel}
     </button>
   );
 }

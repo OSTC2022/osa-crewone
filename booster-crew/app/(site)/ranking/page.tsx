@@ -9,6 +9,8 @@ import { ProofImageLink } from "@/components/proof-image-link";
 import { RankingFilterBar, type RankingCounts } from "@/components/ranking-filter-bar";
 import { getSession, isApprovedMember, isPlatformAdmin, isPendingCrewMember } from "@/lib/auth";
 import { isoToKstDateKey } from "@/lib/kst";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
+import { getRequestMessages } from "@/lib/i18n/server";
 import {
   AGE_GROUP_TABS,
   OFFICIAL_DISTANCES,
@@ -29,11 +31,14 @@ import {
 } from "@/lib/official-records-data";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "공식기록 랭킹",
-  description: "전국 러닝 크루 회원들의 공식 마라톤 대회 기록(Full · Half · 10K · 5K) 랭킹 — 나이대·성별·지역별 순위를 확인해 보세요.",
-  alternates: { canonical: "/ranking" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const rk = (await getRequestMessages()).ranking;
+  return {
+    title: rk.metaTitle,
+    description: rk.metaDescription,
+    alternates: { canonical: "/ranking" },
+  };
+}
 
 const PAGE_SIZE = 100;
 
@@ -60,8 +65,8 @@ function formatDateKey(dateKey: string | null): string {
   return dateKey.replace(/-/g, ".");
 }
 
-function genderText(gender: OfficialRecordView["gender"]): string | null {
-  return gender === "male" ? "남성" : gender === "female" ? "여성" : null;
+function genderText(gender: OfficialRecordView["gender"], rk: Messages["ranking"]): string | null {
+  return gender === "male" ? rk.male : gender === "female" ? rk.female : null;
 }
 
 export default async function RankingPage({
@@ -83,6 +88,8 @@ export default async function RankingPage({
   }>;
 }) {
   const sp = await searchParams;
+  const m = await getRequestMessages();
+  const rk = m.ranking;
   const distance: OfficialDistanceId = normalizeOfficialDistance(sp.event);
   const ageTab = normalizeAgeTab(sp.age);
   const genderTab: GenderTabId = normalizeGenderTab(sp.gender);
@@ -216,7 +223,7 @@ export default async function RankingPage({
         className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5"
         data-testid="ranking-header"
       >
-        <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">🎽 공식기록 랭킹</h1>
+        <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">{rk.heading}</h1>
         <OpenOfficialRecordButton />
       </section>
 
@@ -227,16 +234,16 @@ export default async function RankingPage({
           className="flex flex-col gap-2.5 rounded-2xl border border-blue-200 bg-white px-4 py-3 shadow-soft sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="min-w-0">
-            <div className="text-[11px] font-extrabold text-blue-600">🙋 내 랭킹 · 현재 필터 기준</div>
+            <div className="text-[11px] font-extrabold text-blue-600">{rk.myRankLabel}</div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] font-bold text-slate-800">
               <span data-testid="ranking-my-position" className="text-[19px] font-extrabold text-blue-700">
-                {myRank}위
+                {formatMessage(rk.rankPlace, { rank: myRank })}
               </span>
-              <span className="text-[12px] font-semibold text-slate-500">/ 총 {total}명</span>
+              <span className="text-[12px] font-semibold text-slate-500">{formatMessage(rk.totalPeople, { total })}</span>
               <span className="font-mono text-[14px] font-extrabold text-slate-900">{myRecord.timeLabel}</span>
               <span className="truncate text-[12px] text-slate-500">{myRecord.raceName}</span>
               <span className="text-[11px] font-semibold text-slate-400">
-                · {myPage}페이지 ({startIdxOf(myPage, total)})
+                {formatMessage(rk.pageLabel, { page: myPage, range: startIdxOf(myPage, total, rk) })}
               </span>
             </div>
           </div>
@@ -245,7 +252,7 @@ export default async function RankingPage({
             data-testid="ranking-my-rank-link"
             className="btn-primary shrink-0 !px-4 !py-2 !text-[12.5px]"
           >
-            📍 내 랭킹 바로가기
+            {rk.goMyRank}
           </Link>
         </section>
       ) : null}
@@ -266,7 +273,7 @@ export default async function RankingPage({
       {podiumItems.length > 0 ? (
         <section
           data-testid="ranking-podium"
-          aria-label={`${activeEvent.label} TOP 3 포디움`}
+          aria-label={formatMessage(rk.podiumAria, { event: activeEvent.label })}
           className="grid grid-cols-3 items-end gap-2 sm:gap-3"
         >
           {podiumItems.map(({ row, rank }) => {
@@ -305,7 +312,7 @@ export default async function RankingPage({
                           : "bg-orange-200 text-orange-800"
                     }`}
                   >
-                    {rank}위
+                    {formatMessage(rk.rankPlace, { rank })}
                   </span>
                 </div>
                 <div className="mt-1.5 flex max-w-full items-center justify-center">
@@ -335,14 +342,14 @@ export default async function RankingPage({
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5 text-[10px] text-slate-400">
                   <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">{row.ageGroup}</span>
-                  {genderText(row.gender) ? (
+                  {genderText(row.gender, rk) ? (
                     <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">
-                      {genderText(row.gender)}
+                      {genderText(row.gender, rk)}
                     </span>
                   ) : null}
                   {row.crewRegion ? (
                     <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">
-                      {provinceShortLabel(row.crewRegion)}
+                      {rk.provinces[row.crewRegion] ?? provinceShortLabel(row.crewRegion)}
                     </span>
                   ) : null}
                 </div>
@@ -356,14 +363,14 @@ export default async function RankingPage({
       <section id="ranking-list" className="panel scroll-mt-20 p-4 sm:p-5" data-testid="ranking-list-section">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[14px] font-extrabold text-slate-900">
-            📋 {activeEvent.label} 랭킹 리스트
-            <span className="ml-1.5 text-[11.5px] font-bold text-slate-500">총 {total}명</span>
+            {formatMessage(rk.listTitle, { event: activeEvent.label })}
+            <span className="ml-1.5 text-[11.5px] font-bold text-slate-500">{formatMessage(rk.listTotal, { total })}</span>
           </h2>
           {total > 0 ? (
             <span className="text-[11px] font-semibold text-slate-400">
               {page === 1 && podiumRows.length > 0
-                ? `1~3위 포디움 · 4위~${Math.min(page * PAGE_SIZE, total)}위 리스트`
-                : `${startIdx + 1}~${Math.min(page * PAGE_SIZE, total)}위`}
+                ? formatMessage(rk.rangePodium, { to: Math.min(page * PAGE_SIZE, total) })
+                : formatMessage(rk.rangePlain, { from: startIdx + 1, to: Math.min(page * PAGE_SIZE, total) })}
             </span>
           ) : null}
         </div>
@@ -376,13 +383,11 @@ export default async function RankingPage({
             >
               <p className="text-[14px] font-bold text-slate-800">
                 {scope === "crew"
-                  ? "우리 크루에는 아직 이 조건의 공식 기록이 없습니다."
-                  : `아직 등록된 ${activeEvent.label} 공식 기록이 없습니다.`}
+                  ? rk.emptyCrewTitle
+                  : formatMessage(rk.emptyTitle, { event: activeEvent.label })}
               </p>
               <p className="mt-1 text-[12px] text-slate-500">
-                {scope === "crew"
-                  ? "범위를 [전체 회원]으로 바꾸거나 우리 크루원의 공식 기록을 등록해 보세요."
-                  : "상단 [＋ 기록 등록]을 눌러 첫 번째 공식 기록을 등록해 보세요."}
+                {scope === "crew" ? rk.emptyCrewBody : rk.emptyBody}
               </p>
             </div>
           ) : listRows.length === 0 ? (
@@ -390,23 +395,21 @@ export default async function RankingPage({
               className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-4 py-8 text-center text-[12.5px] font-semibold text-slate-500"
               data-testid="ranking-no-list-rows"
             >
-              {page === 1
-                ? "1~3위까지 모두 포디움에 올라 있습니다."
-                : "이 페이지에는 해당하는 순위가 없습니다."}
+              {page === 1 ? rk.allPodium : rk.noRows}
             </div>
           ) : (
             <table className="w-full min-w-[860px] border-collapse text-left" data-testid="ranking-table">
               <thead>
                 <tr className="border-b border-sky-100 text-[11px] font-bold text-slate-500">
-                  <th className="px-2 py-2.5 text-center">순위</th>
-                  <th className="px-2 py-2.5">이름</th>
-                  <th className="px-2 py-2.5">소속 크루</th>
-                  <th className="px-2 py-2.5">지역</th>
-                  <th className="px-2 py-2.5 text-center">나이대 · 성별</th>
-                  <th className="px-2 py-2.5 text-right">공식 기록</th>
-                  <th className="px-2 py-2.5">대회명</th>
-                  <th className="px-2 py-2.5 text-center">인증/등록일</th>
-                  {isAdmin ? <th className="px-2 py-2.5 text-right">관리</th> : null}
+                  <th className="px-2 py-2.5 text-center">{rk.colRank}</th>
+                  <th className="px-2 py-2.5">{rk.colName}</th>
+                  <th className="px-2 py-2.5">{rk.colCrew}</th>
+                  <th className="px-2 py-2.5">{rk.colRegion}</th>
+                  <th className="px-2 py-2.5 text-center">{rk.colAgeGender}</th>
+                  <th className="px-2 py-2.5 text-right">{rk.colRecord}</th>
+                  <th className="px-2 py-2.5">{rk.colRace}</th>
+                  <th className="px-2 py-2.5 text-center">{rk.colVerified}</th>
+                  {isAdmin ? <th className="px-2 py-2.5 text-right">{rk.colManage}</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-50">
@@ -449,8 +452,8 @@ export default async function RankingPage({
                       <td className="px-2 py-2.5">
                         {r.crewRegion ? (
                           <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                            {provinceShortLabel(r.crewRegion)}
-                            {r.crewProvinces.length > 1 ? ` 외 ${r.crewProvinces.length - 1}` : ""}
+                            {rk.provinces[r.crewRegion] ?? provinceShortLabel(r.crewRegion)}
+                            {r.crewProvinces.length > 1 ? formatMessage(rk.extraRegion, { count: r.crewProvinces.length - 1 }) : ""}
                           </span>
                         ) : (
                           <span className="text-[11px] text-slate-400">-</span>
@@ -460,13 +463,13 @@ export default async function RankingPage({
                         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                           {r.ageGroup}
                         </span>
-                        {genderText(r.gender) ? (
-                          <span className="ml-1 text-[11px] font-bold text-slate-500">{genderText(r.gender)}</span>
+                        {genderText(r.gender, rk) ? (
+                          <span className="ml-1 text-[11px] font-bold text-slate-500">{genderText(r.gender, rk)}</span>
                         ) : null}
                       </td>
                       <td className="px-2 py-2.5 text-right">
                         <div className="font-mono text-[14px] font-extrabold text-blue-600">{r.timeLabel}</div>
-                        <div className="font-mono text-[10.5px] text-slate-400">평균 {r.paceLabel}/km</div>
+                        <div className="font-mono text-[10.5px] text-slate-400">{formatMessage(rk.avgPace, { pace: r.paceLabel })}</div>
                       </td>
                       <td className="max-w-[220px] px-2 py-2.5">
                         <div className="truncate font-semibold text-slate-800">{r.raceName}</div>
@@ -479,24 +482,24 @@ export default async function RankingPage({
                               data-testid={`ranking-proof-url-${r.id}`}
                               className="text-[10.5px] font-bold text-blue-600 underline"
                             >
-                              🔗 기록 확인
+                              {rk.proofLink}
                             </a>
                           ) : null}
                           {r.proofImageUrl ? (
                             <ProofImageLink
                               url={r.proofImageUrl}
                               testId={`ranking-proof-image-${r.id}`}
-                              label="🖼️ 기록증"
+                              label={rk.proofImage}
                             />
                           ) : null}
                           {!r.proofUrl && !r.proofImageUrl && r.raceDate ? (
-                            <div className="text-[10.5px] text-slate-400">대회일 {formatDateKey(r.raceDate)}</div>
+                            <div className="text-[10.5px] text-slate-400">{formatMessage(rk.raceDay, { date: formatDateKey(r.raceDate) })}</div>
                           ) : null}
                         </div>
                       </td>
                       <td className="px-2 py-2.5 text-center">
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
-                          ✓ 공식
+                          {rk.verified}
                         </span>
                         <div className="mt-0.5 text-[10.5px] text-slate-500">
                           {formatDateKey(isoToKstDateKey(r.createdAt))}
@@ -518,7 +521,7 @@ export default async function RankingPage({
         {/* 100명 단위 페이지네이션 */}
         {totalPages > 1 ? (
           <nav
-            aria-label="랭킹 페이지"
+            aria-label={rk.paginationAria}
             data-testid="ranking-pagination"
             className="mt-4 flex flex-wrap items-center justify-center gap-1.5"
           >
@@ -528,7 +531,7 @@ export default async function RankingPage({
                 data-testid="ranking-page-prev"
                 className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[12px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
               >
-                ← 이전
+                {rk.prev}
               </Link>
             ) : null}
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => {
@@ -547,7 +550,7 @@ export default async function RankingPage({
                       : "border border-sky-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700"
                   }`}
                 >
-                  {from}–{to}위
+                  {formatMessage(rk.rangePlain, { from, to })}
                 </Link>
               );
             })}
@@ -557,16 +560,14 @@ export default async function RankingPage({
                 data-testid="ranking-page-next"
                 className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[12px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
               >
-                다음 →
+                {rk.next}
               </Link>
             ) : null}
           </nav>
         ) : null}
 
         <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
-          연령대는 회원 정보의 생년월일·성별로 KST 기준 만 나이를 자동 계산합니다. 성별은 주민등록번호 뒷자리 1자리(1·3
-          남성, 2·4 여성) 기준이며, 지역은 소속 크루의 대표·추가 활동 지역(시/도) 기준입니다. 연령대·성별이 입력되지 않은
-          회원은 &lsquo;전체&rsquo;에서만 집계됩니다.
+          {rk.note}
         </p>
       </section>
 
@@ -599,8 +600,8 @@ export default async function RankingPage({
   );
 }
 
-function startIdxOf(page: number, total: number): string {
+function startIdxOf(page: number, total: number, rk: Messages["ranking"]): string {
   const from = (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
-  return `${from}~${to}위`;
+  return formatMessage(rk.rangePlain, { from, to });
 }
