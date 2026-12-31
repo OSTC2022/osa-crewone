@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { CrewModal } from "@/components/crew-modal";
 import { MemberAvatar } from "@/components/member-avatar";
+import { RANKING_PRIZE_MAX_LEN } from "@/lib/crew-ranking";
 import {
   buildRouletteLayout,
   convertRoulettePeriodKey,
@@ -31,7 +32,9 @@ import { formatKstDateTime } from "@/lib/kst";
  *  · 운영진 체크박스 설정: ☑ 룰렛 추첨 사용(마일리지·출석 각각) — 끄면 「🏆 1등 자동 지급(순위 기반)」 모드
  *      ☑ 독식 방지 사용 — 1인 최대 칸수 상한 + 중복 당첨 제외 (룰렛 ON 종목에만 적용)
  *  · 월간 ↔ 분기별 주기 전환 · 과거 기간 선택 드롭다운(기록이 남아 있으면 지난 달·지난 분기도 언제든 추첨)
- *  · 일반 크루원: 룰렛판·확률·이전 당첨 내역 조회만 가능 (추첨·설정 버튼 숨김 + 서버 API 403)
+ *  · 운영진 「상품 입력 · 상품 수정」 — 룰렛 화면에서 바로 이달의 상품을 저장(POST /api/crew/ranking-prize · crew_ranking_prizes:<crewId>)
+ *      저장 즉시 룰렛 상품 문구 · 앞으로의 당첨 축하 카드 · 크루방 랭킹 카드의 이달의 상품에 똑같이 반영
+ *  · 일반 크루원: 룰렛판·확률·이전 당첨 내역 조회만 가능 (추첨·설정·상품 버튼 숨김 + 서버 API 403)
  */
 
 type WheelSnapshot = { candidates: RouletteCandidate[]; totalSlots: number };
@@ -67,6 +70,18 @@ function kindTitle(kind: RouletteKind): string {
 function kindShort(kind: RouletteKind): string {
   return kind === "mileage" ? "마일리지" : "출석";
 }
+
+/** 룰렛 상품 입력·수정 모달 문구 — 랭킹 카드의 상품 설정(POST /api/crew/ranking-prize)과 같은 저장소를 쓴다 */
+const ROULETTE_PRIZE_COPY: Record<RouletteKind, { modalTitle: string; placeholder: string }> = {
+  mileage: {
+    modalTitle: "🎁 이달의 마일리지 룰렛 상품",
+    placeholder: "예) 1등 스타벅스 아메리카노 2잔 · 월 100km 달성 러닝 양말",
+  },
+  attendance: {
+    modalTitle: "🎁 이달의 출석 룰렛 상품",
+    placeholder: "예) 출석 1등 러닝 양말 · 월 8회 이상 출석 에너지젤",
+  },
+};
 
 function valueText(kind: RouletteKind, value: number): string {
   if (kind === "mileage") return `${Number(value).toFixed(1)}km`;
@@ -234,6 +249,7 @@ export function CrewRouletteBoard({
   crewName: string;
   viewerName: string;
 }) {
+  const router = useRouter();
   const crewId = initialBoard.crewId;
   const [board, setBoard] = useState<RouletteBoardData>(initialBoard);
   const [wheel, setWheel] = useState<WheelSnapshot>({
@@ -263,6 +279,12 @@ export function CrewRouletteBoard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  const [prizeOpen, setPrizeOpen] = useState(false);
+  const [prizeDraft, setPrizeDraft] = useState("");
+  const [prizeBusy, setPrizeBusy] = useState(false);
+  const [prizeError, setPrizeError] = useState<string | null>(null);
+  const [prizeSaved, setPrizeSaved] = useState<"saved" | "removed" | null>(null);
+  const prizeSavedTimer = useRef<number | null>(null);
 
   const rotationRef = useRef(0);
   const wheelRef = useRef<WheelSnapshot>({
@@ -287,6 +309,7 @@ export function CrewRouletteBoard({
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (prizeSavedTimer.current !== null) window.clearTimeout(prizeSavedTimer.current);
     };
   }, []);
 
@@ -493,6 +516,7 @@ export function CrewRouletteBoard({
     setResult(null);
     setWinningId(null);
     setConfigSaved(false);
+    setPrizeSaved(null);
     void fetchBoard(board.mode, board.period.key, next);
   }
 
@@ -690,6 +714,62 @@ export function CrewRouletteBoard({
     }
   }
 
+  /* ── 🎁 룰렛 상품 직접 입력·수정 (크루장·운영진·플랫폼 총관리자) ────── */
+  function openPrizeModal() {
+    if (!canManage) return;
+    setPrizeDraft(board.prize ?? "");
+    setPrizeError(null);
+    setPrizeSaved(null);
+    setPrizeOpen(true);
+  }
+
+  function closePrizeModal() {
+    if (prizeBusy) return;
+    setPrizeOpen(false);
+    setPrizeError(null);
+  }
+
+  async function handleSavePrize() {
+    if (!canManage || prizeBusy) return;
+    if (prizeDraft.trim().length > RANKING_PRIZE_MAX_LEN) {
+      setPrizeError(`상품 문구는 ${RANKING_PRIZE_MAX_LEN}자 이내로 입력해 주세요.`);
+      return;
+    }
+    setPrizeError(null);
+    setPrizeBusy(true);
+    const targetKind = board.kind;
+    try {
+      // 랭킹 카드 「이달의 상품」과 같은 API · 같은 저장소(crew_ranking_prizes:<crewId>) — 빈 문구는 삭제
+      const res = await fetch("/api/crew/ranking-prize", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ crewId, kind: targetKind, text: prizeDraft }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        prizes?: { mileage?: string | null; attendance?: string | null };
+      };
+      if (!res.ok || data.ok !== true) {
+        throw new Error(data.error ?? "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      }
+      const raw = data.prizes?.[targetKind];
+      const savedText = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+      // 룰렛 화면의 상품 문구를 즉시 반영 — 이후 추첨되는 당첨 축하 카드의 상품도 이 값을 따라간다
+      setBoard((prev) => (prev.kind === targetKind ? { ...prev, prize: savedText } : prev));
+      setPrizeOpen(false);
+      setPrizeSaved(savedText ? "saved" : "removed");
+      if (prizeSavedTimer.current !== null) window.clearTimeout(prizeSavedTimer.current);
+      prizeSavedTimer.current = window.setTimeout(() => setPrizeSaved(null), 2800);
+      router.refresh();
+    } catch (err) {
+      setPrizeError(err instanceof Error ? err.message : "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setPrizeBusy(false);
+    }
+  }
+
   const kmSelectOptions = useMemo(() => {
     const base = ROULETTE_KM_PER_SLOT_OPTIONS as readonly number[];
     const set = new Set<number>(base);
@@ -850,22 +930,27 @@ export function CrewRouletteBoard({
           </p>
         ) : null}
 
-        {/* 🎁 이달의 상품 자동 연동 */}
+        {/* 🎁 이달의 상품 자동 연동 — 크루장·운영진·총관리자는 여기서 바로 입력·수정 */}
         <div
           className="relative mt-3 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-sky-50 px-3 py-2.5"
           data-testid="roulette-prize"
+          data-has-prize={board.prize ? "true" : "false"}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold text-amber-700">
               🎁 {kindShort(kind)} 룰렛 상품
             </span>
             {canManage ? (
-              <Link
-                href={`/crews/${crewId}/room?tab=ranking`}
-                className="shrink-0 text-[10.5px] font-extrabold text-blue-700 hover:underline"
+              <button
+                type="button"
+                data-testid="roulette-prize-edit"
+                aria-label={`${kindShort(kind)} 룰렛 ${board.prize ? "상품 수정" : "상품 입력"}`}
+                disabled={loading || prizeBusy}
+                onClick={openPrizeModal}
+                className="shrink-0 rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap text-amber-800 shadow-[0_4px_10px_-6px_rgba(245,158,11,0.7)] transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-50"
               >
-                랭킹 카드에서 상품 입력 →
-              </Link>
+                {board.prize ? "상품 수정" : "상품 입력"}
+              </button>
             ) : null}
           </div>
           {board.prize ? (
@@ -873,10 +958,22 @@ export function CrewRouletteBoard({
               {board.prize}
             </p>
           ) : (
-            <p className="mt-1 text-[11.5px] leading-snug font-semibold text-slate-400">
-              아직 등록된 상품이 없어요 · 크루방 랭킹 카드의 이달의 상품을 입력하면 여기에 자동으로 연동돼요
+            <p
+              data-testid="roulette-prize-empty"
+              className="mt-1 text-[11.5px] leading-snug font-semibold text-slate-400"
+            >
+              {canManage
+                ? "아직 등록된 상품이 없어요 · 상품 입력 버튼으로 이달의 상품을 등록하면 여기와 크루방 랭킹 카드에 함께 표시돼요"
+                : "아직 등록된 상품이 없어요 · 크루장·운영진이 이달의 상품을 등록하면 여기에 자동으로 연동돼요"}
             </p>
           )}
+          {prizeSaved ? (
+            <p data-testid="roulette-prize-saved" className="mt-1 text-[11px] font-extrabold text-emerald-600">
+              {prizeSaved === "saved"
+                ? "✓ 상품을 저장했어요 · 룰렛과 크루방 랭킹 카드에 함께 반영돼요"
+                : "✓ 상품을 삭제했어요"}
+            </p>
+          ) : null}
         </div>
 
         {/* ⚙️ 운영진 체크박스 설정 */}
@@ -1667,6 +1764,79 @@ export function CrewRouletteBoard({
             document.body,
           )
         : null}
+
+      {/* ── 🎁 룰렛 상품 직접 입력·수정 모달 (운영진·크루장·플랫폼 총관리자) ── */}
+      <CrewModal
+        open={prizeOpen}
+        onOpenChange={(open) => {
+          if (!open) closePrizeModal();
+        }}
+        maxWidthClass="max-w-sm"
+        title={ROULETTE_PRIZE_COPY[kind].modalTitle}
+        description="여기에 입력한 상품은 이 룰렛 화면 · 앞으로의 당첨 축하 카드 · 크루방 랭킹 카드의 이달의 상품에 똑같이 표시돼요 · 비워 두고 저장하면 상품이 삭제돼요"
+      >
+        <div className="space-y-3" data-testid="roulette-prize-modal">
+          <div>
+            <label htmlFor="roulette-prize-input" className="mb-1 block text-[12px] font-bold text-slate-700">
+              {kindShort(kind)} 룰렛 상품 문구
+            </label>
+            <input
+              id="roulette-prize-input"
+              data-testid="roulette-prize-input"
+              className="field"
+              value={prizeDraft}
+              maxLength={RANKING_PRIZE_MAX_LEN}
+              disabled={prizeBusy}
+              placeholder={ROULETTE_PRIZE_COPY[kind].placeholder}
+              onChange={(e) => {
+                setPrizeDraft(e.target.value);
+                setPrizeError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleSavePrize();
+                }
+              }}
+            />
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-slate-400">
+              <span className="min-w-0 truncate">{ROULETTE_PRIZE_COPY[kind].placeholder}</span>
+              <span className="shrink-0 tabular-nums">
+                {prizeDraft.trim().length}/{RANKING_PRIZE_MAX_LEN}
+              </span>
+            </div>
+            {prizeError ? (
+              <p
+                role="alert"
+                data-testid="roulette-prize-error"
+                className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-[12px] font-semibold text-red-600"
+              >
+                {prizeError}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              data-testid="roulette-prize-cancel"
+              disabled={prizeBusy}
+              onClick={closePrizeModal}
+              className="btn-ghost !py-2 !text-[12.5px] disabled:opacity-50"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              data-testid="roulette-prize-save"
+              disabled={prizeBusy}
+              onClick={() => void handleSavePrize()}
+              className="btn-primary !py-2 !text-[12.5px] disabled:opacity-50"
+            >
+              {prizeBusy ? "저장 중…" : "저장"}
+            </button>
+          </div>
+        </div>
+      </CrewModal>
 
       {/* ── 추첨 당첨 내역 삭제 확인 모달 (운영진·크루장·플랫폼 총관리자) ── */}
       <CrewModal
