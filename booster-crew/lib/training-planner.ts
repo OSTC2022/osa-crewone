@@ -1782,6 +1782,12 @@ export type TrainingPlan = {
    *  · strengthIncluded === true 이고 eliteStrengthMode === true 일 때만 회원 화면에 발목 탄성·짧은 접지 루틴이 보인다.
    */
   eliteStrengthMode?: boolean
+  /**
+   * 엘리트 코칭 엔진 3단계 — 주차별 주간 피드백 신호(RED-S 브레이크 신호 4종) 저장.
+   *  · 새 SQL 없음 — plan_json 루트에 주차 번호 키로 저장한다(예: { "3": { sleep: true, … } }).
+   *  · 회원 응답(buildMemberAssignedPlan)에서는 벗겨 내고 feedbackByWeek[n].signals 로만 전달한다.
+   */
+  weeklySignalsByWeek?: import('@/lib/elite-reds-brake').RedsSignalsByWeek
 }
 
 function weekVdotFor(input: PlannerInput, week: WeekSlice, vdotPlan: VdotPlan): number {

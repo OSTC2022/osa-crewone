@@ -29,6 +29,9 @@ export const metadata: Metadata = {
  *  · 엘리트 코칭 엔진 2단계 — `?ankle=1` 이면 plan_json.eliteStrengthMode = true(⚡ 발목 탄성·짧은 접지 루틴)로 배정된
  *    상태를 재현한다(기본 OFF). `&week=6` 을 같이 주면 플랜 시작일을 그 주차만큼 당겨 「오늘」이 그 주차가 된다
  *    (도입 1~2주 이후 정상 처방·테이퍼 해제 등을 390px 로 검증하기 위한 QA 용).
+ *  · 엘리트 코칭 엔진 3단계 — `?reds=yellow|orange|streak` 이면 그 주차(week)의 주간 피드백 신호 4종을 plan_json 루트
+ *    weeklySignalsByWeek 에 심는다(기본 없음 = 정상 → 리퓨얼 카드 미표시). `streak` 은 `&week=2` 와 같이 써서
+ *    2주 연속 2개↑(주황)을 재현한다. 모두 결정론적 QA 용이며 DB 쓰기는 없다.
  *  · 보강운동 공개/비공개 — 기본 숨김 15종을 뺀 공개 85종으로 추천 루틴을 만든다(회원 화면과 동일).
  */
 const PREVIEW_TODAY = "2026-12-28";
@@ -56,8 +59,16 @@ const PREVIEW_DEMO_RACE_SETUP: RaceSetupRequest = {
   ],
 };
 
-function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false, ankleOn = false, ankleWeek?: number) {
-  const weekShift = ankleOn && ankleWeek != null && ankleWeek >= 1 ? Math.round(ankleWeek) : 1;
+function buildPreviewPlan(
+  isAdmin: boolean,
+  demo?: string,
+  strengthOff = false,
+  ankleOn = false,
+  ankleWeek?: number,
+  reds?: string,
+) {
+  const redsMode = reds === "yellow" || reds === "orange" || reds === "streak" ? reds : null;
+  const weekShift = (ankleOn || redsMode) && ankleWeek != null && ankleWeek >= 1 ? Math.round(ankleWeek) : 1;
   const previewStartDate = weekShift > 1 ? addDaysKey(PREVIEW_TODAY, -(weekShift - 1) * 7) : PREVIEW_TODAY;
   const input: PlannerInput = {
     athleteName: "테스트회원",
@@ -86,6 +97,22 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false, 
   plan.strengthIncluded = !strengthOff;
   // 엘리트 코칭 엔진 2단계 — ?ankle=1 이면 ⚡ 엘리트 탄력·발목 강성 모드 ON(러닝만이면 무시).
   plan.eliteStrengthMode = ankleOn && !strengthOff;
+  // 엘리트 코칭 엔진 3단계 — ?reds=… 이면 주간 피드백 신호 4종을 심는다(결정론적 QA · DB 쓰기 0).
+  //  · yellow: 신호 2개 · orange: 신호 3개 · streak: 직전 주차 2개 + 이번 주차 2개(2주 연속 2개↑ → 주황)
+  if (redsMode === "yellow") {
+    plan.weeklySignalsByWeek = {
+      [String(weekShift)]: { sleep: true, morningFatigue: false, niggle: true, performanceDrop: false },
+    };
+  } else if (redsMode === "orange") {
+    plan.weeklySignalsByWeek = {
+      [String(weekShift)]: { sleep: true, morningFatigue: true, niggle: true, performanceDrop: false },
+    };
+  } else if (redsMode === "streak" && weekShift >= 2) {
+    plan.weeklySignalsByWeek = {
+      [String(weekShift - 1)]: { sleep: true, morningFatigue: false, niggle: false, performanceDrop: true },
+      [String(weekShift)]: { sleep: true, morningFatigue: true, niggle: false, performanceDrop: false },
+    };
+  }
   let lastWeek = plan.weeks[plan.weeks.length - 1];
   let row: AssignedPlanRow = {
     id: "preview-plan",
@@ -139,7 +166,7 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false, 
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string; ankle?: string; week?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string; ankle?: string; week?: string; reds?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
@@ -147,7 +174,7 @@ export default async function MyPlanPreviewPage({
   const hiddenIds = [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
   const ankleWeekRaw = Number(sp.week);
   const ankleWeek = Number.isInteger(ankleWeekRaw) && ankleWeekRaw >= 1 && ankleWeekRaw <= 26 ? ankleWeekRaw : undefined;
-  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek);
+  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek, sp.reds);
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },

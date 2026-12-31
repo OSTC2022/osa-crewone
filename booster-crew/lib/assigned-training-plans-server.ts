@@ -57,6 +57,12 @@ import {
 import { addDaysToDateKey, isoToKstDateKey } from "@/lib/kst";
 import type { PlannerDay } from "@/lib/training-planner";
 import {
+  normalizeRedsSignals,
+  parseRedsSignalsByWeek,
+  withRedsSignalsForWeek,
+  type RedsSignals,
+} from "@/lib/elite-reds-brake";
+import {
   applyMemberRaceSetup,
   normalizeRaceSetupRequest,
   summarizeActivePlanRace,
@@ -483,10 +489,13 @@ export async function loadAdminAssignedPlans(
   try {
     let rawData: unknown = null;
     let error: DbError = null;
+    // 엘리트 코칭 엔진 3단계 — plan_json 전체(수백 KB)를 내려받지 않고 루트의 weeklySignalsByWeek 만 골라 읽는다
+    const listColumns = `${ROW_COLUMNS}, weekly_signals:plan_json->weeklySignalsByWeek`;
+    const legacyListColumns = `${LEGACY_ROW_COLUMNS}, weekly_signals:plan_json->weeklySignalsByWeek`;
     {
       const res = await db
         .from("assigned_training_plans")
-        .select(ROW_COLUMNS)
+        .select(listColumns)
         .order("created_at", { ascending: false })
         .limit(500);
       rawData = res.data;
@@ -496,18 +505,30 @@ export async function loadAdminAssignedPlans(
       // 063 이전 스키마 — 예전 컬럼만 읽고 전체 공개(full)로 간주
       const retry = await db
         .from("assigned_training_plans")
-        .select(LEGACY_ROW_COLUMNS)
+        .select(legacyListColumns)
         .order("created_at", { ascending: false })
         .limit(500);
       rawData = retry.data;
       error = retry.error;
+    }
+    if (error && !isMissingAssignedPlanTableError(error)) {
+      // weekly_signals JSON 경로 선택이 실패해도(스키마·버전 차이) 목록은 예전 컬럼만으로 그대로 뜨게 한다
+      const plain = await db
+        .from("assigned_training_plans")
+        .select(ROW_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (!plain.error) {
+        rawData = plain.data;
+        error = null;
+      }
     }
     if (error) {
       if (isMissingAssignedPlanTableError(error)) return { tableReady: false, plans: [] };
       console.error("[assigned-plans] admin list", error.message);
       return { tableReady: false, plans: [] };
     }
-    const rows = (rawData as Omit<AssignedPlanRow, "plan_json">[] | null) ?? [];
+    const rows = (rawData as (Omit<AssignedPlanRow, "plan_json"> & { weekly_signals?: unknown })[] | null) ?? [];
     if (rows.length === 0) return { tableReady: true, plans: [] };
 
     const memberIds = Array.from(new Set(rows.map((r) => r.member_id).filter(Boolean)));
@@ -538,6 +559,7 @@ export async function loadAdminAssignedPlans(
           assignedByName: row.assigned_by ? (peopleMap.get(row.assigned_by)?.name ?? null) : null,
         },
         todayKst,
+        { weeklySignalsByWeek: row.weekly_signals },
       ),
     );
     return { tableReady: true, plans };
@@ -1258,11 +1280,14 @@ export type SaveMemberFeedbackResult =
  * 회원 주간 컨디션/메모 저장 — 본인 활성(비만료) 플랜의 '공개된 주차'에만 허용.
  *  · weekNumber 미지정이면 오늘(KST)이 속한 주차.
  *  · upsert (plan_id, week_number) — 이미 제출한 피드백은 수정된다.
+ *  · 엘리트 코칭 엔진 3단계(RED-S 브레이크) — signals 를 같이 보내면 plan_json 루트의
+ *    weeklySignalsByWeek[주차] 에 저장한다(새 SQL 없음 · plan_json JSONB 재사용).
+ *    signals 를 생략하면(구버전 클라이언트) 저장된 신호는 그대로 둔다.
  */
 export async function saveMemberWeekFeedback(
   db: SupabaseClient,
   memberId: string,
-  input: { weekNumber?: number | null; condition: MemberCondition; memo?: string | null },
+  input: { weekNumber?: number | null; condition: MemberCondition; memo?: string | null; signals?: RedsSignals | null },
   todayKst: string,
   opts?: MemberReleaseGateOptions,
 ): Promise<SaveMemberFeedbackResult> {
@@ -1308,7 +1333,42 @@ export async function saveMemberWeekFeedback(
     console.error("[assigned-plans] saveMemberWeekFeedback", error.message);
     return { ok: false, status: 500, error: "피드백을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
   }
-  return { ok: true, weekNumber: target, feedback: { condition: input.condition, memo, submittedAt: nowIso } };
+
+  // 엘리트 코칭 엔진 3단계 — 주간 피드백 신호 4종을 plan_json 루트 weeklySignalsByWeek[주차] 에 저장.
+  //  · 최신 plan_json 을 다시 읽어 병합한다(관리자의 스케줄 수정과 겹쳐도 최신 본문 위에 얹는다).
+  //  · 신호 저장은 실패해도 피드백 자체(컨디션·메모)는 이미 저장됐으므로 성공으로 돌려주고 로그만 남긴다.
+  let savedSignals: RedsSignals | undefined;
+  if (input.signals) {
+    savedSignals = normalizeRedsSignals(input.signals);
+    try {
+      const { data: fresh } = await db
+        .from("assigned_training_plans")
+        .select("plan_json")
+        .eq("id", row.id)
+        .maybeSingle();
+      const freshRaw = (fresh as { plan_json?: unknown } | null)?.plan_json;
+      const freshPlan = parseAssignedPlanJson(freshRaw) ?? rawPlan;
+      const mergedSignals = withRedsSignalsForWeek(freshPlan.weeklySignalsByWeek, target, savedSignals);
+      const nextPlan = { ...freshPlan, weeklySignalsByWeek: mergedSignals };
+      const { error: signalsError } = await db
+        .from("assigned_training_plans")
+        .update({ plan_json: nextPlan as unknown as Record<string, unknown> })
+        .eq("id", row.id)
+        .eq("member_id", memberId)
+        .eq("status", "active");
+      if (signalsError) {
+        console.error("[assigned-plans] saveMemberWeekFeedback signals", signalsError.message);
+      }
+    } catch (err) {
+      console.warn("[assigned-plans] saveMemberWeekFeedback signals threw", err instanceof Error ? err.message : err);
+    }
+  }
+
+  return {
+    ok: true,
+    weekNumber: target,
+    feedback: { condition: input.condition, memo, submittedAt: nowIso, ...(savedSignals ? { signals: savedSignals } : {}) },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1454,6 +1514,8 @@ export type AdminWeeklyReviewPayload = {
     condition: MemberCondition | null;
     memo: string | null;
     submittedAt: string | null;
+    /** 엘리트 코칭 엔진 3단계 — 그 주차 주간 피드백 신호 4종(없으면 null) */
+    signals: RedsSignals | null;
   };
   garmin: GarminWeekSummary;
   nextWeek: null | {
@@ -1605,6 +1667,7 @@ export async function loadAdminWeeklyReview(
       condition: reviewRow?.member_condition ?? null,
       memo: reviewRow?.member_memo ?? null,
       submittedAt: reviewRow?.member_submitted_at ?? null,
+      signals: parseRedsSignalsByWeek(plan.weeklySignalsByWeek)[String(reviewWeekNumber)] ?? null,
     },
     garmin,
     nextWeek,

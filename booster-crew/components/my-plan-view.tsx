@@ -42,6 +42,7 @@ import {
   planMonthKeys,
   type MemberAssignedPlan,
   type MemberPlannerWeek,
+  type MemberWeekFeedback,
 } from "@/lib/assigned-training-plans";
 import {
   MEMBER_CONDITIONS,
@@ -92,6 +93,13 @@ import {
   type AnkleRoutineSession,
   type AnkleWeekPlan,
 } from "@/lib/elite-ankle-stiffness";
+import {
+  REDS_SIGNAL_DEFS,
+  buildRedsMemberRefuel,
+  evaluateRedsBrake,
+  normalizeRedsSignals,
+  type RedsSignals,
+} from "@/lib/elite-reds-brake";
 import { resolveWeightTier } from "@/lib/training-planner-patterns";
 import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
@@ -347,15 +355,33 @@ export function MyPlanView({
   // ── 주간 적응형 코칭 (063) — 현재 공개 주차 · 컨디션 피드백 · 근력·보강 완료 체크 ──
   const lastReleasedWeek = plan.plan.weeks[plan.plan.weeks.length - 1] ?? plan.plan.weeks[0];
   const currentWeekNumber = findPlanWeek(plan.plan, today)?.index ?? lastReleasedWeek?.index ?? 1;
-  const [feedbackByWeek, setFeedbackByWeek] = useState<Record<number, { condition: MemberCondition | null; memo: string | null; submittedAt: string | null }>>(
+  const [feedbackByWeek, setFeedbackByWeek] = useState<Record<number, MemberWeekFeedback>>(
     plan.feedbackByWeek ?? {},
   );
   const initialFeedback = feedbackByWeek[currentWeekNumber] ?? null;
   const [feedbackCondition, setFeedbackCondition] = useState<MemberCondition | null>(initialFeedback?.condition ?? null);
   const [feedbackMemo, setFeedbackMemo] = useState(initialFeedback?.memo ?? "");
+  // 엘리트 코칭 엔진 3단계 — 주간 피드백 1탭 체크 신호 4종(수면 질·아침 피로·잔부상·포인트 페이스/심박 저하)
+  const [feedbackSignals, setFeedbackSignals] = useState<RedsSignals>(() => normalizeRedsSignals(initialFeedback?.signals));
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+
+  // 엘리트 코칭 엔진 3단계 — 저장된 주차별 신호로 RED-S 브레이크(리퓨얼) 결과 계산.
+  //  · 2개↑ → 노랑 / 3개↑ 또는 2주 연속 2개↑ → 주황 · 0~1개·신호 없음 → 정상(카드 미표시)
+  //  · 회원 화면에는 buildRedsMemberRefuel 의 실행 문구만 쓴다(기준·근거 미노출 — 노하우 보호).
+  const redsSignalsByWeek = useMemo(() => {
+    const out: Record<string, RedsSignals> = {};
+    for (const [wk, fb] of Object.entries(feedbackByWeek)) {
+      if (fb?.signals) out[String(wk)] = fb.signals;
+    }
+    return out;
+  }, [feedbackByWeek]);
+  const redsBrake = useMemo(
+    () => evaluateRedsBrake({ currentWeek: currentWeekNumber, signalsByWeek: redsSignalsByWeek }),
+    [redsSignalsByWeek, currentWeekNumber],
+  );
+  const memberRefuelCard = buildRedsMemberRefuel(redsBrake);
 
   const STRENGTH_DONE_KEY = `crewone:strength-done:${plan.id}`;
   const [strengthDone, setStrengthDone] = useState<Record<string, string[]>>({});
@@ -944,18 +970,25 @@ export function MyPlanView({
       const res = await fetch("/api/training-plans/me/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ condition: feedbackCondition, memo: feedbackMemo, weekNumber: currentWeekNumber }),
+        body: JSON.stringify({ condition: feedbackCondition, memo: feedbackMemo, weekNumber: currentWeekNumber, signals: feedbackSignals }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         weekNumber?: number;
-        feedback?: { condition: MemberCondition | null; memo: string | null; submittedAt: string | null };
+        feedback?: MemberWeekFeedback;
       };
       if (!res.ok || data.ok !== true) throw new Error(data.error || "피드백을 저장하지 못했습니다.");
       const wk = data.weekNumber ?? currentWeekNumber;
-      const saved = data.feedback ?? { condition: feedbackCondition, memo: feedbackMemo.trim() || null, submittedAt: new Date().toISOString() };
+      const saved: MemberWeekFeedback = data.feedback ?? {
+        condition: feedbackCondition,
+        memo: feedbackMemo.trim() || null,
+        submittedAt: new Date().toISOString(),
+        signals: feedbackSignals,
+      };
       setFeedbackByWeek((prev) => ({ ...prev, [wk]: saved }));
+      // 저장된 신호(서버 정규화값)로 칩 상태를 맞춘다 — 새 신호가 2개↑면 리퓨얼 결과 카드가 바로 나타난다
+      if (saved.signals) setFeedbackSignals(normalizeRedsSignals(saved.signals));
       setFeedbackToast("✅ 피드백을 보냈어요. 코치님이 확인하고 다음 주를 다듬어 공개해요.");
     } catch (err) {
       setFeedbackError(err instanceof Error ? err.message : "피드백을 저장하지 못했습니다.");
@@ -1754,6 +1787,43 @@ export function MyPlanView({
               </button>
             ))}
           </div>
+          {/* 엘리트 코칭 엔진 3단계 — 1탭 체크 신호 4종 (수면 질 · 아침 피로 · 잔부상 · 포인트 페이스/심박 저하) */}
+          <div className="mt-2.5" data-testid="feedback-signals">
+            <p className="text-[11px] leading-snug font-bold text-slate-600">
+              이번 주에 해당하는 게 있으면 눌러 주세요{" "}
+              <span className="font-semibold text-slate-400">· 여러 개 선택 가능</span>
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="이번 주 몸의 신호 선택">
+              {REDS_SIGNAL_DEFS.map((s) => {
+                const on = feedbackSignals[s.key];
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    data-testid={`feedback-signal-${s.key}`}
+                    aria-pressed={on}
+                    onClick={() => setFeedbackSignals((prev) => ({ ...prev, [s.key]: !prev[s.key] }))}
+                    className={
+                      "min-h-11 rounded-xl border px-2 py-1.5 text-left transition active:scale-95 " +
+                      (on
+                        ? "border-amber-400 bg-amber-50 ring-2 ring-amber-200"
+                        : "border-sky-200 bg-white hover:bg-sky-50")
+                    }
+                  >
+                    <span
+                      className={
+                        "block text-[11.5px] leading-tight font-extrabold break-keep " +
+                        (on ? "text-amber-900" : "text-slate-700")
+                      }
+                    >
+                      {on ? "●" : "○"} {s.label}
+                    </span>
+                    <span className="mt-0.5 block text-[10px] leading-tight font-semibold break-keep text-slate-400">{s.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <input
             type="text"
             data-testid="feedback-memo"
@@ -1783,6 +1853,55 @@ export function MyPlanView({
             </p>
           ) : null}
         </section>
+
+        {/* 엘리트 코칭 엔진 3단계 — 리퓨얼 결과 카드 (신호 2개↑ 또는 2주 연속 2개↑ 일 때만) */}
+        {memberRefuelCard ? (
+          <section
+            data-testid="my-plan-refuel-card"
+            data-reds-level={memberRefuelCard.level}
+            className={
+              "rounded-2xl border p-3 sm:p-4 " +
+              (memberRefuelCard.level === "orange"
+                ? "border-orange-300 bg-gradient-to-br from-orange-50 via-white to-amber-50"
+                : "border-amber-300 bg-gradient-to-br from-amber-50 via-white to-yellow-50")
+            }
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-[13.5px] font-extrabold text-slate-900">🍚 {memberRefuelCard.title}</h2>
+              <span
+                data-testid="my-plan-refuel-level"
+                className={
+                  "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+                  (memberRefuelCard.level === "orange" ? "bg-orange-100 text-orange-800" : "bg-amber-100 text-amber-800")
+                }
+              >
+                {memberRefuelCard.level === "orange" ? "회복 주간" : "가볍게"}
+              </span>
+            </div>
+            <p
+              data-testid="my-plan-refuel-headline"
+              className="mt-1 text-[12.5px] leading-relaxed font-extrabold break-keep text-slate-800"
+            >
+              {memberRefuelCard.headline}
+            </p>
+            {memberRefuelCard.signalLabels.length > 0 ? (
+              <p
+                data-testid="my-plan-refuel-signals"
+                className="mt-1 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
+              >
+                이번 주 체크: {memberRefuelCard.signalLabels.join(" · ")}
+              </p>
+            ) : null}
+            {memberRefuelCard.checkupLine ? (
+              <p
+                data-testid="my-plan-refuel-checkup"
+                className="mt-2 rounded-xl bg-white/80 px-2.5 py-2 text-[11px] leading-relaxed font-semibold break-keep text-slate-600"
+              >
+                🩺 {memberRefuelCard.checkupLine}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
           {/* 다음 미공개 주차 — 잠금 카드 */}
         {plan.nextLockedWeek ? (

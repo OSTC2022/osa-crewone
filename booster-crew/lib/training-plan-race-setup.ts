@@ -469,6 +469,8 @@ export function applyMemberRaceSetup(args: {
   if (plan.strengthIncluded !== undefined) rebuilt.strengthIncluded = plan.strengthIncluded;
   // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드 표시도 그대로 유지한다
   if (plan.eliteStrengthMode !== undefined) rebuilt.eliteStrengthMode = plan.eliteStrengthMode;
+  // 엘리트 코칭 엔진 3단계 — 주차별 주간 피드백 신호(plan_json 루트 weeklySignalsByWeek)도 그대로 유지한다
+  if (plan.weeklySignalsByWeek !== undefined) rebuilt.weeklySignalsByWeek = plan.weeklySignalsByWeek;
   const setup: PlanRaceSetup = {
     version: 1,
     event: request.event,
