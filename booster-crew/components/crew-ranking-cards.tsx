@@ -1,12 +1,12 @@
 import { MemberAvatar } from "@/components/member-avatar";
 import { MemberNameButton } from "@/components/member-profile-modal";
-import { RankingPrizeBox } from "@/components/ranking-prize-box";
 import type { AttendanceRankingEntry, CrewRankingMember } from "@/lib/crew-ranking";
 
 /**
  * 크루방 메인(월간 랭킹) 하단 — 마일리지 랭킹 카드 · 출석 랭킹 카드 (서버 컴포넌트)
- *  · 두 카드는 components/ranking-carousel.tsx 슬라이드에 담겨 좌우 스와이프·탭·점·화살표로 전환된다
- *  · 카드 안 🎁 상품 박스는 RankingPrizeBox(클라이언트) — 크루장·운영진만 입력/수정 모달
+ *  · 카드 안 중복 헤더·상품 박스는 제거 — 제목·기간·탭·상품 바는 캐러셀 위 3줄 초컴팩트 헤더로 올렸다
+ *    (components/ranking-carousel.tsx · components/ranking-prize-box.tsx 처럼 RankingPrizeRow)
+ *  · 카드는 포디움부터 바로 시작 → 390×844 첫 화면에 1·2·3위와 순위 리스트가 더 많이 보인다
  *  · 기존 마일리지 랭킹 포디움·리스트 마크업·data-testid 유지 (높이·배지·정렬 그대로)
  */
 
@@ -66,7 +66,7 @@ function RankingPodium({
   const testBase = VARIANT_TEST_BASE[variant].podium;
   const slots: (RankedMember | undefined)[] = [items[1], items[0], items[2]];
   return (
-    <div className="relative mt-5 grid grid-cols-3 items-end gap-2 sm:gap-3" data-testid={testBase}>
+    <div className="relative mt-0.5 grid grid-cols-3 items-end gap-2 sm:gap-3" data-testid={testBase}>
       {slots.map((item, slot) => {
         if (!item) return <div key={`empty-${slot}`} aria-hidden="true" />;
         const m = item.member;
@@ -182,7 +182,7 @@ function RankingList({
   const testBase = VARIANT_TEST_BASE[variant];
   const safeMax = Math.max(maxValue, 0.01);
   return (
-    <ol className="mt-5 space-y-2" data-testid={testBase.list}>
+    <ol className="mt-3 space-y-2" data-testid={testBase.list}>
       {items.map(({ member: m, rank }) => {
         const isSelf = m.id === viewerId;
         const role = roleTag(m.crewRole);
@@ -254,48 +254,14 @@ function RankingList({
   );
 }
 
-function rankingCardHeader({
-  emoji,
-  title,
-  subtitle,
-  monthLabel,
-}: {
-  emoji: string;
-  title: string;
-  subtitle: string;
-  monthLabel: string;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 sm:text-[16px]">
-          {emoji} {title}
-        </h3>
-        <p className="mt-0.5 text-[11px] font-semibold text-slate-500">{subtitle}</p>
-      </div>
-      <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700 ring-1 ring-sky-100">
-        {monthLabel}
-      </span>
-    </div>
-  );
-}
-
-/** 카드 1 — 🏅 마일리지 랭킹 (기존 크루방 월간 마일리지 랭킹 그대로 + 🎁 이달의 마일리지 상품) */
+/** 카드 1 — 🏅 마일리지 랭킹 (포디움부터 바로 시작 — 제목·상품 바는 캐러셀 상단 3줄 헤더에 있다) */
 export function MileageRankingCard({
-  crewId,
   viewerId,
-  canManage,
-  monthLabel,
   members,
-  prize,
 }: {
-  crewId: string;
   viewerId: string;
-  canManage: boolean;
-  monthLabel: string;
   /** sortMileageRanking 으로 정렬된 크루원 */
   members: CrewRankingMember[];
-  prize: string | null;
 }) {
   const top3: RankedMember[] = members.slice(0, 3).map((member, idx) => ({ member, rank: idx + 1 }));
   const rest: RankedMember[] = members.slice(3).map((member, idx) => ({ member, rank: idx + 4 }));
@@ -304,20 +270,11 @@ export function MileageRankingCard({
 
   return (
     <div
-      className="flex flex-col rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50/60 via-white to-white p-3 sm:p-4"
+      className="flex flex-col rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50/60 via-white to-white p-2.5 sm:p-3.5"
       data-testid="ranking-card-mileage"
     >
-      {rankingCardHeader({
-        emoji: "🏅",
-        title: "마일리지 랭킹",
-        subtitle: "이번 달 인정 마일리지 순위",
-        monthLabel,
-      })}
-
-      <RankingPrizeBox crewId={crewId} kind="mileage" text={prize} canManage={canManage} />
-
       {members.length === 0 ? (
-        <p className="mt-6 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center text-[12.5px] text-slate-500">
+        <p className="mt-1 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center text-[12.5px] text-slate-500">
           아직 크루원이 없습니다.
         </p>
       ) : (
@@ -327,12 +284,12 @@ export function MileageRankingCard({
           {rest.length > 0 ? (
             <RankingList variant="mileage" items={rest} viewerId={viewerId} maxValue={maxKm} />
           ) : members.length <= 3 ? (
-            <p className="mt-4 text-center text-[11.5px] text-slate-400">
+            <p className="mt-2.5 text-center text-[11px] text-slate-400">
               크루원이 3명 이하라 포디움에 모두 표시됐어요.
             </p>
           ) : null}
 
-          <p className="mt-4 text-center text-[10.5px] text-slate-400">
+          <p className="mt-2.5 text-center text-[10px] text-slate-400">
             이름을 누르면 멤버 프로필 카드가 열립니다 · 이번 달 인정 기록 {totalRuns}회
           </p>
         </>
@@ -341,22 +298,14 @@ export function MileageRankingCard({
   );
 }
 
-/** 카드 2 — ✅ 출석 랭킹 (이번 달 정기런 출석 인정 횟수 TOP + 🎁 이달의 출석 상품) */
+/** 카드 2 — ✅ 출석 랭킹 (포디움부터 바로 시작 — 제목·상품 바는 캐러셀 상단 3줄 헤더에 있다) */
 export function AttendanceRankingCard({
-  crewId,
   viewerId,
-  canManage,
-  monthLabel,
   entries,
-  prize,
 }: {
-  crewId: string;
   viewerId: string;
-  canManage: boolean;
-  monthLabel: string;
   /** rankAttendanceMembers 결과 — 출석 1회 이상인 크루원만, 공동 순위 포함 */
   entries: AttendanceRankingEntry<CrewRankingMember>[];
-  prize: string | null;
 }) {
   const top3: RankedMember[] = entries.slice(0, 3).map((e) => ({ member: e.member, rank: e.rank }));
   const rest: RankedMember[] = entries.slice(3).map((e) => ({ member: e.member, rank: e.rank }));
@@ -365,22 +314,13 @@ export function AttendanceRankingCard({
 
   return (
     <div
-      className="flex flex-col rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50/60 via-white to-white p-3 sm:p-4"
+      className="flex flex-col rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50/60 via-white to-white p-2.5 sm:p-3.5"
       data-testid="ranking-card-attendance"
     >
-      {rankingCardHeader({
-        emoji: "✅",
-        title: "출석 랭킹",
-        subtitle: "이번 달 정기런 출석 인정 횟수 순위",
-        monthLabel,
-      })}
-
-      <RankingPrizeBox crewId={crewId} kind="attendance" text={prize} canManage={canManage} />
-
       {entries.length === 0 ? (
         <div
           data-testid="attendance-ranking-empty"
-          className="mt-5 flex flex-col items-center justify-center rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-10 text-center"
+          className="mt-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center"
         >
           <span className="text-[22px] leading-none" aria-hidden="true">
             ✅
@@ -397,12 +337,12 @@ export function AttendanceRankingCard({
           {rest.length > 0 ? (
             <RankingList variant="attendance" items={rest} viewerId={viewerId} maxValue={maxAttendance} />
           ) : entries.length <= 3 ? (
-            <p className="mt-4 text-center text-[11.5px] text-slate-400">
+            <p className="mt-2.5 text-center text-[11px] text-slate-400">
               출석한 크루원이 {entries.length}명이라 포디움에 모두 표시됐어요.
             </p>
           ) : null}
 
-          <p className="mt-4 text-center text-[10.5px] text-slate-400">
+          <p className="mt-2.5 text-center text-[10px] text-slate-400">
             이름을 누르면 멤버 프로필 카드가 열립니다 · 이번 달 출석 인정 {totalAttendance}회
           </p>
         </>

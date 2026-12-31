@@ -8,14 +8,17 @@ export type RankingCarouselSlide = {
   label: string;
   /** 탭 앞 이모지 (예: "🏅") */
   icon?: string;
+  /** 탭 바로 아래 컴팩트 바 (예: 🎁 이번 달 상품 · 🎡 룰렛 칩) — 활성 슬라이드 것만 보인다 */
+  bar?: ReactNode;
   node: ReactNode;
 };
 
 /**
- * 크루방 메인 하단 — 랭킹 카드 좌우 슬라이드 캐러셀
- *  · 모바일: 신용카드 넘기듯 좌우 스와이프 (snap-x mandatory)
- *  · PC·모바일 모두: 위 탭(마일리지 랭킹 ↔ 출석 랭킹) · ‹ › 화살표 · 아래 점 인디케이터로 전환
- *  · 카드 높이는 두 장이 같도록 늘어나고(stretch), 각 카드 내용은 h-full 로 채운다
+ * 크루방 메인 하단 — 랭킹 카드 좌우 슬라이드 캐러셀 (초컴팩트 상단)
+ *  · 2줄: 똑같은 50:50 너비의 세그먼트 탭(마일리지 랭킹 ↔ 출석 랭킹) + 컴팩트 ‹ › 화살표
+ *  · 3줄: 활성 슬라이드의 컴팩트 바 (🎁 이번 달 상품 · 룰렛 진입 칩)
+ *  · 모바일: 신용카드 넘기듯 좌우 스와이프 (snap-x mandatory) — 카드 높이는 활성 카드에 맞춘다
+ *  · 점 인디케이터는 2개 탭과 중복이라 제거 (세로 여백 절약 → 포디움이 첫 화면에 더 잘 보임)
  */
 export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -37,7 +40,7 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
     return () => ro.disconnect();
   }, []);
 
-  // 스크롤 위치에서 가장 가까운 카드 = 활성 카드 (스와이프와 탭·화살표·점 상태를 한 곳으로)
+  // 스크롤 위치에서 가장 가까운 카드 = 활성 카드 (스와이프와 탭·화살표 상태를 한 곳으로)
   const onScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el || el.children.length === 0) return;
@@ -79,12 +82,12 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
       data-testid="ranking-carousel-wrap"
       data-active-slide={slides[active]?.id ?? ""}
     >
-      {/* 탭 전환 + ‹ › 화살표 */}
-      <div className="mt-3 flex items-center justify-between gap-2">
+      {/* 2줄 — 50:50 세그먼트 탭 + 컴팩트 ‹ › 화살표 */}
+      <div className="mt-2 flex items-center gap-1.5">
         <div
           role="tablist"
           aria-label="랭킹 카드 전환"
-          className="flex min-w-0 items-center gap-1 rounded-full bg-sky-50/80 p-1 ring-1 ring-sky-100"
+          className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-xl bg-sky-50/80 p-1 ring-1 ring-sky-100"
         >
           {slides.map((slide, i) => (
             <button
@@ -95,14 +98,14 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
               aria-controls={`ranking-slide-${slide.id}`}
               data-testid={`ranking-tab-${slide.id}`}
               onClick={() => goTo(i)}
-              className={`inline-flex min-w-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-[11.5px] font-extrabold whitespace-nowrap transition-colors sm:px-3 sm:text-[12px] ${
+              className={`inline-flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[12px] font-extrabold whitespace-nowrap transition-colors ${
                 active === i
                   ? "bg-white text-blue-700 shadow-[0_4px_12px_-6px_rgba(37,99,235,0.45)] ring-1 ring-sky-200"
                   : "text-slate-500 hover:text-blue-700"
               }`}
             >
               {slide.icon ? <span aria-hidden="true">{slide.icon}</span> : null}
-              {slide.label}
+              <span className="truncate">{slide.label}</span>
             </button>
           ))}
         </div>
@@ -112,7 +115,7 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
             data-testid="ranking-carousel-prev"
             aria-label="이전 랭킹 카드"
             onClick={() => step(-1)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200 bg-white text-[14px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
           >
             ‹
           </button>
@@ -121,16 +124,23 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
             data-testid="ranking-carousel-next"
             aria-label="다음 랭킹 카드"
             onClick={() => step(1)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200 bg-white text-[14px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
           >
             ›
           </button>
         </div>
       </div>
 
+      {/* 3줄 — 활성 슬라이드의 컴팩트 바 (🎁 이번 달 상품 · 룰렛 진입 칩) */}
+      {slides[active]?.bar ? (
+        <div className="mt-2" data-testid="ranking-active-bar">
+          {slides[active].bar}
+        </div>
+      ) : null}
+
       {/* 좌우 스와이프 카드 트랙 — 바깥 틀 높이는 활성 카드 높이에 맞춘다 */}
       <div
-        className="mt-3 transition-[height] duration-200 ease-out"
+        className="mt-2 transition-[height] duration-200 ease-out"
         data-testid="ranking-carousel-viewport"
         style={heights.length > 0 ? { height: heights[active] ?? undefined } : undefined}
       >
@@ -156,23 +166,6 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
             </section>
           ))}
         </div>
-      </div>
-
-      {/* 점 인디케이터 */}
-      <div className="mt-2.5 flex items-center justify-center gap-1.5" data-testid="ranking-carousel-dots">
-        {slides.map((slide, i) => (
-          <button
-            key={slide.id}
-            type="button"
-            aria-label={`${slide.label} 보기`}
-            aria-pressed={active === i}
-            data-testid={`ranking-carousel-dot-${slide.id}`}
-            onClick={() => goTo(i)}
-            className={`h-2 rounded-full transition-all ${
-              active === i ? "w-5 bg-blue-600" : "w-2 bg-slate-300 hover:bg-slate-400"
-            }`}
-          />
-        ))}
       </div>
     </div>
   );

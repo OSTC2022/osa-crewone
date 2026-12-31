@@ -15,6 +15,7 @@ import { CrewAttendanceStats, type AttendanceStatsRow } from "@/components/crew-
 import { CrewMileagePanel, type CrewMileageMemberItem } from "@/components/crew-mileage-panel";
 import { AttendanceRankingCard, MileageRankingCard } from "@/components/crew-ranking-cards";
 import { RankingCarousel } from "@/components/ranking-carousel";
+import { RankingPrizeRow } from "@/components/ranking-prize-box";
 import { ShoeCloset } from "@/components/shoe-closet";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { BoardViewSwitch } from "@/components/board-view-mode";
@@ -29,11 +30,12 @@ import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/cr
 import { parseCardCustomization } from "@/lib/card-custom";
 import { getMembersByCrew } from "@/lib/data";
 import { getPendingJoinRequestCount, getPendingJoinRequests } from "@/lib/join-requests";
-import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
+import { todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { ROOM_CATEGORIES, isRoomCategory } from "@/lib/room";
 import { aggregateCrewAttendance, rankAttendanceMembers, sortMileageRanking, type CrewRankingMember } from "@/lib/crew-ranking";
+import { loadCrewRouletteConfig } from "@/lib/crew-roulette-server";
 import { loadCrewRankingPrizes } from "@/lib/ranking-prizes-server";
 import { isRoomTabKey, normalizeRoomTabOrder, type RoomTabKey } from "@/lib/room-tabs";
 import { getDb } from "@/lib/supabase";
@@ -192,7 +194,7 @@ export default async function CrewRoomPage({
     //  · crew_mileage_logs 는 대항전 메인 크루 1곳에만 저장되지만, 단순 랭킹은 크루원 기준으로 집계한다.
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes] = await Promise.all([
+    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes, rouletteConfig] = await Promise.all([
       getCrewDirectory(),
       memberIds.length > 0
         ? db
@@ -218,6 +220,8 @@ export default async function CrewRoomPage({
       loadCrewBadges(db, crew),
       // 🎁 이달의 마일리지 상품 · 출석 상품 — 크루별 독립 저장(crew_site_settings), 실패해도 빈 상품으로 안전 동작
       loadCrewRankingPrizes(crew.id),
+      // ⚙ 룰렛 추첨 사용 여부(종목별) — 상단 상품 바의 🎡 룰렛 / 🏆 1등 지급 칩 문구에 사용
+      loadCrewRouletteConfig(crew.id),
     ]);
     if (logsRes.error) console.error("[room-ranking] logs", logsRes.error.message);
     if (attendanceRes.error) console.error("[room-ranking] attendance", attendanceRes.error.message);
@@ -256,13 +260,6 @@ export default async function CrewRoomPage({
     const attendanceRanking = rankAttendanceMembers(rankingMembers);
     // 🎁 상품 입력·수정 — 크루장·운영진, 그리고 플랫폼 총관리자 (API 와 같은 기준)
     const canEditRankingPrize = canManage || isPlatformAdmin(viewerMember);
-    // 매월 자동 마일리지 챌린지 — KST 이번 달이면 진행 중(D-N), 지난 달이면 종료 + 최종 1위
-    const todayKey = todayKstDateKey();
-    const monthState: "active" | "ended" | "upcoming" =
-      monthKey === currentMonthKey ? "active" : monthKey < currentMonthKey ? "ended" : "upcoming";
-    const daysToMonthEnd = diffDateKeys(todayKey, monthEnd);
-    const monthDday = daysToMonthEnd <= 0 ? "D-DAY" : `D-${daysToMonthEnd}`;
-    const topMember = ranked[0] ?? null;
 
     return (
       <div className="space-y-5">
@@ -285,64 +282,25 @@ export default async function CrewRoomPage({
           />
         ) : null}
 
-        <section className="panel relative overflow-hidden p-4 sm:p-5" data-testid="crew-monthly-ranking">
+        {/* 초컴팩트 3줄 헤더 — ① 제목+월 선택 ② 마일리지↔출석 50:50 탭 ③ 🎁 이번 달 상품·🎡 룰렛 바 → 포디움이 바로 보인다 */}
+        <section className="panel relative overflow-hidden p-3 sm:p-4" data-testid="crew-monthly-ranking">
           <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
-          <div className="relative flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]">
-                🏅 크루방 · 월간 랭킹
-              </h2>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="ranking-month-status">
-                {monthState === "active" ? (
-                  <span
-                    data-testid="ranking-status-active"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200"
-                  >
-                    <span className="h-1.5 w-1.5 animate-live-pulse rounded-full bg-emerald-500" aria-hidden="true" />
-                    진행 중 · {monthDday} (이번 달 자동 집계)
-                  </span>
-                ) : monthState === "ended" ? (
-                  <>
-                    <span
-                      data-testid="ranking-status-ended"
-                      className="inline-flex items-center gap-1 rounded-full bg-slate-700 px-2.5 py-1 text-[11px] font-extrabold text-white"
-                    >
-                      종료
-                    </span>
-                    {topMember ? (
-                      <span
-                        data-testid="ranking-status-champion"
-                        className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-yellow-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 ring-1 ring-amber-300"
-                      >
-                        🏆 최종 1위 {topMember.name}
-                      </span>
-                    ) : null}
-                  </>
-                ) : (
-                  <span
-                    data-testid="ranking-status-upcoming"
-                    className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
-                  >
-                    시작 전 · 매월 1일 자동 오픈
-                  </span>
-                )}
-              </div>
-              <p className="mt-1.5 text-[11.5px] text-slate-500">
-                인정 마일리지 기준 · 출석은 정기런 출석 인정 횟수 · 매월 1일 자동 시작 · 말일 자동 마감
-              </p>
-            </div>
-            <div className="flex items-center gap-1" data-testid="ranking-month-picker">
+          <div className="relative flex items-center justify-between gap-2">
+            <h2 className="min-w-0 truncate text-[15px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[17px]">
+              🏅 크루방 월간 랭킹
+            </h2>
+            <div className="flex shrink-0 items-center gap-1" data-testid="ranking-month-picker">
               <Link
                 href={`${base}?tab=ranking&month=${prevMonth}`}
                 data-testid="ranking-month-prev"
                 aria-label="이전 달"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-100 bg-white text-[12px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
               >
                 ◀
               </Link>
               <span
                 data-testid="ranking-month-label"
-                className="inline-flex h-8 min-w-[102px] items-center justify-center rounded-lg border border-sky-100 bg-sky-50 px-3 text-[12px] font-extrabold tabular-nums text-slate-800"
+                className="inline-flex h-7 min-w-[88px] items-center justify-center rounded-lg border border-sky-100 bg-sky-50 px-2 text-[11.5px] font-extrabold tabular-nums text-slate-800"
               >
                 {monthLabel(monthKey)}
               </span>
@@ -351,14 +309,14 @@ export default async function CrewRoomPage({
                   href={`${base}?tab=ranking&month=${nextMonth}`}
                   data-testid="ranking-month-next"
                   aria-label="다음 달"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-100 bg-white text-[12px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
                 >
                   ▶
                 </Link>
               ) : (
                 <span
                   aria-hidden="true"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-50 bg-slate-50 text-[12px] font-extrabold text-slate-300"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-50 bg-slate-50 text-[11px] font-extrabold text-slate-300"
                 >
                   ▶
                 </span>
@@ -366,7 +324,7 @@ export default async function CrewRoomPage({
             </div>
           </div>
 
-          {/* 카드형 슬라이드 — 1장: 🏅 마일리지 랭킹 ↔ 좌우 스와이프·탭·점·화살표 — 2장: ✅ 출석 랭킹 (카드마다 🎁 이달의 상품) */}
+          {/* 카드형 슬라이드 — 탭 아래 활성 슬라이드의 🎁 상품 바(상품 입력/수정 · 🎡 룰렛 칩) → 카드는 포디움부터 시작 */}
           <div className="relative">
             <RankingCarousel
               slides={[
@@ -374,31 +332,33 @@ export default async function CrewRoomPage({
                   id: "mileage",
                   label: "마일리지 랭킹",
                   icon: "🏅",
-                  node: (
-                    <MileageRankingCard
+                  bar: (
+                    <RankingPrizeRow
                       crewId={crew.id}
-                      viewerId={viewerId}
+                      kind="mileage"
+                      text={rankingPrizes.mileage}
                       canManage={canEditRankingPrize}
-                      monthLabel={monthLabel(monthKey)}
-                      members={ranked}
-                      prize={rankingPrizes.mileage}
+                      rouletteHref={`/crews/${crew.id}/roulette?mode=month&period=${monthKey}&kind=mileage`}
+                      rouletteEnabled={rouletteConfig.rouletteEnabled.mileage}
                     />
                   ),
+                  node: <MileageRankingCard viewerId={viewerId} members={ranked} />,
                 },
                 {
                   id: "attendance",
                   label: "출석 랭킹",
                   icon: "✅",
-                  node: (
-                    <AttendanceRankingCard
+                  bar: (
+                    <RankingPrizeRow
                       crewId={crew.id}
-                      viewerId={viewerId}
+                      kind="attendance"
+                      text={rankingPrizes.attendance}
                       canManage={canEditRankingPrize}
-                      monthLabel={monthLabel(monthKey)}
-                      entries={attendanceRanking}
-                      prize={rankingPrizes.attendance}
+                      rouletteHref={`/crews/${crew.id}/roulette?mode=month&period=${monthKey}&kind=attendance`}
+                      rouletteEnabled={rouletteConfig.rouletteEnabled.attendance}
                     />
                   ),
+                  node: <AttendanceRankingCard viewerId={viewerId} entries={attendanceRanking} />,
                 },
               ]}
             />
