@@ -2,40 +2,47 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { RANKING_PRIZE_MAX_LEN, type RankingKind } from "@/lib/crew-ranking";
 
 const PRIZE_LABEL: Record<RankingKind, { title: string; modalTitle: string; placeholder: string }> = {
   mileage: {
-    title: "이달의 마일리지 상품",
-    modalTitle: "🎁 이달의 마일리지 상품 설정",
+    title: "이번 달 상품",
+    modalTitle: "🎁 이번 달 마일리지 상품 설정",
     placeholder: "예) 1등 스타벅스 아메리카노 2잔 · 월 100km 달성 러닝 양말",
   },
   attendance: {
-    title: "이달의 출석 상품",
-    modalTitle: "🎁 이달의 출석 상품 설정",
+    title: "이번 달 상품",
+    modalTitle: "🎁 이번 달 출석 상품 설정",
     placeholder: "예) 출석 1등 러닝 양말 · 월 8회 이상 출석 에너지젤",
   },
 };
 
 /**
- * 랭킹 카드 안 「🎁 이달의 마일리지 상품 / 출석 상품」 박스
- *  · 등록된 상품이 없으면 일반 크루원에겐 통째로 숨긴다 (깔끔하게)
- *  · 크루장·운영진(및 플랫폼 총관리자)에게는 [상품 입력/수정] 버튼 → 인라인 모달
+ * 크루방 랭킹 상단 3줄 — 「🎁 이번 달 상품」 한 줄 컴팩트 바 + 🎡 룰렛 진입 칩
+ *  · 등록된 상품이 있으면 한 줄로 표시(넘치면 말줄임), 없으면 "미등록"만 간결하게
+ *  · 크루장·운영진(및 플랫폼 총관리자)에게 우측 [상품 입력/수정] 버튼 → 인라인 모달에서 입력·수정·삭제
  *  · 저장: POST /api/crew/ranking-prize { crewId, kind, text } → 성공 시 router.refresh()
- *  · 비워 두고 저장하면 그 상품 삭제 (text = "")
+ *  · 우측 🎡 룰렛 칩 — 룰렛 추첨 사용 ON 이면 "🎡 룰렛", OFF(1등 자동 지급 모드)면 "🏆 1등 지급"
  */
-export function RankingPrizeBox({
+export function RankingPrizeRow({
   crewId,
   kind,
   text,
   canManage,
+  rouletteHref,
+  rouletteEnabled,
 }: {
   crewId: string;
   kind: RankingKind;
   text: string | null;
   canManage: boolean;
+  /** 🎡 룰렛 추첨판 링크 (/crews/[id]/roulette?mode=month&period=YYYY-MM&kind=…) */
+  rouletteHref: string;
+  /** 이 종목의 룰렛 추첨 사용 여부 — false 면 1등 자동 지급 모드 */
+  rouletteEnabled: boolean;
 }) {
   const router = useRouter();
   const label = PRIZE_LABEL[kind];
@@ -106,44 +113,49 @@ export function RankingPrizeBox({
     }
   }
 
-  if (!shown && !canManage) return null;
-
   return (
     <>
       <div
         data-testid={`ranking-prize-${kind}`}
         data-has-prize={shown ? "true" : "false"}
-        className={`mt-3 rounded-2xl border px-3 py-2.5 ${
+        className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-1.5 ${
           shown
-            ? "border-sky-200 bg-gradient-to-r from-blue-50 via-white to-sky-50"
+            ? "border-sky-200 bg-gradient-to-r from-sky-50/80 via-white to-amber-50/70"
             : "border-dashed border-sky-200 bg-sky-50/40"
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold tracking-tight text-blue-700">🎁 {label.title}</span>
-          {canManage ? (
-            <button
-              type="button"
-              data-testid={`ranking-prize-edit-${kind}`}
-              onClick={openModal}
-              className="shrink-0 rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
-            >
-              {shown ? "상품 수정" : "상품 입력"}
-            </button>
-          ) : null}
-        </div>
+        <span className="shrink-0 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700">
+          🎁 {label.title}
+        </span>
         {shown ? (
-          <p
+          <span
             data-testid={`ranking-prize-text-${kind}`}
-            className="mt-1 text-[13px] leading-snug font-bold break-keep text-slate-800"
+            title={shown}
+            className="min-w-0 flex-1 truncate text-[11.5px] font-bold text-slate-800"
           >
             {shown}
-          </p>
+          </span>
         ) : (
-          <p className="mt-1 text-[11.5px] font-semibold text-slate-400">
-            아직 등록된 상품이 없어요 · 크루장·운영진이 상품을 입력할 수 있어요
-          </p>
+          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-400">미등록</span>
         )}
+        <Link
+          href={rouletteHref}
+          data-testid={`ranking-roulette-link-${kind}`}
+          aria-label={rouletteEnabled ? "룰렛 추첨판 보기" : "1등 자동 지급 랭킹 보기"}
+          className="shrink-0 rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-blue-700 transition-colors hover:border-blue-400 hover:bg-blue-50"
+        >
+          {rouletteEnabled ? "🎡 룰렛" : "🏆 1등 지급"}
+        </Link>
+        {canManage ? (
+          <button
+            type="button"
+            data-testid={`ranking-prize-edit-${kind}`}
+            onClick={openModal}
+            className="shrink-0 rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
+          >
+            {shown ? "수정" : "상품 입력"}
+          </button>
+        ) : null}
       </div>
 
       {open && typeof document !== "undefined"
@@ -168,7 +180,7 @@ export function RankingPrizeBox({
                       {label.modalTitle}
                     </h3>
                     <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-                      랭킹 카드에 그대로 보여요 · 비워 두고 저장하면 상품이 삭제됩니다
+                      랭킹 상단 상품 바와 룰렛 추첨 상품에 그대로 보여요 · 비워 두고 저장하면 상품이 삭제됩니다
                     </p>
                   </div>
                   <button
