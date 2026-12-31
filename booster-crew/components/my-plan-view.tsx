@@ -706,6 +706,9 @@ export function MyPlanView({
 
   // 날짜 상세 시트 좌우 스와이프 — 카드 트랙이 손가락을 실시간으로 따라오고(drag follow) 떼면 임계치/플릭으로 넘김
   function onSheetPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    // 새 포인터 다운 = 새 제스처 — 직전 스와이프가 남긴 클릭 차단을 해제한다
+    // (스와이프 직후 곧바로 ✕ 닫기 등을 눌러도 막히지 않게)
+    sheetSuppressClick.current = false;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (slideAnimatingRef.current) return;
     const target = e.target as HTMLElement | null;
