@@ -488,3 +488,26 @@ test("화면 — /pace 예상 기록 카드에서 「산출 근거」 박스를 
   assert.ok(view.includes('data-testid="vdot-race-grid"'));
   assert.ok(view.includes('data-testid="vdot-race-basis"'));
 });
+
+test("화면 — /pace 예상 기록 카드에서 신뢰도·참고용·가민 VO₂ Max 대비 3종 배지를 노출하지 않는다 (내부 계산 유지)", () => {
+  const view = fs.readFileSync(path.join(ROOT, "components/vdot-detail-view.tsx"), "utf8");
+  // 요청: "신뢰도 높음 라인도 없애줘 3개" — 카르보넨 배지 3종 (신뢰도 · 생리학 추정치(참고용) · 가민 VO₂ Max 대비)
+  for (const id of [
+    "vdot-karvonen-badges",
+    "vdot-karvonen-confidence-badge",
+    "vdot-karvonen-reference-badge",
+    "vdot-karvonen-garmin-check",
+  ]) {
+    assert.ok(!view.includes(`data-testid="${id}"`), `${id} 가 화면에 남아 있다`);
+  }
+  assert.ok(!view.includes("생리학 추정치(참고용)"), "참고용 배지 문구가 남아 있다");
+  assert.ok(!view.includes("confidenceLabel"), "신뢰도 배지 라벨이 남아 있다");
+  assert.ok(!view.includes("garminDiffPct"), "가민 VO₂ Max 대비 문구가 남아 있다");
+  // 예상 기록 카드의 나머지 UI(두 탭·VDOT 배지·4종 기록·범위·표본 부족 배지)는 그대로
+  assert.ok(view.includes('data-testid="vdot-race-basis"'));
+  assert.ok(view.includes('data-testid="vdot-prediction-tab-garmin"'));
+  assert.ok(view.includes('data-testid="vdot-prediction-tab-pb"'));
+  assert.ok(view.includes('data-testid="vdot-race-grid"'));
+  assert.ok(view.includes("vdot-race-range-${p.key}"));
+  assert.ok(view.includes('data-testid="vdot-race-low-sample-badge"'));
+});

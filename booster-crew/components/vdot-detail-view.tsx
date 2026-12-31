@@ -545,12 +545,6 @@ export function VdotDetailView({
   const activeVdotLabel =
     activePredictionSource === "pb" ? (pbVdot?.vdotLabel ?? null) : (vdotResult?.vdotLabel ?? null);
   const activeLowSample = !karvonenActiveForCard && garminTabActive && Boolean(vdotSource?.lowSample);
-  const karvonenConfidenceClass =
-    karvonen?.confidence === "high"
-      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-      : karvonen?.confidence === "medium"
-        ? "bg-blue-50 text-blue-700 ring-blue-200"
-        : "bg-amber-50 text-amber-700 ring-amber-200";
 
   const handleCopySession = async () => {
     const text = buildSessionShareText({
@@ -807,32 +801,7 @@ export function VdotDetailView({
               </div>
             )}
 
-            {karvonenActiveForCard && karvonen ? (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="vdot-karvonen-badges">
-                <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold ring-1 ${karvonenConfidenceClass}`}
-                  data-testid="vdot-karvonen-confidence-badge"
-                >
-                  {karvonen.confidenceLabel}
-                </span>
-                <span
-                  className="inline-flex items-center rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-extrabold text-slate-500 ring-1 ring-slate-200"
-                  data-testid="vdot-karvonen-reference-badge"
-                >
-                  생리학 추정치(참고용)
-                </span>
-                {karvonen.garminVo2Max != null && karvonen.garminDiffPct != null ? (
-                  <span
-                    className={`text-[11px] font-semibold ${karvonen.garminCheck === "mismatch" ? "text-amber-600" : "text-slate-400"}`}
-                    data-testid="vdot-karvonen-garmin-check"
-                  >
-                    가민 VO₂ Max {formatVo2MaxValue(karvonen.garminVo2Max)} 대비{" "}
-                    {karvonen.garminDiffPct >= 0 ? "+" : "−"}
-                    {Math.abs(karvonen.garminDiffPct).toFixed(1)}%
-                  </span>
-                ) : null}
-              </div>
-            ) : activeLowSample ? (
+            {activeLowSample ? (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="vdot-race-low-sample">
                 <span
                   className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
