@@ -19,12 +19,14 @@ import {
 } from '@/lib/training-planner-export'
 import { buildPlanXlsxBuffer, buildPlanXlsxFileName, XLSX_MIME_TYPE } from '@/lib/training-planner-xlsx'
 import { AssignedPlansAdmin } from './assigned-plans-admin'
+import { PlanRequestsInbox } from './plan-requests-inbox'
 import { PlannerAssignModal } from './planner-assign-modal'
 import { PlannerForm, type SavedPreset } from './planner-form'
 import { PlannerOverview } from './planner-overview'
 import { PlannerPrintBlock } from './planner-print'
 import { PlannerSchedule, type PlannerView } from './planner-schedule'
 import { Card } from './planner-ui'
+import { buildPlannerPatchFromPlanRequest, type PlanRequestAdminItem } from '@/lib/plan-requests'
 
 const PRESET_KEY = 'crewone:training-planner-presets:v1'
 
@@ -109,6 +111,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   const [assignOpen, setAssignOpen] = useState(false)
   const [assignRefresh, setAssignRefresh] = useState(0)
   const [assignToast, setAssignToast] = useState<string | null>(null)
+  const [planToast, setPlanToast] = useState<string | null>(null)
 
   useEffect(() => {
     try {
@@ -146,6 +149,10 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   const patchDraft = useCallback(
     (rawPatch: Partial<PlannerInput>) => {
       let patch = rawPatch
+      // 받은 신청서 불러오기로 대회일 기준 주수(weeksOverride)를 잡았을 때, 기간 버튼을 직접 바꾸면 그 기준을 푼다
+      if (patch.duration && patch.weeksOverride === undefined) {
+        patch = { ...patch, weeksOverride: null }
+      }
       // 종목을 바꿨을 때 기존 목표 기록이 새 종목 범위를 크게 벗어나면 기본 프리셋으로 맞춘다
       if (patch.goalDistance && patch.goalDistance !== draft.goalDistance && patch.goalSeconds === undefined) {
         const list = PLANNER_GOAL_DISTANCES[patch.goalDistance].presets
@@ -259,6 +266,20 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
     }
   }
 
+  function handleLoadPlanRequest(item: PlanRequestAdminItem) {
+    const { patch, note } = buildPlannerPatchFromPlanRequest(item, { todayKey: todayKst })
+    patchDraft(patch)
+    setErrors([])
+    const msg = `✅ 불러왔어요 — ${item.name} · ${note}`
+    setPlanToast(msg)
+    window.setTimeout(() => {
+      setPlanToast((cur) => (cur === msg ? null : cur))
+    }, 4500)
+    window.setTimeout(() => {
+      document.querySelector('[data-testid="planner-generate"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+  }
+
   function handlePrint() {
     window.print()
   }
@@ -279,13 +300,23 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
               관리자 전용
             </span>
             <span className="text-[11px] font-semibold text-slate-400">CrewOne · 트레이닝 랩 연동</span>
-            <Link
-              href="/pace"
-              data-testid="planner-back-to-pace"
-              className="ml-auto inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50"
-            >
-              ← 트레이닝 랩
-            </Link>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                data-testid="copy-plan-request-link"
+                onClick={() => handleCopy(`${window.location.origin}/plan-request`, 'plan-request-link')}
+                className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-bold text-blue-700 hover:bg-blue-100"
+              >
+                {copiedKey === 'plan-request-link' ? '링크 복사됨 ✓' : '🔗 스케줄 신청 링크 복사'}
+              </button>
+              <Link
+                href="/pace"
+                data-testid="planner-back-to-pace"
+                className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50"
+              >
+                ← 트레이닝 랩
+              </Link>
+            </div>
           </div>
           <h1 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
             맞춤 훈련 스케줄 생성기
@@ -297,6 +328,8 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             브라우저에만 저장).
           </p>
         </header>
+
+        <PlanRequestsInbox onLoad={handleLoadPlanRequest} />
 
         <AssignedPlansAdmin todayKst={todayKst} refreshKey={assignRefresh} />
 
@@ -441,6 +474,18 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             className="rounded-full bg-slate-900 px-4 py-2.5 text-[12.5px] font-bold text-white shadow-xl"
           >
             {assignToast}
+          </span>
+        </div>
+      ) : null}
+
+      {planToast ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[160] flex justify-center px-4">
+          <span
+            role="status"
+            data-testid="planner-request-toast"
+            className="max-w-full rounded-2xl bg-slate-900 px-4 py-2.5 text-center text-[12.5px] font-bold text-white shadow-xl"
+          >
+            {planToast}
           </span>
         </div>
       ) : null}

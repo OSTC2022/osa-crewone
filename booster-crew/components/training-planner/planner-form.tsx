@@ -4,6 +4,7 @@ import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CON
 import type { PlannerInput } from '@/lib/training-planner'
 import { splitHms } from '@/lib/vdot'
 import { Chip, FieldLabel, NumInput, TimeFields } from './planner-ui'
+import { PlannerMemberField } from './planner-member-field'
 
 export type SavedPreset = {
   id: string
@@ -190,7 +191,9 @@ export function PlannerForm({
               })}
             </div>
             <p className="text-[11.5px] leading-relaxed text-slate-500">
-              {PLANNER_DURATIONS[draft.duration].note}
+              {draft.weeksOverride != null
+                ? `대회일 기준 ${draft.weeksOverride}주 스케줄로 설정됐어요. 기간 버튼을 누르면 이 기준이 풀려요.`
+                : PLANNER_DURATIONS[draft.duration].note}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="flex flex-col gap-1">
@@ -204,18 +207,9 @@ export function PlannerForm({
                   className={textInputClass}
                 />
               </label>
-              <label className="flex flex-col gap-1">
-                <FieldLabel>회원 이름 (선택 · 내보내기 제목용)</FieldLabel>
-                <input
-                  type="text"
-                  aria-label="회원 이름"
-                  data-testid="athlete-name"
-                  placeholder="예: 홍길동"
-                  value={draft.athleteName ?? ''}
-                  onChange={(e) => onPatch({ athleteName: e.target.value })}
-                  className={textInputClass}
-                />
-              </label>
+              <div className="flex flex-col gap-1">
+                <PlannerMemberField value={draft.athleteName ?? ''} onPatch={onPatch} />
+              </div>
             </div>
           </div>
         </Block>
