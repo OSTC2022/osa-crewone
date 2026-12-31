@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { CrewModal } from '@/components/crew-modal'
 import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, PLANNER_WEIGHT_TIER_IDS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
 import { suggestWeightTierForGoal, type PlannerInput } from '@/lib/training-planner'
 import { splitHms } from '@/lib/vdot'
@@ -93,6 +95,14 @@ export function PlannerForm({
   const weightTierDef = PLANNER_WEIGHT_TIERS[weightTier]
   const weightBand = weightTierBandFor(weightTier, draft.gender)
   const suggestedTier = suggestWeightTierForGoal(draft.goalDistance, draft.goalSeconds)
+  // 프리셋 삭제는 X 한 번으로 지워지지 않게 확인 모달을 한 번 거친다
+  const [pendingDelete, setPendingDelete] = useState<SavedPreset | null>(null)
+
+  function confirmDeletePreset() {
+    if (!pendingDelete) return
+    onDeletePreset(pendingDelete.id)
+    setPendingDelete(null)
+  }
 
   function togglePointDay(day: PlannerWeekday) {
     const active = pointDays.includes(day)
@@ -117,6 +127,7 @@ export function PlannerForm({
   }
 
   return (
+    <>
     <form
       className="space-y-3"
       onSubmit={(e) => {
@@ -538,7 +549,8 @@ export function PlannerForm({
                 <button
                   type="button"
                   aria-label={`${p.name} 삭제`}
-                  onClick={() => onDeletePreset(p.id)}
+                  data-testid={`preset-delete-${p.id}`}
+                  onClick={() => setPendingDelete(p)}
                   className="border-l border-sky-200 px-2 py-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                 >
                   ×
@@ -551,5 +563,49 @@ export function PlannerForm({
         )}
       </div>
     </form>
+
+    {/* 프리셋 삭제 확인 — [삭제]를 눌렀을 때만 지워진다(취소·바깥 클릭·Esc는 그대로 닫힘) */}
+    <CrewModal
+      open={pendingDelete !== null}
+      onOpenChange={(open) => {
+        if (!open) setPendingDelete(null)
+      }}
+      title="프리셋 삭제"
+      description="이 브라우저에 저장된 프리셋이 삭제되며 되돌릴 수 없어요."
+      footer={
+        <>
+          <button
+            type="button"
+            data-testid="preset-delete-cancel"
+            onClick={() => setPendingDelete(null)}
+            className="btn-ghost !px-3.5 !py-2 !text-[12px]"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            data-testid="preset-delete-confirm"
+            onClick={confirmDeletePreset}
+            className="inline-flex h-9 items-center justify-center rounded-xl bg-rose-600 px-4 text-[12px] font-extrabold text-white transition-colors hover:bg-rose-700"
+          >
+            삭제
+          </button>
+        </>
+      }
+    >
+      <div
+        className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3"
+        data-testid="preset-delete-confirm-body"
+      >
+        <div className="text-[10.5px] font-extrabold text-rose-500">삭제할 프리셋</div>
+        <div className="mt-0.5 text-[14px] font-extrabold break-all text-slate-900" data-testid="preset-delete-target">
+          {pendingDelete?.name}
+        </div>
+        <p className="mt-2 text-[12px] leading-relaxed text-slate-600">
+          「{pendingDelete?.name}」 프리셋을 삭제할까요?
+        </p>
+      </div>
+    </CrewModal>
+    </>
   )
 }
