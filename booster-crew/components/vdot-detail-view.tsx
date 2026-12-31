@@ -116,7 +116,22 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 /** 가민 기록이 없는 로그인 회원의 직접 입력 시작값 — 예시값 그대로 두고 거리·시간·심박수를 바로 수정할 수 있다 */
 const SAMPLE_MANUAL_INPUT = { dist: "10.01", min: "46", sec: "13", hr: "121" } as const;
-const TRAINING_LAB_HIGHLIGHTS = ["LT1·LT2 구분", "Sub-Threshold 빌드업", "트레드밀 심박 드리프트 체크"];
+type HighlightPopupKey = "lt" | "subthreshold" | "drift";
+/** 상단 핵심 칩 3개 — 누르면 해당 주제의 부가 설명 팝업이 화면 상단에 열린다 */
+const TRAINING_LAB_HIGHLIGHTS: Array<{ key: HighlightPopupKey; label: string }> = [
+  { key: "lt", label: "LT1·LT2 구분" },
+  { key: "subthreshold", label: "Sub-Threshold 빌드업" },
+  { key: "drift", label: "트레드밀 심박 드리프트 체크" },
+];
+/** 칩 팝업으로 옮긴 코치 팁 — 페이지 본문(세션 카드 아래)에서는 중복 노출하지 않는다 */
+const COACH_TIP_IN_HIGHLIGHT_POPUP = /심박 드리프트|선풍기|\*\*12분 × 2세트\*\*/;
+/** 트레드밀 심박 드리프트 팝업 — 체크 항목 (굵게는 renderEmphasis 문법) */
+const TREADMILL_DRIFT_CHECKS = [
+  "**선풍기**를 켜서 체온 상승을 줄여.",
+  "동일한 속도에서 후반 심박수가 얼마나 상승하는지 확인해.",
+  "후반에 **심박 드리프트가 5~8 bpm을 넘으면** 속도를 **2~5초/km** 늦춰줘.",
+  "트레드밀은 기기 속도 숫자보다 **심박·호흡·체감 강도(RPE)** 기준으로 맞춰.",
+];
 
 type PaceInfo = { fast: number; slow: number; name: string; purpose: string };
 
@@ -435,7 +450,7 @@ export function VdotDetailView({
   const [manualSec, setManualSec] = useState<string>(initialRun ? String(initialRun.durationSec % 60) : SAMPLE_MANUAL_INPUT.sec);
   const [manualHr, setManualHr] = useState<string>(initialRun?.avgHr != null ? String(initialRun.avgHr) : SAMPLE_MANUAL_INPUT.hr);
 
-  // 4번 섹션 E·M·T·I·R 가로 탭 — 기본은 기존 T(역치) 탭
+  // 3번 섹션 E·M·T·I·R 가로 탭 — 기본은 기존 T(역치) 탭
   const [sessionTab, setSessionTab] = useState<SessionTabKey>(DEFAULT_SESSION_TAB);
   const [sessionOptions, setSessionOptions] = useState<Record<SessionTabKey, number>>(
     () => Object.fromEntries(SESSION_TABS.map((t) => [t.key, t.defaultValue])) as Record<SessionTabKey, number>,
@@ -489,6 +504,22 @@ export function VdotDetailView({
   // 투명 PNG 스티커 공유 모달 — 지금 선택한 가민 러닝 기록 기준
   const [stickerOpen, setStickerOpen] = useState(false);
   const closeSticker = useCallback(() => setStickerOpen(false), [setStickerOpen]);
+  // 상단 핵심 칩 → 상단 부가 설명 팝업 (LT1·LT2 · Sub-Threshold 빌드업 · 트레드밀 심박 드리프트)
+  const [highlightPopup, setHighlightPopup] = useState<HighlightPopupKey | null>(null);
+  const closeHighlightPopup = useCallback(() => setHighlightPopup(null), [setHighlightPopup]);
+  useEffect(() => {
+    if (!highlightPopup) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHighlightPopup(null);
+    };
+    window.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [highlightPopup]);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const garminMaxHrSuggest = normalizeGarminMaxHr(garminMaxHr);
 
@@ -598,6 +629,17 @@ export function VdotDetailView({
     value: sessionOption,
     paces: sessionPaces,
   });
+  // Sub-Threshold 빌드업 팝업 — 현재 최대심박수·T 세트 수 기준 목표 심박과 코치 팁
+  const thresholdPopupSession = buildSessionForTab("T", {
+    hrMax,
+    hrRest,
+    useKarvonen: karv,
+    value: sessionOptions.T,
+    paces: sessionPaces,
+  });
+  const thresholdSetBlocks = thresholdPopupSession.blocks.filter((b) => b.id.startsWith("set-"));
+  // 팝업으로 옮긴 코치 팁은 페이지 본문에서 중복 노출하지 않는다
+  const visibleCoachTips = session.coachTips.filter((tip) => !COACH_TIP_IN_HIGHLIGHT_POPUP.test(tip));
 
   // 이 VDOT 기준 예상 완주 기록 4종 (5K · 10K · 하프 · 풀) — 기존 buildVdotResultFromVdot.predictions 재사용
   const racePredictions = vdotResult
@@ -755,17 +797,26 @@ export function VdotDetailView({
             역치 · 심박 · 페이스 실전 훈련 설계
           </p>
         </div>
-        <ul className="flex flex-wrap gap-1.5" data-testid="vdot-highlights" aria-label="트레이닝 랩 핵심">
-          {TRAINING_LAB_HIGHLIGHTS.map((label, i) => (
-            <li
-              key={label}
-              data-testid={`vdot-highlight-${i + 1}`}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 ring-1 ring-blue-100 shadow-[var(--shadow-soft)]"
-            >
-              <span aria-hidden="true" className="text-emerald-500">
-                ✓
-              </span>
-              {label}
+        <ul className="flex flex-wrap gap-1.5" data-testid="vdot-highlights" aria-label="트레이닝 랩 핵심 — 누르면 부가 설명">
+          {TRAINING_LAB_HIGHLIGHTS.map((h, i) => (
+            <li key={h.key}>
+              <button
+                type="button"
+                data-testid={`vdot-highlight-${i + 1}`}
+                data-highlight-key={h.key}
+                aria-haspopup="dialog"
+                aria-label={`${h.label} 부가 설명 보기`}
+                onClick={() => setHighlightPopup(h.key)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 ring-1 ring-blue-100 shadow-[var(--shadow-soft)] transition-colors hover:bg-blue-50 active:bg-blue-100"
+              >
+                <span aria-hidden="true" className="text-emerald-500">
+                  ✓
+                </span>
+                {h.label}
+                <span aria-hidden="true" className="ml-0.5 text-[10px] font-extrabold text-blue-400">
+                  ⓘ
+                </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -811,6 +862,151 @@ export function VdotDetailView({
           카톡에서 여셨다면 오른쪽 위 ⋮ → 브라우저에서 열기 후 로그인해 주세요.
         </p>
       ) : null}
+
+      {/* ── 이 VDOT 기준 예상 완주 기록 — 페이지 최상단 요약 카드 (최근 가민 기준 ↔ PB 기준) ── */}
+      {hasGarminVdot || hasPbVdot ? (
+          <div
+            className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]"
+            data-testid="vdot-race-predictions"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-[13.5px] font-extrabold text-slate-900">이 VDOT 기준 예상 완주 기록</h3>
+                <p className="mt-0.5 text-[11px] font-semibold text-slate-400">
+                  최근 기록 또는 입력 PB를 환산한 VDOT 기준 예상치야.
+                </p>
+              </div>
+              <span
+                className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-100"
+                data-testid="vdot-race-basis"
+              >
+                VDOT {activeVdotLabel ?? "-"} 기준
+              </span>
+            </div>
+
+            {hasGarminVdot && hasPbVdot ? (
+              <div
+                className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-sky-50 p-1"
+                data-testid="vdot-prediction-tabs"
+                role="tablist"
+                aria-label="예상 완주 기록 기준"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePredictionSource === "garmin"}
+                  data-testid="vdot-prediction-tab-garmin"
+                  onClick={() => setPredictionSource("garmin")}
+                  className={
+                    activePredictionSource === "garmin"
+                      ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
+                      : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
+                  }
+                >
+                  최근 가민 기준
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePredictionSource === "pb"}
+                  data-testid="vdot-prediction-tab-pb"
+                  onClick={() => setPredictionSource("pb")}
+                  className={
+                    activePredictionSource === "pb"
+                      ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
+                      : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
+                  }
+                >
+                  PB 기준
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="vdot-prediction-single">
+                <span
+                  className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-extrabold text-white"
+                  data-testid={`vdot-prediction-single-${hasGarminVdot ? "garmin" : "pb"}`}
+                >
+                  {hasGarminVdot ? "최근 가민 기준" : "PB 기준"}
+                </span>
+                {hasGarminVdot ? (
+                  <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-pb-missing-note">
+                    입력된 PB가 없어 PB 기준은 아직 보여 줄 수 없어요
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-garmin-missing-note">
+                    가민 기록이 부족해 최근 가민 기준은 아직 계산할 수 없어요
+                  </span>
+                )}
+              </div>
+            )}
+
+            {activeLowSample ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="vdot-race-low-sample">
+                <span
+                  className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
+                  data-testid="vdot-race-low-sample-badge"
+                >
+                  {vdotSource?.lowSampleBadge ?? "표본 부족 (참고치)"}
+                </span>
+                <span className="text-[11px] font-semibold text-amber-600">기록이 적어 참고용으로 보여 줘요</span>
+              </div>
+            ) : null}
+
+            <div className="mt-3 grid grid-cols-4 gap-1.5" data-testid="vdot-race-grid">
+              {activePredictions.map((p) => (
+                <div
+                  key={p.key}
+                  className="min-w-0 rounded-xl bg-sky-50/70 px-1 py-2 text-center"
+                  data-testid={`vdot-race-pred-${p.key}`}
+                >
+                  <div className="text-[10.5px] font-bold text-slate-500">{p.label}</div>
+                  <div
+                    className="mt-0.5 whitespace-nowrap text-[13px] font-extrabold leading-tight tracking-tight tabular-nums text-slate-900"
+                    data-testid={`vdot-race-time-${p.key}`}
+                  >
+                    {p.time}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 rounded-xl bg-sky-50/70 px-3 py-2" data-testid="vdot-race-basis-box">
+              <p className="text-[11.5px] leading-relaxed font-semibold text-slate-600" data-testid="vdot-race-basis-line">
+                <span className="font-extrabold text-blue-700">산출 근거</span> · {activeBasisLine}
+              </p>
+              {activeLowSample && vdotSource?.lowSampleNote ? (
+                <p
+                  className="mt-1 text-[11px] leading-relaxed font-semibold text-amber-700"
+                  data-testid="vdot-race-low-sample-note"
+                >
+                  {vdotSource.lowSampleNote}
+                </p>
+              ) : null}
+              {activePredictionSource === "pb" ? (
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="vdot-race-pb-note">
+                  프로필에 직접 입력한 PB 기준이야. 대회 기록을 입력하면 더 정확해져요.
+                </p>
+              ) : null}
+            </div>
+
+            <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
+              충분한 주간 마일리지와 30km 이상 장거리주(LSD)를 소화했을 때의 기준치야. 지구력 베이스가 부족하면 목표 페이스를 5~10초/km 보수적으로 잡아.
+            </p>
+          </div>
+      ) : (
+        <div
+          className="rounded-2xl border border-dashed border-sky-200 bg-white/60 px-4 py-3"
+          data-testid="vdot-race-predictions-empty"
+        >
+          <div className="text-[12.5px] font-extrabold text-slate-700">이 VDOT 기준 예상 완주 기록</div>
+          <p className="mt-1 text-[12px] leading-relaxed text-slate-500" data-testid="vdot-race-empty-note">
+            기록을 입력하거나 가민을 연동하면 예상 완주 기록이 계산돼요.
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+            가민 러닝 기록이 부족해 VDOT 페이스도 산출하지 못했어. 가민 기록이 쌓이면 E/M/T/I/R 페이스를 나란히 보여 줄게.
+          </p>
+        </div>
+      )}
 
       {/* ── 1. 최근 러닝 기록 분석 ───────────────────────────── */}
       <section className="space-y-2.5" data-testid="vdot-section-run">
@@ -1279,224 +1475,11 @@ export function VdotDetailView({
               </p>
             </div>
         ) : null}
-
-        {/* 이 VDOT 기준 예상 완주 기록 — 「최근 가민 기준」 ↔ 「PB 기준」 병행 표시 */}
-        {hasGarminVdot || hasPbVdot ? (
-            <div
-              className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]"
-              data-testid="vdot-race-predictions"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="text-[13.5px] font-extrabold text-slate-900">이 VDOT 기준 예상 완주 기록</h3>
-                  <p className="mt-0.5 text-[11px] font-semibold text-slate-400">
-                    최근 기록 또는 입력 PB를 환산한 VDOT 기준 예상치야.
-                  </p>
-                </div>
-                <span
-                  className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-100"
-                  data-testid="vdot-race-basis"
-                >
-                  VDOT {activeVdotLabel ?? "-"} 기준
-                </span>
-              </div>
-
-              {hasGarminVdot && hasPbVdot ? (
-                <div
-                  className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-sky-50 p-1"
-                  data-testid="vdot-prediction-tabs"
-                  role="tablist"
-                  aria-label="예상 완주 기록 기준"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activePredictionSource === "garmin"}
-                    data-testid="vdot-prediction-tab-garmin"
-                    onClick={() => setPredictionSource("garmin")}
-                    className={
-                      activePredictionSource === "garmin"
-                        ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
-                        : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
-                    }
-                  >
-                    최근 가민 기준
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activePredictionSource === "pb"}
-                    data-testid="vdot-prediction-tab-pb"
-                    onClick={() => setPredictionSource("pb")}
-                    className={
-                      activePredictionSource === "pb"
-                        ? "rounded-lg bg-blue-600 px-2 py-1.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
-                        : "rounded-lg px-2 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:text-blue-700"
-                    }
-                  >
-                    PB 기준
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="vdot-prediction-single">
-                  <span
-                    className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-extrabold text-white"
-                    data-testid={`vdot-prediction-single-${hasGarminVdot ? "garmin" : "pb"}`}
-                  >
-                    {hasGarminVdot ? "최근 가민 기준" : "PB 기준"}
-                  </span>
-                  {hasGarminVdot ? (
-                    <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-pb-missing-note">
-                      입력된 PB가 없어 PB 기준은 아직 보여 줄 수 없어요
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-semibold text-slate-400" data-testid="vdot-garmin-missing-note">
-                      가민 기록이 부족해 최근 가민 기준은 아직 계산할 수 없어요
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {activeLowSample ? (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="vdot-race-low-sample">
-                  <span
-                    className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200"
-                    data-testid="vdot-race-low-sample-badge"
-                  >
-                    {vdotSource?.lowSampleBadge ?? "표본 부족 (참고치)"}
-                  </span>
-                  <span className="text-[11px] font-semibold text-amber-600">기록이 적어 참고용으로 보여 줘요</span>
-                </div>
-              ) : null}
-
-              <div className="mt-3 grid grid-cols-4 gap-1.5" data-testid="vdot-race-grid">
-                {activePredictions.map((p) => (
-                  <div
-                    key={p.key}
-                    className="min-w-0 rounded-xl bg-sky-50/70 px-1 py-2 text-center"
-                    data-testid={`vdot-race-pred-${p.key}`}
-                  >
-                    <div className="text-[10.5px] font-bold text-slate-500">{p.label}</div>
-                    <div
-                      className="mt-0.5 whitespace-nowrap text-[13px] font-extrabold leading-tight tracking-tight tabular-nums text-slate-900"
-                      data-testid={`vdot-race-time-${p.key}`}
-                    >
-                      {p.time}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-3 rounded-xl bg-sky-50/70 px-3 py-2" data-testid="vdot-race-basis-box">
-                <p className="text-[11.5px] leading-relaxed font-semibold text-slate-600" data-testid="vdot-race-basis-line">
-                  <span className="font-extrabold text-blue-700">산출 근거</span> · {activeBasisLine}
-                </p>
-                {activeLowSample && vdotSource?.lowSampleNote ? (
-                  <p
-                    className="mt-1 text-[11px] leading-relaxed font-semibold text-amber-700"
-                    data-testid="vdot-race-low-sample-note"
-                  >
-                    {vdotSource.lowSampleNote}
-                  </p>
-                ) : null}
-                {activePredictionSource === "pb" ? (
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="vdot-race-pb-note">
-                    프로필에 직접 입력한 PB 기준이야. 대회 기록을 입력하면 더 정확해져요.
-                  </p>
-                ) : null}
-              </div>
-
-              <p className="mt-2.5 text-[11px] leading-relaxed text-slate-400">
-                충분한 주간 마일리지와 30km 이상 장거리주(LSD)를 소화했을 때의 기준치야. 지구력 베이스가 부족하면 목표 페이스를 5~10초/km 보수적으로 잡아.
-              </p>
-            </div>
-        ) : (
-          <div
-            className="rounded-2xl border border-dashed border-sky-200 bg-white/60 px-4 py-3"
-            data-testid="vdot-race-predictions-empty"
-          >
-            <div className="text-[12.5px] font-extrabold text-slate-700">이 VDOT 기준 예상 완주 기록</div>
-            <p className="mt-1 text-[12px] leading-relaxed text-slate-500" data-testid="vdot-race-empty-note">
-              기록을 입력하거나 가민을 연동하면 예상 완주 기록이 계산돼요.
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-              가민 러닝 기록이 부족해 VDOT 페이스도 산출하지 못했어. 가민 기록이 쌓이면 E/M/T/I/R 페이스를 나란히 보여 줄게.
-            </p>
-          </div>
-        )}
       </section>
 
-      {/* ── 3. LT1과 LT2 구분 ──────────────────────────────── */}
-      <section className="space-y-2.5" data-testid="vdot-section-lt">
-        <SectionTitle no="3" title="LT1과 LT2를 구분해서 훈련해야 해">
-          장거리 선수라면 단순히 Zone 2, Zone 4로 구분하기보다 LT1과 LT2를 구분해서 접근하는 게 좋아.
-        </SectionTitle>
-
-        <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]">
-          <h3 className="text-[13.5px] font-extrabold text-slate-900">운동강도에 따른 혈중 젖산 변화</h3>
-          <p className="mt-0.5 text-[11.5px] font-semibold text-slate-400">생리학적 개념을 설명하기 위한 예시 곡선</p>
-          <LactateChartSvg lt1={lt.lt1} lt2={lt.lt2} />
-          <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-500" data-testid="vdot-lactate-note">
-            LT1·LT2의 실제 젖산 농도는 사람마다 다르며 각각 2·4mmol/L로 고정되지 않음.
-          </p>
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-[var(--shadow-soft)]">
-          <table className="w-full border-collapse text-left align-top" data-testid="vdot-lt-table">
-            <thead>
-              <tr className="border-b border-sky-100 bg-sky-50/40 text-[11.5px] font-extrabold text-slate-500">
-                <th className="w-[92px] px-3 py-2.5">구분</th>
-                <th className="px-3 py-2.5 text-slate-900">LT1</th>
-                <th className="px-3 py-2.5 text-slate-900">LT2</th>
-              </tr>
-            </thead>
-            <tbody className="text-[12px] [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-top [&_tr]:border-b [&_tr]:border-sky-50 [&_tr:last-child]:border-b-0">
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">명칭</th>
-                <td className="font-extrabold text-slate-800">유산소 역치</td>
-                <td className="font-extrabold text-slate-800">두 번째 젖산역치</td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">추정 심박수</th>
-                <td className="font-extrabold tabular-nums text-green-700" data-testid="vdot-lt1-hr">
-                  {lt.lt1.low}~{lt.lt1.high}
-                </td>
-                <td className="font-extrabold tabular-nums text-orange-600" data-testid="vdot-lt2-hr">
-                  {lt.lt2.low}~{lt.lt2.high}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">추천 VDOT 페이스</th>
-                <td className="font-extrabold tabular-nums text-blue-700" data-testid="vdot-lt1-pace">
-                  {lt1Pace ? `M ${formatPaceRange(lt1Pace.fast, lt1Pace.slow)}` : "—"}
-                </td>
-                <td className="font-extrabold tabular-nums text-blue-700" data-testid="vdot-lt2-pace">
-                  {lt2Pace ? `T ${formatPaceRange(lt2Pace.fast, lt2Pace.slow)}` : "—"}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">운동자각도</th>
-                <td className="font-bold text-slate-700">RPE 3~4</td>
-                <td className="font-bold text-slate-700">RPE 6~8</td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">호흡</th>
-                <td className="font-bold text-slate-700">대화 가능</td>
-                <td className="font-bold text-slate-700">짧은 문장 가능</td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">주요 목적</th>
-                <td className="font-bold text-slate-700">유산소 기반 향상</td>
-                <td className="font-bold text-slate-700">고강도 지속 능력 향상</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* ── 4. 실전 훈련 세션 처방 (E·M·T·I·R 가로 탭) ───────── */}
+      {/* ── 3. 실전 훈련 세션 처방 (E·M·T·I·R 가로 탭) ───────── */}
       <section className="space-y-2.5" data-testid="vdot-section-session">
-        <SectionTitle no="4" title="실전 훈련 세션 처방">
+        <SectionTitle no="3" title="실전 훈련 세션 처방">
           <span data-testid="vdot-session-subtitle">{sessionTabDef.sectionSubtitle}</span>
         </SectionTitle>
 
@@ -1545,9 +1528,6 @@ export function VdotDetailView({
 
         <p className="px-1 text-[12.5px] font-extrabold text-slate-800" data-testid="vdot-session-hrmax-note">
           최대심박수 {hrMax}가 실제 값일 경우에 한정한 구성이야.
-        </p>
-        <p className="px-1 text-[11px] leading-snug font-semibold text-slate-400" data-testid="vdot-session-treadmill-note">
-          트레드밀은 기기 속도 숫자보다 심박·호흡·체감 강도(RPE) 기준으로 맞춰.
         </p>
 
         <div
@@ -1678,18 +1658,20 @@ export function VdotDetailView({
           </div>
         </div>
 
-        <div className="space-y-2 px-1 text-[13px] leading-[1.7] text-slate-600" data-testid="vdot-session-tips">
-          {session.coachTips.map((tip, i) => (
-            <p key={i} data-testid={`vdot-session-tip-${i + 1}`}>
-              {renderEmphasis(tip)}
-            </p>
-          ))}
-        </div>
+        {visibleCoachTips.length > 0 ? (
+          <div className="space-y-2 px-1 text-[13px] leading-[1.7] text-slate-600" data-testid="vdot-session-tips">
+            {visibleCoachTips.map((tip, i) => (
+              <p key={i} data-testid={`vdot-session-tip-${i + 1}`}>
+                {renderEmphasis(tip)}
+              </p>
+            ))}
+          </div>
+        ) : null}
       </section>
 
-      {/* ── 5. 정확한 개인 역치 자료 체크리스트 ───────────────── */}
+      {/* ── 4. 정확한 개인 역치 자료 체크리스트 ───────────────── */}
       <section className="space-y-2.5" data-testid="vdot-section-checklist">
-        <SectionTitle no="5" title="정확한 개인 역치를 잡기 위해 필요한 자료">
+        <SectionTitle no="4" title="정확한 개인 역치를 잡기 위해 필요한 자료">
           지금 기록보다 다음 자료가 훨씬 중요해.
         </SectionTitle>
 
@@ -1748,6 +1730,176 @@ export function VdotDetailView({
           기록·VDOT는 로그인한 본인의 가민 러닝 기록만으로 계산합니다.
         </p>
       </footer>
+
+      {/* ── 상단 핵심 칩 부가 설명 팝업 — 화면 상단 고정(items-start) · 배경 탭 / ✕ 닫기 / Esc ── */}
+      {highlightPopup ? (
+        <div
+          className="fixed inset-0 z-[130] !m-0 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 pt-4 pb-8 backdrop-blur-[2px]"
+          data-testid="vdot-highlight-popup-backdrop"
+          role="presentation"
+          onClick={closeHighlightPopup}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vdot-highlight-popup-title"
+            data-testid="vdot-highlight-popup"
+            data-key={highlightPopup}
+            className="w-full max-w-[420px] rounded-2xl border border-sky-100 bg-white p-4 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.45)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-extrabold tracking-tight text-blue-600">트레이닝 랩 · 부가 설명</p>
+                <h2
+                  id="vdot-highlight-popup-title"
+                  className="mt-0.5 text-[16px] font-extrabold tracking-tight text-slate-900"
+                  data-testid="vdot-highlight-popup-title"
+                >
+                  {TRAINING_LAB_HIGHLIGHTS.find((h) => h.key === highlightPopup)?.label}
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-testid="vdot-highlight-popup-close"
+                aria-label="부가 설명 팝업 닫기"
+                onClick={closeHighlightPopup}
+                className="shrink-0 rounded-xl bg-sky-50 px-2.5 py-1.5 text-[12px] font-extrabold text-slate-500 transition-colors hover:bg-sky-100"
+              >
+                ✕ 닫기
+              </button>
+            </div>
+
+            {highlightPopup === "lt" ? (
+              <div className="mt-3 space-y-2.5" data-testid="vdot-highlight-popup-body">
+                <p className="text-[12.5px] leading-[1.7] text-slate-600">
+                  장거리 선수라면 단순히 Zone 2, Zone 4로 구분하기보다{" "}
+                  <b className="font-extrabold text-slate-800">LT1</b>과 <b className="font-extrabold text-slate-800">LT2</b>를
+                  구분해서 접근하는 게 좋아.
+                </p>
+                <div className="rounded-xl border border-sky-100 bg-white p-3" data-testid="vdot-lt-chart-card">
+                  <h3 className="text-[13px] font-extrabold text-slate-900">운동강도에 따른 혈중 젖산 변화</h3>
+                  <p className="mt-0.5 text-[11px] font-semibold text-slate-400">생리학적 개념을 설명하기 위한 예시 곡선</p>
+                  <LactateChartSvg lt1={lt.lt1} lt2={lt.lt2} />
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500" data-testid="vdot-lactate-note">
+                    LT1·LT2의 실제 젖산 농도는 사람마다 다르며 각각 2·4mmol/L로 고정되지 않음.
+                  </p>
+                </div>
+                <div className="overflow-hidden rounded-xl border border-sky-100 bg-white">
+                  <table className="w-full border-collapse text-left align-top" data-testid="vdot-lt-table">
+                    <thead>
+                      <tr className="border-b border-sky-100 bg-sky-50/40 text-[11.5px] font-extrabold text-slate-500">
+                        <th className="w-[92px] px-3 py-2.5">구분</th>
+                        <th className="px-3 py-2.5 text-slate-900">LT1</th>
+                        <th className="px-3 py-2.5 text-slate-900">LT2</th>
+                      </tr>
+                    </thead>
+                    <tbody className="text-[12px] [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-top [&_tr]:border-b [&_tr]:border-sky-50 [&_tr:last-child]:border-b-0">
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">명칭</th>
+                        <td className="font-extrabold text-slate-800">유산소 역치</td>
+                        <td className="font-extrabold text-slate-800">두 번째 젖산역치</td>
+                      </tr>
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">추정 심박수</th>
+                        <td className="font-extrabold tabular-nums text-green-700" data-testid="vdot-lt1-hr">
+                          {lt.lt1.low}~{lt.lt1.high}
+                        </td>
+                        <td className="font-extrabold tabular-nums text-orange-600" data-testid="vdot-lt2-hr">
+                          {lt.lt2.low}~{lt.lt2.high}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">추천 VDOT 페이스</th>
+                        <td className="font-extrabold tabular-nums text-blue-700" data-testid="vdot-lt1-pace">
+                          {lt1Pace ? `M ${formatPaceRange(lt1Pace.fast, lt1Pace.slow)}` : "—"}
+                        </td>
+                        <td className="font-extrabold tabular-nums text-blue-700" data-testid="vdot-lt2-pace">
+                          {lt2Pace ? `T ${formatPaceRange(lt2Pace.fast, lt2Pace.slow)}` : "—"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">운동자각도</th>
+                        <td className="font-bold text-slate-700">RPE 3~4</td>
+                        <td className="font-bold text-slate-700">RPE 6~8</td>
+                      </tr>
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">호흡</th>
+                        <td className="font-bold text-slate-700">대화 가능</td>
+                        <td className="font-bold text-slate-700">짧은 문장 가능</td>
+                      </tr>
+                      <tr>
+                        <th scope="row" className="px-3 py-2.5 align-top text-[11.5px] font-bold text-slate-400">주요 목적</th>
+                        <td className="font-bold text-slate-700">유산소 기반 향상</td>
+                        <td className="font-bold text-slate-700">고강도 지속 능력 향상</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : highlightPopup === "subthreshold" ? (
+              <div className="mt-3 space-y-2.5" data-testid="vdot-highlight-popup-body">
+                <p className="text-[12.5px] leading-[1.7] text-slate-600">
+                  Sub-Threshold는 <b className="font-extrabold text-slate-800">LT2(두 번째 젖산역치) 바로 아래</b> 강도야. 젖산이
+                  천천히 쌓여서 12분씩 길게 유지할 수 있어.
+                </p>
+                <p className="text-[12.5px] leading-[1.7] text-slate-600">
+                  <b className="font-extrabold text-slate-800">빌드업</b>은 세트마다 목표 심박을 1.5%p씩 살짝 올려, 세트를 거듭할수록
+                  LT2 부근까지 강도를 끌어올리는 방식이야.
+                </p>
+                <div className="rounded-xl bg-sky-50/70 px-3 py-2.5" data-testid="vdot-highlight-buildup">
+                  <div className="text-[11px] font-extrabold text-blue-700">
+                    현재 최대심박수 {hrMax} 기준 · {sessionOptions.T}세트 빌드업 목표 심박
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-[12px] font-extrabold tabular-nums text-slate-800">
+                    {thresholdSetBlocks.map((b, i) => (
+                      <span key={b.id} className="inline-flex items-center gap-1">
+                        {i > 0 ? (
+                          <span aria-hidden="true" className="text-slate-300">
+                            →
+                          </span>
+                        ) : null}
+                        <span className="rounded-lg bg-white px-2 py-1 ring-1 ring-sky-100">
+                          {i + 1}세트 {b.detail.replace(" bpm", "")}
+                        </span>
+                      </span>
+                    ))}
+                    <span className="text-[11px] font-bold text-slate-400">bpm</span>
+                  </div>
+                </div>
+                <p className="text-[12.5px] leading-[1.7] text-slate-600" data-testid="vdot-highlight-subthreshold-tip">
+                  {renderEmphasis(thresholdPopupSession.coachTips[0] ?? "")}
+                </p>
+                <p className="rounded-xl bg-blue-50/70 px-3 py-2 text-[11.5px] leading-snug font-semibold text-slate-600">
+                  3번 「실전 훈련 세션 처방」의 <b className="font-extrabold text-blue-700">T 탭</b>에서 세트 수(2·3·4)를 골라 세트별
+                  목표 심박과 코치 팁을 볼 수 있어.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2.5" data-testid="vdot-highlight-popup-body">
+                <p className="text-[12.5px] leading-[1.7] text-slate-600">
+                  트레드밀에서는 체온 상승과 냉각 부족으로{" "}
+                  <b className="font-extrabold text-slate-800">같은 속도에서도 후반으로 갈수록 심박수가 올라가는 현상(심박 드리프트)</b>이
+                  생겨.
+                </p>
+                <ul className="space-y-1.5" data-testid="vdot-highlight-drift-list">
+                  {TREADMILL_DRIFT_CHECKS.map((item, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 rounded-xl bg-sky-50/70 px-3 py-2 text-[12.5px] leading-[1.6] text-slate-600"
+                    >
+                      <span aria-hidden="true" className="mt-[1px] shrink-0 font-extrabold text-emerald-500">
+                        ✓
+                      </span>
+                      <span className="min-w-0">{renderEmphasis(item)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       {/* 투명 PNG 오버레이 스티커 공유 모달 (선택한 가민 러닝 기록 기준) */}
       <RunStickerModal
