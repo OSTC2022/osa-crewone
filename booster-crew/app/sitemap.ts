@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 
+import { GUIDES } from "@/lib/guides";
 import { SITE_URL } from "@/lib/site-brand";
 
 type SitemapEntry = {
@@ -14,6 +15,7 @@ const PUBLIC_PAGES: SitemapEntry[] = [
   { path: "/lounge", changeFrequency: "daily", priority: 0.8 },
   { path: "/live", changeFrequency: "daily", priority: 0.7 },
   { path: "/ranking", changeFrequency: "daily", priority: 0.8 },
+  { path: "/guides", changeFrequency: "weekly", priority: 0.8 },
   { path: "/board", changeFrequency: "daily", priority: 0.7 },
   { path: "/shop", changeFrequency: "weekly", priority: 0.6 },
   { path: "/hall", changeFrequency: "weekly", priority: 0.5 },
@@ -23,10 +25,18 @@ const PUBLIC_PAGES: SitemapEntry[] = [
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
-  return PUBLIC_PAGES.map((page) => ({
+  const fixedPages: MetadataRoute.Sitemap = PUBLIC_PAGES.map((page) => ({
     url: page.path === "/" ? SITE_URL : `${SITE_URL}${page.path}`,
     lastModified,
     changeFrequency: page.changeFrequency,
     priority: page.priority,
   }));
+  // 러닝 가이드 상세 — lib/guides.ts GUIDES 배열에 글을 추가하면 사이트맵에도 자동으로 들어온다.
+  const guidePages: MetadataRoute.Sitemap = GUIDES.map((guide) => ({
+    url: `${SITE_URL}/guides/${guide.slug}`,
+    lastModified: new Date(`${guide.updatedAt}T00:00:00+09:00`),
+    changeFrequency: "monthly",
+    priority: 0.7,
+  }));
+  return [...fixedPages, ...guidePages];
 }

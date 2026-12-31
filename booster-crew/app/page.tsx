@@ -1172,6 +1172,9 @@ function LandingFooter() {
           <Link href="/board" className="transition hover:text-brand-700">
             대항전 보드
           </Link>
+          <Link href="/guides" data-testid="footer-guides" className="transition hover:text-brand-700">
+            러닝 가이드
+          </Link>
           <Link href="/terms" className="transition hover:text-brand-700">
             이용약관
           </Link>

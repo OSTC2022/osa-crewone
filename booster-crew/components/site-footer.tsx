@@ -41,6 +41,9 @@ export function SiteFooter() {
               <Link href="/board" className="transition hover:text-blue-700">
                 대항전 보드
               </Link>
+              <Link href="/guides" data-testid="footer-guides" className="transition hover:text-blue-700">
+                러닝 가이드
+              </Link>
             </div>
           </div>
 

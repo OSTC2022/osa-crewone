@@ -28,6 +28,12 @@ test.describe("공개 API · 공개 라우트 (390×844)", () => {
     { path: "/live", heading: "🏃 대회 라이브 트래킹", testId: "live-list-page" },
     { path: "/terms", heading: "이용약관" },
     { path: "/ranking", heading: "🎽 공식기록 랭킹" },
+    { path: "/guides", heading: "크루원 러닝 가이드", testId: "guides-hub" },
+    {
+      path: "/guides/marathon-vdot-pace-guide",
+      heading: "마라톤 VDOT 훈련 페이스 계산과 E·M·T·I·R 강도 배분법",
+      testId: "guide-article",
+    },
   ];
 
   for (const route of PUBLIC_ROUTES) {
@@ -76,5 +82,63 @@ test.describe("광장 대회 일정 공개 보기 (390×844)", () => {
 
     await expectNoHorizontalOverflow(page, "/lounge?tab=marathon");
     expectNoPageIssues(issues, "/lounge?tab=marathon");
+  });
+});
+
+/**
+ * 2단계 QA — 러닝 가이드(/guides) 허브 · 상세 6편 비로그인 공개
+ *  · /guides 는 (site) 레이아웃 아래 비로그인 200 — SEO 핵심 라우트
+ *  · 허브: 카테고리 필터(전체 · 크루 운영 · 러닝·마라톤 · 보강운동 · 서비스 안내)가 카드 목록을 거른다
+ */
+test.describe("러닝 가이드 허브 · 상세 (390×844 · 비로그인 200)", () => {
+  const GUIDE_SLUGS = [
+    "running-crew-schedule-management",
+    "marathon-vdot-pace-guide",
+    "runner-strength-routine-100",
+    "half-marathon-12-week-plan",
+    "running-crew-onboarding-guide",
+    "crewone-features-guide",
+  ];
+
+  test("/guides 허브 — 카테고리 필터가 카드 목록을 거른다 · 390px 가로 넘침 0", async ({ page }) => {
+    const issues = trackPageIssues(page);
+    const res = await page.goto("/guides", { waitUntil: "networkidle" });
+    expect(res?.status(), "/guides HTTP 200 (비로그인)").toBe(200);
+
+    await expect(page.locator('[data-testid="guides-hub"]')).toBeVisible();
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("전체 · 6편");
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(6);
+
+    await page.locator('[data-testid="guide-filter-crew"]').click();
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("크루 운영 · 2편");
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(2);
+
+    await page.locator('[data-testid="guide-filter-strength"]').click();
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("보강운동 · 1편");
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(1);
+
+    await page.locator('[data-testid="guide-filter-all"]').click();
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(6);
+
+    // 공개 푸터에 러닝 가이드 링크
+    await expect(page.locator('[data-testid="footer-guides"]').first()).toBeVisible();
+
+    await expectNoHorizontalOverflow(page, "/guides");
+    expectNoPageIssues(issues, "/guides");
+  });
+
+  test("가이드 상세 6편 — 모두 비로그인 200 · Article/BreadcrumbList/FAQPage JSON-LD", async ({ request }) => {
+    for (const slug of GUIDE_SLUGS) {
+      const res = await request.get(`/guides/${slug}`);
+      expect(res.status(), `/guides/${slug} HTTP 200`).toBe(200);
+      const html = await res.text();
+      expect(html, `${slug}: Article JSON-LD`).toContain('"@type":"Article"');
+      expect(html, `${slug}: BreadcrumbList JSON-LD`).toContain('"@type":"BreadcrumbList"');
+      expect(html, `${slug}: FAQPage JSON-LD`).toContain('"@type":"FAQPage"');
+      expect(html, `${slug}: canonical`).toContain(`/guides/${slug}`);
+    }
+    // 없는 슬러그는 404
+    const missing = await request.get("/guides/not-a-real-guide");
+    expect(missing.status(), "없는 슬러그 404").toBe(404);
   });
 });
