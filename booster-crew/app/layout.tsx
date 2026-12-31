@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Noto_Sans_KR } from "next/font/google";
 
 import { InviteTracker } from "@/components/invite-tracker";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 import {
   SITE_DESCRIPTION,
@@ -46,11 +47,14 @@ const notoSansKr = Noto_Sans_KR({
 const NAVER_SITE_VERIFICATION =
   process.env.NEXT_PUBLIC_NAVER_SITE_VERIFICATION?.trim() || "d54b310226cb040a79c9cdf5d5d266cbebd76910";
 
-export const metadata: Metadata = {
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getRequestLocale();
+  const siteName = locale === "en" ? SITE_NAME_EN : SITE_NAME;
+  return {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: SITE_TITLE,
-    template: `%s · ${SITE_NAME}`,
+    default: locale === "en" ? SITE_NAME_EN : SITE_TITLE,
+    template: `%s · ${siteName}`,
   },
   description: SITE_DESCRIPTION,
   keywords: SITE_KEYWORDS,
@@ -102,7 +106,8 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
     images: [SITE_OG_IMAGE],
   },
-};
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#ffffff",

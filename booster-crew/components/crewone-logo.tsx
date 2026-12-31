@@ -24,6 +24,10 @@ export function CrewOneMark({ className = "h-9 w-9" }: { className?: string }) {
 
 type LogoProps = {
   href?: string | null;
+  /** 링크 aria-label (미지정 시 "크루원 홈으로") — 로케일별 문구 전달용 */
+  ariaLabel?: string;
+  /** 워드마크 alt (미지정 시 "크루원 (CrewOne)") */
+  altText?: string;
   /** compact: 헤더용 조금 작은 로고 */
   compact?: boolean;
   /** symbolOnly: ∞ 심볼만 표시(로그인 후 상단 헤더) — CREW ONE 워드마크 숨김 */
@@ -39,6 +43,8 @@ type LogoProps = {
  * symbolOnly 면 크루원 워드마크 없이 ∞ 심볼(/crewone-symbol.png)만 표시한다. */
 export function CrewOneLogo({
   href = "/",
+  ariaLabel,
+  altText,
   compact = false,
   symbolOnly = false,
   symbolSize = "md",
@@ -70,7 +76,7 @@ export function CrewOneLogo({
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src="/crewone-logo.png?v=9"
-      alt={`${BRAND_NAME} (${BRAND_EN})`}
+      alt={altText ?? `${BRAND_NAME} (${BRAND_EN})`}
       data-testid="crewone-wordmark"
       className={`${sizeClass} w-auto shrink-0 object-contain`}
     />
@@ -84,7 +90,7 @@ export function CrewOneLogo({
     <Link
       href={href}
       className={`inline-flex items-center ${className}`}
-      aria-label={`${BRAND_NAME} 홈으로`}
+      aria-label={ariaLabel ?? `${BRAND_NAME} 홈으로`}
     >
       {content}
     </Link>

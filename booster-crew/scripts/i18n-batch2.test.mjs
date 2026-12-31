@@ -45,6 +45,7 @@ const BATCH2_NAMESPACES = [
   "crewHeader",
   "accountDetail",
   "notify",
+  "partner",
 ];
 
 function placeholders(value) {
