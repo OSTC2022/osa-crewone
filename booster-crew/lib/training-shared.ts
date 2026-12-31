@@ -2,6 +2,7 @@
  * 크루 주간 훈련표 — 클라이언트·서버 공용 순수 타입/헬퍼
  * (OneStep-Coach 주간 러닝 훈련 스케줄 구조를 크루원 크루 단위로 이식)
  */
+import type { CrewRegularRunSchedule } from "./crew-regular-run";
 
 export const TRAINING_WEEKDAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"] as const;
 export type TrainingWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -25,6 +26,14 @@ export type TrainingDayInput = {
   is_hidden: boolean;
   /** 정기런 여부 — 정기런 일정 카드에 🏃 정기런 배지 강조 */
   is_regular_run: boolean;
+  /** 매주 정기런 가상 전개(조회 시점에 채운 정기런 · 저장된 행 없음) — 이번 주만 수정하면 실제 행이 된다 */
+  is_projected_regular_run?: boolean;
+  /** 이번 주만 휴런 — 매주 정기런 요일이지만 이 주는 건너뛴 날 */
+  regular_run_skipped?: boolean;
+  /** 같은 날 일반 훈련이 있어도 매주 정기런이 함께 있음 — 훈련 내용을 덮지 않고 병기 */
+  regular_run_alongside?: { title: string; time: string | null; location: string } | null;
+  /** 실제 정기런 행이 매주 반복 기본값과 다름 — 이번 주만 수정됨 */
+  regular_run_customized?: boolean;
 };
 
 export type TrainingDayView = TrainingDayInput & {
@@ -91,6 +100,8 @@ export type TrainingWeekBundle = {
   members: TrainingMemberOption[];
   viewerMemberId: string;
   viewerName: string;
+  /** 매주 정기런 고정 설정(요일·시간·장소·정기런 이름·매주 같은 훈련 반복) — 꺼져 있으면 enabled=false */
+  regularRun: CrewRegularRunSchedule;
 };
 
 export function normalizeDateKey(value: string | null | undefined): string | null {

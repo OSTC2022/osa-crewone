@@ -1,0 +1,777 @@
+"use client";
+
+import { useState } from "react";
+
+import { CrewModal } from "@/components/crew-modal";
+import {
+  CREW_REGULAR_RUN_DISTANCE_MAX,
+  CREW_REGULAR_RUN_LOCATION_MAX,
+  CREW_REGULAR_RUN_MEMO_MAX,
+  CREW_REGULAR_RUN_PACE_MAX,
+  CREW_REGULAR_RUN_SUMMARY_MAX,
+  CREW_REGULAR_RUN_TITLE_MAX,
+  describeRegularRunSchedule,
+  formatRegularRunWeekdaysLabel,
+  hasRecurringRegularRun,
+  isRegularRunScheduledOn,
+  isRegularRunSkippedOn,
+  isRegularRunWeekday,
+  normalizeCrewRegularRunSetting,
+  regularRunDefaultContent,
+  trainingWeekdayOfDateKey,
+  type CrewRegularRunSchedule,
+} from "@/lib/crew-regular-run";
+import {
+  TRAINING_WEEKDAY_LABELS,
+  formatDateWithWeekdayLabel,
+  formatTrainingTimesLabel,
+  normalizeDateKey,
+  normalizeTrainingTime,
+  serializeTrainingTimes,
+  trainingDayHasContent,
+  type TrainingDayInput,
+  type TrainingDayView,
+  type TrainingWeekBundle,
+  type TrainingWeekday,
+} from "@/lib/training-shared";
+
+export type RegularRunModalRequest = {
+  /** "schedule" = 매주 반복 설정 · "week" = 그 날짜(이번 주만 수정) */
+  mode: "schedule" | "week";
+  /** week 모드 대상 날짜 (YYYY-MM-DD) */
+  dateKey?: string;
+  /** schedule 모드에서 미리 선택할 요일 */
+  weekday?: TrainingWeekday;
+  /** 편집기 초안 요일 내용을 설정 기본값으로 미리 채울 때 (매주 고정 설정 열기) */
+  seed?: TrainingDayInput | null;
+};
+
+type Tone = "ok" | "err";
+
+async function postTraining(
+  crewId: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; bundle: TrainingWeekBundle | null } | { ok: false; error: string }> {
+  try {
+    const res = await fetch("/api/crew/training", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ crewId, ...payload }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || data.ok !== true) {
+      return { ok: false, error: typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다." };
+    }
+    return { ok: true, bundle: (data.bundle as TrainingWeekBundle | undefined) ?? null };
+  } catch {
+    return { ok: false, error: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+}
+
+/* ─────────────────────────── 상단 카드 — 매주 정기런 ─────────────────────────── */
+
+export function RegularRunCard({
+  schedule,
+  canEdit,
+  onOpen,
+}: {
+  schedule: CrewRegularRunSchedule;
+  canEdit: boolean;
+  onOpen: () => void;
+}) {
+  const configured = schedule.weekdays.length > 0;
+  const active = hasRecurringRegularRun(schedule);
+  // 아직 설정 전 — 운영진에게만 설정 진입 카드를 조용히 보여 준다 (일반 회원은 숨김)
+  if (!configured && !canEdit) return null;
+
+  if (!configured) {
+    return (
+      <section className="panel flex items-center justify-between gap-2 !px-3 !py-2.5" data-testid="regular-run-card">
+        <div className="min-w-0">
+          <p className="text-[12.5px] font-extrabold text-slate-700">🏃 매주 정기런</p>
+          <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-500">
+            요일을 한 번 고정하면 매주 스케줄을 올리지 않아도 훈련표와 캘린더에 자동으로 표시돼요.
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="regular-run-card-open"
+          onClick={onOpen}
+          className="btn-primary shrink-0 !h-8 !px-3 !py-0 !text-[11.5px]"
+        >
+          매주 고정 설정
+        </button>
+      </section>
+    );
+  }
+
+  const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays);
+  const summary = describeRegularRunSchedule(schedule);
+  return (
+    <section
+      className={`panel !px-3 !py-2.5 ${active ? "border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "opacity-80"}`}
+      data-testid="regular-run-card"
+      data-enabled={active ? "true" : "false"}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12.5px] font-extrabold text-emerald-800" data-testid="regular-run-card-title">
+              🏃 매주 정기런
+            </span>
+            <span
+              data-testid="regular-run-card-days"
+              className="inline-flex items-center rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700"
+            >
+              매주 {daysLabel}
+            </span>
+            {schedule.repeatTraining ? (
+              <span
+                data-testid="regular-run-card-repeat"
+                className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700"
+              >
+                🔁 매주 같은 훈련 반복
+              </span>
+            ) : null}
+            {!active ? (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-500">꺼짐</span>
+            ) : null}
+          </div>
+          <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-500" data-testid="regular-run-card-summary">
+            {summary || `매주 ${daysLabel}`}
+            {schedule.repeatTraining && schedule.trainingSummary.trim()
+              ? ` · ${schedule.trainingSummary.trim().split("\n")[0]}`
+              : ""}
+          </p>
+        </div>
+        {canEdit ? (
+          <button
+            type="button"
+            data-testid="regular-run-card-edit"
+            onClick={onOpen}
+            className="btn-ghost shrink-0 !h-8 !px-3 !py-0 !text-[11.5px] !font-extrabold"
+          >
+            ✏️ 수정
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────────────────── 설정 · 이번 주만 수정 모달 ─────────────────────────── */
+
+type ModalProps = {
+  request: RegularRunModalRequest | null;
+  crewId: string;
+  weekStart: string;
+  schedule: CrewRegularRunSchedule;
+  /** week 모드 대상 날짜의 현재 훈련표 행 (없으면 null) */
+  day: TrainingDayView | null;
+  onClose: () => void;
+  onApplied: (bundle: TrainingWeekBundle) => void;
+  onToast: (text: string, tone?: Tone) => void;
+};
+
+/** 모달은 열릴 때만 마운트한다 — 폼 초기값을 useState 초기화로 한 번에 잡기 위함(효과 내 setState 없음) */
+export function RegularRunSettingsModal(props: ModalProps) {
+  if (!props.request) return null;
+  return <RegularRunModalBody {...props} request={props.request} />;
+}
+
+function RegularRunModalBody({
+  request,
+  crewId,
+  weekStart,
+  schedule,
+  day,
+  onClose,
+  onApplied,
+  onToast,
+}: ModalProps & { request: RegularRunModalRequest }) {
+  const dateKey = normalizeDateKey(request.dateKey ?? null);
+  const showWeekTab = Boolean(dateKey);
+  const [tab, setTab] = useState<"week" | "schedule">(request.mode === "week" && dateKey ? "week" : "schedule");
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // ── 매주 반복 설정 폼 — 현재 설정(있으면) + 편집기 초안(seed)으로 초기화 ──
+  const base = normalizeCrewRegularRunSetting(schedule);
+  const seed = request.seed ?? null;
+  const seedWeekday = request.weekday;
+  const initialWeekdays = (() => {
+    if (seedWeekday != null && !base.weekdays.includes(seedWeekday)) {
+      return [...base.weekdays, seedWeekday].sort((a, b) => a - b) as TrainingWeekday[];
+    }
+    return base.weekdays;
+  })();
+  const seedTime = seed ? (formatTrainingTimesLabel(seed.training_time).split(" · ")[0] ?? "") : "";
+  // 처음 설정하는 크루는 「매주 정기런 자동 표시」를 켜진 상태로 시작한다 (이미 저장된 설정이 있으면 그 값을 그대로)
+  const hasStoredConfig = Boolean(
+    base.enabled ||
+      base.weekdays.length > 0 ||
+      base.time ||
+      base.location ||
+      base.title ||
+      base.memo ||
+      base.trainingSummary.trim() ||
+      base.targetDistance ||
+      base.targetPace ||
+      base.repeatTraining,
+  );
+  const [enabled, setEnabled] = useState(seed || !hasStoredConfig ? true : base.enabled);
+  const [weekdays, setWeekdays] = useState<TrainingWeekday[]>(initialWeekdays);
+  const [time, setTime] = useState(seed && !base.time ? seedTime : (base.time ?? ""));
+  const [location, setLocation] = useState(seed && !base.location ? seed.location_label : base.location);
+  const [title, setTitle] = useState(base.title);
+  const [memo, setMemo] = useState(base.memo);
+  const [repeatTraining, setRepeatTraining] = useState(seed ? true : base.repeatTraining);
+  const [summary, setSummary] = useState(seed && !base.trainingSummary ? seed.training_summary : base.trainingSummary);
+  const [distance, setDistance] = useState(seed && !base.targetDistance ? seed.target_distance : base.targetDistance);
+  const [pace, setPace] = useState(seed && !base.targetPace ? seed.target_pace : base.targetPace);
+
+  // ── 이번 주만 수정 폼 — 그 날짜의 현재 내용(없으면 매주 반복 기본값)으로 초기화 ──
+  const initialWeek = (() => {
+    const dayHasContent = day ? trainingDayHasContent(day) && !day.is_hidden : false;
+    if (dateKey && dayHasContent && day && day.schedule_date === dateKey) {
+      return {
+        summary: day.training_summary,
+        time: day.training_time ?? "",
+        distance: day.target_distance,
+        pace: day.target_pace,
+        location: day.location_label,
+      };
+    }
+    if (dateKey && isRegularRunScheduledOn(base, dateKey)) {
+      const content = regularRunDefaultContent(base);
+      return {
+        summary: content.training_summary,
+        time: content.training_time ?? "",
+        distance: content.target_distance,
+        pace: content.target_pace,
+        location: content.location_label,
+      };
+    }
+    // 휴런으로 건너뛴 날도 편집/휴런 취소 때 기본값을 보여 준다
+    if (
+      dateKey &&
+      hasRecurringRegularRun(base) &&
+      isRegularRunWeekday(base, trainingWeekdayOfDateKey(dateKey))
+    ) {
+      const content = regularRunDefaultContent(base);
+      return {
+        summary: content.training_summary,
+        time: content.training_time ?? "",
+        distance: content.target_distance,
+        pace: content.target_pace,
+        location: content.location_label,
+      };
+    }
+    return { summary: "", time: "", distance: "", pace: "", location: "" };
+  })();
+  const [weekSummary, setWeekSummary] = useState(initialWeek.summary);
+  const [weekTime, setWeekTime] = useState(initialWeek.time);
+  const [weekDistance, setWeekDistance] = useState(initialWeek.distance);
+  const [weekPace, setWeekPace] = useState(initialWeek.pace);
+  const [weekLocation, setWeekLocation] = useState(initialWeek.location);
+
+  const weekMode = tab === "week" && showWeekTab;
+  const skippedThisDate = Boolean(dateKey && isRegularRunSkippedOn(schedule, dateKey));
+  const dateLabel = formatDateWithWeekdayLabel(dateKey) ?? dateKey ?? "";
+  const weekdayForSchedule = request.weekday ?? (dateKey ? trainingWeekdayOfDateKey(dateKey) : null);
+
+  function toggleWeekday(value: TrainingWeekday) {
+    setWeekdays((cur) =>
+      cur.includes(value)
+        ? cur.filter((d) => d !== value)
+        : ([...cur, value].sort((a, b) => a - b) as TrainingWeekday[]),
+    );
+  }
+
+  async function saveSchedule() {
+    if (enabled && weekdays.length === 0) {
+      setError("매주 정기런 요일을 하나 이상 선택해 주세요.");
+      return;
+    }
+    const timeRaw = time.trim();
+    if (timeRaw && normalizeTrainingTime(timeRaw) === null) {
+      setError("시간은 HH:MM 형식으로 입력해 주세요. (예: 19:00)");
+      return;
+    }
+    setSaving("schedule");
+    setError(null);
+    const result = await postTraining(crewId, {
+      action: "save-regular-run",
+      weekStart,
+      schedule: {
+        enabled,
+        weekdays,
+        time: timeRaw,
+        location: location.trim(),
+        title: title.trim(),
+        memo: memo.trim(),
+        repeatTraining,
+        trainingSummary: summary.trim(),
+        targetDistance: distance.trim(),
+        targetPace: pace.trim(),
+        skippedDates: schedule.skippedDates,
+      },
+    });
+    setSaving(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.bundle) onApplied(result.bundle);
+    const daysLabel = formatRegularRunWeekdaysLabel(weekdays);
+    onToast(
+      enabled && weekdays.length > 0
+        ? `🏃 매주 정기런을 저장했어요 · 매주 ${daysLabel}${repeatTraining ? " · 같은 훈련 반복" : ""}`
+        : "🏃 매주 정기런을 꺼 두었어요",
+    );
+    onClose();
+  }
+
+  async function saveWeek() {
+    if (!dateKey) return;
+    const timeRaw = weekTime.trim();
+    if (timeRaw && serializeTrainingTimes(timeRaw) === null) {
+      setError("시간은 HH:MM 형식으로 입력해 주세요. (예: 19:00)");
+      return;
+    }
+    if (!weekSummary.trim()) {
+      setError("훈련 내용을 입력해 주세요.");
+      return;
+    }
+    setSaving("week");
+    setError(null);
+    const result = await postTraining(crewId, {
+      action: "save-regular-run-week",
+      weekStart,
+      scheduleDate: dateKey,
+      training_summary: weekSummary.trim(),
+      training_time: timeRaw,
+      target_distance: weekDistance.trim(),
+      target_pace: weekPace.trim(),
+      location_label: weekLocation.trim(),
+    });
+    setSaving(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.bundle) onApplied(result.bundle);
+    onToast("✏️ 이번 주 정기런만 수정했어요 · 매주 반복 설정은 그대로예요");
+    onClose();
+  }
+
+  async function skipWeek(skip: boolean) {
+    if (!dateKey) return;
+    setSaving(skip ? "skip" : "unskip");
+    setError(null);
+    const result = await postTraining(crewId, {
+      action: "skip-regular-run-week",
+      weekStart,
+      scheduleDate: dateKey,
+      skip,
+    });
+    setSaving(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.bundle) onApplied(result.bundle);
+    onToast(skip ? "🚫 이번 주는 휴런이에요 · 이 날짜만 건너뛰었어요" : "🏃 휴런을 취소했어요 · 다시 정기런이 표시돼요");
+    onClose();
+  }
+
+  return (
+    <CrewModal
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !saving) onClose();
+      }}
+      title={weekMode ? "🏃 정기런 · 이번 주만 수정" : "🏃 매주 정기런 설정"}
+      description={
+        weekMode
+          ? `${dateLabel} 하루에만 적용돼요. 매주 반복 기본값은 그대로 남고, 다른 주에는 원래 정기런이 그대로 보여요.`
+          : "요일을 한 번 고정하면 매주 스케줄을 따로 올리지 않아도 주간 훈련표와 크루 캘린더에 자동으로 표시돼요."
+      }
+      maxWidthClass="max-w-lg"
+    >
+      <div className="space-y-3" data-testid="regular-run-modal" data-mode={weekMode ? "week" : "schedule"}>
+        {showWeekTab ? (
+          <div
+            className="grid grid-cols-2 gap-1 rounded-xl border border-sky-100 bg-sky-50/50 p-1"
+            role="tablist"
+            aria-label="수정 범위"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={weekMode}
+              data-testid="regular-run-week-tab"
+              onClick={() => {
+                setTab("week");
+                setError(null);
+              }}
+              className={`h-9 rounded-lg text-[12px] font-extrabold transition ${
+                weekMode ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:bg-white"
+              }`}
+            >
+              이번 주만 수정
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!weekMode}
+              data-testid="regular-run-schedule-tab"
+              onClick={() => {
+                setTab("schedule");
+                setError(null);
+              }}
+              className={`h-9 rounded-lg text-[12px] font-extrabold transition ${
+                !weekMode ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:bg-white"
+              }`}
+            >
+              매주 반복 설정 수정
+            </button>
+          </div>
+        ) : null}
+
+        {error ? (
+          <p
+            role="alert"
+            data-testid="regular-run-error"
+            className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11.5px] font-bold text-red-600"
+          >
+            {error}
+          </p>
+        ) : null}
+
+        {weekMode ? (
+          <div className="space-y-2.5" data-testid="regular-run-week-form">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2">
+              <span className="text-[12px] font-extrabold text-slate-700">📅 {dateLabel}</span>
+              {skippedThisDate ? (
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-700">
+                  🚫 이번 주 휴런
+                </span>
+              ) : day?.is_projected_regular_run ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
+                  🔁 매주 반복 기본값
+                </span>
+              ) : day?.regular_run_customized ? (
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
+                  이번 주만 수정됨
+                </span>
+              ) : null}
+            </div>
+
+            <div>
+              <label htmlFor="rr-week-summary" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
+                훈련 내용
+              </label>
+              <textarea
+                id="rr-week-summary"
+                data-testid="regular-run-week-summary-input"
+                rows={3}
+                className="field resize-y text-[13px]"
+                placeholder="예: 인터벌 800m×6 — 워밍업 2km + 본훈련 + 쿨다운 1km"
+                maxLength={CREW_REGULAR_RUN_SUMMARY_MAX}
+                value={weekSummary}
+                onChange={(e) => setWeekSummary(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <input
+                data-testid="regular-run-week-time-input"
+                aria-label="정기런 시간"
+                className="field text-[13px]"
+                placeholder="시간 (예: 19:00)"
+                value={weekTime}
+                onChange={(e) => setWeekTime(e.target.value)}
+              />
+              <input
+                data-testid="regular-run-week-distance-input"
+                aria-label="정기런 목표 거리"
+                className="field text-[13px]"
+                placeholder="목표 거리 (예: 10km)"
+                maxLength={CREW_REGULAR_RUN_DISTANCE_MAX}
+                value={weekDistance}
+                onChange={(e) => setWeekDistance(e.target.value)}
+              />
+              <input
+                data-testid="regular-run-week-pace-input"
+                aria-label="정기런 목표 페이스"
+                className="field col-span-2 text-[13px] sm:col-span-1"
+                placeholder="목표 페이스 (예: 5'30&quot;/km)"
+                maxLength={CREW_REGULAR_RUN_PACE_MAX}
+                value={weekPace}
+                onChange={(e) => setWeekPace(e.target.value)}
+              />
+            </div>
+            <input
+              data-testid="regular-run-week-location-input"
+              aria-label="정기런 집결 장소"
+              className="field text-[13px]"
+              placeholder="📍 집결 장소 (예: 오산 죽미령 평화공원)"
+              maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
+              value={weekLocation}
+              onChange={(e) => setWeekLocation(e.target.value)}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {skippedThisDate ? (
+                <button
+                  type="button"
+                  data-testid="regular-run-week-unskip-button"
+                  className="btn-ghost !h-9 !px-3 !py-0 !text-[12px]"
+                  disabled={saving != null}
+                  onClick={() => void skipWeek(false)}
+                >
+                  ↩️ 휴런 취소
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="regular-run-week-skip-button"
+                  className="btn-ghost !h-9 !px-3 !py-0 !text-[12px] !text-amber-700"
+                  title="이번 주 이 날짜만 정기런을 쉬어요 (다른 주는 그대로)"
+                  disabled={saving != null}
+                  onClick={() => void skipWeek(true)}
+                >
+                  🚫 이번 주 휴런
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="regular-run-week-save-button"
+                className="btn-primary !h-9 !px-3.5 !py-0 !text-[12px]"
+                disabled={saving != null}
+                onClick={() => void saveWeek()}
+              >
+                {saving === "week" ? "저장 중…" : "이번 주만 저장"}
+              </button>
+            </div>
+            <button
+              type="button"
+              data-testid="regular-run-week-to-schedule"
+              className="w-full rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-2 text-[11.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+              disabled={saving != null}
+              onClick={() => {
+                setTab("schedule");
+                setError(null);
+              }}
+            >
+              🔁 매주 반복 설정 자체를 바꾸려면 → 매주 반복 설정 수정
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3" data-testid="regular-run-schedule-form">
+            {/* ON/OFF 토글 */}
+            <label
+              className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
+                enabled ? "border-emerald-300 bg-emerald-50/60" : "border-sky-100 bg-sky-50/40"
+              }`}
+            >
+              <span className="min-w-0">
+                <span className="block text-[12.5px] font-extrabold text-slate-800">매주 정기런 자동 표시</span>
+                <span className="mt-0.5 block text-[11px] font-semibold text-slate-500">
+                  켜면 고정한 요일마다 훈련표와 캘린더에 🏃 정기런이 저절로 떠요.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                data-testid="regular-run-enabled-toggle"
+                className="h-5 w-5 shrink-0 accent-emerald-600"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />
+            </label>
+
+            {/* 요일 복수 선택 */}
+            <div>
+              <p className="mb-1 text-[11.5px] font-extrabold text-slate-700">
+                고정 요일 <span className="font-bold text-slate-400">· 여러 개 선택 가능 (예: 화·목)</span>
+              </p>
+              <div className="flex items-center gap-1.5" role="group" aria-label="매주 정기런 요일">
+                {TRAINING_WEEKDAY_LABELS.map((label, i) => {
+                  const active = weekdays.includes(i as TrainingWeekday);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      data-testid={`regular-run-weekday-${i}`}
+                      aria-pressed={active}
+                      onClick={() => toggleWeekday(i as TrainingWeekday)}
+                      className={`h-10 flex-1 rounded-xl border text-[13px] font-extrabold transition active:scale-95 ${
+                        active
+                          ? "border-emerald-500 bg-emerald-500 text-white shadow-sm"
+                          : "border-sky-100 bg-white text-slate-500 hover:border-emerald-300 hover:text-emerald-700"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="rr-time" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
+                  기본 시간
+                </label>
+                <input
+                  id="rr-time"
+                  data-testid="regular-run-time-input"
+                  className="field text-[13px]"
+                  placeholder="예: 19:00"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="rr-location" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
+                  장소 <span className="font-bold text-slate-400">(선택)</span>
+                </label>
+                <input
+                  id="rr-location"
+                  data-testid="regular-run-location-input"
+                  className="field text-[13px]"
+                  placeholder="예: 죽미령 평화공원"
+                  maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="rr-title" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
+                  정기런 이름 <span className="font-bold text-slate-400">(선택)</span>
+                </label>
+                <input
+                  id="rr-title"
+                  data-testid="regular-run-title-input"
+                  className="field text-[13px]"
+                  placeholder="정기런"
+                  maxLength={CREW_REGULAR_RUN_TITLE_MAX}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="rr-memo" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
+                  메모 <span className="font-bold text-slate-400">(선택)</span>
+                </label>
+                <input
+                  id="rr-memo"
+                  data-testid="regular-run-memo-input"
+                  className="field text-[13px]"
+                  placeholder="예: 우천 시 실내 트랙"
+                  maxLength={CREW_REGULAR_RUN_MEMO_MAX}
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* 매주 같은 훈련 반복 + 훈련 프로그램 */}
+            <div className="rounded-xl border border-sky-100 bg-sky-50/30 p-2.5">
+              <label
+                className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 transition ${
+                  repeatTraining ? "border-emerald-300 bg-emerald-50/70" : "border-sky-100 bg-white"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  data-testid="regular-run-repeat-training-toggle"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+                  checked={repeatTraining}
+                  onChange={(e) => setRepeatTraining(e.target.checked)}
+                />
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] font-extrabold text-slate-800">🔁 매주 같은 훈련 반복</span>
+                  <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-slate-500">
+                    체크하면 지난주·이번주·다음주 어느 주를 열어도 아래 훈련 프로그램이 똑같이 자동으로 채워져요.
+                  </span>
+                </span>
+              </label>
+
+              <div className={`mt-2 space-y-2 ${repeatTraining ? "" : "opacity-75"}`}>
+                <textarea
+                  data-testid="regular-run-summary-input"
+                  aria-label="매주 반복할 훈련 내용"
+                  rows={2}
+                  className="field resize-y text-[13px]"
+                  placeholder="훈련 내용 (예: 10km 빌드업 — 워밍업 2km + 6km 템포 + 쿨다운)"
+                  maxLength={CREW_REGULAR_RUN_SUMMARY_MAX}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    data-testid="regular-run-distance-input"
+                    aria-label="매주 반복할 목표 거리"
+                    className="field text-[13px]"
+                    placeholder="목표 거리 (예: 10km)"
+                    maxLength={CREW_REGULAR_RUN_DISTANCE_MAX}
+                    value={distance}
+                    onChange={(e) => setDistance(e.target.value)}
+                  />
+                  <input
+                    data-testid="regular-run-pace-input"
+                    aria-label="매주 반복할 목표 페이스"
+                    className="field text-[13px]"
+                    placeholder="목표 페이스 (예: 5'30&quot;/km)"
+                    maxLength={CREW_REGULAR_RUN_PACE_MAX}
+                    value={pace}
+                    onChange={(e) => setPace(e.target.value)}
+                  />
+                </div>
+                {!repeatTraining ? (
+                  <p className="text-[10.5px] font-semibold leading-snug text-slate-400">
+                    지금은 매주 반복이 꺼져 있어 위 훈련 내용은 매주 자동으로 채워지지 않아요. 이번 주만 넣으려면
+                    [이번 주만 수정]을 쓰세요.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {hasRecurringRegularRun(schedule) ? (
+              <p className="text-[11px] font-semibold text-slate-500">
+                지금 적용 중 · {describeRegularRunSchedule(schedule)}
+                {weekdayForSchedule != null && !weekdays.includes(weekdayForSchedule)
+                  ? ` · ${TRAINING_WEEKDAY_LABELS[weekdayForSchedule]}요일 빠짐`
+                  : ""}
+              </p>
+            ) : null}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                className="btn-ghost !h-9 !px-3.5 !py-0 !text-[12px]"
+                disabled={saving != null}
+                onClick={() => onClose()}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                data-testid="regular-run-save-button"
+                className="btn-primary !h-9 !px-4 !py-0 !text-[12px]"
+                disabled={saving != null}
+                onClick={() => void saveSchedule()}
+              >
+                {saving === "schedule" ? "저장 중…" : "💾 매주 정기런 저장"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </CrewModal>
+  );
+}

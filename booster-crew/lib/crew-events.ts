@@ -343,6 +343,10 @@ export type CrewCalendarRegularItem = {
   time: string | null;
   location: string | null;
   targetDistance: string | null;
+  /** 정기런 메모 (매주 정기런 고정 설정의 메모) */
+  memo?: string | null;
+  /** 매주 정기런 고정(조회 시점 가상 전개) — 저장된 행 없이 매주 자동으로 표시되는 정기런 */
+  projected?: boolean;
   /** 공개 캘린더 비로그인 참여 체크 명단(닉네임만) — 크루원 캘린더에서만 채운다 */
   guestRsvps: CrewGuestRsvp[];
 };

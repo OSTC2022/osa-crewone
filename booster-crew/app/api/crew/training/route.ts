@@ -7,13 +7,17 @@ import {
   deleteTrainingSnapshot,
   isCrewManager,
   loadTrainingWeekBundle,
+  saveRegularRunSchedule,
+  saveRegularRunWeekOverride,
   saveTrainingPlace,
   saveTrainingTemplate,
   saveTrainingWeek,
+  skipRegularRunWeek,
   staffAddTrainingSignup,
   staffRemoveTrainingSignup,
   toggleTrainingAttendance,
   toggleTrainingSignup,
+  toggleTrainingSignupByDate,
   updateTrainingPlace,
 } from "@/lib/crew-training-data";
 import { getCrewApprovedMemberIds, notifyMembers } from "@/lib/social";
@@ -73,6 +77,9 @@ export async function POST(request: Request) {
     "delete-place",
     "save-template",
     "delete-snapshot",
+    "save-regular-run",
+    "save-regular-run-week",
+    "skip-regular-run-week",
     "staff-add-signup",
     "staff-remove-signup",
     "toggle-attendance",
@@ -104,14 +111,48 @@ export async function POST(request: Request) {
     }
     case "toggle-signup": {
       const dayId = str(body.dayId);
-      if (!dayId) return jsonError("훈련 일정을 선택해 주세요.");
-      const result = await toggleTrainingSignup(crewId, member, dayId);
+      const scheduleDate = str(body.scheduleDate);
+      if (!dayId && !scheduleDate) return jsonError("훈련 일정을 선택해 주세요.");
+      // dayId 없이 날짜로 누르는 경우 = 매주 정기런 가상 전개 날 (서버가 그 날짜 행을 처음 만들어 참여시킨다)
+      const result = dayId
+        ? await toggleTrainingSignup(crewId, member, dayId)
+        : await toggleTrainingSignupByDate(crewId, member, scheduleDate);
       if (!result.ok) return jsonError(result.error);
       return jsonOk({
         signedUp: result.signedUp,
         signupCount: result.signupCount,
         signups: result.signups,
+        ...("dayId" in result ? { dayId: result.dayId } : {}),
       });
+    }
+    case "save-regular-run": {
+      // 매주 정기런 고정 설정(요일 복수 선택 · 시간 · 장소 · 정기런 이름 · 메모 · 매주 같은 훈련 반복)
+      const result = await saveRegularRunSchedule(crewId, member, body.schedule);
+      if (!result.ok) return jsonError(result.error);
+      const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
+      return jsonOk({ bundle, regularRun: result.schedule });
+    }
+    case "save-regular-run-week": {
+      // 이번 주만 정기런 수정 — 그 날짜에만 실제 정기런 행을 저장 (매주 반복 설정은 그대로)
+      const scheduleDate = str(body.scheduleDate);
+      const result = await saveRegularRunWeekOverride(crewId, member, scheduleDate, {
+        training_summary: str(body.training_summary),
+        training_time: str(body.training_time) || null,
+        target_distance: str(body.target_distance),
+        target_pace: str(body.target_pace),
+        location_label: str(body.location_label),
+      });
+      if (!result.ok) return jsonError(result.error);
+      const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
+      return jsonOk({ bundle });
+    }
+    case "skip-regular-run-week": {
+      // 이번 주만 휴런 — 그 날짜 하루만 매주 정기런을 건너뛴다 (skip:false 면 휴런 취소)
+      const scheduleDate = str(body.scheduleDate);
+      const result = await skipRegularRunWeek(crewId, member, scheduleDate, body.skip !== false);
+      if (!result.ok) return jsonError(result.error);
+      const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
+      return jsonOk({ bundle });
     }
     case "staff-add-signup": {
       const dayId = str(body.dayId);
