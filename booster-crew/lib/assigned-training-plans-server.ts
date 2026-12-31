@@ -9,18 +9,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  buildAdminAssignedPlanDetail,
   buildAdminAssignedPlanSummary,
   buildMemberAssignedPlan,
   buildPlanNavState,
   buildTodayPlanCardModel,
   computePlanProgress,
   findWeekNumberForDate,
+  mergeEditedPlanJson,
+  normalizeAssignPlanPayload,
   normalizeCompletedDates,
   normalizeMemberIds,
   parseAssignedPlanJson,
   prepareMemberPlanForDate,
   resolveAssignDelivery,
   resolvePlanRelease,
+  type AdminAssignedPlanDetail,
   type AdminAssignedPlanSummary,
   type AssignedPlanRow,
   type AssignedPlanStatus,
@@ -1018,6 +1022,196 @@ export async function updateAssignedPlanStatus(
 }
 
 export type DeleteAssignedPlanResult = { ok: true; deletedId: string } | { ok: false; status: number; error: string };
+
+/* ------------------------------------------------------------------ */
+/*  관리자 배정 플랜 수정(편집) — 같은 id 유지 · 완료 체크/공개 메타 보존        */
+/* ------------------------------------------------------------------ */
+
+const ASSIGNED_PLAN_UUID_RE =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export type AdminAssignedPlanDetailResult =
+  | { ok: true; plan: AdminAssignedPlanDetail }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 관리자 수정 폼 복원용 — 배정 플랜 1건 상세(저장 입력 input · strengthIncluded · raceSetup · 완료 날짜).
+ *  · plan_json 에서 수정에 필요한 설정을 읽고 회원명·소속 크루·배정자명을 붙여 돌려준다.
+ */
+export async function loadAdminAssignedPlanDetail(
+  db: SupabaseClient,
+  id: string,
+  todayKst: string,
+): Promise<AdminAssignedPlanDetailResult> {
+  const planId = String(id ?? "").trim();
+  if (!ASSIGNED_PLAN_UUID_RE.test(planId)) {
+    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  }
+  const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) {
+      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    }
+    console.error("[assigned-plans] admin detail lookup", error.message);
+    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+  }
+  const row = (data as AssignedPlanRow | null) ?? null;
+  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+
+  let memberName = "(알 수 없는 회원)";
+  let memberCrews: string[] = [];
+  let assignedByName: string | null = null;
+  try {
+    const peopleIds = Array.from(new Set([row.member_id, row.assigned_by].filter((v): v is string => Boolean(v))));
+    const { data: people, error: peopleError } = await db
+      .from("crew_members")
+      .select("id, name, crew_id, platform_role")
+      .in("id", peopleIds);
+    if (peopleError) console.warn("[assigned-plans] admin detail members lookup", peopleError.message);
+    const peopleRows = (people as MemberLite[] | null) ?? [];
+    const memberRow = peopleRows.find((p) => p.id === row.member_id) ?? null;
+    if (memberRow?.name) memberName = memberRow.name;
+    assignedByName = row.assigned_by
+      ? (peopleRows.find((p) => p.id === row.assigned_by)?.name ?? null)
+      : null;
+    if (memberRow) {
+      const crewNames = await loadCrewNameMap(
+        db,
+        peopleRows.map((p) => p.crew_id).filter((v): v is string => Boolean(v)),
+      );
+      const crewMap = await buildMemberCrewMap(db, [memberRow], crewNames);
+      memberCrews = crewMap.get(memberRow.id) ?? [];
+    }
+  } catch (err) {
+    console.warn("[assigned-plans] admin detail meta threw", err instanceof Error ? err.message : err);
+  }
+
+  return {
+    ok: true,
+    plan: buildAdminAssignedPlanDetail(row, { memberName, memberCrews, assignedByName }, todayKst),
+  };
+}
+
+export type UpdateAssignedPlanContentResult =
+  | {
+      ok: true;
+      id: string;
+      title: string;
+      goalEvent: string | null;
+      goalTimeSec: number | null;
+      weeks: number;
+      startDate: string;
+      raceDate: string;
+      strengthIncluded: boolean;
+      /** 새 기간과 겹쳐 그대로 유지되는 회원 완료 체크 날짜 */
+      preservedCompletedDates: string[];
+    }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 관리자 배정 플랜 「수정 내용 저장」 — 기존 행의 id 를 그대로 유지하고 내용만 바꾼다.
+ *  · 업데이트하는 컬럼: title · goal_event · goal_time_sec · weeks · start_date · race_date · plan_json · updated_at 뿐.
+ *  · completed_dates(회원 완료 체크)는 건드리지 않는다 — 저장값을 그대로 보존하고, 회원 화면·진행률은
+ *    새 기간(start_date ~ race_date)과 겹치는 날짜만 자동으로 집계하므로 겹치는 체크는 최대한 유지된다.
+ *  · plan_json 루트의 strengthIncluded · raceSetup 등 기존 메타는 mergeEditedPlanJson 이 보존한다.
+ *  · delivery_mode · released_until_week · status · assigned_by 는 바꾸지 않는다(공개 주차·상태 유지).
+ */
+export async function updateAssignedPlanContent(
+  db: SupabaseClient,
+  id: string,
+  rawBody: unknown,
+): Promise<UpdateAssignedPlanContentResult> {
+  const planId = String(id ?? "").trim();
+  if (!ASSIGNED_PLAN_UUID_RE.test(planId)) {
+    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  }
+  const body =
+    rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : {};
+  const planWrap =
+    body.plan && typeof body.plan === "object" && !Array.isArray(body.plan)
+      ? (body.plan as Record<string, unknown>)
+      : {};
+  const payload: Record<string, unknown> = { ...planWrap, ...body };
+
+  const { data, error } = await db
+    .from("assigned_training_plans")
+    .select("id, member_id, title, goal_event, goal_time_sec, weeks, start_date, race_date, plan_json, completed_dates, status")
+    .eq("id", planId)
+    .maybeSingle();
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) {
+      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    }
+    console.error("[assigned-plans] edit lookup", error.message);
+    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+  }
+  const existing =
+    (data as
+      | Pick<
+          AssignedPlanRow,
+          "id" | "member_id" | "title" | "goal_event" | "goal_time_sec" | "weeks" | "start_date" | "race_date" | "plan_json" | "completed_dates" | "status"
+        >
+      | null) ?? null;
+  if (!existing) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+
+  const existingPlan = parseAssignedPlanJson(existing.plan_json);
+  const includeRaw =
+    body.includeStrength ?? body.include_strength ?? planWrap.includeStrength ?? planWrap.include_strength;
+  let includeStrength: boolean;
+  if (includeRaw === true || includeRaw === "true") includeStrength = true;
+  else if (includeRaw === false || includeRaw === "false") includeStrength = false;
+  else includeStrength = existingPlan?.strengthIncluded === true;
+
+  const normalized = normalizeAssignPlanPayload({ ...payload, includeStrength });
+  if (!normalized.ok) return { ok: false, status: 400, error: normalized.error };
+
+  const mergedPlan = mergeEditedPlanJson(existing.plan_json, normalized.value.planJson, { includeStrength });
+  const nowIso = new Date().toISOString();
+  const { data: updated, error: updateError } = await db
+    .from("assigned_training_plans")
+    .update({
+      title: normalized.value.title,
+      goal_event: normalized.value.goalEvent,
+      goal_time_sec: normalized.value.goalTimeSec,
+      weeks: normalized.value.weeks,
+      start_date: normalized.value.startDate,
+      race_date: normalized.value.raceDate,
+      plan_json: mergedPlan as unknown as Record<string, unknown>,
+      updated_at: nowIso,
+    })
+    .eq("id", planId)
+    .select("id");
+  if (updateError) {
+    if (isMissingAssignedPlanTableError(updateError)) {
+      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    }
+    console.error("[assigned-plans] edit update", updateError.message);
+    return { ok: false, status: 500, error: "수정 내용을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  if (!updated || (updated as { id: string }[]).length === 0) {
+    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  }
+
+  const preservedCompletedDates = normalizeCompletedDates(
+    existing.completed_dates,
+    normalized.value.startDate,
+    normalized.value.raceDate,
+  );
+  return {
+    ok: true,
+    id: planId,
+    title: normalized.value.title,
+    goalEvent: normalized.value.goalEvent,
+    goalTimeSec: normalized.value.goalTimeSec,
+    weeks: normalized.value.weeks,
+    startDate: normalized.value.startDate,
+    raceDate: normalized.value.raceDate,
+    strengthIncluded: includeStrength,
+    preservedCompletedDates,
+  };
+}
 
 /** 관리자 배정 삭제 — 기록 완전 삭제(하드 삭제) */
 export async function deleteAssignedPlan(db: SupabaseClient, id: string): Promise<DeleteAssignedPlanResult> {
