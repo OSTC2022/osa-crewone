@@ -629,7 +629,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
               <p className="text-[11px] font-semibold text-rose-600">클립보드 복사가 차단되었습니다. 화면의 텍스트를 길게 눌러 복사해 주세요.</p>
             ) : null}
 
-            <PlannerOverview plan={plan} />
+            <PlannerOverview plan={plan} showEliteNutrition />
 
             <Card className="p-3 sm:p-4">
               <PlannerSchedule

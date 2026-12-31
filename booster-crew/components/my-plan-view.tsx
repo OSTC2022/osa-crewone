@@ -79,6 +79,13 @@ import {
   type DaySlideDir,
 } from "@/lib/my-plan-day-slide";
 import { nutritionTipForDay } from "@/lib/session-nutrition-tips";
+import {
+  eliteNutritionForDay,
+  isEliteNutritionEligible,
+  nutritionDayTypeForKind,
+  trainingPhaseForWeek,
+} from "@/lib/elite-nutrition-periodization";
+import { resolveWeightTier } from "@/lib/training-planner-patterns";
 import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
 function compactDate(dateKey: string): string {
@@ -856,6 +863,29 @@ export function MyPlanView({
   // 스포츠영양학 기반 오늘의 영양 팁 (세션 타입별 1줄 + 펼치기)
   const [nutritionOpen, setNutritionOpen] = useState(false);
   const todayNutritionTip = todayDay ? nutritionTipForDay(todayDay, todayWeek?.phase ?? plan.plan.weeks[0]?.phase ?? null) : null;
+  // 엘리트 코칭 엔진 1단계 — 「러닝+근력·보강운동」 또는 기록형·엘리트 배정 회원에게만 실행 1줄
+  //  (공식·근거는 총관리자 화면에만 두고, 회원 화면에는 실행만 보여 준다)
+  const todayEliteNutrition = (() => {
+    if (!todayDay) return null;
+    const tier = resolveWeightTier(plan.plan.weight?.tier ?? plan.plan.input?.weightTier ?? null);
+    if (!isEliteNutritionEligible({ strengthIncluded: plan.plan.strengthIncluded === true, weightTier: tier })) return null;
+    const totalWeeks = plan.totalWeeks || plan.plan.weeksCount;
+    const weekIndex = todayWeek?.index ?? 1;
+    const trainingPhase = trainingPhaseForWeek({
+      phase: todayWeek?.phase ?? plan.plan.weeks[0]?.phase ?? "base",
+      weekIndex,
+      totalWeeks,
+    });
+    return eliteNutritionForDay({
+      weightTier: tier,
+      currentWeightKg: plan.plan.weight.currentKg,
+      targetWeightKg: plan.plan.weight.targetKg,
+      gender: plan.plan.input.gender,
+      weeks: Math.max(0, totalWeeks - weekIndex),
+      dayType: nutritionDayTypeForKind(todayDay.kind, todayDay.isRace),
+      trainingPhase,
+    });
+  })();
 
   async function submitFeedback() {
     if (!feedbackCondition || feedbackBusy) return;
@@ -1277,6 +1307,17 @@ export function MyPlanView({
                     {nutritionOpen ? "접기 ▴" : "펼치기 ▾"}
                   </span>
                 </button>
+                {todayEliteNutrition ? (
+                  <p
+                    data-testid="my-plan-nutrition-elite-line"
+                    className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-white/80 px-2 py-1.5 text-[11px] leading-snug font-extrabold break-keep text-emerald-800 tabular-nums"
+                  >
+                    <span className="shrink-0" aria-hidden="true">
+                      🎯
+                    </span>
+                    <span className="min-w-0">{todayEliteNutrition.memberOneLiner}</span>
+                  </p>
+                ) : null}
                 {nutritionOpen ? (
                   <div className="mt-2 border-t border-emerald-100 pt-2" data-testid="my-plan-nutrition-details">
                     <ul className="space-y-1">
