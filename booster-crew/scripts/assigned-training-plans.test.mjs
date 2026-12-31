@@ -548,7 +548,7 @@ test("헤더 「맞춤 훈련」 아이콘 — 미확인 새 스케줄은 크루
 test("헤더 알림 종 아이콘 — 안 읽음 개수: 있으면 lit(완전 컬러·dot), 0이면 off — buildPlanNavState와 같은 lit/off 어휘", () => {
   // 알림 종은 unread 개수(0 / N), 맞춤 훈련은 buildPlanNavState("lit" | "off" | null) — 둘 다 같은 완전 컬러/회색 규칙을 쓴다
   const bell = readFileSync(path.join(root, "components/notification-bell.tsx"), "utf8");
-  assert.match(bell, /aria-label=\{unread > 0 \? `알림 \$\{unread\}개 읽지 않음` : "알림"\}/);
+  assert.match(bell, /aria-label=\{unread > 0 \? formatMessage\(nt\.bellUnread, \{ count: unread \}\) : nt\.bellAria\}/);
   // 알림함 헤더의 읽지 않음 개수 표시는 유지(아이콘 점은 dot으로 통일)
   assert.match(bell, /data-testid="notification-mark-all"/);
 });
