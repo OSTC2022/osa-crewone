@@ -5,6 +5,25 @@
 import type { CrewRegularRunSchedule } from "./crew-regular-run";
 
 export const TRAINING_WEEKDAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"] as const;
+/** 영문 요일 약어 — MON=0 … SUN=6 (trainingWeekdayLabels("en") 로 고른다 · 기본 ko 무회귀) */
+export const TRAINING_WEEKDAY_LABELS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/** 로케일별 요일 라벨 배열 — locale 이 "en" 이면 영문, 아니면 기존 한국어 그대로 */
+export function trainingWeekdayLabels(locale: string | null | undefined = "ko"): readonly string[] {
+  return locale === "en" ? TRAINING_WEEKDAY_LABELS_EN : TRAINING_WEEKDAY_LABELS;
+}
+
+/** 요일 번호(0=월 … 6=일) → 로케일별 라벨 (기본 ko) */
+export function trainingWeekdayLabel(weekday: number, locale: string | null | undefined = "ko"): string {
+  return trainingWeekdayLabels(locale)[weekday] ?? "";
+}
+
+const DAY_OF_WEEK_LABELS_KO = ["일", "월", "화", "수", "목", "금", "토"];
+const DAY_OF_WEEK_LABELS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function dayOfWeekLabel(wd: number, locale: string | null | undefined): string {
+  return (locale === "en" ? DAY_OF_WEEK_LABELS_EN : DAY_OF_WEEK_LABELS_KO)[wd] ?? "";
+}
 export type TrainingWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type TrainingSignup = {
@@ -135,24 +154,27 @@ export function formatDateShort(dateKey: string | null | undefined): string | nu
   return `${mm}/${dd}`;
 }
 
-/** MM/DD(월) */
-export function formatDateWithWeekdayLabel(dateKey: string | null | undefined): string | null {
+/** MM/DD(월) — locale 이 "en" 이면 MM/DD(Mon) */
+export function formatDateWithWeekdayLabel(
+  dateKey: string | null | undefined,
+  locale: string | null | undefined = "ko",
+): string | null {
   const raw = normalizeDateKey(dateKey ?? "");
   if (!raw) return null;
   const short = formatDateShort(raw);
   const [y, m, d] = raw.split("-").map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return `${short}(${["일", "월", "화", "수", "목", "금", "토"][wd]})`;
+  return `${short}(${dayOfWeekLabel(wd, locale)})`;
 }
 
-/** 예: 12.21(월) ~ 12.27(일) */
-export function formatWeekRangeLabel(weekStart: string): string {
+/** 예: 12.21(월) ~ 12.27(일) — locale 이 "en" 이면 12.21(Mon) ~ 12.27(Sun) */
+export function formatWeekRangeLabel(weekStart: string, locale: string | null | undefined = "ko"): string {
   const sunday = addDays(weekStart, 6);
   const [sy, sm, sd] = weekStart.split("-").map(Number);
   const [, em, ed] = sunday.split("-").map(Number);
   const startWd = new Date(Date.UTC(sy, sm - 1, sd)).getUTCDay();
   const endWd = new Date(Date.UTC(Number(sunday.slice(0, 4)), em - 1, ed)).getUTCDay();
-  const wdLabel = (w: number) => ["일", "월", "화", "수", "목", "금", "토"][w];
+  const wdLabel = (w: number) => dayOfWeekLabel(w, locale);
   const startText = `${sm}.${String(sd).padStart(2, "0")}(${wdLabel(startWd)})`;
   const endText =
     sy !== Number(sunday.slice(0, 4))

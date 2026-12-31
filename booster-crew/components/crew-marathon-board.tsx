@@ -3,6 +3,9 @@
 import { useMemo, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
+import { localizeProvince, localizeWeekday } from "@/lib/i18n/labels";
 import {
   MARATHON_DISTANCE_FILTERS,
   MARATHON_REGIONS,
@@ -52,12 +55,14 @@ function ParticipationToggle({
   onToggle: () => void;
   testId?: string;
 }) {
+  const { m } = useI18n();
+  const mb = m.marathonBoard;
   return (
     <button
       type="button"
       role="switch"
       aria-checked={active}
-      aria-label={active ? "참여 취소" : "참여하기"}
+      aria-label={active ? mb.joinToggleAriaActive : mb.joinToggleAriaInactive}
       data-testid={testId}
       disabled={disabled || pending}
       onClick={(event) => {
@@ -77,15 +82,15 @@ function ParticipationToggle({
       />
       <span className="relative z-10 grid h-full grid-cols-2 text-[10.5px] font-extrabold leading-none">
         <span className={`flex items-center justify-center transition-colors ${active ? "text-white" : "text-slate-400"}`}>
-          참여
+          {mb.toggleJoin}
         </span>
         <span className={`flex items-center justify-center transition-colors ${active ? "text-slate-400" : "text-blue-700"}`}>
-          취소
+          {mb.toggleCancel}
         </span>
       </span>
       {pending ? (
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-white/60 text-[10px] font-bold text-blue-700">
-          처리 중
+          {mb.processing}
         </span>
       ) : null}
     </button>
@@ -119,6 +124,8 @@ function DistancePickerModal({
   onClose: () => void;
   onConfirm: (distances: MarathonDistance[]) => void;
 }) {
+  const { m } = useI18n();
+  const mb = m.marathonBoard;
   const options = event ? event.available_distances : MARATHON_DISTANCE_FILTERS.map((d) => d.id);
   const [selected, setSelected] = useState<MarathonDistance[]>(() =>
     initialDistanceSelection(options, initialDistances),
@@ -128,13 +135,13 @@ function DistancePickerModal({
     setSelected((cur) => (cur.includes(id) ? cur.filter((v) => v !== id) : [...cur, id]));
   }
 
-  const title = mode === "edit" ? "종목 변경" : mode === "staff-add" ? "참가자 종목 선택" : "참가 종목 선택";
+  const title = mode === "edit" ? mb.pickerTitleEdit : mode === "staff-add" ? mb.pickerTitleStaff : mb.pickerTitleJoin;
   const description =
     mode === "staff-add" && memberName
-      ? `${memberName} 님이 뛸 종목을 선택하세요.`
+      ? formatMessage(mb.pickerDescStaff, { name: memberName })
       : mode === "edit"
-        ? "참가할 종목을 다시 선택하세요. 하나 이상 필요합니다."
-        : "참가할 종목을 하나 이상 선택하세요.";
+        ? mb.pickerDescEdit
+        : mb.pickerDescJoin;
 
   return (
     <CrewModal
@@ -159,7 +166,7 @@ function DistancePickerModal({
             disabled={pending}
             onClick={onClose}
           >
-            취소
+            {m.common.cancel}
           </button>
           <button
             type="button"
@@ -168,7 +175,7 @@ function DistancePickerModal({
             disabled={pending || selected.length === 0}
             onClick={() => onConfirm(normalizeMarathonDistances(selected))}
           >
-            {pending ? "처리 중…" : mode === "edit" ? "변경" : mode === "staff-add" ? "추가" : "참여"}
+            {pending ? mb.confirmBusy : mode === "edit" ? mb.changeAction : mode === "staff-add" ? mb.addAction : mb.toggleJoin}
           </button>
         </>
       }
@@ -253,6 +260,8 @@ function EventFormModal({
   onClose: () => void;
   onSubmit: (input: MarathonEventInput) => void;
 }) {
+  const { locale, m } = useI18n();
+  const mb = m.marathonBoard;
   const [form, setForm] = useState<EventFormState>(() => formStateFromEvent(editing));
   const editingId = editing?.id ?? null;
 
@@ -289,8 +298,8 @@ function EventFormModal({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={editingId ? "✏️ 대회 일정 수정" : "➕ 대회 일정 추가"}
-      description="크루원 화면의 [대회 일정] 탭에 바로 보여요. 크루원은 참가 종목을 골라 참여 신청/취소를 할 수 있어요."
+      title={editingId ? mb.modalEditTitle : mb.modalAddTitle}
+      description={mb.modalDesc}
       maxWidthClass="max-w-lg"
       footer={
         <>
@@ -300,7 +309,7 @@ function EventFormModal({
             disabled={pending}
             onClick={onClose}
           >
-            취소
+            {m.common.cancel}
           </button>
           <button
             type="button"
@@ -309,7 +318,7 @@ function EventFormModal({
             disabled={pending || !form.title.trim() || !form.event_date}
             onClick={submit}
           >
-            {pending ? "저장 중…" : editingId ? "수정 저장" : "대회 추가"}
+            {pending ? m.common.saving : editingId ? mb.saveEdit : mb.addEvent}
           </button>
         </>
       }
@@ -317,13 +326,13 @@ function EventFormModal({
       <div className="space-y-2.5">
         <div>
           <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-title">
-            대회 이름
+            {mb.labelTitle}
           </label>
           <input
             id="event-title"
             data-testid="event-title"
             className="field"
-            placeholder="예: 2027 서울 국제마라톤"
+            placeholder={mb.phTitle}
             value={form.title}
             maxLength={100}
             onChange={(e) => patch({ title: e.target.value })}
@@ -332,7 +341,7 @@ function EventFormModal({
         <div className="grid gap-2.5 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-date">
-              대회 날짜
+              {mb.labelDate}
             </label>
             <input
               id="event-date"
@@ -345,7 +354,7 @@ function EventFormModal({
           </div>
           <div>
             <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-region">
-              지역
+              {mb.labelRegion}
             </label>
             <select
               id="event-region"
@@ -354,10 +363,10 @@ function EventFormModal({
               value={MARATHON_REGIONS.includes(form.region as (typeof MARATHON_REGIONS)[number]) ? form.region : ""}
               onChange={(e) => patch({ region: e.target.value })}
             >
-              <option value="">선택 안 함</option>
+              <option value="">{mb.regionNone}</option>
               {MARATHON_REGIONS.filter((r) => r !== "전체").map((region) => (
                 <option key={region} value={region}>
-                  {region}
+                  {localizeProvince(region, locale)}
                 </option>
               ))}
             </select>
@@ -365,20 +374,20 @@ function EventFormModal({
         </div>
         <div>
           <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-location">
-            장소
+            {mb.labelLocation}
           </label>
           <input
             id="event-location"
             data-testid="event-location"
             className="field"
-            placeholder="예: 종합운동장"
+            placeholder={mb.phLocation}
             value={form.location_label}
             maxLength={100}
             onChange={(e) => patch({ location_label: e.target.value })}
           />
         </div>
         <div>
-          <span className="mb-1 block text-[11.5px] font-bold text-slate-700">참가 종목</span>
+          <span className="mb-1 block text-[11.5px] font-bold text-slate-700">{mb.labelDistances}</span>
           <div className="flex flex-wrap gap-1.5">
             {MARATHON_DISTANCE_FILTERS.map((d) => {
               const active = form.distances.includes(d.id);
@@ -404,7 +413,7 @@ function EventFormModal({
         <div className="grid gap-2.5 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-reg-url">
-              공식 신청 링크 <span className="font-normal text-slate-400">(선택)</span>
+              {mb.labelRegUrl} <span className="font-normal text-slate-400">{mb.optional}</span>
             </label>
             <input
               id="event-reg-url"
@@ -417,7 +426,7 @@ function EventFormModal({
           </div>
           <div>
             <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-reg-end">
-              접수 마감일 <span className="font-normal text-slate-400">(선택)</span>
+              {mb.labelRegEnd} <span className="font-normal text-slate-400">{mb.optional}</span>
             </label>
             <input
               id="event-reg-end"
@@ -431,14 +440,14 @@ function EventFormModal({
         </div>
         <div>
           <label className="mb-1 block text-[11.5px] font-bold text-slate-700" htmlFor="event-notes">
-            메모 <span className="font-normal text-slate-400">(코스·교통·숙소 등)</span>
+            {mb.labelNotes} <span className="font-normal text-slate-400">{mb.notesHint}</span>
           </label>
           <textarea
             id="event-notes"
             data-testid="event-notes"
             rows={2}
             className="field resize-y text-[13px]"
-            placeholder="예: 코스 평지 위주 · 셔틀버스 있음"
+            placeholder={mb.phNotes}
             value={form.notes}
             maxLength={600}
             onChange={(e) => patch({ notes: e.target.value })}
@@ -452,7 +461,7 @@ function EventFormModal({
               checked={form.is_pinned}
               onChange={(e) => patch({ is_pinned: e.target.checked })}
             />
-            📌 목록 상단에 고정
+            {mb.pinCheck}
           </label>
           <label className="flex cursor-pointer items-center gap-1.5 text-[12px] font-semibold text-slate-600">
             <input
@@ -461,7 +470,7 @@ function EventFormModal({
               checked={form.is_hidden}
               onChange={(e) => patch({ is_hidden: e.target.checked })}
             />
-            크루원에게 숨김
+            {mb.hideCheck}
           </label>
         </div>
       </div>
@@ -493,6 +502,8 @@ function ParticipantsModal({
   onStaffAdd: (event: MarathonEventView, memberId: string, distances: MarathonDistance[]) => void;
   onStaffRemove: (event: MarathonEventView, memberId: string) => void;
 }) {
+  const { locale, m } = useI18n();
+  const mb = m.marathonBoard;
   const [staffMemberId, setStaffMemberId] = useState("");
   const [staffDistances, setStaffDistances] = useState<MarathonDistance[]>(() => {
     if (!event) return [];
@@ -521,16 +532,16 @@ function ParticipantsModal({
           <>
             {event.title}
             <span className="ml-1.5 text-[12px] font-bold text-slate-400">
-              {event.weekday_label} · {event.event_date_label} · {event.day_label}
+              {localizeWeekday(event.weekday_label, locale)} · {event.event_date_label} · {event.day_label}
             </span>
           </>
         ) : (
-          "참가 신청 명단"
+          mb.participantsFallback
         )
       }
       description={
         event
-          ? [event.region, event.location_label].filter(Boolean).join(" · ") || "참가 신청 명단"
+          ? [localizeProvince(event.region, locale), event.location_label].filter(Boolean).join(" · ") || mb.participantsFallback
           : undefined
       }
       maxWidthClass="max-w-lg"
@@ -539,7 +550,7 @@ function ParticipantsModal({
         <div className="space-y-3">
           {event.signups.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 py-5 text-center text-[12.5px] text-slate-500">
-              아직 참여 신청한 크루원이 없어요.
+              {mb.noSignups}
             </p>
           ) : (
             <ul className="max-h-56 space-y-1.5 overflow-y-auto" data-testid="marathon-participant-list">
@@ -553,18 +564,18 @@ function ParticipantsModal({
                       {signup.member_name}
                     </span>
                     <span className="mt-0.5 block">
-                      <DistanceBadges distances={signup.distances} emptyLabel="종목 미선택" />
+                      <DistanceBadges distances={signup.distances} emptyLabel={mb.noDistance} />
                     </span>
                   </span>
                   {canEdit ? (
                     <button
                       type="button"
-                      aria-label={`${signup.member_name} 참가 삭제`}
+                      aria-label={formatMessage(mb.removeSignupAria, { name: signup.member_name })}
                       disabled={busyKey === `staff-remove-${signup.member_id}`}
                       className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-400 hover:bg-red-50 hover:text-red-500"
                       onClick={() => onStaffRemove(event, signup.member_id)}
                     >
-                      삭제
+                      {mb.deleteAction}
                     </button>
                   ) : null}
                 </li>
@@ -574,19 +585,19 @@ function ParticipantsModal({
 
           {canEdit ? (
             <div className="space-y-2 rounded-xl border border-sky-100 bg-sky-50/60 p-3">
-              <p className="text-[11.5px] font-extrabold text-slate-600">참가자 추가 (대리 처리)</p>
+              <p className="text-[11.5px] font-extrabold text-slate-600">{mb.staffAddTitle}</p>
               {addable.length === 0 ? (
-                <p className="text-[12px] text-slate-400">추가할 수 있는 크루원이 없습니다.</p>
+                <p className="text-[12px] text-slate-400">{mb.staffNoMembers}</p>
               ) : (
                 <>
                   <select
                     data-testid="marathon-staff-member-select"
-                    aria-label="참가자로 추가할 크루원"
+                    aria-label={mb.staffMemberAria}
                     className="field !py-1.5 !text-[12.5px]"
                     value={staffMemberId}
                     onChange={(e) => setStaffMemberId(e.target.value)}
                   >
-                    <option value="">크루원 선택</option>
+                    <option value="">{mb.staffMemberNone}</option>
                     {addable.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
@@ -620,7 +631,7 @@ function ParticipantsModal({
                     disabled={!staffMemberId || staffDistances.length === 0 || busyKey === "staff-add"}
                     onClick={() => onStaffAdd(event, staffMemberId, normalizeMarathonDistances(staffDistances))}
                   >
-                    참가자 추가
+                    {mb.staffAddBtn}
                   </button>
                 </>
               )}
@@ -633,7 +644,7 @@ function ParticipantsModal({
               className="btn-ghost !px-3 !py-1.5 !text-[12px]"
               onClick={onClose}
             >
-              닫기
+              {m.common.close}
             </button>
             <div className="flex flex-wrap items-center gap-2">
               {event.is_signed_up ? (
@@ -643,7 +654,7 @@ function ParticipantsModal({
                   disabled={pending}
                   onClick={() => onOpenDistancePicker(event, "edit")}
                 >
-                  종목 변경
+                  {mb.changeEvent}
                   {event.my_distances.length ? ` · ${formatMarathonDistancesLabel(event.my_distances)}` : ""}
                 </button>
               ) : null}
@@ -663,6 +674,8 @@ function ParticipantsModal({
 }
 
 export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBundle }) {
+  const { locale, m } = useI18n();
+  const mb = m.marathonBoard;
   const crewId = initialBundle.crewId;
   const [bundle, setBundle] = useState<MarathonBundle>(initialBundle);
   const [busy, setBusy] = useState<string | null>(null);
@@ -706,11 +719,11 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        return { ok: false, error: typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다." };
+        return { ok: false, error: typeof data.error === "string" ? data.error : mb.errRequest };
       }
       return data as { ok: true } & T;
     } catch {
-      return { ok: false, error: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+      return { ok: false, error: mb.errNetwork };
     }
   }
 
@@ -725,7 +738,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
     setBundle(result.bundle);
     setEventFormOpen(false);
     setEditingEvent(null);
-    setMessage({ type: "ok", text: input.id ? "대회 일정을 수정했습니다." : "대회 일정을 추가했습니다." });
+    setMessage({ type: "ok", text: input.id ? mb.toastEventSaved : mb.toastEventAdded });
   }
 
   async function confirmDeleteEvent() {
@@ -740,7 +753,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
       return;
     }
     setBundle(result.bundle);
-    setMessage({ type: "ok", text: `[${target.title}] 대회를 삭제했습니다.` });
+    setMessage({ type: "ok", text: formatMessage(mb.toastEventDeleted, { title: target.title }) });
   }
 
   async function togglePin(event: MarathonEventView) {
@@ -752,7 +765,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
       return;
     }
     patchEvent(event.id, { is_pinned: result.pinned });
-    setMessage({ type: "ok", text: result.pinned ? "목록 상단에 고정했습니다." : "고정을 해제했습니다." });
+    setMessage({ type: "ok", text: result.pinned ? mb.toastPinned : mb.toastUnpinned });
   }
 
   async function submitSignupToggle(event: MarathonEventView, distances: MarathonDistance[]) {
@@ -772,7 +785,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
     } else {
       const optimisticSignup: MarathonSignupView = {
         member_id: myId,
-        member_name: bundle.viewerName ?? "나",
+        member_name: bundle.viewerName ?? mb.meName,
         signed_at: new Date().toISOString(),
         distances,
       };
@@ -806,8 +819,8 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
     setMessage({
       type: "ok",
       text: result.signedUp
-        ? `${event.title} 참여 신청 완료 (${formatMarathonDistancesLabel(result.distances)})`
-        : `${event.title} 참여를 취소했습니다.`,
+        ? formatMessage(mb.toastJoined, { title: event.title, distances: formatMarathonDistancesLabel(result.distances) })
+        : formatMessage(mb.toastJoinCancelled, { title: event.title }),
     });
   }
 
@@ -838,7 +851,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
     });
     setMessage({
       type: "ok",
-      text: `참가 종목을 변경했습니다. (${formatMarathonDistancesLabel(result.distances)})`,
+      text: formatMessage(mb.toastDistancesChanged, { distances: formatMarathonDistancesLabel(result.distances) }),
     });
   }
 
@@ -856,7 +869,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
       return;
     }
     patchEvent(event.id, { signup_count: result.signupCount, signups: result.signups });
-    setMessage({ type: "ok", text: result.alreadySignedUp ? "참가자 종목을 변경했습니다." : "참가자로 추가했습니다." });
+    setMessage({ type: "ok", text: result.alreadySignedUp ? mb.toastStaffChanged : mb.toastStaffAdded });
   }
 
   async function staffRemoveSignup(event: MarathonEventView, memberId: string) {
@@ -872,7 +885,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
       return;
     }
     patchEvent(event.id, { signup_count: result.signupCount, signups: result.signups });
-    setMessage({ type: "ok", text: "참가자를 삭제했습니다." });
+    setMessage({ type: "ok", text: mb.toastStaffRemoved });
   }
 
   function openSignupToggle(event: MarathonEventView) {
@@ -929,13 +942,14 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
           <div>
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
               <span className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-700">{bundle.crewName}</span>
-              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-600">크루 내부 전용</span>
+              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-600">{mb.internalBadge}</span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">🏆 대회 일정</h1>
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">{mb.pageTitle}</h1>
             <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500">
-              크루가 함께 나갈 마라톤 대회를 한눈에 보고, 종목을 골라 <b className="text-blue-700">[참여]</b>로 참가
-              신청할 수 있어요.
-              {canEdit ? " 크루장·운영진은 [+ 대회 추가]로 대회를 등록·관리합니다." : ""}
+              {mb.introBefore}
+              <b className="text-blue-700">{mb.boldJoin}</b>
+              {mb.introAfter}
+              {canEdit ? mb.introEdit : ""}
             </p>
           </div>
           {canEdit ? (
@@ -948,7 +962,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                 setEventFormOpen(true);
               }}
             >
-              ➕ 대회 추가
+              {mb.addEventBtn}
             </button>
           ) : null}
         </div>
@@ -970,13 +984,13 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
           <input
             data-testid="marathon-search"
             className="field !py-2 !text-[13px]"
-            placeholder="대회명 · 지역 · 장소 검색"
-            aria-label="대회 검색"
+            placeholder={mb.searchPh}
+            aria-label={mb.searchAria}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <span className="shrink-0 text-[11.5px] font-bold text-slate-500">
-            다가오는 대회 {upcomingCount}개 · 내 참여 {myCount}개
+            {formatMessage(mb.summaryLine, { upcoming: upcomingCount, mine: myCount })}
           </span>
         </div>
 
@@ -992,7 +1006,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                 : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            전체
+            {mb.filterAll}
           </button>
           {MARATHON_DISTANCE_FILTERS.map((f) => {
             const active = distanceFilter === f.id;
@@ -1024,7 +1038,8 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                 : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            내 참여만{myCount > 0 ? ` ${myCount}` : ""}
+            {mb.filterMine}
+            {myCount > 0 ? ` ${myCount}` : ""}
           </button>
           <button
             type="button"
@@ -1037,7 +1052,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                 : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            지난 대회 포함
+            {mb.filterPast}
           </button>
         </div>
       </section>
@@ -1047,19 +1062,19 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
           <div className="panel p-8 text-center">
             <p className="text-[14px] font-bold text-slate-900">
               {events.length === 0
-                ? "아직 등록된 대회 일정이 없어요."
+                ? mb.emptyNoEvents
                 : query.trim()
-                  ? "검색 결과가 없습니다."
+                  ? mb.emptyNoSearch
                   : myOnly
-                    ? "참여 신청한 대회가 없습니다."
-                    : "조건에 맞는 대회가 없습니다."}
+                    ? mb.emptyNoMine
+                    : mb.emptyNoMatch}
             </p>
             <p className="mt-1 text-[12.5px] text-slate-500">
               {events.length === 0
                 ? canEdit
-                  ? "[+ 대회 추가]로 크루가 함께 나갈 대회를 등록해 보세요."
-                  : "크루장·운영진이 대회를 등록하면 여기에 보여요."
-                : "검색어나 필터를 바꿔 보세요."}
+                  ? mb.emptyEditorHint
+                  : mb.emptyMemberHint
+                : mb.emptyFilterHint}
             </p>
           </div>
         ) : (
@@ -1079,11 +1094,11 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                     type="button"
                     className="flex min-w-0 flex-1 items-start gap-3 text-left"
                     onClick={() => setParticipantEventId(event.id)}
-                    aria-label={`${event.title} 참여자 보기`}
+                    aria-label={formatMessage(mb.participantsAria, { title: event.title })}
                   >
                     <span className="mt-0.5 flex shrink-0 flex-col items-center gap-0.5">
                       <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-[13px] font-extrabold text-white">
-                        {event.weekday_label}
+                        {localizeWeekday(event.weekday_label, locale)}
                       </span>
                       <span className="text-[10.5px] font-bold tabular-nums text-slate-400">
                         {event.event_date_label}
@@ -1093,7 +1108,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                       <span className="flex flex-wrap items-center gap-1.5">
                         {event.is_pinned ? (
                           <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700">
-                            📌 고정
+                            {mb.pinnedBadge}
                           </span>
                         ) : null}
                         <span className="text-[14.5px] font-extrabold leading-snug text-slate-900">{event.title}</span>
@@ -1110,13 +1125,13 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                         </span>
                         {event.is_hidden ? (
                           <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
-                            숨김
+                            {mb.hiddenBadge}
                           </span>
                         ) : null}
                       </span>
                       {event.location_label || event.region ? (
                         <span className="mt-1 flex items-center gap-1 text-[12px] font-semibold text-slate-600">
-                          📍 {[event.region, event.location_label].filter(Boolean).join(" · ")}
+                          📍 {[localizeProvince(event.region, locale), event.location_label].filter(Boolean).join(" · ")}
                         </span>
                       ) : null}
                       {event.notes ? (
@@ -1135,7 +1150,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                         ))}
                         {event.registration_end_date ? (
                           <span className="text-[10.5px] font-semibold text-slate-400">
-                            접수 마감 {event.registration_end_date.slice(5).replace("-", ".")}
+                            {formatMessage(mb.regEndPrefix, { date: event.registration_end_date.slice(5).replace("-", ".") })}
                           </span>
                         ) : null}
                       </span>
@@ -1148,7 +1163,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                             onClick={(e) => e.stopPropagation()}
                             className="inline-flex items-center rounded-full border border-blue-200 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 hover:bg-blue-50"
                           >
-                            공식 신청 ↗
+                            {mb.regLink}
                           </a>
                         ) : null}
                         <span
@@ -1158,7 +1173,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                               : "border-sky-100 bg-slate-50 text-slate-400"
                           }`}
                         >
-                          👥 {event.signup_count}명 참여
+                          {formatMessage(mb.signupCount, { n: event.signup_count })}
                         </span>
                         {event.is_signed_up && event.my_distances.length > 0 ? (
                           <DistanceBadges distances={event.my_distances} />
@@ -1181,7 +1196,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                           disabled={pinPending}
                           onClick={() => togglePin(event)}
                         >
-                          {event.is_pinned ? "📌 고정됨" : "📌 고정"}
+                          {event.is_pinned ? mb.pinOn : mb.pinOff}
                         </button>
                         <button
                           type="button"
@@ -1192,7 +1207,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                             setEventFormOpen(true);
                           }}
                         >
-                          수정
+                          {mb.editAction}
                         </button>
                         <button
                           type="button"
@@ -1200,7 +1215,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                           className="rounded-lg border border-red-100 bg-white px-2 py-1 text-[10.5px] font-bold text-red-500 hover:bg-red-50"
                           onClick={() => setDeleteEventTarget(event)}
                         >
-                          삭제
+                          {mb.deleteAction}
                         </button>
                       </div>
                     ) : null}
@@ -1218,7 +1233,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                         disabled={pending}
                         onClick={() => setDistancePicker({ eventId: event.id, mode: "edit" })}
                       >
-                        종목 변경
+                        {mb.changeEvent}
                       </button>
                     ) : null}
                   </div>
@@ -1290,8 +1305,8 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
         onOpenChange={(next) => {
           if (!next) setCancelEventId(null);
         }}
-        title="참여를 취소할까요?"
-        description={cancelEvent ? `${cancelEvent.title} 참여 신청을 취소합니다.` : undefined}
+        title={mb.cancelConfirmTitle}
+        description={cancelEvent ? formatMessage(mb.cancelConfirmDesc, { title: cancelEvent.title }) : undefined}
         footer={
           <>
             <button
@@ -1300,7 +1315,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
               disabled={cancelEvent ? busy === `signup-${cancelEvent.id}` : false}
               onClick={() => setCancelEventId(null)}
             >
-              유지
+              {mb.keepBtn}
             </button>
             <button
               type="button"
@@ -1313,12 +1328,12 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
                 if (target) void submitSignupToggle(target, []);
               }}
             >
-              참여 취소
+              {mb.cancelJoinBtn}
             </button>
           </>
         }
       >
-        <p className="text-[12.5px] text-slate-500">언제든 다시 참여 신청할 수 있어요.</p>
+        <p className="text-[12.5px] text-slate-500">{mb.cancelConfirmNote}</p>
       </CrewModal>
 
       {/* 대회 삭제 확인 */}
@@ -1327,10 +1342,13 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
         onOpenChange={(next) => {
           if (!next) setDeleteEventTarget(null);
         }}
-        title="대회 일정을 삭제할까요?"
+        title={mb.deleteConfirmTitle}
         description={
           deleteEventTarget
-            ? `[${deleteEventTarget.title}] 대회와 참가 신청 ${deleteEventTarget.signup_count}건이 함께 삭제됩니다.`
+            ? formatMessage(mb.deleteConfirmDesc, {
+                title: deleteEventTarget.title,
+                count: deleteEventTarget.signup_count,
+              })
             : undefined
         }
         footer={
@@ -1341,7 +1359,7 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
               disabled={busy === "delete-event"}
               onClick={() => setDeleteEventTarget(null)}
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -1350,12 +1368,12 @@ export function CrewMarathonBoard({ initialBundle }: { initialBundle: MarathonBu
               disabled={busy === "delete-event"}
               onClick={confirmDeleteEvent}
             >
-              {busy === "delete-event" ? "삭제 중…" : "삭제"}
+              {busy === "delete-event" ? mb.deleting : mb.deleteBtn}
             </button>
           </>
         }
       >
-        <p className="text-[12.5px] text-slate-500">삭제 후에는 되돌릴 수 없습니다.</p>
+        <p className="text-[12.5px] text-slate-500">{mb.deleteNote}</p>
       </CrewModal>
     </div>
   );

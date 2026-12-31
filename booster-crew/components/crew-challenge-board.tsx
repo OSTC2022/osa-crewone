@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import { formatKm, formatKm2 } from "@/lib/format";
 import { addDaysToDateKey } from "@/lib/kst";
@@ -14,7 +16,7 @@ import type {
   ChallengeMemberStanding,
   ChallengeTeamStanding,
 } from "@/lib/challenges";
-import { CHALLENGE_MIN_DISTANCE_OPTIONS, CHALLENGE_SCOPE_LABEL } from "@/lib/challenges";
+import { CHALLENGE_MIN_DISTANCE_OPTIONS } from "@/lib/challenges";
 
 const TEAM_COLORS = ["#2563eb", "#3b82f6", "#22c55e", "#a855f7", "#ec4899", "#06b6d4"];
 
@@ -135,18 +137,18 @@ function RankBadge({ rank }: { rank: number | null }) {
   );
 }
 
-function roleBadge(role: string) {
+function roleBadge(role: string, labels: { roleOwner: string; roleManager: string }) {
   if (role === "owner") {
     return (
       <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-        크루장
+        {labels.roleOwner}
       </span>
     );
   }
   if (role === "manager") {
     return (
       <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700">
-        운영진
+        {labels.roleManager}
       </span>
     );
   }
@@ -173,6 +175,8 @@ function ProgressBar({
 }
 
 function AdjustmentChip({ km }: { km: number }) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   if (!km) return null;
   const handicap = km > 0;
   return (
@@ -181,7 +185,7 @@ function AdjustmentChip({ km }: { km: number }) {
         handicap ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"
       }`}
     >
-      ⚖️ {handicap ? "핸디캡" : "패널티"} {signedKm(km)}
+      ⚖️ {handicap ? rb.handicap : rb.penalty} {signedKm(km)}
     </span>
   );
 }
@@ -201,6 +205,8 @@ function MemberRow({
   showProgress?: boolean;
   mvp?: boolean;
 }) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   const isMe = row.memberId === viewerId;
   return (
     <li
@@ -232,9 +238,9 @@ function MemberRow({
                 👑 MVP
               </span>
             ) : null}
-            {roleBadge(row.crewRole)}
+            {roleBadge(row.crewRole, rb)}
             {isMe ? (
-              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">나</span>
+              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">{rb.me}</span>
             ) : null}
             {row.teamName ? (
               <span
@@ -259,7 +265,7 @@ function MemberRow({
         </div>
         <div className="shrink-0 text-right">
           <div className="font-mono text-[15px] font-extrabold text-blue-600">{formatKm2(row.totalKm)}km</div>
-          <div className="text-[10.5px] text-slate-500">{row.runCount}회</div>
+          <div className="text-[10.5px] text-slate-500">{formatMessage(rb.runCount, { n: row.runCount })}</div>
         </div>
       </div>
     </li>
@@ -279,6 +285,8 @@ function TeamCard({
   targetKm: number;
   onOpen: (team: ChallengeTeamStanding) => void;
 }) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   const isMyTeam = team.teamId === viewerTeamId;
   const ranked = team.contributors.filter((c) => c.totalKm > 0);
   const mvpId = ranked.length > 0 ? ranked[0].memberId : null;
@@ -302,12 +310,12 @@ function TeamCard({
           <span className="truncate">{team.name}</span>
           {isMyTeam ? (
             <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-              우리 팀
+              {rb.myTeam}
             </span>
           ) : null}
         </span>
         <span className="shrink-0 text-[12px] font-extrabold text-slate-500">
-          {team.rank ? `${medal(team.rank) || `#${team.rank}`} ${team.rank}위` : "기록 없음"}
+          {team.rank ? formatMessage(rb.rankNth, { mark: medal(team.rank) || `#${team.rank}`, n: team.rank }) : rb.noRecord}
         </span>
       </div>
       <div className="mt-2 flex items-baseline gap-1.5">
@@ -317,19 +325,19 @@ function TeamCard({
         <span className="text-[12px] font-bold text-slate-500">km</span>
         {team.adjustmentKm !== 0 ? (
           <span className="ml-1 text-[11px] font-extrabold text-slate-500">
-            (보정 {signedKm(team.adjustmentKm)})
+            {formatMessage(rb.adjustParen, { km: signedKm(team.adjustmentKm) })}
           </span>
         ) : null}
-        <span className="ml-auto text-[11.5px] font-bold text-slate-500">팀 목표 {team.progressPct}%</span>
+        <span className="ml-auto text-[11.5px] font-bold text-slate-500">{formatMessage(rb.teamGoalPct, { pct: team.progressPct })}</span>
       </div>
       <div className="mt-2">
         <ProgressBar pct={team.progressPct} color={team.color} heightClass="h-2.5" />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-        <span>팀원 {team.memberCount}명</span>
-        <span>1인 평균 {formatKm(team.avgPerMemberKm)}km</span>
-        <span>{team.runCount}회</span>
-        <span>목표 {formatKm(targetKm)}km</span>
+        <span>{formatMessage(rb.teamMembers, { n: team.memberCount })}</span>
+        <span>{formatMessage(rb.avgPerMember, { km: formatKm(team.avgPerMemberKm) })}</span>
+        <span>{formatMessage(rb.runCount, { n: team.runCount })}</span>
+        <span>{formatMessage(rb.goalKm, { km: formatKm(targetKm) })}</span>
       </div>
       {team.description ? (
         <p className="mt-2 line-clamp-2 rounded-lg bg-sky-50/70 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-slate-600">
@@ -339,18 +347,18 @@ function TeamCard({
 
       <div className="mt-3 border-t border-sky-100 pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-extrabold text-slate-500">기여 순위</span>
+          <span className="text-[11px] font-extrabold text-slate-500">{rb.contribRank}</span>
           <button
             type="button"
             data-testid={`challenge-team-open-${team.teamId}`}
             className="rounded-lg border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-blue-700 hover:bg-sky-50"
             onClick={() => onOpen(team)}
           >
-            팀 상세 보기 →
+            {rb.teamDetailArrow}
           </button>
         </div>
         {team.contributors.length === 0 ? (
-          <p className="py-2 text-[11.5px] text-slate-500">팀에 배정된 크루원이 없습니다.</p>
+          <p className="py-2 text-[11.5px] text-slate-500">{rb.noTeamMembers}</p>
         ) : (
           <ul className="space-y-1.5">
             {team.contributors.map((row) => {
@@ -390,7 +398,7 @@ function TeamCard({
                     <span className="shrink-0 font-mono text-[12px] font-bold text-blue-600">
                       {formatKm2(row.totalKm)}km
                     </span>
-                    <span className="w-8 shrink-0 text-right text-[10.5px] text-slate-500">{row.runCount}회</span>
+                    <span className="w-8 shrink-0 text-right text-[10.5px] text-slate-500">{formatMessage(rb.runCount, { n: row.runCount })}</span>
                   </div>
                   <div className="mt-1 pl-8">
                     <ProgressBar
@@ -420,6 +428,8 @@ function TeamDetailModal({
   viewerId: string;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   const teamAdjustments = team
     ? board.adjustments.filter((a) =>
         a.targetType === "team" ? a.targetId === team.teamId : a.teamId === team.teamId,
@@ -445,12 +455,12 @@ function TeamDetailModal({
             <span data-testid="challenge-team-detail-name">{team.name}</span>
             {team.rank ? (
               <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700">
-                {medal(team.rank) || `#${team.rank}`} {team.rank}위
+                {formatMessage(rb.rankNth, { mark: medal(team.rank) || `#${team.rank}`, n: team.rank })}
               </span>
             ) : null}
           </span>
         ) : (
-          "팀 상세"
+          rb.teamDetailTitle
         )
       }
       description={team ? `${board.title} · ${board.periodLabel}` : undefined}
@@ -458,58 +468,61 @@ function TeamDetailModal({
       {team ? (
         <div className="space-y-4" data-testid="challenge-team-detail-modal">
           <div className="rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-2.5">
-            <div className="text-[10.5px] font-extrabold text-slate-500">팀 설명</div>
+            <div className="text-[10.5px] font-extrabold text-slate-500">{rb.teamDescLabel}</div>
             <p
               data-testid="challenge-team-detail-desc"
               className={`mt-0.5 text-[12.5px] leading-relaxed ${
                 team.description ? "text-slate-700" : "text-slate-400"
               }`}
             >
-              {team.description ?? "아직 팀 설명이 없습니다. 팀 편성의 [이름 수정]에서 팀 설명을 입력할 수 있어요."}
+              {team.description ?? rb.noTeamDesc}
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-xl border border-sky-100 bg-white p-3">
-              <div className="text-[10px] font-bold text-slate-500">팀 합계</div>
+              <div className="text-[10px] font-bold text-slate-500">{rb.teamTotal}</div>
               <div data-testid="challenge-team-detail-total" className="mt-0.5 font-mono text-[18px] font-extrabold" style={{ color: team.color }}>
                 {formatKm(team.totalKm)}
                 <span className="ml-0.5 text-[11px] font-bold text-slate-500">km</span>
               </div>
             </div>
             <div className="rounded-xl border border-sky-100 bg-white p-3">
-              <div className="text-[10px] font-bold text-slate-500">1인 평균</div>
+              <div className="text-[10px] font-bold text-slate-500">{rb.avgLabel}</div>
               <div className="mt-0.5 font-mono text-[18px] font-extrabold text-slate-900">
                 {formatKm(team.avgPerMemberKm)}
                 <span className="ml-0.5 text-[11px] font-bold text-slate-500">km</span>
               </div>
             </div>
             <div className="rounded-xl border border-sky-100 bg-white p-3">
-              <div className="text-[10px] font-bold text-slate-500">팀원 · 횟수</div>
+              <div className="text-[10px] font-bold text-slate-500">{rb.membersRunsLabel}</div>
               <div className="mt-0.5 text-[16px] font-extrabold text-slate-900">
-                {team.memberCount}명 · {team.runCount}회
+                {formatMessage(rb.membersRunsValue, { members: team.memberCount, runs: team.runCount })}
               </div>
             </div>
             <div className="rounded-xl border border-sky-100 bg-white p-3">
-              <div className="text-[10px] font-bold text-slate-500">팀 목표 진행률</div>
+              <div className="text-[10px] font-bold text-slate-500">{rb.teamGoalProgress}</div>
               <div className="mt-0.5 text-[16px] font-extrabold text-blue-600">{team.progressPct}%</div>
             </div>
           </div>
           <div>
             <ProgressBar pct={team.progressPct} color={team.color} heightClass="h-3" />
             <div className="mt-1 flex justify-between text-[10.5px] font-bold text-slate-500">
-              <span>목표 {formatKm(board.targetKm)}km</span>
+              <span>{formatMessage(rb.goalKm, { km: formatKm(board.targetKm) })}</span>
               <span>
-                보정 합계 {signedKm(team.adjustmentKm)} · 적용 {activeAdjustments.length}건
+                {formatMessage(rb.adjustSumLine, {
+                  km: signedKm(team.adjustmentKm),
+                  n: activeAdjustments.length,
+                })}
               </span>
             </div>
           </div>
 
           <div>
-            <div className="mb-1 text-[12px] font-extrabold text-slate-900">⚖️ 핸디캡 · 패널티 내역</div>
+            <div className="mb-1 text-[12px] font-extrabold text-slate-900">{rb.adjustListTitle}</div>
             {teamAdjustments.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-2.5 text-[11.5px] text-slate-500">
-                적용된 핸디캡·패널티가 없습니다.
+                {rb.noAdjustments}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -526,12 +539,12 @@ function TeamDetailModal({
                     }`}
                   >
                     <span className="font-bold">
-                      {adj.targetType === "team" ? `팀 ${adj.targetName}` : adj.targetName}
+                      {adj.targetType === "team" ? formatMessage(rb.teamPrefix, { name: adj.targetName }) : adj.targetName}
                       {adj.reason ? ` · ${adj.reason}` : ""}
-                      {adj.revoked ? " (취소됨)" : ""}
+                      {adj.revoked ? rb.revokedParen : ""}
                     </span>
                     <span className="font-mono font-extrabold">
-                      {adj.km > 0 ? "핸디캡 " : "패널티 "}
+                      {adj.km > 0 ? `${rb.handicap} ` : `${rb.penalty} `}
                       {signedKm(adj.km)}
                     </span>
                   </li>
@@ -541,10 +554,10 @@ function TeamDetailModal({
           </div>
 
           <div>
-            <div className="mb-1 text-[12px] font-extrabold text-slate-900">🏃 팀원별 기여 거리</div>
+            <div className="mb-1 text-[12px] font-extrabold text-slate-900">{rb.teamContribTitle}</div>
             {team.contributors.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-2.5 text-[11.5px] text-slate-500">
-                팀에 배정된 크루원이 없습니다.
+                {rb.noTeamMembers}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -569,7 +582,7 @@ function TeamDetailModal({
                       <span className="shrink-0 font-mono font-extrabold text-blue-600">
                         {formatKm2(row.totalKm)}km
                       </span>
-                      <span className="w-8 shrink-0 text-right text-[10.5px] text-slate-500">{row.runCount}회</span>
+                      <span className="w-8 shrink-0 text-right text-[10.5px] text-slate-500">{formatMessage(rb.runCount, { n: row.runCount })}</span>
                     </div>
                     <div className="mt-1">
                       <ProgressBar pct={(row.totalKm / maxContrib) * 100} color={team.color} heightClass="h-1.5" />
@@ -594,6 +607,8 @@ function ChallengeBoardView({
   viewerId: string;
   viewerTeamId: string | null;
 }) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   const [detailTeam, setDetailTeam] = useState<ChallengeTeamStanding | null>(null);
   const myRow = board.individual.find((r) => r.memberId === viewerId) ?? null;
   const topTeams = board.teams.slice(0, 2);
@@ -611,7 +626,7 @@ function ChallengeBoardView({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white">
-              {board.status === "active" ? "🔥 진행 중" : "🏁 종료"}
+              {board.status === "active" ? rb.activeBadge : rb.endedState}
             </span>
             <span
               data-testid="challenge-mode-badge"
@@ -619,7 +634,7 @@ function ChallengeBoardView({
                 board.mode === "team" ? "bg-violet-50 text-violet-700" : "bg-emerald-50 text-emerald-700"
               }`}
             >
-              {board.mode === "team" ? "⚔️ 팀전" : "👤 개인전"}
+              {board.mode === "team" ? rb.modeTeam : rb.modeIndividual}
             </span>
             <span
               data-testid="challenge-day-badge"
@@ -634,35 +649,46 @@ function ChallengeBoardView({
           <p className="mt-1 text-[12.5px] font-semibold text-slate-600">{board.periodLabel}</p>
         </div>
         <div className="text-right">
-          <div className="text-[10.5px] font-bold text-slate-500">전체 누적 마일리지</div>
+          <div className="text-[10.5px] font-bold text-slate-500">{rb.totalKmLabel}</div>
           <div data-testid="challenge-total-km" className="font-mono text-2xl font-extrabold text-blue-600">
             {formatKm(board.totalKm)}
             <span className="ml-0.5 text-[12px] font-bold text-slate-500">km</span>
           </div>
           <div className="text-[10.5px] text-slate-500">
-            {board.totalRuns}회 · 참여 {board.activeMemberCount}/{board.memberCount}명
+            {formatMessage(rb.runsParticipation, {
+              runs: board.totalRuns,
+              active: board.activeMemberCount,
+              total: board.memberCount,
+            })}
           </div>
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-1.5">
-        <span className="chip">🎯 {board.mode === "team" ? "팀 목표" : "1인 목표"} {formatKm(board.targetKm)}km</span>
         <span className="chip">
-          📏 인정 최소 {board.minDistanceKm > 0 ? `${board.minDistanceKm}km 이상` : "제한 없음"}
+          {formatMessage(rb.goalChip, {
+            goal: board.mode === "team" ? rb.teamGoal : rb.personalGoal,
+            km: formatKm(board.targetKm),
+          })}
         </span>
-        <span className="chip">🏃 {CHALLENGE_SCOPE_LABEL[board.scope]}</span>
+        <span className="chip">
+          {formatMessage(rb.minChip, {
+            cond: board.minDistanceKm > 0 ? formatMessage(rb.minOptionKm, { km: board.minDistanceKm }) : rb.noLimit,
+          })}
+        </span>
+        <span className="chip">🏃 {board.scope === "all" ? rb.scopeAll : rb.scopeOutdoor}</span>
         {board.dailyMaxKm !== null ? (
           <span data-testid="challenge-daily-cap-chip" className="chip">
-            📅 하루 개인 최대 인정 {formatKm(board.dailyMaxKm)}km (일일 상한 적용)
+            {formatMessage(rb.dailyCapChip, { km: formatKm(board.dailyMaxKm) })}
           </span>
         ) : null}
         {board.unlockedDates.length > 0 ? (
           <span data-testid="challenge-unlocked-chip" className="chip !bg-amber-50 !text-amber-800">
-            🔥 일일 상한 해제일 {board.unlockedDates.join(", ")}
+            {formatMessage(rb.unlockedChip, { dates: board.unlockedDates.join(", ") })}
           </span>
         ) : null}
         {activeAdjustments.length > 0 ? (
-          <span className="chip !bg-rose-50 !text-rose-700">⚖️ 보정 {activeAdjustments.length}건 반영</span>
+          <span className="chip !bg-rose-50 !text-rose-700">{formatMessage(rb.adjustReflectedChip, { n: activeAdjustments.length })}</span>
         ) : null}
       </div>
 
@@ -674,11 +700,12 @@ function ChallengeBoardView({
 
       {activeAdjustments.length > 0 ? (
         <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50/50 px-3.5 py-2.5" data-testid="challenge-adjustment-notice">
-          <div className="text-[11px] font-extrabold text-rose-700">⚖️ 핸디캡 · 패널티 반영 내역</div>
+          <div className="text-[11px] font-extrabold text-rose-700">{rb.adjustReflectTitle}</div>
           <ul className="mt-1 space-y-0.5">
             {activeAdjustments.map((adj) => (
               <li key={adj.id} className="text-[11.5px] font-semibold text-slate-700">
-                {adj.targetType === "team" ? `팀 ${adj.targetName}` : adj.targetName} · {signedKm(adj.km)}
+                {adj.targetType === "team" ? formatMessage(rb.teamPrefix, { name: adj.targetName }) : adj.targetName} ·{" "}
+                {signedKm(adj.km)}
                 {adj.reason ? ` · ${adj.reason}` : ""}
                 {adj.createdByName ? ` (${adj.createdByName})` : ""}
               </li>
@@ -690,8 +717,8 @@ function ChallengeBoardView({
       {board.status === "active" ? (
         <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-semibold text-slate-500">
-            <span>챌린지 진행 기간</span>
-            <span className="font-extrabold text-blue-600">{board.periodPct}% 경과</span>
+            <span>{rb.periodProgress}</span>
+            <span className="font-extrabold text-blue-600">{formatMessage(rb.percentElapsed, { pct: board.periodPct })}</span>
           </div>
           <ProgressBar pct={board.periodPct} color="#38bdf8" />
         </div>
@@ -700,10 +727,10 @@ function ChallengeBoardView({
           data-testid="challenge-winner"
           className="mt-4 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-3 text-white"
         >
-          <div className="text-[11px] font-extrabold tracking-wide text-blue-50">🏆 우승</div>
+          <div className="text-[11px] font-extrabold tracking-wide text-blue-50">{rb.winnerTitle}</div>
           <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
             <span className="text-[18px] font-extrabold">
-              {board.winner.kind === "team" ? `${board.winner.name} 팀` : board.winner.name}
+              {board.winner.kind === "team" ? formatMessage(rb.teamWinner, { name: board.winner.name }) : board.winner.name}
             </span>
             <span className="font-mono text-[14px] font-bold text-blue-50">
               {formatKm(board.winner.totalKm)}km
@@ -712,7 +739,7 @@ function ChallengeBoardView({
         </div>
       ) : board.status === "ended" ? (
         <p className="mt-4 rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3.5 py-3 text-[12.5px] text-slate-500">
-          이번 챌린지는 인정된 기록이 없습니다.
+          {rb.endedNoRecords}
         </p>
       ) : null}
 
@@ -741,10 +768,10 @@ function ChallengeBoardView({
                     </span>
                     <span className="mt-1 text-[10px] font-bold text-slate-500">
                       {topTeams[0].totalKm > topTeams[1].totalKm
-                        ? `${topTeams[0].name} 리드 🏁`
+                        ? formatMessage(rb.leading, { name: topTeams[0].name })
                         : topTeams[0].totalKm === topTeams[1].totalKm
-                          ? "동점! 팽팽한 승부"
-                          : `${topTeams[1].name} 리드 🏁`}
+                          ? rb.tiedVs
+                          : formatMessage(rb.leading, { name: topTeams[1].name })}
                     </span>
                   </div>
                   <div className="min-w-0 flex-1 text-right">
@@ -788,7 +815,7 @@ function ChallengeBoardView({
 
           {board.teams.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3.5 py-5 text-center text-[12.5px] text-slate-500">
-              아직 팀이 없습니다. 팀을 만들고 크루원을 배정하면 팀전 리더보드가 표시돼요.
+              {rb.noTeamsBoard}
             </p>
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
@@ -806,7 +833,7 @@ function ChallengeBoardView({
           )}
           {board.unassignedCount > 0 ? (
             <p className="mt-2.5 text-[11.5px] font-semibold text-amber-700">
-              ⚠️ 팀에 배정되지 않은 크루원 {board.unassignedCount}명은 팀 합계에 포함되지 않습니다.
+              {formatMessage(rb.unassignedNote, { n: board.unassignedCount })}
             </p>
           ) : null}
         </div>
@@ -839,19 +866,19 @@ function ChallengeBoardView({
                     <ProgressBar pct={row.progressPct} color="#2563eb" heightClass="h-1.5" />
                   </div>
                   <div className="mt-0.5 text-[10px] font-bold text-slate-500">
-                    {row.progressPct}% · {row.runCount}회
+                    {formatMessage(rb.pctRuns, { pct: row.progressPct, runs: row.runCount })}
                   </div>
                 </div>
               ))}
             </div>
           ) : null}
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-[14px] font-extrabold text-slate-900">👤 개인 순위</h3>
-            <span className="text-[11px] text-slate-500">거리 · 횟수 · 1인 목표 달성률</span>
+            <h3 className="text-[14px] font-extrabold text-slate-900">{rb.individualRankTitle}</h3>
+            <span className="text-[11px] text-slate-500">{rb.individualRankSub}</span>
           </div>
           {board.individual.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3.5 py-5 text-center text-[12.5px] text-slate-500">
-              아직 크루원이 없습니다.
+              {rb.noMembersYet}
             </p>
           ) : (
             <ol className="space-y-2">
@@ -861,7 +888,7 @@ function ChallengeBoardView({
                   row={row}
                   viewerId={viewerId}
                   targetKm={board.targetKm}
-                  targetLabel="목표"
+                  targetLabel={rb.targetLabel}
                   mvp={row.rank === 1 && row.totalKm > 0}
                 />
               ))}
@@ -872,7 +899,9 @@ function ChallengeBoardView({
 
       {myRow && board.mode === "team" && myRow.teamName ? (
         <p className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[12px] font-semibold text-blue-900">
-          내 기여도: <b>{formatKm2(myRow.totalKm)}km</b> · {myRow.runCount}회 · {myRow.teamName} 소속
+          {rb.myContribution} <b>{formatKm2(myRow.totalKm)}km</b> ·{" "}
+          {formatMessage(rb.runCount, { n: myRow.runCount })} · {myRow.teamName}
+          {rb.myTeamSuffix}
         </p>
       ) : null}
 
@@ -896,6 +925,8 @@ export function CrewChallengeBoard({
   members,
   events,
 }: Props) {
+  const { m } = useI18n();
+  const rb = m.challengeBoard;
   const router = useRouter();
   const active = boards.find((b) => b.status === "active") ?? null;
   const history = boards.filter((b) => b.status === "ended");
@@ -972,14 +1003,14 @@ export function CrewChallengeBoard({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : rb.errRequest);
       }
       setMessage({ type: "ok", text: okText });
       setToast({ type: "ok", text: okText });
       router.refresh();
       return { ok: true, text: okText };
     } catch (err) {
-      const text = err instanceof Error ? err.message : "처리하지 못했습니다.";
+      const text = err instanceof Error ? err.message : rb.errRequest;
       setMessage({ type: "err", text });
       setToast({ type: "err", text });
       return { ok: false, text };
@@ -1037,7 +1068,7 @@ export function CrewChallengeBoard({
         "/api/crew/challenges",
         { action: "update", challengeId: editingId, ...payload },
         "update",
-        "챌린지 규칙을 수정했습니다.",
+        rb.toastRulesUpdated,
       );
       if (done) setEditingId(null);
       return;
@@ -1046,7 +1077,7 @@ export function CrewChallengeBoard({
       "/api/crew/challenges",
       { action: "create", ...payload },
       "create",
-      "챌린지를 시작했습니다! 🔥",
+      rb.toastStarted,
     );
     if (done) setForm(defaultForm(today));
   }
@@ -1057,7 +1088,7 @@ export function CrewChallengeBoard({
       "/api/crew/challenges",
       { crewId, action: "end", challengeId: active.id },
       "end",
-      "챌린지를 종료하고 히스토리로 옮겼습니다.",
+      rb.toastEnded,
     );
     if (done) {
       setConfirmEnd(false);
@@ -1078,7 +1109,7 @@ export function CrewChallengeBoard({
       "/api/crew/challenges",
       { crewId, action: "delete", challengeId },
       "delete",
-      `‘${title}’ 챌린지를 삭제했습니다.`,
+      formatMessage(rb.toastChallengeDeleted, { title }),
     );
     if (res.ok) {
       if (editingId === challengeId) setEditingId(null);
@@ -1091,9 +1122,9 @@ export function CrewChallengeBoard({
     setConfirmError(null);
     setPendingConfirm({
       busyKey: "delete",
-      title: "챌린지를 삭제할까요?",
-      description: `‘${title}’ 챌린지를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다. (진행 중이었다면 즉시 내려갑니다)`,
-      confirmLabel: "🗑️ 삭제",
+      title: rb.delChallengeTitle,
+      description: formatMessage(rb.delChallengeDesc, { title }),
+      confirmLabel: rb.delConfirmLabel,
       run: () => performDeleteChallenge(challengeId, title),
     });
   }
@@ -1105,7 +1136,7 @@ export function CrewChallengeBoard({
       "/api/crew/teams",
       { name, color: newTeamColor },
       "team-add",
-      `'${name}' 팀을 만들었습니다.`,
+      formatMessage(rb.toastTeamCreated, { name }),
     );
     if (done) setNewTeamName("");
   }
@@ -1127,34 +1158,34 @@ export function CrewChallengeBoard({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "팀 배정을 바꾸지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : rb.errTeamAssign);
       }
       if (teamReqSeq.current[memberId] !== seq) return;
       setMessage({
         type: "ok",
         text: nextId
-          ? `${memberName} 님을 '${teams.find((t) => t.id === nextId)?.name ?? "팀"}'에 배정했습니다.`
-          : `${memberName} 님의 팀 배정을 해제했습니다.`,
+          ? formatMessage(rb.toastTeamAssigned, { name: memberName, team: teams.find((t) => t.id === nextId)?.name ?? rb.teamFallback })
+          : formatMessage(rb.toastTeamUnassigned, { name: memberName }),
       });
       router.refresh();
     } catch (err) {
       if (teamReqSeq.current[memberId] !== seq) return;
       setTeamOverrides((o) => ({ ...o, [memberId]: prev }));
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "팀 배정을 바꾸지 못했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : rb.errTeamAssign });
     }
   }
 
   async function renameTeam(teamId: string, color: string) {
     const name = teamNameDraft.trim();
     if (!name) {
-      setMessage({ type: "err", text: "팀 이름을 입력해 주세요." });
+      setMessage({ type: "err", text: rb.errTeamNameRequired });
       return;
     }
     const done = await callApi(
       "/api/crew/teams",
       { action: "rename", teamId, name, color, description: teamDescDraft },
       "team-rename",
-      `팀 정보를 '${name}'(으)로 수정했습니다.`,
+      formatMessage(rb.toastTeamRenamed, { name }),
     );
     if (done) setEditingTeamId(null);
   }
@@ -1164,7 +1195,7 @@ export function CrewChallengeBoard({
       "/api/crew/teams",
       { action: "delete", teamId },
       "team-delete",
-      `'${name}' 팀을 삭제했습니다. 소속 크루원은 팀 미배정으로 전환했습니다.`,
+      formatMessage(rb.toastTeamDeleted, { name }),
     );
     if (res.ok) {
       setTeamOverrides((o) => {
@@ -1184,9 +1215,9 @@ export function CrewChallengeBoard({
     setConfirmError(null);
     setPendingConfirm({
       busyKey: "team-delete",
-      title: "팀을 삭제할까요?",
-      description: `‘${name}’ 팀을 삭제합니다. 소속 크루원은 팀 미배정으로 전환되고, 팀전 집계에서 빠집니다.`,
-      confirmLabel: "🗑️ 삭제",
+      title: rb.delTeamTitle,
+      description: formatMessage(rb.delTeamDesc, { name }),
+      confirmLabel: rb.delConfirmLabel,
       run: () => performDeleteTeam(teamId, name),
     });
   }
@@ -1221,10 +1252,10 @@ export function CrewChallengeBoard({
       },
       "event-save",
       editingEventId
-        ? "이벤트를 수정했습니다."
+        ? rb.toastEventUpdated
         : eventForm.kind === "gift"
-          ? "깜짝 선물을 등록했습니다! 🎁"
-          : "깜짝 이벤트를 등록했습니다! 🎉",
+          ? rb.toastGiftAdded
+          : rb.toastEventAdded,
     );
     if (done) {
       setEditingEventId(null);
@@ -1237,7 +1268,7 @@ export function CrewChallengeBoard({
       "/api/crew/challenges",
       { crewId, action: "endEvent", eventId: ev.id },
       "event-end",
-      `‘${ev.title}’ 이벤트를 종료했습니다.`,
+      formatMessage(rb.toastEventEnded, { title: ev.title }),
     );
   }
 
@@ -1245,9 +1276,9 @@ export function CrewChallengeBoard({
     setConfirmError(null);
     setPendingConfirm({
       busyKey: "event-end",
-      title: "이벤트를 종료할까요?",
-      description: `‘${ev.title}’ 이벤트를 종료합니다. 종료하면 챌린지 상단 배너가 내려갑니다.`,
-      confirmLabel: "종료",
+      title: rb.delEventTitle,
+      description: formatMessage(rb.delEventDesc, { title: ev.title }),
+      confirmLabel: rb.endConfirmLabel,
       run: () => performEndEvent(ev),
     });
   }
@@ -1256,18 +1287,20 @@ export function CrewChallengeBoard({
     e.preventDefault();
     if (!active) return;
     if (!adjForm.targetId) {
-      setMessage({ type: "err", text: "보정할 대상을 선택해 주세요." });
+      setMessage({ type: "err", text: rb.errAdjustTarget });
       return;
     }
     const km = Number(adjForm.km);
     if (!Number.isFinite(km) || km === 0) {
-      setMessage({ type: "err", text: "가감 km 를 0이 아닌 숫자로 입력해 주세요. (양수 = 핸디캡, 음수 = 패널티)" });
+      setMessage({ type: "err", text: rb.errAdjustKm });
       return;
     }
     const targetName =
       adjTargetType === "team"
-        ? `${effectiveTeams.find((t) => t.id === adjForm.targetId)?.name ?? "팀"} 팀`
-        : members.find((m) => m.id === adjForm.targetId)?.name ?? "크루원";
+        ? formatMessage(rb.teamWinner, {
+            name: effectiveTeams.find((t) => t.id === adjForm.targetId)?.name ?? rb.teamFallback,
+          })
+        : members.find((mem) => mem.id === adjForm.targetId)?.name ?? rb.memberFallback;
     const done = await callApi(
       "/api/crew/challenges",
       {
@@ -1280,7 +1313,7 @@ export function CrewChallengeBoard({
         reason: adjForm.reason,
       },
       "adjust-save",
-      `${targetName}에 ${km > 0 ? "핸디캡" : "패널티"} ${signedKm(km)}를 부여했습니다.`,
+      formatMessage(rb.toastAdjustAdded, { target: targetName, kind: km > 0 ? rb.handicap : rb.penalty, km: signedKm(km) }),
     );
     if (done) setAdjForm((f) => ({ ...defaultAdjustForm(), targetType: f.targetType }));
   }
@@ -1290,7 +1323,7 @@ export function CrewChallengeBoard({
       "/api/crew/challenges",
       { crewId, action: "cancelAdjustment", adjustmentId: id },
       "adjust-cancel",
-      "보정을 취소했습니다.",
+      rb.toastAdjustCancelled,
     );
   }
 
@@ -1298,9 +1331,9 @@ export function CrewChallengeBoard({
     setConfirmError(null);
     setPendingConfirm({
       busyKey: "adjust-cancel",
-      title: "보정을 취소할까요?",
-      description: `${label} 보정을 취소합니다. 취소하면 합계·순위에서 제외됩니다.`,
-      confirmLabel: "보정 취소",
+      title: rb.cancelAdjustTitle,
+      description: formatMessage(rb.cancelAdjustDesc, { label }),
+      confirmLabel: rb.cancelAdjustLabel,
       run: () => performCancelAdjustment(id),
     });
   }
@@ -1313,13 +1346,12 @@ export function CrewChallengeBoard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900 sm:text-[22px]">
-                🔥 크루 챌린지
+                {rb.pageTitle}
               </h1>
               <AutoRefresh intervalMs={30000} />
             </div>
             <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-slate-600">
-              크루원끼리 마일리지로 겨루는 내부 챌린지! 크루장·운영진이 방식(개인전·팀전)과 기간·목표 거리·인정
-              룰을 정해 시작하면, 가민 마일리지 기록이 챌린지 룰에 맞춰 자동으로 실시간 집계됩니다.
+              {rb.pageIntro}
             </p>
           </div>
           {canManage && active ? (
@@ -1331,7 +1363,7 @@ export function CrewChallengeBoard({
                 disabled={busy !== null || editing}
                 onClick={() => startEdit(active)}
               >
-                ✏️ 수정
+                {rb.editBtn}
               </button>
               <button
                 type="button"
@@ -1340,7 +1372,7 @@ export function CrewChallengeBoard({
                 disabled={busy !== null || editing}
                 onClick={() => void deleteChallenge(active.id, active.title)}
               >
-                🗑️ 삭제
+                {rb.deleteBtn}
               </button>
               {confirmEnd ? (
                 <>
@@ -1351,7 +1383,7 @@ export function CrewChallengeBoard({
                     disabled={busy === "end"}
                     onClick={endChallenge}
                   >
-                    {busy === "end" ? "종료 중…" : "종료 확정"}
+                    {busy === "end" ? rb.ending : rb.endConfirmBtn}
                   </button>
                   <button
                     type="button"
@@ -1359,7 +1391,7 @@ export function CrewChallengeBoard({
                     className="btn-ghost !px-3 !py-2 !text-[12px]"
                     onClick={() => setConfirmEnd(false)}
                   >
-                    취소
+                    {m.common.cancel}
                   </button>
                 </>
               ) : (
@@ -1370,7 +1402,7 @@ export function CrewChallengeBoard({
                   disabled={busy !== null}
                   onClick={() => setConfirmEnd(true)}
                 >
-                  🏁 챌린지 종료
+                  {rb.endChallengeBtn}
                 </button>
               )}
             </div>
@@ -1378,7 +1410,7 @@ export function CrewChallengeBoard({
         </div>
         {canManage && active && confirmEnd ? (
           <p className="relative mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12px] font-semibold text-rose-700">
-            ‘{active.title}’ 챌린지를 종료할까요? 종료하면 우승자가 확정되고 히스토리로 옮겨집니다.
+            {formatMessage(rb.endChallengeAsk, { title: active.title })}
           </p>
         ) : null}
         {message ? (
@@ -1403,13 +1435,13 @@ export function CrewChallengeBoard({
             >
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
                 <span className="rounded-full bg-white/25 px-2 py-0.5">
-                  {ev.kind === "gift" ? "🎁 깜짝 선물" : "🎉 깜짝 이벤트"}
+                  {ev.kind === "gift" ? rb.bannerGift : rb.bannerEvent}
                 </span>
                 {ev.eventDate ? (
                   <span className="rounded-full bg-white/20 px-2 py-0.5">📅 {ev.eventDate}</span>
                 ) : null}
                 {ev.unlockDailyLimit ? (
-                  <span className="rounded-full bg-slate-900/35 px-2 py-0.5">🔥 이 날짜 일일 최대 거리 제한 해제!</span>
+                  <span className="rounded-full bg-slate-900/35 px-2 py-0.5">{rb.bannerUnlock}</span>
                 ) : null}
               </div>
               <div className="mt-1 text-[15px] font-extrabold leading-snug">{ev.title}</div>
@@ -1429,12 +1461,10 @@ export function CrewChallengeBoard({
             🔥
           </div>
           <h2 className="mt-3 text-[15px] font-extrabold text-slate-900">
-            {canManage ? "아직 진행 중인 챌린지가 없어요" : "아직 진행 중인 챌린지가 없습니다"}
+            {canManage ? rb.emptyTitleManage : rb.emptyTitleView}
           </h2>
           <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500">
-            {canManage
-              ? "아래에서 방식(개인전·팀전)과 기간·목표 거리·인정 룰을 정해 첫 챌린지를 시작해 보세요!"
-              : "크루장·운영진이 챌린지를 시작하면 이곳에 리더보드가 표시돼요."}
+            {canManage ? rb.emptyDescManage : rb.emptyDescView}
           </p>
         </section>
       )}
@@ -1443,7 +1473,7 @@ export function CrewChallengeBoard({
         <section className="panel p-5" data-testid="challenge-form-panel">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[15px] font-extrabold text-slate-900">
-              {editing ? "✏️ 챌린지 규칙 수정" : "🏆 새 챌린지 룰 설정 · 시작"}
+              {editing ? rb.formEditTitle : rb.formNewTitle}
             </h2>
             {editing ? (
               <button
@@ -1455,11 +1485,11 @@ export function CrewChallengeBoard({
                   setMessage(null);
                 }}
               >
-                취소
+                {m.common.cancel}
               </button>
             ) : (
               <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[10.5px] font-bold text-slate-600">
-                크루장 · 운영진 전용
+                {rb.staffOnlyBadge}
               </span>
             )}
           </div>
@@ -1467,7 +1497,7 @@ export function CrewChallengeBoard({
           <form onSubmit={submitForm} className="mt-4 space-y-4" data-testid="challenge-form">
             <div>
               <label htmlFor="challenge-title-input" className="mb-1 block text-[12px] font-bold text-slate-700">
-                챌린지 제목
+                {rb.labelTitle}
               </label>
               <input
                 id="challenge-title-input"
@@ -1476,14 +1506,14 @@ export function CrewChallengeBoard({
                 value={form.title}
                 maxLength={50}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="예: 12월 마일리지 챌린지 🔥"
+                placeholder={rb.phTitle}
                 required
               />
             </div>
 
             <div>
               <label htmlFor="challenge-reward-text" className="mb-1 block text-[12px] font-bold text-slate-700">
-                설명 / 보상 문구 (선택)
+                {rb.labelReward}
               </label>
               <textarea
                 id="challenge-reward-text"
@@ -1492,12 +1522,12 @@ export function CrewChallengeBoard({
                 maxLength={300}
                 value={form.rewardText}
                 onChange={(e) => setForm((f) => ({ ...f, rewardText: e.target.value }))}
-                placeholder="예: 우승 팀 전원에게 러닝 양말 세트 증정! 🎁"
+                placeholder={rb.phReward}
               />
             </div>
 
             <div>
-              <span className="mb-1 block text-[12px] font-bold text-slate-700">방식</span>
+              <span className="mb-1 block text-[12px] font-bold text-slate-700">{rb.labelMode}</span>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1510,10 +1540,8 @@ export function CrewChallengeBoard({
                       : "border-sky-100 bg-white text-slate-600 hover:border-sky-300"
                   }`}
                 >
-                  👤 개인전
-                  <span className="mt-0.5 block text-[10.5px] font-semibold text-slate-500">
-                    크루원 개인별 순위
-                  </span>
+                  {rb.modeIndividualBtn}
+                  <span className="mt-0.5 block text-[10.5px] font-semibold text-slate-500">{rb.modeIndividualDesc}</span>
                 </button>
                 <button
                   type="button"
@@ -1526,10 +1554,8 @@ export function CrewChallengeBoard({
                       : "border-sky-100 bg-white text-slate-600 hover:border-sky-300"
                   }`}
                 >
-                  ⚔️ 팀전
-                  <span className="mt-0.5 block text-[10.5px] font-semibold text-slate-500">
-                    팀 합계 · 1인 평균 · 기여 순위
-                  </span>
+                  {rb.modeTeamBtn}
+                  <span className="mt-0.5 block text-[10.5px] font-semibold text-slate-500">{rb.modeTeamDesc}</span>
                 </button>
               </div>
             </div>
@@ -1537,7 +1563,7 @@ export function CrewChallengeBoard({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="challenge-start-date" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  시작일
+                  {rb.labelStartDate}
                 </label>
                 <input
                   id="challenge-start-date"
@@ -1551,7 +1577,7 @@ export function CrewChallengeBoard({
               </div>
               <div>
                 <label htmlFor="challenge-end-date" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  종료일
+                  {rb.labelEndDate}
                 </label>
                 <input
                   id="challenge-end-date"
@@ -1569,7 +1595,7 @@ export function CrewChallengeBoard({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="challenge-target-km" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  목표 거리 (km) — {form.mode === "team" ? "팀 목표" : "1인 목표"}
+                  {formatMessage(rb.labelTargetKm, { goal: form.mode === "team" ? rb.teamGoal : rb.personalGoal })}
                 </label>
                 <input
                   id="challenge-target-km"
@@ -1585,7 +1611,7 @@ export function CrewChallengeBoard({
               </div>
               <div>
                 <label htmlFor="challenge-min-distance" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  인정 최소 거리 (1회 기록 기준)
+                  {rb.labelMinDistance}
                 </label>
                 <select
                   id="challenge-min-distance"
@@ -1596,11 +1622,11 @@ export function CrewChallengeBoard({
                 >
                   {CHALLENGE_MIN_DISTANCE_OPTIONS.map((km) => (
                     <option key={km} value={String(km)}>
-                      {km === 0 ? "제한 없음 (0km 이상)" : `${km}km 이상`}
+                      {km === 0 ? rb.minOptionNone : formatMessage(rb.minOptionKm, { km })}
                     </option>
                   ))}
                   {!CHALLENGE_MIN_DISTANCE_OPTIONS.some((km) => String(km) === form.minDistanceKm) ? (
-                    <option value={form.minDistanceKm}>{form.minDistanceKm}km 이상</option>
+                    <option value={form.minDistanceKm}>{formatMessage(rb.minOptionKm, { km: form.minDistanceKm })}</option>
                   ) : null}
                 </select>
               </div>
@@ -1608,7 +1634,7 @@ export function CrewChallengeBoard({
 
             <div>
               <label htmlFor="challenge-daily-max-km" className="mb-1 block text-[12px] font-bold text-slate-700">
-                하루 개인 최대 인정 거리 (km, 선택)
+                {rb.labelDailyMax}
               </label>
               <input
                 id="challenge-daily-max-km"
@@ -1619,16 +1645,16 @@ export function CrewChallengeBoard({
                 className="field"
                 value={form.dailyMaxKm}
                 onChange={(e) => setForm((f) => ({ ...f, dailyMaxKm: e.target.value }))}
-                placeholder="비우면 무제한 · 예: 10"
+                placeholder={rb.phDailyMax}
               />
               <p className="mt-1 text-[11px] text-slate-500">
-                10km로 설정하면 하루 100km를 뛰어도 10km만 인정됩니다. (비우면 무제한 · 깜짝 이벤트로 특정 날짜 상한 해제 가능)
+                {rb.dailyMaxHint}
               </p>
             </div>
 
             <div>
               <label htmlFor="challenge-scope" className="mb-1 block text-[12px] font-bold text-slate-700">
-                인정 종목
+                {rb.labelScope}
               </label>
               <select
                 id="challenge-scope"
@@ -1637,15 +1663,16 @@ export function CrewChallengeBoard({
                 value={form.scope}
                 onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as "all" | "outdoor" }))}
               >
-                <option value="all">{CHALLENGE_SCOPE_LABEL.all}</option>
-                <option value="outdoor">{CHALLENGE_SCOPE_LABEL.outdoor}</option>
+                <option value="all">{rb.scopeAll}</option>
+                <option value="outdoor">{rb.scopeOutdoor}</option>
               </select>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] leading-relaxed text-slate-500">
-                시작하면 바로 진행 중 챌린지가 되며, 기간 내 <b className="text-slate-700">가민·직접 입력 마일리지</b>
-                중 위 룰에 맞는 기록이 실시간 자동 집계됩니다.
+                {rb.formNoteBefore}
+                <b className="text-slate-700">{rb.formNoteBold}</b>
+                {rb.formNoteAfter}
               </p>
               <button
                 type="submit"
@@ -1654,12 +1681,12 @@ export function CrewChallengeBoard({
                 disabled={busy !== null}
               >
                 {busy === "create"
-                  ? "시작 중…"
+                  ? rb.submitStarting
                   : busy === "update"
-                    ? "저장 중…"
+                    ? m.common.saving
                     : editing
-                      ? "💾 수정 저장"
-                      : "🏆 챌린지 시작"}
+                      ? rb.submitSaveEdit
+                      : rb.submitStart}
               </button>
             </div>
           </form>
@@ -1670,14 +1697,13 @@ export function CrewChallengeBoard({
         <section className="panel p-5" data-testid="challenge-events-panel">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[15px] font-extrabold text-slate-900">🎉 깜짝 이벤트 · 깜짝 선물</h2>
+              <h2 className="text-[15px] font-extrabold text-slate-900">{rb.eventsTitle}</h2>
               <p className="mt-0.5 text-[12px] text-slate-500">
-                진행 중인 챌린지 상단에 배너로 바로 노출됩니다. 특정 날짜의 ‘하루 개인 최대 인정 거리’ 제한을 해제하는
-                이벤트도 만들 수 있어요.
+                {rb.eventsDesc}
               </p>
             </div>
             <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-700">
-              진행 중 {activeEventBanners.length}개
+              {formatMessage(rb.eventsActiveCount, { n: activeEventBanners.length })}
             </span>
           </div>
 
@@ -1693,7 +1719,7 @@ export function CrewChallengeBoard({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-slate-900">
-                      <span>{ev.kind === "gift" ? "🎁 깜짝 선물" : "🎉 깜짝 이벤트"}</span>
+                      <span>{ev.kind === "gift" ? rb.bannerGift : rb.bannerEvent}</span>
                       <span className="truncate">{ev.title}</span>
                       {ev.eventDate ? (
                         <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
@@ -1702,12 +1728,12 @@ export function CrewChallengeBoard({
                       ) : null}
                       {ev.unlockDailyLimit ? (
                         <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700">
-                          🔥 일일 상한 해제
+                          {rb.unlockShort}
                         </span>
                       ) : null}
                       {!ev.isActive ? (
                         <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                          종료됨
+                          {rb.endedBadge}
                         </span>
                       ) : null}
                     </div>
@@ -1723,7 +1749,7 @@ export function CrewChallengeBoard({
                         className="rounded-lg border border-sky-200 bg-white px-2 py-1 text-[10.5px] font-bold text-blue-700 hover:bg-sky-50"
                         onClick={() => startEditEvent(ev)}
                       >
-                        수정
+                        {rb.actionEdit}
                       </button>
                       <button
                         type="button"
@@ -1732,7 +1758,7 @@ export function CrewChallengeBoard({
                         disabled={busy === "event-end"}
                         onClick={() => void endEvent(ev)}
                       >
-                        종료
+                        {rb.actionEnd}
                       </button>
                     </div>
                   ) : null}
@@ -1749,7 +1775,7 @@ export function CrewChallengeBoard({
             <div className="grid gap-2 sm:grid-cols-3">
               <div>
                 <label htmlFor="challenge-event-kind" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  종류
+                  {rb.labelKind}
                 </label>
                 <select
                   id="challenge-event-kind"
@@ -1758,13 +1784,13 @@ export function CrewChallengeBoard({
                   value={eventForm.kind}
                   onChange={(e) => setEventForm((f) => ({ ...f, kind: e.target.value as "event" | "gift" }))}
                 >
-                  <option value="event">🎉 깜짝 이벤트</option>
-                  <option value="gift">🎁 깜짝 선물</option>
+                  <option value="event">{rb.optionEvent}</option>
+                  <option value="gift">{rb.optionGift}</option>
                 </select>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="challenge-event-title" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  제목
+                  {rb.labelEventTitle}
                 </label>
                 <input
                   id="challenge-event-title"
@@ -1773,14 +1799,14 @@ export function CrewChallengeBoard({
                   value={eventForm.title}
                   maxLength={60}
                   onChange={(e) => setEventForm((f) => ({ ...f, title: e.target.value }))}
-                  placeholder="예: 주말 보너스! 토요일 하루 상한 해제 🔥"
+                  placeholder={rb.phEventTitle}
                   required
                 />
               </div>
             </div>
             <div>
               <label htmlFor="challenge-event-desc" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                설명 (선택)
+                {rb.labelEventDesc}
               </label>
               <input
                 id="challenge-event-desc"
@@ -1789,13 +1815,13 @@ export function CrewChallengeBoard({
                 value={eventForm.description}
                 maxLength={200}
                 onChange={(e) => setEventForm((f) => ({ ...f, description: e.target.value }))}
-                placeholder="예: 이 날은 뛴 거리 전부 인정! 선착순 3명 러닝 젤 증정"
+                placeholder={rb.phEventDesc}
               />
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
                 <label htmlFor="challenge-event-date" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  특정 날짜 (선택)
+                  {rb.labelEventDate}
                 </label>
                 <input
                   id="challenge-event-date"
@@ -1815,7 +1841,7 @@ export function CrewChallengeBoard({
                   checked={eventForm.unlockDailyLimit}
                   onChange={(e) => setEventForm((f) => ({ ...f, unlockDailyLimit: e.target.checked }))}
                 />
-                🔥 이 날짜 일일 최대 거리 제한 해제
+                {rb.unlockCheck}
               </label>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1828,7 +1854,7 @@ export function CrewChallengeBoard({
                     setEventForm(defaultEventForm());
                   }}
                 >
-                  취소
+                  {m.common.cancel}
                 </button>
               ) : null}
               <button
@@ -1837,7 +1863,7 @@ export function CrewChallengeBoard({
                 className="btn-primary !px-3.5 !py-1.5 !text-[12px]"
                 disabled={busy === "event-save" || !eventForm.title.trim()}
               >
-                {busy === "event-save" ? "저장 중…" : editingEventId ? "💾 이벤트 수정 저장" : "＋ 이벤트 등록"}
+                {busy === "event-save" ? m.common.saving : editingEventId ? rb.eventEditSave : rb.eventRegister}
               </button>
             </div>
           </form>
@@ -1848,14 +1874,13 @@ export function CrewChallengeBoard({
         <section className="panel p-5" data-testid="challenge-adjustments-panel">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[15px] font-extrabold text-slate-900">⚖️ 핸디캡 · 패널티</h2>
+              <h2 className="text-[15px] font-extrabold text-slate-900">{rb.adjustTitle}</h2>
               <p className="mt-0.5 text-[12px] text-slate-500">
-                팀 또는 개인에게 +km(핸디캡) / −km(패널티)를 부여하면 챌린지 합계와 순위에 바로 반영됩니다. 취소도
-                가능하며 모든 보정은 투명하게 표시됩니다.
+                {rb.adjustDesc}
               </p>
             </div>
             <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[10.5px] font-bold text-rose-700">
-              적용 중 {activeAdjustments.length}건
+              {formatMessage(rb.adjustActiveCount, { n: activeAdjustments.length })}
             </span>
           </div>
 
@@ -1875,17 +1900,17 @@ export function CrewChallengeBoard({
                 >
                   <div className="min-w-0">
                     <span className={`font-extrabold ${adj.revoked ? "line-through" : "text-slate-900"}`}>
-                      {adj.targetType === "team" ? `팀 ${adj.targetName}` : adj.targetName}
+                      {adj.targetType === "team" ? formatMessage(rb.teamPrefix, { name: adj.targetName }) : adj.targetName}
                     </span>{" "}
                     <span className={`font-mono font-extrabold ${adj.revoked ? "" : adj.km > 0 ? "text-emerald-700" : "text-rose-600"}`}>
-                      {adj.km > 0 ? "핸디캡 " : "패널티 "}
+                      {adj.km > 0 ? `${rb.handicap} ` : `${rb.penalty} `}
                       {signedKm(adj.km)}
                     </span>
                     {adj.reason ? <span className="ml-1.5 text-[11.5px] text-slate-600">· {adj.reason}</span> : null}
                     <span className="ml-1.5 text-[10.5px] text-slate-400">
                       {adj.createdAtLabel}
                       {adj.createdByName ? ` · ${adj.createdByName}` : ""}
-                      {adj.revoked ? " · 취소됨" : ""}
+                      {adj.revoked ? rb.revokedSuffix : ""}
                     </span>
                   </div>
                   {!adj.revoked ? (
@@ -1897,11 +1922,11 @@ export function CrewChallengeBoard({
                       onClick={() =>
                         void cancelAdjustment(
                           adj.id,
-                          `${adj.targetType === "team" ? `팀 ${adj.targetName}` : adj.targetName} ${signedKm(adj.km)}`,
+                          `${adj.targetType === "team" ? formatMessage(rb.teamPrefix, { name: adj.targetName }) : adj.targetName} ${signedKm(adj.km)}`,
                         )
                       }
                     >
-                      취소
+                      {m.common.cancel}
                     </button>
                   ) : null}
                 </li>
@@ -1917,7 +1942,7 @@ export function CrewChallengeBoard({
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="challenge-adjust-target-type" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  대상 종류
+                  {rb.labelTargetKind}
                 </label>
                 <select
                   id="challenge-adjust-target-type"
@@ -1928,13 +1953,13 @@ export function CrewChallengeBoard({
                     setAdjForm((f) => ({ ...f, targetType: e.target.value as "member" | "team", targetId: "" }))
                   }
                 >
-                  <option value="member">👤 개인</option>
-                  {active.mode === "team" ? <option value="team">⚔️ 팀</option> : null}
+                  <option value="member">{rb.optionMember}</option>
+                  {active.mode === "team" ? <option value="team">{rb.optionTeam}</option> : null}
                 </select>
               </div>
               <div>
                 <label htmlFor="challenge-adjust-target" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  대상
+                  {rb.labelTarget}
                 </label>
                 <select
                   id="challenge-adjust-target"
@@ -1943,7 +1968,7 @@ export function CrewChallengeBoard({
                   value={adjForm.targetId}
                   onChange={(e) => setAdjForm((f) => ({ ...f, targetId: e.target.value }))}
                 >
-                  <option value="">선택</option>
+                  <option value="">{rb.targetSelect}</option>
                   {adjTargetType === "team"
                     ? effectiveTeams.map((t) => (
                         <option key={t.id} value={t.id}>
@@ -1959,7 +1984,7 @@ export function CrewChallengeBoard({
               </div>
               <div>
                 <label htmlFor="challenge-adjust-km" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  가감 km (양수 + / 음수 −)
+                  {rb.labelAdjustKm}
                 </label>
                 <input
                   id="challenge-adjust-km"
@@ -1969,12 +1994,12 @@ export function CrewChallengeBoard({
                   className="field !py-1.5 !text-[12px]"
                   value={adjForm.km}
                   onChange={(e) => setAdjForm((f) => ({ ...f, km: e.target.value }))}
-                  placeholder="예: 5 핸디캡 / -3 패널티"
+                  placeholder={rb.phAdjustKm}
                 />
               </div>
               <div>
                 <label htmlFor="challenge-adjust-reason" className="mb-1 block text-[11.5px] font-bold text-slate-700">
-                  사유 (선택)
+                  {rb.labelReason}
                 </label>
                 <input
                   id="challenge-adjust-reason"
@@ -1983,7 +2008,7 @@ export function CrewChallengeBoard({
                   value={adjForm.reason}
                   maxLength={120}
                   onChange={(e) => setAdjForm((f) => ({ ...f, reason: e.target.value }))}
-                  placeholder="예: 늦은 합류 보정 / 미션 실패"
+                  placeholder={rb.phReason}
                 />
               </div>
             </div>
@@ -1994,7 +2019,7 @@ export function CrewChallengeBoard({
                 className="btn-primary !px-3.5 !py-1.5 !text-[12px]"
                 disabled={busy === "adjust-save" || !adjForm.targetId || !adjForm.km}
               >
-                {busy === "adjust-save" ? "부여 중…" : Number(adjForm.km) < 0 ? "− 패널티 부여" : "+ 핸디캡 부여"}
+                {busy === "adjust-save" ? rb.applying : Number(adjForm.km) < 0 ? rb.applyPenalty : rb.applyHandicap}
               </button>
             </div>
           </form>
@@ -2005,13 +2030,13 @@ export function CrewChallengeBoard({
         <section className="panel p-5" data-testid="challenge-team-setup">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[15px] font-extrabold text-slate-900">⚔️ 팀 편성 (팀전)</h2>
+              <h2 className="text-[15px] font-extrabold text-slate-900">{rb.teamSetupTitle}</h2>
               <p className="mt-0.5 text-[12px] text-slate-500">
-                팀을 추가하고 크루원을 팀에 배정하세요. 팀 배정은 크루 내부 팀전과 공유되며, 팀전 집계에 바로 반영됩니다.
+                {rb.teamSetupDesc}
               </p>
             </div>
             <span className="rounded-full bg-violet-50 px-2.5 py-1 text-[10.5px] font-bold text-violet-700">
-              팀 {effectiveTeams.length}개
+              {formatMessage(rb.teamCount, { n: effectiveTeams.length })}
             </span>
           </div>
 
@@ -2027,7 +2052,7 @@ export function CrewChallengeBoard({
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <input
                         data-testid={`challenge-team-rename-input-${t.id}`}
-                        aria-label={`${t.name} 새 팀 이름`}
+                        aria-label={formatMessage(rb.renameAria, { name: t.name })}
                         className="field min-w-0 flex-1 !px-2 !py-1 !text-[12px]"
                         value={teamNameDraft}
                         maxLength={20}
@@ -2041,12 +2066,12 @@ export function CrewChallengeBoard({
                       />
                       <input
                         data-testid={`challenge-team-rename-desc-${t.id}`}
-                        aria-label={`${t.name} 팀 설명`}
+                        aria-label={formatMessage(rb.descAria, { name: t.name })}
                         className="field min-w-[160px] flex-1 !px-2 !py-1 !text-[11.5px]"
                         value={teamDescDraft}
                         maxLength={200}
                         onChange={(e) => setTeamDescDraft(e.target.value)}
-                        placeholder="팀 설명 (선택 · 팀 상세 카드에 표시)"
+                        placeholder={rb.phTeamDesc}
                       />
                       <button
                         type="button"
@@ -2055,7 +2080,7 @@ export function CrewChallengeBoard({
                         disabled={busy === "team-rename" || !teamNameDraft.trim()}
                         onClick={() => void renameTeam(t.id, t.color)}
                       >
-                        {busy === "team-rename" ? "저장 중…" : "저장"}
+                        {busy === "team-rename" ? m.common.saving : m.common.save}
                       </button>
                       <button
                         type="button"
@@ -2063,7 +2088,7 @@ export function CrewChallengeBoard({
                         className="btn-ghost shrink-0 !px-2.5 !py-1 !text-[11.5px]"
                         onClick={() => setEditingTeamId(null)}
                       >
-                        취소
+                        {m.common.cancel}
                       </button>
                     </div>
                   ) : (
@@ -2071,7 +2096,7 @@ export function CrewChallengeBoard({
                       <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-extrabold text-slate-900">
                         <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
                         <span className="truncate">{t.name}</span>
-                        <span className="shrink-0 text-[11px] font-bold text-slate-500">{t.memberCount}명</span>
+                        <span className="shrink-0 text-[11px] font-bold text-slate-500">{formatMessage(rb.memberCount, { n: t.memberCount })}</span>
                       </span>
                       <div className="flex shrink-0 items-center gap-1">
                         <button
@@ -2085,7 +2110,7 @@ export function CrewChallengeBoard({
                             setMessage(null);
                           }}
                         >
-                          이름 수정
+                          {rb.renameBtn}
                         </button>
                         <button
                           type="button"
@@ -2094,7 +2119,7 @@ export function CrewChallengeBoard({
                           disabled={busy === "team-delete"}
                           onClick={() => void deleteTeam(t.id, t.name)}
                         >
-                          삭제
+                          {rb.deleteBtn}
                         </button>
                       </div>
                     </>
@@ -2104,14 +2129,14 @@ export function CrewChallengeBoard({
             </div>
           ) : (
             <p className="mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3.5 py-3 text-[12px] text-slate-500">
-              아직 팀이 없습니다. 아래에서 첫 팀을 만들어 보세요 (예: A팀 / B팀).
+              {rb.noTeamsHint}
             </p>
           )}
 
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex-1">
               <label htmlFor="new-challenge-team-name" className="mb-1 block text-[12px] font-bold text-slate-700">
-                새 팀 이름 (예: A팀 / B팀 / C팀)
+                {rb.labelNewTeam}
               </label>
               <input
                 id="new-challenge-team-name"
@@ -2120,17 +2145,17 @@ export function CrewChallengeBoard({
                 value={newTeamName}
                 maxLength={20}
                 onChange={(e) => setNewTeamName(e.target.value)}
-                placeholder="팀 이름"
+                placeholder={rb.phNewTeam}
               />
             </div>
             <div>
-              <span className="mb-1 block text-[12px] font-bold text-slate-700">색상</span>
+              <span className="mb-1 block text-[12px] font-bold text-slate-700">{rb.labelColor}</span>
               <div className="flex gap-1.5">
                 {TEAM_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    aria-label={`팀 색상 ${c}`}
+                    aria-label={formatMessage(rb.colorAria, { c })}
                     onClick={() => setNewTeamColor(c)}
                     className={`h-8 w-8 rounded-full ring-2 ring-offset-2 ring-offset-white ${
                       newTeamColor === c ? "ring-blue-500" : "ring-transparent"
@@ -2147,7 +2172,7 @@ export function CrewChallengeBoard({
               disabled={busy === "team-add" || !newTeamName.trim()}
               onClick={addTeam}
             >
-              {busy === "team-add" ? "추가 중…" : "＋ 팀 추가"}
+              {busy === "team-add" ? rb.adding : rb.addTeamBtn}
             </button>
           </div>
 
@@ -2155,16 +2180,16 @@ export function CrewChallengeBoard({
             <table className="w-full min-w-[520px] text-left text-[12px]">
               <thead className="text-[11px] text-slate-500">
                 <tr className="border-b border-sky-100">
-                  <th className="py-2 pr-3 font-bold">크루원</th>
-                  <th className="py-2 pr-3 font-bold">역할</th>
-                  <th className="py-2 font-bold">팀 배정</th>
+                  <th className="py-2 pr-3 font-bold">{rb.thMember}</th>
+                  <th className="py-2 pr-3 font-bold">{rb.thRole}</th>
+                  <th className="py-2 font-bold">{rb.thTeam}</th>
                 </tr>
               </thead>
               <tbody>
                 {members.length === 0 ? (
                   <tr>
                     <td colSpan={3} className="py-5 text-center text-slate-500">
-                      아직 크루원이 없습니다.
+                      {rb.noMembersRow}
                     </td>
                   </tr>
                 ) : (
@@ -2175,23 +2200,23 @@ export function CrewChallengeBoard({
                           {m.name}
                           {m.id === viewerId ? (
                             <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">
-                              나
+                              {rb.me}
                             </span>
                           ) : null}
                         </span>
                       </td>
                       <td className="py-2 pr-3 text-[11.5px] font-semibold text-slate-500">
-                        {m.crewRole === "owner" ? "크루장" : m.crewRole === "manager" ? "운영진" : "크루원"}
+                        {m.crewRole === "owner" ? rb.roleOwner : m.crewRole === "manager" ? rb.roleManager : rb.roleMember}
                       </td>
                       <td className="py-2">
                         <select
                           data-testid={`challenge-team-select-${m.id}`}
-                          aria-label={`${m.name} 팀 배정`}
+                          aria-label={formatMessage(rb.teamAssignAria, { name: m.name })}
                           className="field !w-36 !px-2 !py-1.5 !text-[12px]"
                           value={effectiveTeamId(m.id) ?? ""}
                           onChange={(e) => void assignTeam(m.id, m.name, e.target.value)}
                         >
-                          <option value="">미배정</option>
+                          <option value="">{rb.unassigned}</option>
                           {effectiveTeams.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name}
@@ -2211,8 +2236,8 @@ export function CrewChallengeBoard({
       {history.length > 0 ? (
         <section className="panel p-5" data-testid="challenge-history">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-extrabold text-slate-900">🏁 지난 챌린지 히스토리</h2>
-            <span className="text-[11px] text-slate-500">총 {history.length}회</span>
+            <h2 className="text-[15px] font-extrabold text-slate-900">{rb.historyTitle}</h2>
+            <span className="text-[11px] text-slate-500">{formatMessage(rb.historyTotal, { n: history.length })}</span>
           </div>
           <ul className="mt-3 space-y-2.5">
             {history.map((board) => {
@@ -2238,23 +2263,33 @@ export function CrewChallengeBoard({
                               board.mode === "team" ? "bg-violet-50 text-violet-700" : "bg-emerald-50 text-emerald-700"
                             }`}
                           >
-                            {board.mode === "team" ? "⚔️ 팀전" : "👤 개인전"}
+                            {board.mode === "team" ? rb.modeTeam : rb.modeIndividual}
                           </span>
                         </div>
                         <div className="mt-0.5 text-[11.5px] text-slate-500">
-                          {board.periodLabel} · 총 {formatKm(board.totalKm)}km · {board.totalRuns}회
-                          {board.endedAtLabel ? ` · 종료 ${board.endedAtLabel}` : ""}
+                          {formatMessage(rb.historyLine, {
+                            period: board.periodLabel,
+                            km: formatKm(board.totalKm),
+                            runs: board.totalRuns,
+                          })}
+                          {board.endedAtLabel ? formatMessage(rb.historyEndedSuffix, { label: board.endedAtLabel }) : ""}
                         </div>
                         <div className="mt-1 text-[12px] font-bold text-blue-700">
                           {board.winner
-                            ? `🏆 우승: ${board.winner.kind === "team" ? `${board.winner.name} 팀` : board.winner.name} (${formatKm(board.winner.totalKm)}km)`
-                            : "인정 기록 없음"}
+                            ? formatMessage(rb.historyWinner, {
+                                name:
+                                  board.winner.kind === "team"
+                                    ? formatMessage(rb.teamWinner, { name: board.winner.name })
+                                    : board.winner.name,
+                                km: formatKm(board.winner.totalKm),
+                              })
+                            : rb.historyNoRecords}
                         </div>
                       </div>
                     </button>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       <span className="text-[11.5px] font-bold text-blue-600">
-                        {open ? "접기 ▲" : "자세히 ▼"}
+                        {open ? rb.collapse : rb.details}
                       </span>
                       {canManage ? (
                         <div className="flex items-center gap-1">
@@ -2265,7 +2300,7 @@ export function CrewChallengeBoard({
                             disabled={busy !== null}
                             onClick={() => startEdit(board)}
                           >
-                            ✏️ 수정
+                            {rb.editBtn}
                           </button>
                           <button
                             type="button"
@@ -2274,7 +2309,7 @@ export function CrewChallengeBoard({
                             disabled={busy !== null}
                             onClick={() => void deleteChallenge(board.id, board.title)}
                           >
-                            🗑️ 삭제
+                            {rb.deleteBtn}
                           </button>
                         </div>
                       ) : null}
@@ -2320,7 +2355,7 @@ export function CrewChallengeBoard({
               onClick={() => setPendingConfirm(null)}
               className="btn-ghost !py-2 !text-[12.5px]"
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -2329,7 +2364,7 @@ export function CrewChallengeBoard({
               onClick={() => void runPendingConfirm()}
               className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white transition hover:bg-rose-600 disabled:opacity-60"
             >
-              {busy !== null ? "처리 중…" : pendingConfirm?.confirmLabel}
+              {busy !== null ? rb.processing : pendingConfirm?.confirmLabel}
             </button>
           </div>
         </div>

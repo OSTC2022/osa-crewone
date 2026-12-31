@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+
 export type BoardViewMode = "list" | "card";
 
 export const BOARD_VIEW_STORAGE_KEY = "crewhub_board_view_mode";
@@ -52,12 +54,14 @@ export function useBoardViewMode(): BoardViewMode {
 
 export function BoardViewSwitch({ testIdPrefix = "board" }: { testIdPrefix?: string }) {
   const mode = useBoardViewMode();
+  const { m } = useI18n();
+  const bv = m.boardView;
   const base =
     "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-extrabold transition-colors";
   return (
     <div
       role="group"
-      aria-label="게시판 보기 방식"
+      aria-label={bv.aria}
       data-testid={`${testIdPrefix}-view-switch`}
       className="inline-flex shrink-0 items-center rounded-xl border border-sky-100 bg-sky-50 p-0.5"
     >
@@ -70,7 +74,7 @@ export function BoardViewSwitch({ testIdPrefix = "board" }: { testIdPrefix?: str
           mode === "list" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-blue-700"
         }`}
       >
-        📋 목록형
+        {bv.list}
       </button>
       <button
         type="button"
@@ -81,7 +85,7 @@ export function BoardViewSwitch({ testIdPrefix = "board" }: { testIdPrefix?: str
           mode === "card" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-blue-700"
         }`}
       >
-        📰 카드형
+        {bv.card}
       </button>
     </div>
   );

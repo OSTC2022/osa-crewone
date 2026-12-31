@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import {
   EMPTY_SHOE_BOARD,
   SHOE_CATALOG_URL,
@@ -51,6 +53,39 @@ const WEAR_BADGE_CLASS: Record<ShoeWear, string> = {
   replace: "bg-rose-50 text-rose-700 ring-rose-200",
 };
 
+type ShoeMsgKey = keyof Messages["shoeCloset"];
+const SHOE_CAT_LABEL_KEY: Record<ShoeCategory, ShoeMsgKey> = {
+  "road-race": "catRoadRace",
+  "road-tempo": "catRoadTempo",
+  "road-daily": "catRoadDaily",
+  "road-max-cushion": "catRoadMaxCushion",
+  trail: "catTrail",
+  other: "catOther",
+};
+const SHOE_CAT_SELECT_KEY: Record<ShoeCategory, ShoeMsgKey> = {
+  ...SHOE_CAT_LABEL_KEY,
+  other: "catOtherSelect",
+};
+const SHOE_CAT_HINT_KEY: Record<ShoeCategory, ShoeMsgKey> = {
+  "road-race": "hintRoadRace",
+  "road-tempo": "hintRoadTempo",
+  "road-daily": "hintRoadDaily",
+  "road-max-cushion": "hintRoadMaxCushion",
+  trail: "hintTrail",
+  other: "hintOther",
+};
+const SHOE_PLATE_KEY: Record<string, ShoeMsgKey> = {
+  "": "plateNone",
+  carbon: "plateCarbon",
+  carbon_composite: "plateCarbonComposite",
+  pebax: "platePebax",
+  nylon: "plateNylon",
+  tpu: "plateTpu",
+  rock_plate: "plateRock",
+  glass_fiber: "plateGlassFiber",
+  other: "plateOther",
+};
+
 let catalogIndexCache: ShoeSearchIndexEntry[] | null = null;
 let catalogPromise: Promise<ShoeSearchIndexEntry[]> | null = null;
 
@@ -59,7 +94,7 @@ async function loadCatalogIndex(): Promise<ShoeSearchIndexEntry[]> {
   if (!catalogPromise) {
     catalogPromise = fetch(SHOE_CATALOG_URL)
       .then((res) => {
-        if (!res.ok) throw new Error("러닝화 카탈로그를 불러오지 못했어요.");
+        if (!res.ok) throw new Error("catalog fetch failed");
         return res.json();
       })
       .then((data: { shoes?: CatalogShoe[] }) => buildShoeSearchIndex(Array.isArray(data?.shoes) ? data.shoes : []))
@@ -73,15 +108,6 @@ async function loadCatalogIndex(): Promise<ShoeSearchIndexEntry[]> {
       });
   }
   return catalogPromise;
-}
-
-function candidateMeta(s: CatalogShoe): string {
-  const bits: string[] = [];
-  if (s.weightG != null) bits.push(`${s.weightG}g`);
-  if (s.dropMm != null) bits.push(`${s.dropMm}mm`);
-  if (s.stackHeelMm != null && s.stackForefootMm != null) bits.push(`${s.stackHeelMm}/${s.stackForefootMm}mm`);
-  bits.push(`권장 ${s.targetKm}km`);
-  return bits.join(" · ");
 }
 
 type ShoeFormState = {
@@ -147,6 +173,8 @@ export function ShoeCloset({
   board?: ShoeBoard;
   onBoardChange?: (board: ShoeBoard) => void;
 }) {
+  const { m } = useI18n();
+  const sh = m.shoeCloset;
   const [innerBoard, setInnerBoard] = useState<ShoeBoard>(initialBoard ?? EMPTY_SHOE_BOARD);
   const board = controlledBoard ?? innerBoard;
   /** 신발 1켤레 이상 등록 시 기본은 1줄 접힘 — 탭하면 전체 목록(추가·수정·삭제)이 펼쳐진다 */
@@ -199,19 +227,19 @@ export function ShoeCloset({
         tableReady?: boolean;
         shoes?: MemberShoeView[];
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "요청을 처리하지 못했어요.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || sh.errRequest);
       applyBoard({ tableReady: data.tableReady !== false, shoes: data.shoes ?? [] });
       flash(
         kind === "default"
-          ? `기본 신발을 ${shoe.displayName}(으)로 변경했어요`
+          ? formatMessage(sh.defaultToast, { name: shoe.displayName })
           : kind === "retire"
-            ? "은퇴 처리했어요. 새 기록은 다른 기본 신발에 쌓여요"
+            ? sh.retiredToast
             : kind === "restore"
-              ? "신발을 다시 복귀했어요"
-              : "신발을 삭제했어요. 연결된 기록은 미지정으로 돌아갔어요",
+              ? sh.restoredToast
+              : sh.deletedToast,
       );
     } catch (err) {
-      flash(err instanceof Error ? err.message : "요청을 처리하지 못했어요.");
+      flash(err instanceof Error ? err.message : sh.errRequest);
     } finally {
       setBusyAction(null);
     }
@@ -234,7 +262,7 @@ export function ShoeCloset({
       style={{ background: "linear-gradient(180deg, #f4f9ff 0%, #ffffff 62%)" }}
       data-testid="shoe-closet"
       data-collapsed={collapsed ? "true" : "false"}
-      aria-label="내 신발장"
+      aria-label={sh.sectionAria}
     >
       <div className="pointer-events-none absolute -right-14 -top-16 h-36 w-36 rounded-full bg-sky-200/40 blur-3xl" />
       {collapsed && defaultShoe ? (
@@ -248,13 +276,13 @@ export function ShoeCloset({
           className="relative flex min-h-[50px] w-full items-center gap-1.5 py-1.5 text-left"
         >
           <span className="shrink-0 whitespace-nowrap text-[12.5px] font-extrabold leading-tight tracking-tight text-slate-900">
-            👟 내 신발장
+            {sh.title}
           </span>
           <span
             data-testid="shoe-collapsed-count"
             className="shrink-0 whitespace-nowrap rounded-full bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none text-blue-700 ring-1 ring-blue-100"
           >
-            {countLabel}켤레
+            {formatMessage(sh.pairCount, { n: countLabel })}
           </span>
           <span className="flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden">
             <span
@@ -274,19 +302,19 @@ export function ShoeCloset({
             data-testid="shoe-collapsed-toggle"
             className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2 py-1 text-[10px] font-extrabold leading-none text-blue-700 shadow-[0_2px_6px_-4px_rgba(37,99,235,0.5)]"
           >
-            펼치기 <span aria-hidden="true" className="text-[8px]">▾</span>
+            {sh.expand} <span aria-hidden="true" className="text-[8px]">▾</span>
           </span>
         </button>
       ) : (
         <div className="relative flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-[14px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-[15px]">👟 내 신발장</h2>
+            <h2 className="text-[14px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-[15px]">{sh.title}</h2>
             <p className="mt-0.5 truncate text-[10.5px] leading-tight text-slate-500" data-testid="shoe-closet-count">
-              {activeShoes.length}켤레
+              {formatMessage(sh.pairCount, { n: activeShoes.length })}
               {activeShoes.some((s) => s.isDefault)
-                ? ` · 기본 ${activeShoes.find((s) => s.isDefault)?.displayName ?? ""}`
-                : " · 기본 신발 미지정"}
-              <span className="hidden sm:inline"> · 달린 거리가 기본 신발에 자동 누적돼요</span>
+                ? formatMessage(sh.defaultSuffix, { name: activeShoes.find((s) => s.isDefault)?.displayName ?? "" })
+                : sh.noDefault}
+              <span className="hidden sm:inline">{sh.autoAccumulate}</span>
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -297,7 +325,7 @@ export function ShoeCloset({
               onClick={() => setModal({ mode: "add", defaultOn: activeShoes.length === 0 })}
               className="btn-primary h-8 shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px]"
             >
-              + 신발 추가
+              {sh.addButton}
             </button>
             {shoes.length > 0 ? (
               <button
@@ -308,7 +336,7 @@ export function ShoeCloset({
                 onClick={() => setExpanded(false)}
                 className="btn-ghost h-8 shrink-0 whitespace-nowrap !px-2 !py-0 !text-[11.5px]"
               >
-                접기 <span aria-hidden="true" className="text-[8px]">▴</span>
+                {sh.collapse} <span aria-hidden="true" className="text-[8px]">▴</span>
               </button>
             ) : null}
           </div>
@@ -337,10 +365,10 @@ export function ShoeCloset({
           <div className="text-[20px]" aria-hidden="true">
             👟
           </div>
-          <p className="mt-1 text-[12.5px] font-extrabold text-slate-700">아직 등록한 러닝화가 없어요</p>
+          <p className="mt-1 text-[12.5px] font-extrabold text-slate-700">{sh.emptyTitle}</p>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-            신발을 추가하면 러닝 기록이 기본 신발에 자동으로 쌓이고,
-            <br className="hidden sm:block" /> 수명 게이지로 교체 시기를 알려드려요.
+            {sh.emptyLine1}
+            <br className="hidden sm:block" /> {sh.emptyLine2}
           </p>
           <button
             type="button"
@@ -348,7 +376,7 @@ export function ShoeCloset({
             onClick={() => setModal({ mode: "add", defaultOn: true })}
             className="btn-primary mt-3 h-8 !px-3.5 !py-0 !text-[11.5px]"
           >
-            + 첫 신발 추가하기
+            {sh.addFirst}
           </button>
         </div>
       ) : (
@@ -371,14 +399,14 @@ export function ShoeCloset({
           </ul>
           {activeShoes.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-200 bg-white/70 px-3 py-3.5 text-center text-[11.5px] text-slate-500">
-              사용 중인 신발이 없어요. 은퇴한 신발을 복귀하거나 새 신발을 추가해 주세요.
+              {sh.noActive}
             </p>
           ) : null}
 
           {retiredShoes.length > 0 ? (
             <div className="border-t border-sky-100/80 pt-2" data-testid="shoe-retired-group">
               <p className="mb-1 text-[10px] font-extrabold text-slate-400">
-                은퇴한 신발 {retiredShoes.length}켤레
+                {formatMessage(sh.retiredGroup, { n: retiredShoes.length })}
               </p>
               <ul className="space-y-1.5">
                 {retiredShoes.map((shoe) => (
@@ -405,7 +433,7 @@ export function ShoeCloset({
         data-testid="shoe-catalog-attribution"
         className="relative mt-2 text-center text-[9px] leading-relaxed text-slate-400"
       >
-        스펙 데이터:{" "}
+        {sh.attribution}{" "}
         <a
           href="https://shoegeometry.com/data"
           target="_blank"
@@ -467,12 +495,18 @@ function ShoeCard({
   onEdit: () => void;
   onAction: (kind: "default" | "retire" | "restore" | "delete") => void;
 }) {
+  const { locale, m } = useI18n();
+  const sh = m.shoeCloset;
   const retired = shoe.status !== "active";
   const barWidth = shoeBarWidthPct(shoe.totalKm, shoe.targetKm);
   const wear: ShoeWear = retired ? "ok" : shoe.wear;
   const confirming = confirm && confirm.id === shoe.id ? confirm.kind : null;
   const busy = Boolean(busyAction && busyAction.endsWith(shoe.id));
-  const categoryLabel = isShoeCategory(shoe.category) ? SHOE_CATEGORY_LABELS[shoe.category] : null;
+  const categoryLabel = isShoeCategory(shoe.category)
+    ? locale === "en"
+      ? sh[SHOE_CAT_LABEL_KEY[shoe.category]]
+      : SHOE_CATEGORY_LABELS[shoe.category]
+    : null;
   const menuOpenNow = menuOpen && !confirming && !busy;
 
   const inlineSpecs: string[] = [];
@@ -501,7 +535,7 @@ function ShoeCard({
             data-testid={`shoe-default-badge-${shoe.id}`}
             className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-blue-600 px-1.5 text-[9.5px] font-extrabold leading-none text-white"
           >
-            기본
+            {sh.badgeDefault}
           </span>
         ) : !retired ? (
           <button
@@ -509,14 +543,14 @@ function ShoeCard({
             data-testid={`shoe-set-default-${shoe.id}`}
             disabled={busy}
             onClick={() => onAction("default")}
-            title="이 신발을 기본 신발로 지정"
+            title={sh.setDefaultTitle}
             className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-sky-300 bg-white px-1.5 text-[9.5px] font-extrabold leading-none text-blue-700 transition-colors hover:border-blue-400 hover:bg-blue-50 disabled:opacity-60"
           >
-            기본으로
+            {sh.setDefault}
           </button>
         ) : (
           <span className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-slate-200 px-1.5 text-[9.5px] font-extrabold leading-none text-slate-600">
-            은퇴
+            {sh.badgeRetired}
           </span>
         )}
         <span
@@ -527,7 +561,7 @@ function ShoeCard({
         </span>
         <span
           data-testid={`shoe-gauge-text-${shoe.id}`}
-          title={shoe.loggedKm > 0 ? `기록 누적 ${shoe.loggedKm.toFixed(1)}km` : undefined}
+          title={shoe.loggedKm > 0 ? formatMessage(sh.loggedTitle, { km: shoe.loggedKm.toFixed(1) }) : undefined}
           className="shrink-0 whitespace-nowrap text-[11px] font-extrabold leading-none tabular-nums text-slate-700"
         >
           {formatShoeKm(shoe.totalKm)} / {formatShoeTargetKm(shoe.targetKm)} km{" "}
@@ -575,7 +609,13 @@ function ShoeCard({
             data-wear={shoe.wear}
             className={`shrink-0 whitespace-nowrap rounded-full px-1.5 text-[9.5px] font-extrabold leading-[16px] ring-1 ${WEAR_BADGE_CLASS[shoe.wear]}`}
           >
-            {shoeWearLabel(shoe.wear)}
+            {locale === "en"
+              ? shoe.wear === "replace"
+                ? sh.wearReplace
+                : shoe.wear === "soon"
+                  ? sh.wearSoon
+                  : sh.wearOk
+              : shoeWearLabel(shoe.wear)}
           </span>
         ) : null}
         <button
@@ -588,7 +628,7 @@ function ShoeCard({
           onClick={onToggleMenu}
           className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 text-[10px] font-bold leading-none text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-60"
         >
-          관리
+          {sh.manage}
           <span
             aria-hidden="true"
             className={`inline-block text-[8px] transition-transform ${menuOpenNow ? "rotate-180" : ""}`}
@@ -601,7 +641,7 @@ function ShoeCard({
       {/* ③ 슬림 수명 게이지 — 0~79% 블루 / 80~99% 앰버 / 100%+ 레드 */}
       <div
         role="progressbar"
-        aria-label={`${shoe.displayName} 수명 게이지`}
+        aria-label={formatMessage(sh.gaugeAria, { name: shoe.displayName })}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={barWidth}
@@ -622,7 +662,7 @@ function ShoeCard({
       {/* 관리 메뉴 펼침 / 은퇴·삭제 인라인 확인 */}
       {confirming === "retire" ? (
         <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 rounded-lg border border-sky-100 bg-white/80 px-2 py-1">
-          <span className="mr-auto text-[10.5px] font-bold text-slate-600">이 신발을 은퇴할까요?</span>
+          <span className="mr-auto text-[10.5px] font-bold text-slate-600">{sh.retireConfirm}</span>
           <button
             type="button"
             data-testid={`shoe-confirm-retire-${shoe.id}`}
@@ -630,7 +670,7 @@ function ShoeCard({
             onClick={() => onAction("retire")}
             className="rounded-md bg-slate-700 px-2 py-0.5 text-[10.5px] font-extrabold text-white disabled:opacity-60"
           >
-            은퇴
+            {sh.retire}
           </button>
           <button
             type="button"
@@ -638,12 +678,12 @@ function ShoeCard({
             onClick={() => onConfirm(null)}
             className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-500"
           >
-            취소
+            {m.common.cancel}
           </button>
         </div>
       ) : confirming === "delete" ? (
         <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 rounded-lg border border-rose-100 bg-white/80 px-2 py-1">
-          <span className="mr-auto text-[10.5px] font-bold text-rose-600">삭제할까요? 연결된 기록은 미지정으로 돌아가요.</span>
+          <span className="mr-auto text-[10.5px] font-bold text-rose-600">{sh.deleteConfirm}</span>
           <button
             type="button"
             data-testid={`shoe-confirm-delete-${shoe.id}`}
@@ -651,7 +691,7 @@ function ShoeCard({
             onClick={() => onAction("delete")}
             className="rounded-md bg-rose-500 px-2 py-0.5 text-[10.5px] font-extrabold text-white disabled:opacity-60"
           >
-            삭제
+            {sh.deleteAction}
           </button>
           <button
             type="button"
@@ -659,7 +699,7 @@ function ShoeCard({
             onClick={() => onConfirm(null)}
             className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-500"
           >
-            취소
+            {m.common.cancel}
           </button>
         </div>
       ) : menuOpenNow ? (
@@ -680,7 +720,7 @@ function ShoeCard({
             disabled={busy}
             className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-60"
           >
-            수정
+            {sh.editAction}
           </button>
           {retired ? (
             <button
@@ -694,7 +734,7 @@ function ShoeCard({
               }}
               className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-60"
             >
-              복귀
+              {sh.restore}
             </button>
           ) : (
             <button
@@ -708,7 +748,7 @@ function ShoeCard({
               }}
               className="rounded-md px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-60"
             >
-              은퇴
+              {sh.retire}
             </button>
           )}
           <button
@@ -722,7 +762,7 @@ function ShoeCard({
             }}
             className="ml-auto rounded-md px-2 py-0.5 text-[10.5px] font-bold text-rose-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"
           >
-            삭제
+            {sh.deleteAction}
           </button>
         </div>
       ) : null}
@@ -743,6 +783,16 @@ function ShoeFormModal({
   onClose: () => void;
   onSaved: (board: ShoeBoard, message: string) => void;
 }) {
+  const { locale, m } = useI18n();
+  const sh = m.shoeCloset;
+  function candidateMeta(s: CatalogShoe): string {
+    const bits: string[] = [];
+    if (s.weightG != null) bits.push(`${s.weightG}g`);
+    if (s.dropMm != null) bits.push(`${s.dropMm}mm`);
+    if (s.stackHeelMm != null && s.stackForefootMm != null) bits.push(`${s.stackHeelMm}/${s.stackForefootMm}mm`);
+    bits.push(formatMessage(sh.recommended, { km: s.targetKm }));
+    return bits.join(" · ");
+  }
   const [form, setForm] = useState<ShoeFormState>(() => {
     if (mode === "edit" && shoe) return formFromShoe(shoe);
     return { ...emptyForm(), isDefault: defaultOn };
@@ -767,7 +817,7 @@ function ShoeFormModal({
         setCatalogError(null);
       })
       .catch(() => {
-        if (alive) setCatalogError("카탈로그를 불러오지 못했어요. 아래에 직접 입력해 등록할 수 있어요.");
+        if (alive) setCatalogError(sh.searchError);
       })
       .finally(() => {
         if (alive) setCatalogLoading(false);
@@ -832,7 +882,7 @@ function ShoeFormModal({
     e.preventDefault();
     if (submitting) return;
     if (!form.model.trim()) {
-      setFormError("신발 모델명을 입력해 주세요.");
+      setFormError(sh.errModel);
       return;
     }
     setSubmitting(true);
@@ -872,17 +922,17 @@ function ShoeFormModal({
         tableReady?: boolean;
         shoes?: MemberShoeView[];
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "저장하지 못했어요.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || sh.errSave);
       onSaved(
         { tableReady: data.tableReady !== false, shoes: data.shoes ?? [] },
         mode === "add"
           ? form.isDefault
-            ? "신발을 추가하고 기본 신발로 설정했어요"
-            : "신발을 추가했어요"
-          : "신발 정보를 저장했어요",
+            ? sh.addedDefault
+            : sh.added
+          : sh.saved,
       );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "저장하지 못했어요.");
+      setFormError(err instanceof Error ? err.message : sh.errSave);
     } finally {
       setSubmitting(false);
     }
@@ -894,11 +944,9 @@ function ShoeFormModal({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={mode === "add" ? "👟 신발 추가" : "👟 신발 수정"}
+      title={mode === "add" ? sh.modalAddTitle : sh.modalEditTitle}
       description={
-        mode === "add"
-          ? "검색하면 무게·스택·드롭·권장 수명이 자동으로 채워져요. 모든 값은 직접 수정할 수 있어요."
-          : "스펙·기존에 뛴 거리·적정 수명을 언제든 고칠 수 있어요."
+        mode === "add" ? sh.modalAddDesc : sh.modalEditDesc
       }
       maxWidthClass="max-w-lg"
     >
@@ -909,11 +957,11 @@ function ShoeFormModal({
             className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-1.5 text-[11px] font-semibold text-slate-600"
           >
             <span>
-              기록 누적{" "}
+              {sh.editLogged}{" "}
               <b className="font-extrabold tabular-nums text-slate-800">{shoe.loggedKm.toFixed(1)}km</b>
             </span>
             <span>
-              총 누적{" "}
+              {sh.editTotal}{" "}
               <b className="font-extrabold tabular-nums text-blue-700">
                 {formatShoeKm(shoe.totalKm)} / {formatShoeTargetKm(shoe.targetKm)}km
               </b>{" "}
@@ -924,14 +972,14 @@ function ShoeFormModal({
         {mode === "add" ? (
           <div data-testid="shoe-search-block">
             <label htmlFor="shoe-search-input" className="mb-1 block text-[12px] font-bold text-slate-700">
-              러닝화 검색 <span className="font-semibold text-slate-400">(브랜드·모델 — 한글/영문)</span>
+              {sh.searchLabel} <span className="font-semibold text-slate-400">{sh.searchHint}</span>
             </label>
             <input
               id="shoe-search-input"
               data-testid="shoe-search-input"
               type="search"
               className="field"
-              placeholder="예) 나이키 베이퍼플라이 · 아식스 노바블라스트"
+              placeholder={sh.searchPlaceholder}
               value={query}
               autoComplete="off"
               autoCorrect="off"
@@ -945,7 +993,7 @@ function ShoeFormModal({
             />
             {catalogLoading ? (
               <p className="mt-1.5 text-[11px] font-semibold text-slate-400" data-testid="shoe-search-loading">
-                러닝화 카탈로그 불러오는 중…
+                {sh.searchLoading}
               </p>
             ) : null}
             {catalogError ? (
@@ -974,7 +1022,7 @@ function ShoeFormModal({
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
-                        선택
+                        {sh.pick}
                       </span>
                     </button>
                   </li>
@@ -983,7 +1031,7 @@ function ShoeFormModal({
             ) : null}
             {query.trim().length > 0 && !catalogLoading && index && results.length === 0 ? (
               <p className="mt-1.5 text-[11px] font-semibold text-slate-500" data-testid="shoe-search-no-result">
-                카탈로그에 없어요. 아래에 직접 입력해 등록할 수 있어요.
+                {sh.noResult}
               </p>
             ) : null}
             {selected ? (
@@ -992,7 +1040,7 @@ function ShoeFormModal({
                 className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2"
               >
                 <span className="min-w-0 truncate text-[11.5px] font-extrabold text-blue-800">
-                  ✓ {selected.name} 스펙을 불러왔어요
+                  {formatMessage(sh.specsLoaded, { name: selected.name })}
                 </span>
                 <button
                   type="button"
@@ -1000,7 +1048,7 @@ function ShoeFormModal({
                   onClick={clearSelection}
                   className="shrink-0 text-[10.5px] font-bold text-blue-600 underline underline-offset-2"
                 >
-                  다시 검색
+                  {sh.searchAgain}
                 </button>
               </div>
             ) : null}
@@ -1010,26 +1058,26 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-brand" className="mb-1 block text-[12px] font-bold text-slate-700">
-              브랜드
+              {sh.labelBrand}
             </label>
             <input
               id="shoe-input-brand"
               data-testid="shoe-input-brand"
               className="field"
-              placeholder="예) Nike"
+              placeholder={sh.phBrand}
               value={form.brand}
               onChange={(e) => setField("brand", e.target.value)}
             />
           </div>
           <div>
             <label htmlFor="shoe-input-model" className="mb-1 block text-[12px] font-bold text-slate-700">
-              모델명 <span className="text-rose-500">*</span>
+              {sh.labelModel} <span className="text-rose-500">*</span>
             </label>
             <input
               id="shoe-input-model"
               data-testid="shoe-input-model"
               className="field"
-              placeholder="예) Vaporfly 4"
+              placeholder={sh.phModel}
               value={form.model}
               onChange={(e) => setField("model", e.target.value)}
             />
@@ -1039,20 +1087,20 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-nickname" className="mb-1 block text-[12px] font-bold text-slate-700">
-              별칭 <span className="font-semibold text-slate-400">(선택)</span>
+              {sh.labelNickname} <span className="font-semibold text-slate-400">{sh.optional}</span>
             </label>
             <input
               id="shoe-input-nickname"
               data-testid="shoe-input-nickname"
               className="field"
-              placeholder="예) 출근용 · 장거리용"
+              placeholder={sh.phNickname}
               value={form.nickname}
               onChange={(e) => setField("nickname", e.target.value)}
             />
           </div>
           <div>
             <label htmlFor="shoe-input-category" className="mb-1 block text-[12px] font-bold text-slate-700">
-              용도
+              {sh.labelCategory}
             </label>
             <select
               id="shoe-input-category"
@@ -1063,7 +1111,8 @@ function ShoeFormModal({
             >
               {SHOE_CATEGORIES.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.label} · {c.hint}
+                  {locale === "en" ? sh[SHOE_CAT_SELECT_KEY[c.id]] : c.label} ·{" "}
+                  {locale === "en" ? sh[SHOE_CAT_HINT_KEY[c.id]] : c.hint}
                 </option>
               ))}
             </select>
@@ -1073,7 +1122,7 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-weight" className="mb-1 block text-[12px] font-bold text-slate-700">
-              무게 (g)
+              {sh.labelWeight}
             </label>
             <input
               id="shoe-input-weight"
@@ -1083,14 +1132,14 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="0"
-              placeholder="예) 228"
+              placeholder={sh.phWeight}
               value={form.weightG}
               onChange={(e) => setField("weightG", e.target.value)}
             />
           </div>
           <div>
             <label htmlFor="shoe-input-drop" className="mb-1 block text-[12px] font-bold text-slate-700">
-              드롭 (mm)
+              {sh.labelDrop}
             </label>
             <input
               id="shoe-input-drop"
@@ -1100,7 +1149,7 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="0"
-              placeholder="예) 8"
+              placeholder={sh.phDrop}
               value={form.dropMm}
               onChange={(e) => setField("dropMm", e.target.value)}
             />
@@ -1110,7 +1159,7 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-stack-heel" className="mb-1 block text-[12px] font-bold text-slate-700">
-              힐 스택 (mm)
+              {sh.labelStackHeel}
             </label>
             <input
               id="shoe-input-stack-heel"
@@ -1120,14 +1169,14 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="0"
-              placeholder="예) 39"
+              placeholder={sh.phStackHeel}
               value={form.stackHeelMm}
               onChange={(e) => setField("stackHeelMm", e.target.value)}
             />
           </div>
           <div>
             <label htmlFor="shoe-input-stack-fore" className="mb-1 block text-[12px] font-bold text-slate-700">
-              포어풋 스택 (mm)
+              {sh.labelStackFore}
             </label>
             <input
               id="shoe-input-stack-fore"
@@ -1137,7 +1186,7 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="0"
-              placeholder="예) 31"
+              placeholder={sh.phStackFore}
               value={form.stackForefootMm}
               onChange={(e) => setField("stackForefootMm", e.target.value)}
             />
@@ -1147,7 +1196,7 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-plate" className="mb-1 block text-[12px] font-bold text-slate-700">
-              플레이트
+              {sh.labelPlate}
             </label>
             <select
               id="shoe-input-plate"
@@ -1158,20 +1207,20 @@ function ShoeFormModal({
             >
               {SHOE_PLATE_OPTIONS.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {locale === "en" ? sh[SHOE_PLATE_KEY[p.id]] : p.label}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="shoe-input-foam" className="mb-1 block text-[12px] font-bold text-slate-700">
-              폼 <span className="font-semibold text-slate-400">(선택)</span>
+              {sh.labelFoam} <span className="font-semibold text-slate-400">{sh.optional}</span>
             </label>
             <input
               id="shoe-input-foam"
               data-testid="shoe-input-foam"
               className="field"
-              placeholder="예) ZoomX"
+              placeholder={sh.phFoam}
               value={form.foam}
               onChange={(e) => setField("foam", e.target.value)}
             />
@@ -1181,7 +1230,7 @@ function ShoeFormModal({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="shoe-input-target" className="mb-1 block text-[12px] font-bold text-slate-700">
-              적정 수명 (km)
+              {sh.labelTarget}
             </label>
             <input
               id="shoe-input-target"
@@ -1191,7 +1240,7 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="1"
-              placeholder="예) 700"
+              placeholder={sh.phTarget}
               value={form.targetKm}
               onChange={(e) => {
                 setTargetTouched(true);
@@ -1201,7 +1250,7 @@ function ShoeFormModal({
           </div>
           <div>
             <label htmlFor="shoe-input-initial" className="mb-1 block text-[12px] font-bold text-slate-700">
-              기존에 뛴 거리 (km)
+              {sh.labelInitial}
             </label>
             <input
               id="shoe-input-initial"
@@ -1211,7 +1260,7 @@ function ShoeFormModal({
               type="number"
               step="any"
               min="0"
-              placeholder="예) 120"
+              placeholder={sh.phInitial}
               value={form.initialKm}
               onChange={(e) => setField("initialKm", e.target.value)}
             />
@@ -1224,9 +1273,9 @@ function ShoeFormModal({
             className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2.5"
           >
             <span className="min-w-0">
-              <span className="block text-[12px] font-extrabold text-slate-800">기본 신발로 설정</span>
+              <span className="block text-[12px] font-extrabold text-slate-800">{sh.defaultTitle}</span>
               <span className="mt-0.5 block text-[10.5px] text-slate-500">
-                새 기록·가민 기록이 이 신발에 자동으로 쌓여요
+                {sh.defaultDesc}
               </span>
             </span>
             <input
@@ -1258,7 +1307,7 @@ function ShoeFormModal({
             disabled={submitting}
             className="btn-ghost h-10 !px-4 !py-0 !text-[12.5px]"
           >
-            취소
+            {m.common.cancel}
           </button>
           <button
             type="submit"
@@ -1266,7 +1315,7 @@ function ShoeFormModal({
             disabled={submitting}
             className="btn-primary h-10 !px-5 !py-0 !text-[12.5px]"
           >
-            {submitting ? "저장 중…" : mode === "add" ? "신발 추가" : "저장"}
+            {submitting ? m.common.saving : mode === "add" ? sh.submitAdd : m.common.save}
           </button>
         </div>
       </form>

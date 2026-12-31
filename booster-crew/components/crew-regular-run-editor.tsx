@@ -3,6 +3,8 @@
 import { useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   CREW_REGULAR_RUN_DISTANCE_MAX,
   CREW_REGULAR_RUN_LOCATION_MAX,
@@ -22,13 +24,14 @@ import {
   type CrewRegularRunSchedule,
 } from "@/lib/crew-regular-run";
 import {
-  TRAINING_WEEKDAY_LABELS,
   formatDateWithWeekdayLabel,
   formatTrainingTimesLabel,
   normalizeDateKey,
   normalizeTrainingTime,
   serializeTrainingTimes,
   trainingDayHasContent,
+  trainingWeekdayLabel,
+  trainingWeekdayLabels,
   type TrainingDayInput,
   type TrainingDayView,
   type TrainingWeekBundle,
@@ -51,6 +54,7 @@ type Tone = "ok" | "err";
 async function postTraining(
   crewId: string,
   payload: Record<string, unknown>,
+  fallback: { request: string; network: string },
 ): Promise<{ ok: true; bundle: TrainingWeekBundle | null } | { ok: false; error: string }> {
   try {
     const res = await fetch("/api/crew/training", {
@@ -60,11 +64,11 @@ async function postTraining(
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok !== true) {
-      return { ok: false, error: typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다." };
+      return { ok: false, error: typeof data.error === "string" ? data.error : fallback.request };
     }
     return { ok: true, bundle: (data.bundle as TrainingWeekBundle | undefined) ?? null };
   } catch {
-    return { ok: false, error: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, error: fallback.network };
   }
 }
 
@@ -79,6 +83,8 @@ export function RegularRunCard({
   canEdit: boolean;
   onOpen: () => void;
 }) {
+  const { locale, m } = useI18n();
+  const rr = m.regularRunEditor;
   const configured = schedule.weekdays.length > 0;
   const active = hasRecurringRegularRun(schedule);
   // 아직 설정 전 — 운영진에게만 설정 진입 카드를 조용히 보여 준다 (일반 회원은 숨김)
@@ -88,9 +94,9 @@ export function RegularRunCard({
     return (
       <section className="panel flex items-center justify-between gap-2 !px-3 !py-2.5" data-testid="regular-run-card">
         <div className="min-w-0">
-          <p className="text-[12.5px] font-extrabold text-slate-700">🏃 매주 정기런</p>
+          <p className="text-[12.5px] font-extrabold text-slate-700">{rr.cardTitle}</p>
           <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-500">
-            요일을 한 번 고정하면 매주 스케줄을 올리지 않아도 훈련표와 캘린더에 자동으로 표시돼요.
+            {rr.cardIntro}
           </p>
         </div>
         <button
@@ -99,14 +105,14 @@ export function RegularRunCard({
           onClick={onOpen}
           className="btn-primary shrink-0 !h-8 !px-3 !py-0 !text-[11.5px]"
         >
-          매주 고정 설정
+          {rr.cardOpen}
         </button>
       </section>
     );
   }
 
-  const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays);
-  const summary = describeRegularRunSchedule(schedule);
+  const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays, locale);
+  const summary = describeRegularRunSchedule(schedule, locale);
   return (
     <section
       className={`panel !px-3 !py-2.5 ${active ? "border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "opacity-80"}`}
@@ -117,28 +123,28 @@ export function RegularRunCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[12.5px] font-extrabold text-emerald-800" data-testid="regular-run-card-title">
-              🏃 매주 정기런
+              {rr.cardTitle}
             </span>
             <span
               data-testid="regular-run-card-days"
               className="inline-flex items-center rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700"
             >
-              매주 {daysLabel}
+              {formatMessage(rr.everyWeek, { days: daysLabel })}
             </span>
             {schedule.repeatTraining ? (
               <span
                 data-testid="regular-run-card-repeat"
                 className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700"
               >
-                🔁 매주 같은 훈련 반복
+                {rr.repeatChip}
               </span>
             ) : null}
             {!active ? (
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-500">꺼짐</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-500">{rr.disabledChip}</span>
             ) : null}
           </div>
           <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-500" data-testid="regular-run-card-summary">
-            {summary || `매주 ${daysLabel}`}
+            {summary || formatMessage(rr.everyWeek, { days: daysLabel })}
             {schedule.repeatTraining && schedule.trainingSummary.trim()
               ? ` · ${schedule.trainingSummary.trim().split("\n")[0]}`
               : ""}
@@ -151,7 +157,7 @@ export function RegularRunCard({
             onClick={onOpen}
             className="btn-ghost shrink-0 !h-8 !px-3 !py-0 !text-[11.5px] !font-extrabold"
           >
-            ✏️ 수정
+            {rr.editButton}
           </button>
         ) : null}
       </div>
@@ -189,6 +195,8 @@ function RegularRunModalBody({
   onApplied,
   onToast,
 }: ModalProps & { request: RegularRunModalRequest }) {
+  const { locale, m } = useI18n();
+  const rr = m.regularRunEditor;
   const dateKey = normalizeDateKey(request.dateKey ?? null);
   const showWeekTab = Boolean(dateKey);
   const [tab, setTab] = useState<"week" | "schedule">(request.mode === "week" && dateKey ? "week" : "schedule");
@@ -277,7 +285,7 @@ function RegularRunModalBody({
 
   const weekMode = tab === "week" && showWeekTab;
   const skippedThisDate = Boolean(dateKey && isRegularRunSkippedOn(schedule, dateKey));
-  const dateLabel = formatDateWithWeekdayLabel(dateKey) ?? dateKey ?? "";
+  const dateLabel = formatDateWithWeekdayLabel(dateKey, locale) ?? dateKey ?? "";
   const weekdayForSchedule = request.weekday ?? (dateKey ? trainingWeekdayOfDateKey(dateKey) : null);
 
   function toggleWeekday(value: TrainingWeekday) {
@@ -290,17 +298,19 @@ function RegularRunModalBody({
 
   async function saveSchedule() {
     if (enabled && weekdays.length === 0) {
-      setError("매주 정기런 요일을 하나 이상 선택해 주세요.");
+      setError(rr.errPickWeekday);
       return;
     }
     const timeRaw = time.trim();
     if (timeRaw && normalizeTrainingTime(timeRaw) === null) {
-      setError("시간은 HH:MM 형식으로 입력해 주세요. (예: 19:00)");
+      setError(rr.errTime);
       return;
     }
     setSaving("schedule");
     setError(null);
-    const result = await postTraining(crewId, {
+    const result = await postTraining(
+      crewId,
+      {
       action: "save-regular-run",
       weekStart,
       schedule: {
@@ -316,18 +326,20 @@ function RegularRunModalBody({
         targetPace: pace.trim(),
         skippedDates: schedule.skippedDates,
       },
-    });
+      },
+      { request: rr.errRequest, network: rr.errNetwork },
+    );
     setSaving(null);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     if (result.bundle) onApplied(result.bundle);
-    const daysLabel = formatRegularRunWeekdaysLabel(weekdays);
+    const daysLabel = formatRegularRunWeekdaysLabel(weekdays, locale);
     onToast(
       enabled && weekdays.length > 0
-        ? `🏃 매주 정기런을 저장했어요 · 매주 ${daysLabel}${repeatTraining ? " · 같은 훈련 반복" : ""}`
-        : "🏃 매주 정기런을 꺼 두었어요",
+        ? formatMessage(rr.toastSaved, { days: daysLabel, repeat: repeatTraining ? rr.toastRepeatSuffix : "" })
+        : rr.toastOff,
     );
     onClose();
   }
@@ -336,16 +348,18 @@ function RegularRunModalBody({
     if (!dateKey) return;
     const timeRaw = weekTime.trim();
     if (timeRaw && serializeTrainingTimes(timeRaw) === null) {
-      setError("시간은 HH:MM 형식으로 입력해 주세요. (예: 19:00)");
+      setError(rr.errTime);
       return;
     }
     if (!weekSummary.trim()) {
-      setError("훈련 내용을 입력해 주세요.");
+      setError(rr.errSummary);
       return;
     }
     setSaving("week");
     setError(null);
-    const result = await postTraining(crewId, {
+    const result = await postTraining(
+      crewId,
+      {
       action: "save-regular-run-week",
       weekStart,
       scheduleDate: dateKey,
@@ -354,14 +368,16 @@ function RegularRunModalBody({
       target_distance: weekDistance.trim(),
       target_pace: weekPace.trim(),
       location_label: weekLocation.trim(),
-    });
+      },
+      { request: rr.errRequest, network: rr.errNetwork },
+    );
     setSaving(null);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     if (result.bundle) onApplied(result.bundle);
-    onToast("✏️ 이번 주 정기런만 수정했어요 · 매주 반복 설정은 그대로예요");
+    onToast(rr.toastWeekSaved);
     onClose();
   }
 
@@ -369,19 +385,23 @@ function RegularRunModalBody({
     if (!dateKey) return;
     setSaving(skip ? "skip" : "unskip");
     setError(null);
-    const result = await postTraining(crewId, {
-      action: "skip-regular-run-week",
-      weekStart,
-      scheduleDate: dateKey,
-      skip,
-    });
+    const result = await postTraining(
+      crewId,
+      {
+        action: "skip-regular-run-week",
+        weekStart,
+        scheduleDate: dateKey,
+        skip,
+      },
+      { request: rr.errRequest, network: rr.errNetwork },
+    );
     setSaving(null);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     if (result.bundle) onApplied(result.bundle);
-    onToast(skip ? "🚫 이번 주는 휴런이에요 · 이 날짜만 건너뛰었어요" : "🏃 휴런을 취소했어요 · 다시 정기런이 표시돼요");
+    onToast(skip ? rr.toastSkipped : rr.toastUnskipped);
     onClose();
   }
 
@@ -391,12 +411,8 @@ function RegularRunModalBody({
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !saving) onClose();
       }}
-      title={weekMode ? "🏃 정기런 · 이번 주만 수정" : "🏃 매주 정기런 설정"}
-      description={
-        weekMode
-          ? `${dateLabel} 하루에만 적용돼요. 매주 반복 기본값은 그대로 남고, 다른 주에는 원래 정기런이 그대로 보여요.`
-          : "요일을 한 번 고정하면 매주 스케줄을 따로 올리지 않아도 주간 훈련표와 크루 캘린더에 자동으로 표시돼요."
-      }
+      title={weekMode ? rr.modalTitleWeek : rr.modalTitleSchedule}
+      description={weekMode ? formatMessage(rr.descWeek, { date: dateLabel }) : rr.descSchedule}
       maxWidthClass="max-w-lg"
     >
       <div className="space-y-3" data-testid="regular-run-modal" data-mode={weekMode ? "week" : "schedule"}>
@@ -404,7 +420,7 @@ function RegularRunModalBody({
           <div
             className="grid grid-cols-2 gap-1 rounded-xl border border-sky-100 bg-sky-50/50 p-1"
             role="tablist"
-            aria-label="수정 범위"
+            aria-label={rr.scopeAria}
           >
             <button
               type="button"
@@ -419,7 +435,7 @@ function RegularRunModalBody({
                 weekMode ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:bg-white"
               }`}
             >
-              이번 주만 수정
+              {rr.tabWeek}
             </button>
             <button
               type="button"
@@ -434,7 +450,7 @@ function RegularRunModalBody({
                 !weekMode ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:bg-white"
               }`}
             >
-              매주 반복 설정 수정
+              {rr.tabSchedule}
             </button>
           </div>
         ) : null}
@@ -455,29 +471,29 @@ function RegularRunModalBody({
               <span className="text-[12px] font-extrabold text-slate-700">📅 {dateLabel}</span>
               {skippedThisDate ? (
                 <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-700">
-                  🚫 이번 주 휴런
+                  {rr.chipSkipped}
                 </span>
               ) : day?.is_projected_regular_run ? (
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
-                  🔁 매주 반복 기본값
+                  {rr.chipProjected}
                 </span>
               ) : day?.regular_run_customized ? (
                 <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
-                  이번 주만 수정됨
+                  {rr.chipCustom}
                 </span>
               ) : null}
             </div>
 
             <div>
               <label htmlFor="rr-week-summary" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                훈련 내용
+                {rr.labelSummary}
               </label>
               <textarea
                 id="rr-week-summary"
                 data-testid="regular-run-week-summary-input"
                 rows={3}
                 className="field resize-y text-[13px]"
-                placeholder="예: 인터벌 800m×6 — 워밍업 2km + 본훈련 + 쿨다운 1km"
+                placeholder={rr.phWeekSummary}
                 maxLength={CREW_REGULAR_RUN_SUMMARY_MAX}
                 value={weekSummary}
                 onChange={(e) => setWeekSummary(e.target.value)}
@@ -486,26 +502,26 @@ function RegularRunModalBody({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <input
                 data-testid="regular-run-week-time-input"
-                aria-label="정기런 시간"
+                aria-label={rr.ariaWeekTime}
                 className="field text-[13px]"
-                placeholder="시간 (예: 19:00)"
+                placeholder={rr.phWeekTime}
                 value={weekTime}
                 onChange={(e) => setWeekTime(e.target.value)}
               />
               <input
                 data-testid="regular-run-week-distance-input"
-                aria-label="정기런 목표 거리"
+                aria-label={rr.ariaWeekDistance}
                 className="field text-[13px]"
-                placeholder="목표 거리 (예: 10km)"
+                placeholder={rr.phDistance}
                 maxLength={CREW_REGULAR_RUN_DISTANCE_MAX}
                 value={weekDistance}
                 onChange={(e) => setWeekDistance(e.target.value)}
               />
               <input
                 data-testid="regular-run-week-pace-input"
-                aria-label="정기런 목표 페이스"
+                aria-label={rr.ariaWeekPace}
                 className="field col-span-2 text-[13px] sm:col-span-1"
-                placeholder="목표 페이스 (예: 5'30&quot;/km)"
+                placeholder={rr.phPace}
                 maxLength={CREW_REGULAR_RUN_PACE_MAX}
                 value={weekPace}
                 onChange={(e) => setWeekPace(e.target.value)}
@@ -513,9 +529,9 @@ function RegularRunModalBody({
             </div>
             <input
               data-testid="regular-run-week-location-input"
-              aria-label="정기런 집결 장소"
+              aria-label={rr.ariaWeekLocation}
               className="field text-[13px]"
-              placeholder="📍 집결 장소 (예: 오산 죽미령 평화공원)"
+              placeholder={rr.phWeekLocation}
               maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
               value={weekLocation}
               onChange={(e) => setWeekLocation(e.target.value)}
@@ -530,18 +546,18 @@ function RegularRunModalBody({
                   disabled={saving != null}
                   onClick={() => void skipWeek(false)}
                 >
-                  ↩️ 휴런 취소
+                  {rr.unskip}
                 </button>
               ) : (
                 <button
                   type="button"
                   data-testid="regular-run-week-skip-button"
                   className="btn-ghost !h-9 !px-3 !py-0 !text-[12px] !text-amber-700"
-                  title="이번 주 이 날짜만 정기런을 쉬어요 (다른 주는 그대로)"
+                  title={rr.skipTitle}
                   disabled={saving != null}
                   onClick={() => void skipWeek(true)}
                 >
-                  🚫 이번 주 휴런
+                  {rr.skip}
                 </button>
               )}
               <button
@@ -551,7 +567,7 @@ function RegularRunModalBody({
                 disabled={saving != null}
                 onClick={() => void saveWeek()}
               >
-                {saving === "week" ? "저장 중…" : "이번 주만 저장"}
+                {saving === "week" ? m.common.saving : rr.saveWeek}
               </button>
             </div>
             <button
@@ -564,7 +580,7 @@ function RegularRunModalBody({
                 setError(null);
               }}
             >
-              🔁 매주 반복 설정 자체를 바꾸려면 → 매주 반복 설정 수정
+              {rr.toSchedule}
             </button>
           </div>
         ) : (
@@ -576,9 +592,9 @@ function RegularRunModalBody({
               }`}
             >
               <span className="min-w-0">
-                <span className="block text-[12.5px] font-extrabold text-slate-800">매주 정기런 자동 표시</span>
+                <span className="block text-[12.5px] font-extrabold text-slate-800">{rr.enabledTitle}</span>
                 <span className="mt-0.5 block text-[11px] font-semibold text-slate-500">
-                  켜면 고정한 요일마다 훈련표와 캘린더에 🏃 정기런이 저절로 떠요.
+                  {rr.enabledDesc}
                 </span>
               </span>
               <input
@@ -593,10 +609,10 @@ function RegularRunModalBody({
             {/* 요일 복수 선택 */}
             <div>
               <p className="mb-1 text-[11.5px] font-extrabold text-slate-700">
-                고정 요일 <span className="font-bold text-slate-400">· 여러 개 선택 가능 (예: 화·목)</span>
+                {rr.weekdaysLabel} <span className="font-bold text-slate-400">{rr.weekdaysHint}</span>
               </p>
-              <div className="flex items-center gap-1.5" role="group" aria-label="매주 정기런 요일">
-                {TRAINING_WEEKDAY_LABELS.map((label, i) => {
+              <div className="flex items-center gap-1.5" role="group" aria-label={rr.weekdaysAria}>
+                {trainingWeekdayLabels(locale).map((label, i) => {
                   const active = weekdays.includes(i as TrainingWeekday);
                   return (
                     <button
@@ -621,26 +637,26 @@ function RegularRunModalBody({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label htmlFor="rr-time" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                  기본 시간
+                  {rr.labelTime}
                 </label>
                 <input
                   id="rr-time"
                   data-testid="regular-run-time-input"
                   className="field text-[13px]"
-                  placeholder="예: 19:00"
+                  placeholder={rr.phTime}
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
                 />
               </div>
               <div>
                 <label htmlFor="rr-location" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                  장소 <span className="font-bold text-slate-400">(선택)</span>
+                  {rr.labelLocation} <span className="font-bold text-slate-400">{rr.optional}</span>
                 </label>
                 <input
                   id="rr-location"
                   data-testid="regular-run-location-input"
                   className="field text-[13px]"
-                  placeholder="예: 죽미령 평화공원"
+                  placeholder={rr.phLocation}
                   maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
@@ -651,13 +667,13 @@ function RegularRunModalBody({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label htmlFor="rr-title" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                  정기런 이름 <span className="font-bold text-slate-400">(선택)</span>
+                  {rr.labelTitle} <span className="font-bold text-slate-400">{rr.optional}</span>
                 </label>
                 <input
                   id="rr-title"
                   data-testid="regular-run-title-input"
                   className="field text-[13px]"
-                  placeholder="정기런"
+                  placeholder={rr.phTitle}
                   maxLength={CREW_REGULAR_RUN_TITLE_MAX}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -665,13 +681,13 @@ function RegularRunModalBody({
               </div>
               <div>
                 <label htmlFor="rr-memo" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                  메모 <span className="font-bold text-slate-400">(선택)</span>
+                  {rr.labelMemo} <span className="font-bold text-slate-400">{rr.optional}</span>
                 </label>
                 <input
                   id="rr-memo"
                   data-testid="regular-run-memo-input"
                   className="field text-[13px]"
-                  placeholder="예: 우천 시 실내 트랙"
+                  placeholder={rr.phMemo}
                   maxLength={CREW_REGULAR_RUN_MEMO_MAX}
                   value={memo}
                   onChange={(e) => setMemo(e.target.value)}
@@ -694,9 +710,9 @@ function RegularRunModalBody({
                   onChange={(e) => setRepeatTraining(e.target.checked)}
                 />
                 <span className="min-w-0">
-                  <span className="block text-[12.5px] font-extrabold text-slate-800">🔁 매주 같은 훈련 반복</span>
+                  <span className="block text-[12.5px] font-extrabold text-slate-800">{rr.repeatTitle}</span>
                   <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-slate-500">
-                    체크하면 지난주·이번주·다음주 어느 주를 열어도 아래 훈련 프로그램이 똑같이 자동으로 채워져요.
+                    {rr.repeatDesc}
                   </span>
                 </span>
               </label>
@@ -704,10 +720,10 @@ function RegularRunModalBody({
               <div className={`mt-2 space-y-2 ${repeatTraining ? "" : "opacity-75"}`}>
                 <textarea
                   data-testid="regular-run-summary-input"
-                  aria-label="매주 반복할 훈련 내용"
+                  aria-label={rr.ariaRepeatSummary}
                   rows={2}
                   className="field resize-y text-[13px]"
-                  placeholder="훈련 내용 (예: 10km 빌드업 — 워밍업 2km + 6km 템포 + 쿨다운)"
+                  placeholder={rr.phRepeatSummary}
                   maxLength={CREW_REGULAR_RUN_SUMMARY_MAX}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
@@ -715,18 +731,18 @@ function RegularRunModalBody({
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     data-testid="regular-run-distance-input"
-                    aria-label="매주 반복할 목표 거리"
+                    aria-label={rr.ariaRepeatDistance}
                     className="field text-[13px]"
-                    placeholder="목표 거리 (예: 10km)"
+                    placeholder={rr.phDistance}
                     maxLength={CREW_REGULAR_RUN_DISTANCE_MAX}
                     value={distance}
                     onChange={(e) => setDistance(e.target.value)}
                   />
                   <input
                     data-testid="regular-run-pace-input"
-                    aria-label="매주 반복할 목표 페이스"
+                    aria-label={rr.ariaRepeatPace}
                     className="field text-[13px]"
-                    placeholder="목표 페이스 (예: 5'30&quot;/km)"
+                    placeholder={rr.phPace}
                     maxLength={CREW_REGULAR_RUN_PACE_MAX}
                     value={pace}
                     onChange={(e) => setPace(e.target.value)}
@@ -734,8 +750,7 @@ function RegularRunModalBody({
                 </div>
                 {!repeatTraining ? (
                   <p className="text-[10.5px] font-semibold leading-snug text-slate-400">
-                    지금은 매주 반복이 꺼져 있어 위 훈련 내용은 매주 자동으로 채워지지 않아요. 이번 주만 넣으려면
-                    [이번 주만 수정]을 쓰세요.
+                    {rr.repeatOffNote}
                   </p>
                 ) : null}
               </div>
@@ -743,9 +758,9 @@ function RegularRunModalBody({
 
             {hasRecurringRegularRun(schedule) ? (
               <p className="text-[11px] font-semibold text-slate-500">
-                지금 적용 중 · {describeRegularRunSchedule(schedule)}
+                {formatMessage(rr.appliedNow, { summary: describeRegularRunSchedule(schedule, locale) })}
                 {weekdayForSchedule != null && !weekdays.includes(weekdayForSchedule)
-                  ? ` · ${TRAINING_WEEKDAY_LABELS[weekdayForSchedule]}요일 빠짐`
+                  ? formatMessage(rr.excludedDay, { day: trainingWeekdayLabel(weekdayForSchedule, locale) })
                   : ""}
               </p>
             ) : null}
@@ -757,7 +772,7 @@ function RegularRunModalBody({
                 disabled={saving != null}
                 onClick={() => onClose()}
               >
-                취소
+                {m.common.cancel}
               </button>
               <button
                 type="button"
@@ -766,7 +781,7 @@ function RegularRunModalBody({
                 disabled={saving != null}
                 onClick={() => void saveSchedule()}
               >
-                {saving === "schedule" ? "저장 중…" : "💾 매주 정기런 저장"}
+                {saving === "schedule" ? m.common.saving : rr.saveSchedule}
               </button>
             </div>
           </div>

@@ -13,6 +13,8 @@ import { CrewEmblem } from "@/components/crew-emblem";
 import { MileageThemeBox, MonthlyMileageGauge } from "@/components/crew-card";
 import { CrewEmblemFramePicker } from "@/components/crew-emblem-frame-picker";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { compressCoverImage, compressSquareImage } from "@/components/image-uploader";
 import { UnlockInfoBox } from "@/components/unlock-info";
 import { normalizeCrewCodeInput, validateCustomCrewCode } from "@/lib/crew-code";
@@ -202,6 +204,8 @@ export function CrewSettingsGear({
   /** 타일·카드 클릭과 충돌하지 않도록 ⚙ 클릭 이벤트 전파를 중단한다 */
   stopPropagation?: boolean;
 }) {
+  const { m } = useI18n();
+  const sg = m.settingsGear;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const symbolInputRef = useRef<HTMLInputElement>(null);
@@ -339,7 +343,7 @@ export function CrewSettingsGear({
 
   async function copyWithToast(value: string, okText: string) {
     const ok = await copyText(value);
-    showToast(ok ? okText : "클립보드 복사가 차단되어 직접 복사해 주세요.");
+    showToast(ok ? okText : sg.copyBlocked);
   }
 
   function togglePickedBadge(id: string) {
@@ -362,7 +366,7 @@ export function CrewSettingsGear({
   async function uploadSymbol(file: File) {
     setError(null);
     if (!file.type.startsWith("image/")) {
-      setError("이미지 파일(jpg·png·webp)만 올릴 수 있어요.");
+      setError(sg.errImageOnly);
       return;
     }
     setBusy("symbol");
@@ -375,14 +379,14 @@ export function CrewSettingsGear({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "크루 심볼을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errSymbolSave);
       }
       setAvatarOverride(dataUrl);
       onAvatarChange?.(dataUrl);
-      showToast("크루 심볼을 저장했습니다.");
+      showToast(sg.toastSymbolSaved);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "크루 심볼을 저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : sg.errSymbolSave);
     } finally {
       setBusy(null);
     }
@@ -399,14 +403,14 @@ export function CrewSettingsGear({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "크루 심볼을 삭제하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errSymbolDelete);
       }
       setAvatarOverride(null);
       onAvatarChange?.(null);
-      showToast("크루 심볼을 삭제했습니다.");
+      showToast(sg.toastSymbolDeleted);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "크루 심볼을 삭제하지 못했습니다.");
+      setError(err instanceof Error ? err.message : sg.errSymbolDelete);
     } finally {
       setBusy(null);
     }
@@ -417,7 +421,7 @@ export function CrewSettingsGear({
     setError(null);
     // 잠긴 테두리를 미리보기 중에는 꾸미기 저장을 막는다 (테두리 안내를 닫으면 저장 가능)
     if (emblemPreview.locked) {
-      setStyleError("잠긴 테두리를 미리보기 중에는 저장할 수 없어요. 테두리 미리보기를 닫거나 해금된 테두리를 선택해 주세요.");
+      setStyleError(sg.errLockedPreviewSave);
       return;
     }
     setBusy("style");
@@ -437,17 +441,17 @@ export function CrewSettingsGear({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "카드 꾸미기를 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errStyleSave);
       }
       if (data.cardCustomization) {
         const saved = parseCrewCardCustomization(data.cardCustomization);
         setStyle(saved);
         onCardStyleSaved?.(saved);
       }
-      showToast("MY CREW 카드 꾸미기를 저장했습니다.");
+      showToast(sg.toastStyleSaved);
       router.refresh();
     } catch (err) {
-      setStyleError(err instanceof Error ? err.message : "카드 꾸미기를 저장하지 못했습니다.");
+      setStyleError(err instanceof Error ? err.message : sg.errStyleSave);
     } finally {
       setBusy(null);
     }
@@ -461,11 +465,11 @@ export function CrewSettingsGear({
       return;
     }
     if (!result.code) {
-      setError("크루 코드는 영문·숫자 6~8자로 입력해 주세요.");
+      setError(sg.errCodeFormat);
       return;
     }
     if (result.code === code) {
-      showToast("현재 크루 코드와 같습니다. 바꾸려면 새 코드를 입력해 주세요.");
+      showToast(sg.toastCodeSame);
       return;
     }
     setBusy("code");
@@ -477,16 +481,16 @@ export function CrewSettingsGear({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "크루 코드를 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errCodeSave);
       }
       const nextCode = typeof data.inviteCode === "string" && data.inviteCode ? data.inviteCode : result.code;
       setCodeOverride(nextCode);
       setCodeInput("");
       setEditingCode(false);
-      showToast(`크루 코드를 ${nextCode}(으)로 변경했습니다.`);
+      showToast(formatMessage(sg.toastCodeChanged, { code: nextCode }));
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "크루 코드를 저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : sg.errCodeSave);
     } finally {
       setBusy(null);
     }
@@ -495,7 +499,7 @@ export function CrewSettingsGear({
   async function uploadCover(file: File) {
     setError(null);
     if (!file.type.startsWith("image/")) {
-      setError("이미지 파일(jpg·png·webp)만 올릴 수 있어요.");
+      setError(sg.errImageOnly);
       return;
     }
     setBusy("cover");
@@ -507,17 +511,17 @@ export function CrewSettingsGear({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crewId)}`, { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errCoverSave);
       }
       if (typeof data.url === "string") {
         setCoverOverride(data.url);
         onCoverChange?.(data.url);
       }
       setOpen(false);
-      showToast("커버 사진을 저장했습니다.");
+      showToast(sg.toastCoverSaved);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "커버 사진을 저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : sg.errCoverSave);
     } finally {
       setBusy(null);
     }
@@ -530,15 +534,15 @@ export function CrewSettingsGear({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crewId)}`, { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 삭제하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : sg.errCoverDelete);
       }
       setCoverOverride("");
       onCoverChange?.("");
       setOpen(false);
-      showToast("커버 사진을 삭제했습니다.");
+      showToast(sg.toastCoverDeleted);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "커버 사진을 삭제하지 못했습니다.");
+      setError(err instanceof Error ? err.message : sg.errCoverDelete);
     } finally {
       setBusy(null);
     }
@@ -563,8 +567,8 @@ export function CrewSettingsGear({
           if (!next && busy) return;
           setOpen(next);
         }}
-        title="⚙ 크루 설정"
-        description="MY CREW 카드 꾸미기 · 크루 심볼 · 크루 코드 · 초대링크 · 커버 사진"
+        title={sg.modalTitle}
+        description={sg.modalDesc}
         maxWidthClass="max-w-lg"
       >
         <div className="space-y-3" data-testid={`${testIdPrefix}-modal`}>
@@ -572,11 +576,11 @@ export function CrewSettingsGear({
           <section className="rounded-2xl border border-sky-100 bg-white p-3" data-testid={`${testIdPrefix}-preview-section`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] font-extrabold text-slate-700">
-                ✨ MY CREW 카드 꾸미기
-                <span className="ml-1.5 text-[10px] font-bold text-blue-500">실시간 미리보기</span>
+                {sg.previewHeading}
+                <span className="ml-1.5 text-[10px] font-bold text-blue-500">{sg.livePreview}</span>
               </span>
               <span className="ml-auto rounded-full bg-sky-50 px-2.5 py-1 text-[10.5px] font-bold text-slate-600 ring-1 ring-sky-100">
-                🎖️ 크루 뱃지 {earnedCount}개 획득
+                {formatMessage(sg.badgesEarned, { n: earnedCount })}
               </span>
             </div>
 
@@ -603,7 +607,7 @@ export function CrewSettingsGear({
                   <div className="p-4 pt-4">
                     <div className="flex items-center gap-2.5">
                       <CrewEmblem
-                        name={crewName || "크루"}
+                        name={crewName || sg.crewFallback}
                         color={crewColor}
                         avatarUrl={avatar}
                         visualId={emblemPreview.visualId}
@@ -612,29 +616,29 @@ export function CrewSettingsGear({
                       />
                       <div className="min-w-0 flex-1">
                         <div className={`truncate text-[19px] font-extrabold tracking-tight text-slate-900 ${crewFontClass}`}>
-                          {crewName || "크루 이름"}
+                          {crewName || sg.crewNameFallback}
                         </div>
                         <div className={`mt-0.5 truncate text-[11.5px] text-slate-500 ${crewFontClass}`}>
-                          {crewTagline || "같이 달리는 사람들"}
+                          {crewTagline || sg.taglineFallback}
                         </div>
                       </div>
                     </div>
                     {!resolved.hidden.includes("members") && resolved.memberVisibility !== "hidden" ? (
                       <div className="mt-1.5 text-[10.5px] font-bold text-slate-400" data-testid={`${testIdPrefix}-style-preview-members`} data-visibility={resolved.memberVisibility}>
                         {resolved.memberVisibility === "full"
-                          ? "아바타 + 이름 · 크루원 수"
+                          ? sg.visibilityFull
                           : resolved.memberVisibility === "avatars"
-                            ? "아바타 · 인원수"
-                            : "크루원 수만"}
-                        {!resolved.hidden.includes("sub3") ? " · Sub-3 배지" : ""}
+                            ? sg.visibilityAvatars
+                            : sg.visibilityCount}
+                        {!resolved.hidden.includes("sub3") ? sg.sub3Suffix : ""}
                       </div>
                     ) : null}
                     {!resolved.hidden.includes("region") || !resolved.hidden.includes("place") || !resolved.hidden.includes("about") ? (
                       <div className="mt-1 text-[9.5px] font-semibold text-slate-400" data-testid={`${testIdPrefix}-style-preview-extra`}>
                         {[
-                          !resolved.hidden.includes("region") ? "지역" : null,
-                          !resolved.hidden.includes("place") ? "활동 장소" : null,
-                          !resolved.hidden.includes("about") ? "소개글" : null,
+                          !resolved.hidden.includes("region") ? sg.extraRegion : null,
+                          !resolved.hidden.includes("place") ? sg.extraPlace : null,
+                          !resolved.hidden.includes("about") ? sg.extraAbout : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -654,7 +658,7 @@ export function CrewSettingsGear({
                             </span>
                           ))
                         ) : (
-                          <span className="text-[10.5px] font-bold text-slate-400">아직 획득한 크루 뱃지가 없어요</span>
+                          <span className="text-[10.5px] font-bold text-slate-400">{sg.noBadgesYet}</span>
                         )}
                         {previewRest > 0 ? (
                           <span className="inline-flex h-7 w-7 aspect-square items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[10px] font-extrabold text-slate-500">
@@ -707,12 +711,15 @@ export function CrewSettingsGear({
             {/* 2-0) 👁 카드에 표시할 항목 — 포인트 색상 · 상단 바 바로 위 (개인 카드 설정과 동일한 순서 · 켜고 끄기, 끄면 미리보기·실제 카드에서 숨김) */}
             <div className="mb-2.5 border-b border-sky-50 pb-2.5" data-testid={`${testIdPrefix}-display-section`}>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                <span className="text-[11.5px] font-extrabold text-slate-700">👁️ 카드에 표시할 항목</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.displayHeading}</span>
                 <span className="text-[10.5px] font-semibold text-slate-400">
-                  {CREW_CARD_DISPLAY_ITEMS.length - resolved.hidden.length}/{CREW_CARD_DISPLAY_ITEMS.length} 표시 · 끄면 카드에서 숨김
+                  {formatMessage(sg.displayCount, {
+                    shown: CREW_CARD_DISPLAY_ITEMS.length - resolved.hidden.length,
+                    total: CREW_CARD_DISPLAY_ITEMS.length,
+                  })}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="카드 표시 항목" data-testid={`${testIdPrefix}-display-row`}>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={sg.displayAria} data-testid={`${testIdPrefix}-display-row`}>
                 {CREW_CARD_DISPLAY_ITEMS.map((it) => {
                   const on = !resolved.hidden.includes(it.id);
                   return (
@@ -740,9 +747,9 @@ export function CrewSettingsGear({
             {/* 2-1) 포인트 색상 · 상단 바 — 컴팩트 가로 슬라이드 바 (해금 먼저 · 잠김 뒤) */}
             <div data-testid={`${testIdPrefix}-topcolor-section`}>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11.5px] font-extrabold text-slate-700">🎨 포인트 색상 · 상단 바</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.topColorHeading}</span>
                 <span className="text-[10.5px] font-semibold text-slate-400">
-                  {CREW_CARD_TOP_COLORS.find((o) => o.id === resolved.topColor)?.label ?? "크루 대표색"}
+                  {CREW_CARD_TOP_COLORS.find((o) => o.id === resolved.topColor)?.label ?? sg.topColorFallback}
                 </span>
               </div>
               <ColorSlideBar
@@ -756,7 +763,7 @@ export function CrewSettingsGear({
                 }))}
                 testId={(id) => `${testIdPrefix}-topcolor-${id}`}
                 rowTestId={`${testIdPrefix}-topcolor-row`}
-                ariaLabel="포인트 색상"
+                ariaLabel={sg.topColorAria}
                 onSelect={(id, unlocked) => {
                   if (unlocked) {
                     setStyle((cur) => ({ ...cur, topColor: id }));
@@ -778,7 +785,7 @@ export function CrewSettingsGear({
                         closeTestId={`${testIdPrefix}-unlock-info-close`}
                         progressTestId={`${testIdPrefix}-unlock-info-progress`}
                         progressTextTestId={`${testIdPrefix}-unlock-info-progress-text`}
-                        title={`${o.label} · 포인트 색상`}
+                        title={formatMessage(sg.topColorInfoTitle, { label: o.label })}
                         condition={p.condition}
                         pct={p.pct}
                         progressText={p.progressText}
@@ -804,7 +811,7 @@ export function CrewSettingsGear({
             >
               <CrewEmblemFramePicker
                 crewId={crewId}
-                crewName={crewName || "크루"}
+                crewName={crewName || sg.crewFallback}
                 crewColor={crewColor}
                 crewAvatarUrl={avatar}
                 initialFrame={emblemFrame}
@@ -821,12 +828,12 @@ export function CrewSettingsGear({
             {/* 2-3) 테두리 · 글로우 — 해금 먼저 · 잠김 뒤 */}
             <div className="mt-2.5">
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11.5px] font-extrabold text-slate-700">🖼️ 테두리 · 글로우</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.glowHeading}</span>
                 <span className="text-[10.5px] font-semibold text-slate-400">
-                  {CREW_CARD_GLOWS.find((o) => o.id === resolved.glow)?.label ?? "기본"}
+                  {CREW_CARD_GLOWS.find((o) => o.id === resolved.glow)?.label ?? sg.glowDefault}
                 </span>
               </div>
-              <div className={H_SLIDE_CLASS} role="group" aria-label="테두리 글로우" data-testid={`${testIdPrefix}-glow-row`} data-sorted="unlocked-first">
+              <div className={H_SLIDE_CLASS} role="group" aria-label={sg.glowAria} data-testid={`${testIdPrefix}-glow-row`} data-sorted="unlocked-first">
                 {glowOptions.map((o) => {
                   const unlocked = isCrewCardTierUnlocked(o.tier, unlockStats);
                   const active = resolved.glow === o.id;
@@ -839,7 +846,11 @@ export function CrewSettingsGear({
                       data-locked={unlocked ? "false" : "true"}
                       data-selected={active ? "true" : "false"}
                       aria-pressed={active}
-                      aria-label={unlocked ? `${o.label} — ${o.desc}` : `${o.label} — 잠김. ${crewCardTierLockLabel(o.tier)}. 누르면 해금 조건과 진행률을 볼 수 있어요`}
+                      aria-label={
+                        unlocked
+                          ? `${o.label} — ${o.desc}`
+                          : formatMessage(sg.glowLockedAria, { label: o.label, lock: crewCardTierLockLabel(o.tier) })
+                      }
                       title={unlocked ? o.desc : crewCardTierLockLabel(o.tier)}
                       onClick={() => {
                         if (unlocked) {
@@ -895,7 +906,7 @@ export function CrewSettingsGear({
                         closeTestId={`${testIdPrefix}-unlock-info-close`}
                         progressTestId={`${testIdPrefix}-unlock-info-progress`}
                         progressTextTestId={`${testIdPrefix}-unlock-info-progress-text`}
-                        title={`${o.label} · 테두리 글로우`}
+                        title={formatMessage(sg.glowInfoTitle, { label: o.label })}
                         condition={p.condition}
                         pct={p.pct}
                         progressText={p.progressText}
@@ -915,19 +926,23 @@ export function CrewSettingsGear({
             {/* 마일리지 창 색상 — 1줄 가로 슬라이드 (10종: 기본 열림 3 + 크루 대형 미션 해금 7) */}
             <div className="mt-2" data-testid={`${testIdPrefix}-mileage-theme-section`}>
               <div className="mb-1.5 flex items-center justify-between gap-1">
-                <span className="text-[11.5px] font-extrabold text-slate-700">🎨 마일리지 창 색상</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.mileageThemeHeading}</span>
                 <span
                   className="text-[10.5px] font-semibold text-slate-400"
                   data-testid={`${testIdPrefix}-mileage-theme-count`}
                 >
-                  {getCrewMileageTheme(resolved.mileageTheme).label} · {unlockedThemeCount}/{CREW_MILEAGE_THEMES.length} 해금
+                  {formatMessage(sg.mileageThemeCount, {
+                    label: getCrewMileageTheme(resolved.mileageTheme).label,
+                    unlocked: unlockedThemeCount,
+                    total: CREW_MILEAGE_THEMES.length,
+                  })}
                 </span>
               </div>
               <div
                 ref={themeRowRef}
                 className={H_SLIDE_CLASS}
                 role="group"
-                aria-label="마일리지 창 색상"
+                aria-label={sg.mileageThemeAria}
                 data-testid={`${testIdPrefix}-mileage-theme-row`}
                 data-sorted="unlocked-first"
               >
@@ -947,12 +962,12 @@ export function CrewSettingsGear({
                       aria-label={
                         unlocked
                           ? `${theme.label} — ${theme.desc}`
-                          : `${theme.label} — 잠김. ${theme.mission?.label} 달성 시 해금. 누르면 해금 조건과 진행률을 볼 수 있어요`
+                          : formatMessage(sg.themeLockedAria, { label: theme.label, mission: theme.mission?.label ?? "" })
                       }
                       title={
                         unlocked
                           ? `${theme.label} — ${theme.desc}`
-                          : `${theme.label} — ${theme.mission?.label} 달성 시 해금`
+                          : formatMessage(sg.themeLockedTitle, { label: theme.label, mission: theme.mission?.label ?? "" })
                       }
                       onClick={() => {
                         if (unlocked) {
@@ -980,7 +995,7 @@ export function CrewSettingsGear({
                         }}
                       >
                         <span className="block text-[7px] leading-none font-bold" style={{ color: theme.labelColor }}>
-                          마일리지
+                          {sg.mileageWord}
                         </span>
                         <span
                           className="mt-1 block h-1.5 w-full overflow-hidden rounded-full"
@@ -1032,7 +1047,7 @@ export function CrewSettingsGear({
                     progressText={`${lockedThemeProgress.currentText} / ${lockedThemeProgress.targetText}${lockedThemeProgress.unit}`}
                     barBackground={lockedTheme.barBackground}
                     barGlow={lockedTheme.barGlow !== "none" ? lockedTheme.barGlow : undefined}
-                    note={`미션을 달성하면 ${lockedTheme.label} 색상이 자동으로 열려요.`}
+                    note={formatMessage(sg.themeUnlockNote, { label: lockedTheme.label })}
                     preview={
                       <span
                         aria-hidden="true"
@@ -1063,17 +1078,17 @@ export function CrewSettingsGear({
             {/* 대표 크루 뱃지 선택 */}
             <div className="mt-2">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                <span className="text-[11.5px] font-extrabold text-slate-700">🎖️ 대표 크루 뱃지</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.pickedHeading}</span>
                 <span className="text-[10.5px] font-semibold text-slate-400">
-                  {pickedIds.length}/{CREW_CARD_MAX_PICKED_BADGES} 선택 · 안 하면 상위 3개 자동
+                  {formatMessage(sg.pickedCount, { n: pickedIds.length, max: CREW_CARD_MAX_PICKED_BADGES })}
                 </span>
               </div>
               {earnedBadges.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-2.5 text-center text-[11px] font-semibold text-slate-500">
-                  아직 획득한 크루 뱃지가 없어요. 뱃지를 얻으면 대표 뱃지를 고를 수 있어요.
+                  {sg.pickedEmpty}
                 </p>
               ) : (
-                <div className={H_SLIDE_CLASS} role="group" aria-label="대표 크루 뱃지 선택" data-testid={`${testIdPrefix}-badge-row`}>
+                <div className={H_SLIDE_CLASS} role="group" aria-label={sg.pickedAria} data-testid={`${testIdPrefix}-badge-row`}>
                   {earnedBadges.map((b) => {
                     const active = pickedSet.has(b.id);
                     const disabled = !active && pickFull;
@@ -1108,15 +1123,15 @@ export function CrewSettingsGear({
             {/* 크루원 정보 공개 범위 — 카드 · 광장 상세 모달 · 공개 API 응답에 반영 */}
             <div className="mt-2" data-testid={`${testIdPrefix}-visibility-section`}>
               <div className="mb-1.5 flex items-center justify-between gap-1">
-                <span className="text-[11.5px] font-extrabold text-slate-700">👥 크루원 정보 공개 범위</span>
+                <span className="text-[11.5px] font-extrabold text-slate-700">{sg.visibilityHeading}</span>
                 <span className="text-[10.5px] font-semibold text-slate-400">
-                  {CREW_MEMBER_VISIBILITIES.find((v) => v.id === resolved.memberVisibility)?.label ?? "전체 공개"}
+                  {CREW_MEMBER_VISIBILITIES.find((v) => v.id === resolved.memberVisibility)?.label ?? sg.visibilityFallback}
                 </span>
               </div>
               <div
                 className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
                 role="radiogroup"
-                aria-label="크루원 정보 공개 범위"
+                aria-label={sg.visibilityAria}
                 data-testid={`${testIdPrefix}-visibility-row`}
               >
                 {CREW_MEMBER_VISIBILITIES.map((v) => {
@@ -1162,9 +1177,7 @@ export function CrewSettingsGear({
                 className={`text-[10px] ${emblemPreview.locked ? "font-bold text-amber-600" : "text-slate-400"}`}
                 data-testid={`${testIdPrefix}-save-hint`}
               >
-                {emblemPreview.locked
-                  ? "🔒 잠긴 테두리를 미리보기 중에는 저장할 수 없어요"
-                  : "잠긴 옵션은 크루 뱃지·미션을 달성하면 자동으로 열려요"}
+                {emblemPreview.locked ? sg.saveHintLocked : sg.saveHint}
               </span>
               <button
                 type="button"
@@ -1173,7 +1186,7 @@ export function CrewSettingsGear({
                 onClick={() => void saveCardStyle()}
                 className="btn-primary shrink-0 !h-8 !px-3.5 !py-0 !text-[12px] disabled:opacity-45"
               >
-                {busy === "style" ? "저장 중…" : "꾸미기 저장"}
+                {busy === "style" ? m.common.saving : sg.saveStyle}
               </button>
             </div>
           </section>
@@ -1182,7 +1195,7 @@ export function CrewSettingsGear({
           <section className="space-y-1.5 rounded-2xl border border-sky-100 bg-sky-50/50 p-2.5">
             <div className="flex items-center gap-1.5 rounded-xl border border-sky-100 bg-white px-2 py-1" data-testid={`${testIdPrefix}-code-section`}>
               <KeyIcon className="h-4 w-4 shrink-0 text-blue-600" />
-              <span className="shrink-0 text-[11px] font-extrabold text-slate-700">크루 코드</span>
+              <span className="shrink-0 text-[11px] font-extrabold text-slate-700">{sg.codeLabel}</span>
               <span
                 data-testid={`${testIdPrefix}-code-value`}
                 className="min-w-0 flex-1 truncate px-1 text-center font-mono text-[15px] font-extrabold tracking-[0.16em] text-slate-900"
@@ -1192,9 +1205,9 @@ export function CrewSettingsGear({
               <button
                 type="button"
                 data-testid={`${testIdPrefix}-code-copy`}
-                aria-label="크루 코드 복사"
-                title="크루 코드 복사"
-                onClick={() => void copyWithToast(code, "크루 코드를 복사했습니다.")}
+                aria-label={sg.codeCopyAria}
+                title={sg.codeCopyAria}
+                onClick={() => void copyWithToast(code, sg.codeCopyToast)}
                 className={iconBtnClass}
               >
                 <CopyIcon />
@@ -1202,8 +1215,8 @@ export function CrewSettingsGear({
               <button
                 type="button"
                 data-testid={`${testIdPrefix}-code-edit`}
-                aria-label="크루 코드 변경"
-                title="크루 코드 변경"
+                aria-label={sg.codeEditAria}
+                title={sg.codeEditAria}
                 aria-expanded={editingCode}
                 onClick={() => {
                   setEditingCode((v) => !v);
@@ -1218,10 +1231,10 @@ export function CrewSettingsGear({
               <div className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-2 py-1.5">
                 <input
                   data-testid={`${testIdPrefix}-code-input`}
-                  aria-label="새 크루 코드"
+                  aria-label={sg.newCodeAria}
                   value={codeInput}
                   maxLength={8}
-                  placeholder="새 코드 (영문·숫자 6~8자)"
+                  placeholder={sg.newCodePh}
                   onChange={(e) => setCodeInput(normalizeCrewCodeInput(e.target.value))}
                   className="field min-w-0 flex-1 !py-1.5 !text-[13px]"
                 />
@@ -1232,14 +1245,14 @@ export function CrewSettingsGear({
                   onClick={() => void saveCode()}
                   className="btn-primary shrink-0 !h-8 !px-3 !py-0 !text-[12px] disabled:opacity-50"
                 >
-                  {busy === "code" ? "변경 중…" : "변경"}
+                  {busy === "code" ? sg.changing : sg.changeBtn}
                 </button>
               </div>
             ) : null}
 
             <div className="flex items-center gap-1.5 rounded-xl border border-sky-100 bg-white px-2 py-1" data-testid={`${testIdPrefix}-link-section`}>
               <LinkIcon className="h-4 w-4 shrink-0 text-blue-600" />
-              <span className="shrink-0 text-[11px] font-extrabold text-slate-700">초대링크</span>
+              <span className="shrink-0 text-[11px] font-extrabold text-slate-700">{sg.inviteLabel}</span>
               <span
                 data-testid={`${testIdPrefix}-invite-link`}
                 className="min-w-0 flex-1 truncate px-1 text-[10.5px] font-semibold text-slate-600"
@@ -1250,9 +1263,9 @@ export function CrewSettingsGear({
               <button
                 type="button"
                 data-testid={`${testIdPrefix}-invite-copy`}
-                aria-label="초대링크 복사"
-                title="초대링크 복사"
-                onClick={() => void copyWithToast(link, "초대링크를 복사했습니다.")}
+                aria-label={sg.inviteCopyAria}
+                title={sg.inviteCopyAria}
+                onClick={() => void copyWithToast(link, sg.inviteCopyToast)}
                 className={iconBtnClass}
               >
                 <CopyIcon />
@@ -1273,11 +1286,11 @@ export function CrewSettingsGear({
           <section className="rounded-2xl border border-sky-100 bg-white p-3" data-testid={`${testIdPrefix}-symbol-section`}>
             <div className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-2.5">
-                <CrewAvatar name={crewName || "크루"} color={crewColor} avatarUrl={avatar} size={36} />
+                <CrewAvatar name={crewName || sg.crewFallback} color={crewColor} avatarUrl={avatar} size={36} />
                 <span className="min-w-0">
-                  <span className="block text-[11.5px] font-extrabold text-slate-700">🖼️ 원형 크루 심볼</span>
+                  <span className="block text-[11.5px] font-extrabold text-slate-700">{sg.symbolHeading}</span>
                   <span className="block truncate text-[10px] font-semibold text-slate-400">
-                    홈 · 크루방 · /crew · 광장 원형 그리드에 표시되는 로고
+                    {sg.symbolDesc}
                   </span>
                 </span>
               </span>
@@ -1289,7 +1302,7 @@ export function CrewSettingsGear({
                   onClick={() => symbolInputRef.current?.click()}
                   className={PHOTO_UPLOAD_BTN_CLASS}
                 >
-                  {busy === "symbol" ? "저장 중…" : avatar ? "교체" : "업로드"}
+                  {busy === "symbol" ? m.common.saving : avatar ? sg.replaceBtn : sg.uploadBtn}
                 </button>
                 {avatar ? (
                   <button
@@ -1299,7 +1312,7 @@ export function CrewSettingsGear({
                     onClick={() => void removeSymbol()}
                     className={PHOTO_DELETE_BTN_CLASS}
                   >
-                    {busy === "symbolDelete" ? "삭제 중…" : "🗑️ 삭제"}
+                    {busy === "symbolDelete" ? sg.deleting : sg.deleteBtn}
                   </button>
                 ) : null}
               </span>
@@ -1321,7 +1334,7 @@ export function CrewSettingsGear({
           {/* 4) 커버 사진 (카드 배경 단체사진) */}
           <section className="rounded-2xl border border-sky-100 bg-white p-3" data-testid={`${testIdPrefix}-cover-section`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-extrabold text-slate-700">📷 커버 사진 <span className="font-semibold text-slate-400">(카드 배경)</span></span>
+              <span className="text-[11.5px] font-extrabold text-slate-700">{sg.coverHeading} <span className="font-semibold text-slate-400">{sg.coverHint}</span></span>
               <span className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
@@ -1330,7 +1343,7 @@ export function CrewSettingsGear({
                   onClick={() => inputRef.current?.click()}
                   className={PHOTO_UPLOAD_BTN_CLASS}
                 >
-                  {busy === "cover" ? "저장 중…" : cover ? "교체" : "업로드"}
+                  {busy === "cover" ? m.common.saving : cover ? sg.replaceBtn : sg.uploadBtn}
                 </button>
                 {cover ? (
                   <button
@@ -1340,7 +1353,7 @@ export function CrewSettingsGear({
                     onClick={() => void removeCover()}
                     className={PHOTO_DELETE_BTN_CLASS}
                   >
-                    {busy === "delete" ? "삭제 중…" : "🗑️ 삭제"}
+                    {busy === "delete" ? sg.deleting : sg.deleteBtn}
                   </button>
                 ) : null}
               </span>
@@ -1350,7 +1363,7 @@ export function CrewSettingsGear({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={cover}
-                  alt="크루 커버 사진 미리보기"
+                  alt={sg.coverAlt}
                   data-testid={`${testIdPrefix}-cover-preview`}
                   className="h-24 w-full object-cover"
                 />
@@ -1360,7 +1373,7 @@ export function CrewSettingsGear({
                 data-testid={`${testIdPrefix}-cover-empty`}
                 className="mt-2 flex h-14 items-center justify-center rounded-xl border border-dashed border-sky-100 bg-sky-50/40 text-[11.5px] font-bold text-slate-400"
               >
-                등록된 커버 사진이 없어요
+                {sg.coverEmpty}
               </div>
             )}
             <input
@@ -1386,7 +1399,7 @@ export function CrewSettingsGear({
             className="flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-[12px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100"
           >
             <span className="inline-flex items-center gap-1.5">
-              🎖️ 크루 뱃지 전체 보기 · 관리
+              {sg.badgesLink}
               <span className="font-bold text-blue-500">
                 {earnedCount}/{crewBadges.length || 31}
               </span>
@@ -1419,9 +1432,9 @@ export function CrewSettingsGear({
       <button
         type="button"
         data-testid={`${testIdPrefix}-button`}
-        aria-label="크루 설정 — 카드 꾸미기 · 크루 심볼 · 크루 코드 · 초대링크 · 커버 사진"
+        aria-label={sg.gearAria}
         aria-haspopup="dialog"
-        title="크루 설정 — 카드 꾸미기 · 크루 심볼 · 크루 코드 · 초대링크 · 커버 사진"
+        title={sg.gearAria}
         onClick={(e) => {
           if (stopPropagation) e.stopPropagation();
           setError(null);

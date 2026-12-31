@@ -39,6 +39,7 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
+const messagesSource = readFileSync(path.join(ROOT, "lib/i18n/messages.ts"), "utf8");
 const modalSrc = readFileSync(path.join(ROOT, "components/run-sticker-modal.tsx"), "utf8");
 const canvasSrc = readFileSync(path.join(ROOT, "components/run-sticker-canvas.ts"), "utf8");
 
@@ -351,7 +352,9 @@ test("캔버스 소스 — PNG 인코딩이 null 일 때만 JPEG 0.95 → 절반
 });
 
 test("모달 소스 — 출력 정보는 실제 저장 픽셀 크기를 그대로 표시한다", () => {
-  assert.ok(modalSrc.includes("사진 합성 PNG · ${overlayOut.outW}×${overlayOut.outH} (${ratioLabel})"));
+  // i18n Batch 4 — 문구 원문은 messages.ts KO 그대로, 모달은 outW·outH·ratio 로 채운다
+  assert.ok(modalSrc.includes("formatMessage(sr.photoComposite, { w: overlayOut.outW, h: overlayOut.outH, ratio: ratioLabel })"));
+  assert.ok(messagesSource.includes("사진 합성 PNG · {w}×{h} ({ratio})"));
   assert.ok(modalSrc.includes("computeOverlayOutput(photo.width, photo.height, frameRatio)"));
   // 1920/2560 축소 상한이 남아 있지 않다
   assert.ok(!modalSrc.includes("긴 변 ≤ 2048"));
