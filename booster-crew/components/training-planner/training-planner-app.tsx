@@ -27,8 +27,22 @@ import { PlannerPrintBlock } from './planner-print'
 import { PlannerSchedule, type PlannerView } from './planner-schedule'
 import { Card } from './planner-ui'
 import { buildPlannerPatchFromPlanRequest, type PlanRequestAdminItem } from '@/lib/plan-requests'
+import { readPlannerInputForEdit, type AdminAssignedPlanDetail } from '@/lib/assigned-training-plans'
 
 const PRESET_KEY = 'crewone:training-planner-presets:v1'
+
+/** 아래 /pace/planner 폼으로 수정 모드에 들어간 배정 플랜 정보 */
+type EditingAssignedPlan = {
+  id: string
+  memberId: string
+  memberName: string
+  title: string
+  originalAutoTitle: string
+  originalGoalDistance: string
+  originalGoalSeconds: number
+  originalWeeks: number
+  includeStrength: boolean
+}
 
 function makeDefaultInput(todayKst: string): PlannerInput {
   return {
@@ -113,6 +127,12 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
   const [assignRefresh, setAssignRefresh] = useState(0)
   const [assignToast, setAssignToast] = useState<string | null>(null)
   const [planToast, setPlanToast] = useState<string | null>(null)
+  // 배정된 회원 관리 → 「누르면 수정」 — 편집 중인 배정 플랜 · 로딩 · 저장 상태
+  const [editing, setEditing] = useState<EditingAssignedPlan | null>(null)
+  const [editLoadingId, setEditLoadingId] = useState<string | null>(null)
+  const [editBusy, setEditBusy] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editToast, setEditToast] = useState<string | null>(null)
 
   useEffect(() => {
     try {
@@ -196,6 +216,117 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
     setView('month')
     setWeekIndex(1)
     setPresetName('')
+    setEditing(null)
+    setEditError(null)
+  }
+
+  /** 편집 배너와 폼이 함께 보이도록 아래 /pace/planner 폼으로 부드럽게 스크롤 */
+  function scrollToPlannerForm() {
+    document.querySelector('[data-testid="planner-form-card"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  /** 「배정된 회원 관리」 카드 탭 · ✏️ 수정 → 상세를 읽어 저장된 설정을 아래 폼에 그대로 복원하고 수정 모드 진입 */
+  async function handleEditPlan(planId: string) {
+    if (editLoadingId || editBusy) return
+    setEditLoadingId(planId)
+    setEditError(null)
+    try {
+      const res = await fetch(`/api/admin/training-plans/${encodeURIComponent(planId)}`, { cache: 'no-store' })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        plan?: AdminAssignedPlanDetail
+      }
+      if (!res.ok || data.ok !== true || !data.plan) {
+        throw new Error(data.error || '배정 플랜을 불러오지 못했어요.')
+      }
+      const detail = data.plan
+      const restored =
+        readPlannerInputForEdit({ input: detail.input }, detail.startDate) ?? makeDefaultInput(todayKst)
+      setDraft(restored)
+      setCommitted(restored)
+      setErrors([])
+      setView('month')
+      setWeekIndex(1)
+      const originalGoalDistance = detail.input?.goalDistance ?? restored.goalDistance
+      const originalGoalSeconds = detail.input?.goalSeconds ?? restored.goalSeconds
+      const originalWeeks = detail.weeks ?? restored.weeksOverride ?? 0
+      const originalLabel = PLANNER_GOAL_DISTANCES[restored.goalDistance].label
+      setEditing({
+        id: detail.id,
+        memberId: detail.memberId,
+        memberName: detail.memberName,
+        title: detail.title,
+        originalAutoTitle: `${originalLabel} ${formatRaceTime(originalGoalSeconds)} (${originalWeeks}주)`,
+        originalGoalDistance,
+        originalGoalSeconds,
+        originalWeeks,
+        includeStrength: detail.strengthIncluded === true,
+      })
+      window.setTimeout(scrollToPlannerForm, 120)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '배정 플랜을 불러오지 못했어요.'
+      setEditToast(message)
+      window.setTimeout(() => setEditToast((cur) => (cur === message ? null : cur)), 4500)
+    } finally {
+      setEditLoadingId(null)
+    }
+  }
+
+  /** 수정 취소 — 편집 모드 종료(폼 내용은 그대로 둔다) */
+  function handleEditCancel() {
+    if (editBusy) return
+    setEditing(null)
+    setEditError(null)
+  }
+
+  /** 수정 내용 저장 — PATCH /api/admin/training-plans/[id] → 토스트 + 목록 새로고침 + 편집 모드 종료 */
+  async function handleEditSave() {
+    if (!editing || editBusy) return
+    const validation = validatePlannerInput(draft)
+    if (!validation.ok) {
+      setErrors(validation.errors)
+      setEditError(validation.errors[0] ?? '입력값을 확인해 주세요.')
+      scrollToPlannerForm()
+      return
+    }
+    let nextPlan: TrainingPlan
+    try {
+      nextPlan = buildTrainingPlan(draft)
+    } catch (e) {
+      console.error('[training-planner] edit build failed', e)
+      setEditError('스케줄을 다시 생성하지 못했어요. 입력값을 확인해 주세요.')
+      return
+    }
+    setEditBusy(true)
+    setEditError(null)
+    try {
+      const autoTitle = `${nextPlan.goal.label} ${nextPlan.goal.timeLabel} (${nextPlan.weeksCount}주)`
+      const sameShape =
+        editing.originalGoalDistance === nextPlan.goal.distance &&
+        editing.originalGoalSeconds === Math.round(nextPlan.goal.seconds) &&
+        editing.originalWeeks === nextPlan.weeksCount
+      const title = editing.title === editing.originalAutoTitle ? autoTitle : sameShape ? editing.title : autoTitle
+      const res = await fetch(`/api/admin/training-plans/${encodeURIComponent(editing.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, planJson: nextPlan, includeStrength: editing.includeStrength }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || data.ok !== true) throw new Error(data.error || '수정 내용을 저장하지 못했어요.')
+      setCommitted({ ...draft })
+      setErrors([])
+      setEditing(null)
+      setEditError(null)
+      setAssignRefresh((n) => n + 1)
+      const message = '수정 저장됐어요 ✓'
+      setEditToast(message)
+      window.setTimeout(() => setEditToast((cur) => (cur === message ? null : cur)), 4500)
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : '수정 내용을 저장하지 못했어요.')
+    } finally {
+      setEditBusy(false)
+    }
   }
 
   function savePreset() {
@@ -269,6 +400,8 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
 
   function handleLoadPlanRequest(item: PlanRequestAdminItem) {
     const { patch, note } = buildPlannerPatchFromPlanRequest(item, { todayKey: todayKst })
+    setEditing(null)
+    setEditError(null)
     patchDraft(patch)
     setErrors([])
     const msg = `✅ 불러왔어요 — ${item.name} · ${note}`
@@ -332,9 +465,93 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
 
         <PlanRequestsInbox onLoad={handleLoadPlanRequest} />
 
-        <AssignedPlansAdmin todayKst={todayKst} refreshKey={assignRefresh} />
+        {editing ? (
+          <div
+            data-testid="plan-edit-banner"
+            role="region"
+            aria-label="배정 플랜 수정 중"
+            className="sticky top-14 z-20 rounded-2xl border-2 border-amber-300 bg-amber-50/95 p-3 shadow-[0_10px_24px_-16px_rgba(146,64,14,0.55)] backdrop-blur"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p data-testid="plan-edit-banner-title" className="text-[13.5px] leading-tight font-extrabold text-amber-900">
+                  ✏️ {editing.memberName} 배정 플랜 수정 중
+                </p>
+                <p className="mt-0.5 break-keep text-[10.5px] leading-snug font-semibold text-amber-700">
+                  아래 폼에서 설정을 바꾼 뒤 「수정 내용 저장」을 누르세요 · 완료 체크·공개 주차는 유지돼요
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="plan-edit-save"
+                  disabled={editBusy}
+                  onClick={() => void handleEditSave()}
+                  className="h-9 rounded-lg bg-blue-600 px-3 text-[12px] font-extrabold text-white shadow-[0_8px_16px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {editBusy ? '저장 중…' : '수정 내용 저장'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="plan-edit-cancel"
+                  disabled={editBusy}
+                  onClick={handleEditCancel}
+                  className="h-9 rounded-lg border border-amber-300 bg-white px-3 text-[12px] font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                >
+                  수정 취소
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="plan-edit-strength" role="group" aria-label="보강운동 포함 여부">
+              <span className="text-[10.5px] font-extrabold text-amber-900">보강운동 포함</span>
+              <button
+                type="button"
+                data-testid="plan-edit-strength-running"
+                aria-pressed={!editing.includeStrength}
+                disabled={editBusy}
+                onClick={() => setEditing((cur) => (cur ? { ...cur, includeStrength: false } : cur))}
+                className={
+                  'rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition disabled:opacity-50 ' +
+                  (!editing.includeStrength
+                    ? 'border-blue-500 bg-blue-600 text-white'
+                    : 'border-amber-200 bg-white text-slate-600 hover:bg-amber-50')
+                }
+              >
+                🏃 러닝만
+              </button>
+              <button
+                type="button"
+                data-testid="plan-edit-strength-included"
+                aria-pressed={editing.includeStrength}
+                disabled={editBusy}
+                onClick={() => setEditing((cur) => (cur ? { ...cur, includeStrength: true } : cur))}
+                className={
+                  'rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition disabled:opacity-50 ' +
+                  (editing.includeStrength
+                    ? 'border-blue-500 bg-blue-600 text-white'
+                    : 'border-amber-200 bg-white text-slate-600 hover:bg-amber-50')
+                }
+              >
+                🏋️ 러닝 + 근력·보강운동
+              </button>
+            </div>
+            {editError ? (
+              <p data-testid="plan-edit-error" role="alert" className="mt-1.5 rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-700">
+                {editError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
-        <Card className="p-3 sm:p-4">
+        <AssignedPlansAdmin
+          todayKst={todayKst}
+          refreshKey={assignRefresh}
+          editingPlanId={editing?.id ?? null}
+          editLoadingId={editLoadingId}
+          onEditPlan={(planId) => void handleEditPlan(planId)}
+        />
+
+        <Card className="scroll-mt-44 p-3 sm:p-4" dataTestId="planner-form-card">
           <PlannerForm
             draft={draft}
             onPatch={patchDraft}
@@ -452,6 +669,8 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           onClose={() => setAssignOpen(false)}
           onAssigned={({ createdCount, replacedCount, deliveryMode, includeStrength }) => {
             setAssignOpen(false)
+            setEditing(null)
+            setEditError(null)
             setAssignRefresh((n) => n + 1)
             const base =
               replacedCount > 0
@@ -475,6 +694,18 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             className="rounded-full bg-slate-900 px-4 py-2.5 text-[12.5px] font-bold text-white shadow-xl"
           >
             {assignToast}
+          </span>
+        </div>
+      ) : null}
+
+      {editToast ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[165] flex justify-center px-4">
+          <span
+            role="status"
+            data-testid="plan-edit-toast"
+            className="rounded-full bg-slate-900 px-4 py-2.5 text-[12.5px] font-bold text-white shadow-xl"
+          >
+            {editToast}
           </span>
         </div>
       ) : null}

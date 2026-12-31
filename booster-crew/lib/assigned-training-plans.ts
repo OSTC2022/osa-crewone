@@ -9,7 +9,7 @@
  *  · 완료 체크(completed_dates) 토글 · 진행률(N/총일) · 달력 그리드 유틸.
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
-import type { PlannerDay, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import type { PlannerDay, PlannerInput, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
 import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
   adjustedDaysMatchWeek,
@@ -214,6 +214,16 @@ export type AdminAssignedPlanMeta = {
   memberName: string;
   memberCrews: string[];
   assignedByName?: string | null;
+};
+
+/** 관리자 수정 폼 복원용 상세 — 목록 요약 + 저장된 입력(input) · 보강운동 포함 · 대회 설정 · 완료 날짜 */
+export type AdminAssignedPlanDetail = AdminAssignedPlanSummary & {
+  /** plan_json 루트 strengthIncluded (없음/false = 러닝만) */
+  strengthIncluded: boolean;
+  /** 배정 당시 /pace/planner 입력값 — 수정 폼에 그대로 복원한다 */
+  input: PlannerInput | null;
+  raceSetup: PlanRaceSetup | null;
+  completedDates: string[];
 };
 
 export type AdminAssignedPlanSummary = {
@@ -1091,6 +1101,160 @@ export function normalizeAssignPlanPayload(
   return {
     ok: true,
     value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, includeStrength, planJson: plan },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  배정 플랜 수정(편집) — 입력 복원 · plan_json 병합 · 완료 체크 보존         */
+/* ------------------------------------------------------------------ */
+
+const EDIT_GOAL_DISTANCES = ["full", "half", "10k", "5k"] as const;
+const EDIT_WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"] as const;
+const EDIT_DURATIONS = ["6m", "5m", "4m", "3m", "2m", "1m"] as const;
+const EDIT_STRENGTH_LEVELS = [1, 2, 3, 4, 5] as const;
+const EDIT_MUSCLE_CONDITIONS = ["good", "fatigued", "sore", "recovering"] as const;
+const EDIT_WEIGHT_TIERS = ["general", "competitive", "elite"] as const;
+
+function readPlanRootRecord(rawPlan: unknown): Record<string, unknown> | null {
+  let value = rawPlan;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return isRecord(value) ? value : null;
+}
+
+function pickFromList<T extends string | number>(value: unknown, list: readonly T[], fallback: T): T {
+  return (list as readonly unknown[]).includes(value) ? (value as T) : fallback;
+}
+
+function positiveNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * 저장된 plan_json 에서 `/pace/planner` 입력 폼을 그대로 복원할 PlannerInput 을 읽는다.
+ *  · plan_json.input(생성 당시 설정)을 최우선으로 쓰고, 빠진 값은 플랜 메타(goal·weeks·기간)로 보완한다.
+ *  · 값이 깨졌거나 오래된 스케줄이어도 수정 폼이 열리도록 각 필드를 안전한 기본값으로 정규화한다.
+ */
+export function readPlannerInputForEdit(rawPlan: unknown, fallbackStartDate = ""): PlannerInput | null {
+  const root = readPlanRootRecord(rawPlan);
+  if (!root) return null;
+  const rawInput = isRecord(root.input) ? root.input : {};
+  const goal = isRecord(root.goal) ? root.goal : {};
+  const firstWeek = Array.isArray(root.weeks) && isRecord(root.weeks[0]) ? root.weeks[0] : null;
+
+  const goalDistance = pickFromList<string>(rawInput.goalDistance ?? goal.distance, EDIT_GOAL_DISTANCES, "full") as PlannerInput["goalDistance"];
+  const goalSeconds = Math.round(positiveNumber(rawInput.goalSeconds) ?? positiveNumber(goal.seconds) ?? 3 * 3600 + 30 * 60);
+  const currentDistance = (EDIT_GOAL_DISTANCES as readonly string[]).includes(String(rawInput.currentDistance))
+    ? (rawInput.currentDistance as PlannerInput["currentDistance"])
+    : null;
+  const currentSeconds = currentDistance ? positiveNumber(rawInput.currentSeconds) : null;
+
+  const rawPointDays = Array.isArray(rawInput.pointDays)
+    ? rawInput.pointDays.filter((d): d is string => typeof d === "string")
+    : [];
+  const pickedPointDays = Array.from(new Set(rawPointDays.filter((d) => (EDIT_WEEKDAYS as readonly string[]).includes(d))));
+  const pointDays = (pickedPointDays.length >= 2 ? pickedPointDays.slice(0, 3) : ["목", "일"]) as PlannerInput["pointDays"];
+
+  const daysPerWeekRaw = Number(rawInput.daysPerWeek);
+  const daysPerWeek = [3, 4, 5, 6].includes(daysPerWeekRaw) ? Math.round(daysPerWeekRaw) : 5;
+  const heightRaw = positiveNumber(rawInput.heightCm);
+  const heightCm = heightRaw != null && heightRaw >= 120 && heightRaw <= 220 ? heightRaw : 175;
+  const weightRaw = positiveNumber(rawInput.weightKg);
+  const weightKg = weightRaw != null && weightRaw >= 30 && weightRaw <= 200 ? weightRaw : 70;
+
+  const weeklyKmRaw = positiveNumber(rawInput.weeklyKm);
+  const weeklyKm = weeklyKmRaw != null && weeklyKmRaw >= 5 && weeklyKmRaw <= 250 ? weeklyKmRaw : null;
+  const ageRaw = positiveNumber(rawInput.age);
+  const age = ageRaw != null && ageRaw >= 10 && ageRaw <= 90 ? Math.round(ageRaw) : null;
+  const bodyFatRaw = positiveNumber(rawInput.bodyFatPct);
+  const bodyFatPct = bodyFatRaw != null && bodyFatRaw >= 3 && bodyFatRaw <= 60 ? bodyFatRaw : null;
+  const maxHrRaw = positiveNumber(rawInput.maxHr);
+  const maxHr = maxHrRaw != null && maxHrRaw >= 140 && maxHrRaw <= 210 ? Math.round(maxHrRaw) : null;
+
+  const weeksOverrideRaw = Number(rawInput.weeksOverride);
+  const weeksOverride =
+    Number.isInteger(weeksOverrideRaw) && weeksOverrideRaw >= 4 && weeksOverrideRaw <= 26 ? weeksOverrideRaw : null;
+
+  const startCandidates = [rawInput.startDate, firstWeek?.startDate, fallbackStartDate];
+  let startDate = "";
+  for (const candidate of startCandidates) {
+    const key = String(candidate ?? "").slice(0, 10);
+    if (isDateKey(key)) {
+      startDate = key;
+      break;
+    }
+  }
+  if (!startDate) return null;
+
+  return {
+    athleteName: typeof rawInput.athleteName === "string" ? rawInput.athleteName : "",
+    goalDistance,
+    goalSeconds,
+    currentDistance,
+    currentSeconds: currentSeconds != null ? Math.round(currentSeconds) : null,
+    weeklyKm,
+    daysPerWeek,
+    pointDays,
+    gender: rawInput.gender === "female" ? "female" : "male",
+    heightCm,
+    weightKg,
+    weightTier: pickFromList<string>(rawInput.weightTier, EDIT_WEIGHT_TIERS, "general") as PlannerInput["weightTier"],
+    strengthLevel: pickFromList<number>(Number(rawInput.strengthLevel), EDIT_STRENGTH_LEVELS, 3) as PlannerInput["strengthLevel"],
+    muscleCondition: pickFromList<string>(
+      rawInput.muscleCondition,
+      EDIT_MUSCLE_CONDITIONS,
+      "good",
+    ) as PlannerInput["muscleCondition"],
+    age,
+    bodyFatPct,
+    maxHr,
+    duration: pickFromList<string>(rawInput.duration, EDIT_DURATIONS, "4m") as PlannerInput["duration"],
+    startDate,
+    weeksOverride,
+  };
+}
+
+/**
+ * 수정 저장용 plan_json 합성 — 새로 생성한 스케줄(newPlan)을 기준으로 하되
+ *  · 기존 plan_json 루트의 메타(strengthIncluded · raceSetup · releasedWeeks 등)는 그대로 보존한다.
+ *  · includeStrength 가 boolean 으로 주어지면 그 값을, 아니면 기존 strengthIncluded 값을 유지한다.
+ *  · 「다음 주 발행」으로 쌓인 주간 조정·코치 메모는 plan_id 가 같으므로 별도 테이블에 그대로 남는다.
+ */
+export function mergeEditedPlanJson(
+  existingPlanJson: unknown,
+  newPlan: TrainingPlan,
+  opts?: { includeStrength?: boolean | null },
+): TrainingPlan {
+  const oldRoot = readPlanRootRecord(existingPlanJson) ?? {};
+  const merged: Record<string, unknown> = { ...oldRoot, ...(newPlan as unknown as Record<string, unknown>) };
+  if (typeof opts?.includeStrength === "boolean") merged.strengthIncluded = opts.includeStrength;
+  else if (oldRoot.strengthIncluded !== undefined) merged.strengthIncluded = oldRoot.strengthIncluded === true;
+  return merged as unknown as TrainingPlan;
+}
+
+/** 관리자 수정 폼 복원용 상세 모델 — 요약 + 저장 입력 · 보강운동 포함 · 대회 설정 · 완료 날짜(새 기간과 겹치는 날짜) */
+export function buildAdminAssignedPlanDetail(
+  row: AssignedPlanRow,
+  meta: AdminAssignedPlanMeta,
+  todayKst: string,
+): AdminAssignedPlanDetail {
+  const summary = buildAdminAssignedPlanSummary(row, meta, todayKst);
+  const rawPlan = parseAssignedPlanJson(row.plan_json);
+  const start = rowStart(row);
+  const race = rowRace(row);
+  return {
+    ...summary,
+    strengthIncluded: rawPlan?.strengthIncluded === true,
+    input: readPlannerInputForEdit(row.plan_json, start),
+    raceSetup: rawPlan ? readPlanRaceSetup(rawPlan, race) : null,
+    completedDates: normalizeCompletedDates(row.completed_dates, start, race),
   };
 }
 
