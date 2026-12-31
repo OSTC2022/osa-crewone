@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 
 import { StrengthLibraryAdminOnlyNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
@@ -13,11 +15,10 @@ import { DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS } from "@/lib/training-strength-li
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "보강운동 영상 보관함 · CrewOne",
-  description: "러너 보강운동 실사 루프 영상 모음 — 부위별 필터·검색으로 찾아 보고 오늘 루틴에 바로 담기",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const st = getMessages(await getRequestLocale()).strength;
+  return { title: st.metaTitle, description: st.metaDesc, robots: { index: false, follow: false } };
+}
 
 /**
  * /strength — 보강운동 영상만 모아 둔 전용 보관함 (관리자 전용)

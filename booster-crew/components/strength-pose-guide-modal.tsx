@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { StrengthGuideEditor } from "@/components/strength-guide-editor";
+import { formatMessage } from "@/lib/i18n/messages";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
 import type { MotionClip } from "@/lib/strength-motion-types";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
@@ -15,14 +17,7 @@ const StrengthMotionViewerDynamic = dynamic(
   () => import("@/components/strength-motion-viewer").then((m) => m.StrengthMotionViewer),
   {
     ssr: false,
-    loading: () => (
-      <div
-        data-testid="pose-motion-loading"
-        className="flex h-full w-full items-center justify-center text-[11.5px] font-bold text-slate-400"
-      >
-        3D 모션 뷰어를 불러오는 중…
-      </div>
-    ),
+    loading: () => <MotionViewerLoading />,
   },
 );
 
@@ -49,11 +44,17 @@ export type StrengthPoseGuideExercise = {
   isCustom?: boolean;
 };
 
-const LOAD_LEVEL_SHORT: Record<StrengthLoadLevel, string> = {
-  low: "준비 · 살짝 힘",
-  peak: "최대 부하",
-  hold: "유지",
-};
+function MotionViewerLoading() {
+  const { m } = useI18n();
+  return (
+    <div
+      data-testid="pose-motion-loading"
+      className="flex h-full w-full items-center justify-center text-[11.5px] font-bold text-slate-400"
+    >
+      {m.strength.motionLoading}
+    </div>
+  );
+}
 
 const STOP_MOTION_MS = 800;
 /** 좌우 스와이프 인정 기준 — 가로 이동이 48px을 넘고 세로 이동의 1.4배 이상일 때만 카드 넘김 */
@@ -122,6 +123,8 @@ export function StrengthPoseGuideModal({
   onGuideOverrideChange?: (exerciseId: string, override: StrengthGuideOverride | null) => void;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
+  const st = m.strength;
   const total = exercises.length;
   const safeIndex = total > 0 ? Math.min(Math.max(index, 0), total - 1) : -1;
   const exercise = safeIndex >= 0 ? exercises[safeIndex] : null;
@@ -164,13 +167,13 @@ export function StrengthPoseGuideModal({
       const res = await fetch(`/api/strength/motions?exerciseId=${encodeURIComponent(exerciseId)}`, { method: "DELETE" });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !data?.ok) {
-        setSavedNotice(data?.error || "3D 모션을 되돌리지 못했어요 — 잠시 뒤 다시 시도해 주세요.");
+        setSavedNotice(data?.error || st.motionResetFailed);
         return;
       }
       onMotionOverrideChange?.(exerciseId, null);
-      setSavedNotice("3D 모션을 해제하고 실사 영상으로 되돌렸어요 ✓");
+      setSavedNotice(st.motionResetDone);
     } catch {
-      setSavedNotice("3D 모션을 되돌리지 못했어요 — 네트워크 연결을 확인해 주세요.");
+      setSavedNotice(st.motionResetNetErr);
     } finally {
       setResettingMotion(false);
     }
@@ -289,7 +292,7 @@ export function StrengthPoseGuideModal({
       className="fixed inset-0 z-[190] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={exercise ? `${exercise.shortName} 자세 가이드` : "자세 가이드"}
+      aria-label={exercise ? formatMessage(st.guideAria, { name: exercise.shortName }) : st.guideAriaPlain}
       onClick={onClose}
       onPointerDown={onOverlayPointerDown}
       onPointerUp={onOverlayPointerUp}
@@ -310,7 +313,7 @@ export function StrengthPoseGuideModal({
               onSaved={(override) => {
                 if (exercise.exerciseId) onGuideOverrideChange?.(exercise.exerciseId, override);
                 setEditing(false);
-                setSavedNotice(override ? "자세 가이드를 저장했어요 ✓" : "기본값으로 되돌렸어요 ✓");
+                setSavedNotice(override ? st.guideSaved : st.guideReset);
               }}
             />
           </div>
@@ -422,6 +425,10 @@ function PoseGuideSlide({
   onStartEdit?: () => void;
   onClose: () => void;
 }) {
+  const { m } = useI18n();
+  const st = m.strength;
+  const loadLevelLabel = (level: StrengthLoadLevel): string =>
+    level === "peak" ? st.loadPeak : level === "hold" ? st.loadHold : st.loadLow;
   const frames = exercise.frames ?? [];
   const seq = useMemo(() => {
     const n = frames.length;
@@ -512,7 +519,7 @@ function PoseGuideSlide({
     <div
       data-testid="pose-media-toggle"
       role="group"
-      aria-label="시연 보기 전환"
+      aria-label={st.mediaToggleAria}
       className="mt-2 flex items-center justify-center gap-1.5"
     >
       <button
@@ -527,7 +534,7 @@ function PoseGuideSlide({
             : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
         }
       >
-        🧊 3D 모션
+        {st.tabMotion}
       </button>
       <button
         type="button"
@@ -541,7 +548,7 @@ function PoseGuideSlide({
             : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
         }
       >
-        {exercise.videoUrl ? "🎬 실사 영상" : "🖼 자세 그림"}
+        {exercise.videoUrl ? st.tabVideo : st.tabFrames}
       </button>
     </div>
   ) : null;
@@ -554,28 +561,28 @@ function PoseGuideSlide({
           <div className="min-w-0 flex-1">
             <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
               <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold whitespace-nowrap text-white">
-                자세 가이드
+                {st.badgeGuide}
               </span>
               {showMotion ? (
                 <span
                   data-testid="pose-motion-badge"
                   className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-blue-700"
                 >
-                  🧊 3D 모션 · 자동 반복
+                  {st.badgeMotion}
                 </span>
               ) : showVideo ? (
                 <span
                   data-testid="pose-video-badge"
                   className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-blue-700"
                 >
-                  🎬 실사 영상 · 자동 반복
+                  {st.badgeVideo}
                 </span>
               ) : (
                 <span
                   data-testid="pose-frame-badge"
                   className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-sky-700 tabular-nums"
                 >
-                  {frameTotal > 0 ? `${activeIndex + 1}/${frameTotal} · ${shortLabel}` : "안내"}
+                  {frameTotal > 0 ? `${activeIndex + 1}/${frameTotal} · ${shortLabel}` : st.badgeGuideFallback}
                 </span>
               )}
             </div>
@@ -588,9 +595,11 @@ function PoseGuideSlide({
             <div className="mt-1 flex min-h-[40px] flex-wrap content-start items-center gap-1.5 text-[10.5px] font-bold">
               <span className="rounded-full bg-sky-100 px-2 py-0.5 leading-none whitespace-nowrap text-sky-700">{exercise.bodyPart}</span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">
-                🕒 {exercise.sets}세트 × {exercise.reps}
+                {formatMessage(st.setsLine, { sets: exercise.sets, reps: exercise.reps })}
               </span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">휴식 {exercise.restSec}초</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">
+                {formatMessage(st.restLine, { sec: exercise.restSec })}
+              </span>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 leading-none whitespace-nowrap text-slate-600">{exercise.equipment}</span>
               {adminStudioTools && exercise.exerciseId ? (
                 <Link
@@ -598,7 +607,7 @@ function PoseGuideSlide({
                   data-testid="pose-studio-link"
                   className="rounded-full bg-blue-600 px-2 py-0.5 leading-none whitespace-nowrap text-white hover:bg-blue-700"
                 >
-                  🧊 모션 편집
+                  {st.motionEditChip}
                 </Link>
               ) : null}
               {canEditGuide && exercise.exerciseId ? (
@@ -608,7 +617,7 @@ function PoseGuideSlide({
                   onClick={onStartEdit}
                   className="rounded-full border border-blue-200 bg-white px-2 py-0.5 leading-none whitespace-nowrap text-blue-700 hover:bg-blue-50"
                 >
-                  ✏️ 글 수정
+                  {st.editBtn}
                 </button>
               ) : null}
               {canResetMotion && exercise.exerciseId ? (
@@ -619,7 +628,7 @@ function PoseGuideSlide({
                   disabled={Boolean(resettingMotion)}
                   className="rounded-full border border-rose-200 bg-white px-2 py-0.5 leading-none whitespace-nowrap text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                 >
-                  {resettingMotion ? "⏳ 되돌리는 중…" : "↺ 3D 모션 해제"}
+                  {resettingMotion ? st.resettingMotion : st.resetMotion}
                 </button>
               ) : null}
             </div>
@@ -627,7 +636,7 @@ function PoseGuideSlide({
           <button
             type="button"
             data-testid="pose-guide-close"
-            aria-label="닫기"
+            aria-label={m.common.close}
             onClick={onClose}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
           >
@@ -663,8 +672,8 @@ function PoseGuideSlide({
             {/* 3D 모션 설명 + 파란 부하 근육 배지 */}
             <div className="mt-2 min-h-[52px] rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
               <p data-testid="pose-motion-caption" className="text-[12px] leading-relaxed font-bold break-keep text-slate-800">
-                <span className="text-blue-700">3D 자세 모션</span> · 저장된 관절 키프레임이 {savedMotion.duration}초 동안 부드럽게 반복돼요.
-                원본 실사 영상은 위 「실사 영상」으로 볼 수 있어요.
+                <span className="text-blue-700">{st.motionCaptionPrefix}</span>
+                {formatMessage(st.motionCaption, { sec: savedMotion.duration })}
               </p>
               <p
                 data-testid="pose-muscle-badge"
@@ -678,8 +687,9 @@ function PoseGuideSlide({
                       : "border-blue-100 bg-white text-blue-600")
                 }
               >
-                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" /> 힘 들어가는 곳: {exercise.targetMuscleLabel}
-                <span className="ml-0.5 font-bold text-slate-400">({LOAD_LEVEL_SHORT[badgeLoadLevel]})</span>
+                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />{" "}
+                {formatMessage(st.muscleLabel, { muscle: exercise.targetMuscleLabel })}
+                <span className="ml-0.5 font-bold text-slate-400">({loadLevelLabel(badgeLoadLevel)})</span>
               </p>
             </div>
 
@@ -693,15 +703,15 @@ function PoseGuideSlide({
                 disabled={reducedMotion}
                 className="h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
               >
-                {playing ? "⏸ 일시정지" : "▶ 재생"}
+                {playing ? st.pause : st.play}
               </button>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500">
-                🧊 3D · 자동 반복
+                {st.autoLoop3d}
               </span>
             </div>
             {reducedMotion ? (
               <p className="mt-1.5 text-center text-[10.5px] font-semibold text-slate-400">
-                모션 감소 설정이 켜져 있어 3D 모션을 멈춰 두었어요 — ▶ 재생을 누르면 볼 수 있어요.
+                {st.reducedMotion3d}
               </p>
             ) : null}
           </>
@@ -732,7 +742,8 @@ function PoseGuideSlide({
             {/* 영상 설명 + 파란 부하 근육 배지 */}
             <div className="mt-2 min-h-[52px] rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2">
               <p data-testid="pose-video-caption" className="text-[12px] leading-relaxed font-bold break-keep text-slate-800">
-                <span className="text-blue-700">실사 시연 영상</span> · 정확한 동작을 천천히 반복해요. 영상과 똑같이 따라 해 보세요!
+                <span className="text-blue-700">{st.videoCaptionPrefix}</span>
+                {st.videoCaption}
               </p>
               <p
                 data-testid="pose-muscle-badge"
@@ -746,8 +757,9 @@ function PoseGuideSlide({
                       : "border-blue-100 bg-white text-blue-600")
                 }
               >
-                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" /> 힘 들어가는 곳: {exercise.targetMuscleLabel}
-                <span className="ml-0.5 font-bold text-slate-400">({LOAD_LEVEL_SHORT[badgeLoadLevel]})</span>
+                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />{" "}
+                {formatMessage(st.muscleLabel, { muscle: exercise.targetMuscleLabel })}
+                <span className="ml-0.5 font-bold text-slate-400">({loadLevelLabel(badgeLoadLevel)})</span>
               </p>
             </div>
 
@@ -761,15 +773,15 @@ function PoseGuideSlide({
                 disabled={reducedMotion}
                 className="h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
               >
-                {playing ? "⏸ 일시정지" : "▶ 재생"}
+                {playing ? st.pause : st.play}
               </button>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500">
-                🔇 무음 · 자동 반복
+                {st.autoLoopVideo}
               </span>
             </div>
             {reducedMotion ? (
               <p className="mt-1.5 text-center text-[10.5px] font-semibold text-slate-400">
-                모션 감소 설정이 켜져 있어 영상을 멈춰 두었어요 — ▶ 재생을 누르면 볼 수 있어요.
+                {st.reducedMotionVideo}
               </p>
             ) : null}
           </>
@@ -816,9 +828,10 @@ function PoseGuideSlide({
                       : "border-blue-100 bg-white text-blue-600")
                 }
               >
-                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" /> 힘 들어가는 곳: {exercise.targetMuscleLabel}
+                <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />{" "}
+                {formatMessage(st.muscleLabel, { muscle: exercise.targetMuscleLabel })}
                 <span className="ml-0.5 font-bold text-slate-400">
-                  ({activeFrame ? LOAD_LEVEL_SHORT[activeFrame.loadLevel] : ""})
+                  ({activeFrame ? loadLevelLabel(activeFrame.loadLevel) : ""})
                 </span>
               </p>
             </div>
@@ -833,9 +846,9 @@ function PoseGuideSlide({
                 disabled={reducedMotion || seq.length <= 1}
                 className="h-9 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
               >
-                {playing ? "⏸ 일시정지" : "▶ 재생"}
+                {playing ? st.pause : st.play}
               </button>
-              <div className="flex items-center gap-1" role="group" aria-label="자세 컷 선택">
+              <div className="flex items-center gap-1" role="group" aria-label={st.frameGroupAria}>
                 {frames.map((f, i) => (
                   <button
                     key={i}
@@ -858,7 +871,7 @@ function PoseGuideSlide({
             </div>
             {reducedMotion ? (
               <p className="mt-1.5 text-center text-[10.5px] font-semibold text-slate-400">
-                모션 감소 설정이 켜져 있어 자동재생을 멈췄어요 — 1 · 2 · 3 버튼으로 컷을 넘겨 보세요.
+                {st.reducedMotionFrames}
               </p>
             ) : null}
           </>
@@ -866,9 +879,7 @@ function PoseGuideSlide({
           <>
             <div className="rounded-2xl border border-sky-100 bg-sky-50/50 px-3 py-5 text-center">
               <p className="text-[12px] leading-relaxed font-bold text-slate-600">
-                {exercise.isCustom
-                  ? "코치님이 직접 추가한 운동이에요 — 아래 설명을 천천히 따라 해 보세요."
-                  : "자세 이미지가 준비 중이에요 — 아래 설명을 따라 해 보세요."}
+                {exercise.isCustom ? st.customNotice : st.framesPending}
               </p>
             </div>
             {mediaToggle}
@@ -877,7 +888,7 @@ function PoseGuideSlide({
 
         {/* 따라 하는 법 */}
         <div className="mt-3 rounded-2xl border border-sky-100 bg-white p-3">
-          <p className="text-[11.5px] font-extrabold text-slate-900">따라 하는 법</p>
+          <p className="text-[11.5px] font-extrabold text-slate-900">{st.howTo}</p>
           <ol className="mt-1.5 space-y-1.5">
             {exercise.howTo.map((line, i) => (
               <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-slate-700">
@@ -893,20 +904,20 @@ function PoseGuideSlide({
         {/* 체크포인트 · 주의 · 대체 동작 */}
         <div className="mt-2 space-y-1.5">
           <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-emerald-800">
-            <b>핵심 체크포인트</b> · {exercise.checkpoint}
+            <b>{st.checkpointLabel}</b> · {exercise.checkpoint}
           </p>
           <p className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-amber-800">
-            <b>자주 하는 실수</b> · {exercise.mistake}
+            <b>{st.mistakeLabel}</b> · {exercise.mistake}
           </p>
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-slate-600">
-            <b>집에서 더 쉽게</b> · {exercise.homeAlternative}
+            <b>{st.homeAltLabel}</b> · {exercise.homeAlternative}
           </p>
           {exercise.tip ? (
             <p
               data-testid="pose-coach-tip"
               className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-[11.5px] leading-relaxed font-semibold text-blue-800"
             >
-              <b>코치님 한 줄 팁</b> · {exercise.tip}
+              <b>{st.coachTipLabel}</b> · {exercise.tip}
             </p>
           ) : null}
         </div>
@@ -919,12 +930,12 @@ function PoseGuideSlide({
             <button
               type="button"
               data-testid="pose-prev-btn"
-              aria-label="이전 운동"
+              aria-label={st.prevAria}
               disabled={!hasPrev}
               onClick={onPrev}
               className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-slate-50"
             >
-              ‹ 이전
+              {st.prev}
             </button>
             <span
               data-testid="pose-pager-label"
@@ -936,12 +947,12 @@ function PoseGuideSlide({
             <button
               type="button"
               data-testid="pose-next-btn"
-              aria-label="다음 운동"
+              aria-label={st.nextAria}
               disabled={!hasNext}
               onClick={onNext}
               className="h-10 min-w-[92px] rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 disabled:hover:bg-slate-50"
             >
-              다음 ›
+              {st.next}
             </button>
           </div>
         ) : null}
@@ -961,7 +972,7 @@ function PoseGuideSlide({
                   : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
               }
             >
-              {addedToRoutine ? "루틴에 담김 ✓" : (addToRoutineLabel ?? "+ 오늘 루틴에 담기")}
+              {addedToRoutine ? st.addedBadge : (addToRoutineLabel ?? st.addDefault)}
             </button>
           ) : null}
           {onToggleDone ? (
@@ -977,7 +988,7 @@ function PoseGuideSlide({
                   : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
               }
             >
-              {done ? "완료 ✓ (다시 누르면 해제)" : "이 운동 완료 체크"}
+              {done ? st.doneToggle : st.doneMark}
             </button>
           ) : null}
           <button
@@ -986,7 +997,7 @@ function PoseGuideSlide({
             onClick={onClose}
             className="h-11 rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] font-bold text-sky-700 hover:bg-sky-50"
           >
-            닫기
+            {st.close}
           </button>
         </div>
       </div>

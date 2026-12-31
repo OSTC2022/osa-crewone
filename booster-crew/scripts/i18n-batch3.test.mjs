@@ -28,6 +28,7 @@ const BATCH3_NAMESPACES = [
   "planRequest",
   "myCard",
   "pbCard",
+  "strength",
 ];
 
 function placeholders(value) {

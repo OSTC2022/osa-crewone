@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { StrengthPoseGuideModal } from "@/components/strength-pose-guide-modal";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   applyStrengthGuideOverride,
   type StrengthGuideOverride,
@@ -89,6 +91,8 @@ export function StrengthRoutineCard({
   /** 플랫폼 관리자만 — 자세 가이드 모달 「✏️ 글 수정」 버튼 */
   canEditGuide?: boolean;
 }) {
+  const { m } = useI18n();
+  const st = m.strength;
   const [open, setOpen] = useState(defaultOpen || hideHeader);
   const [guideIndex, setGuideIndex] = useState<number | null>(null);
   const [memoOpen, setMemoOpen] = useState(false);
@@ -151,7 +155,13 @@ export function StrengthRoutineCard({
                 "block text-[10px] leading-none font-extrabold " + (isRecovery ? "text-emerald-700" : "text-blue-600")
               }
             >
-              {isRecovery ? "오늘의 회복 루틴" : `오늘의 ${routine.totalMin}분 루틴 · 완료 ${doneCount}/${exercises.length}`}
+              {isRecovery
+                ? st.recoveryTitle
+                : formatMessage(st.todayTitle, {
+                    min: routine.totalMin,
+                    done: doneCount,
+                    total: exercises.length,
+                  })}
             </span>
             <span className="mt-1 block truncate text-[12.5px] leading-snug font-extrabold text-slate-900">
               {routine.title}
@@ -160,19 +170,19 @@ export function StrengthRoutineCard({
               {isRecovery ? (
                 <>
                   <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 leading-none text-emerald-700">
-                    약 {routine.totalMin}분
+                    {formatMessage(st.approxMin, { min: routine.totalMin })}
                   </span>
                   <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 leading-none text-emerald-700">
-                    완료 {doneCount}/{exercises.length}
+                    {formatMessage(st.doneCount, { done: doneCount, total: exercises.length })}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="rounded-full bg-sky-50 px-1.5 py-0.5 leading-none text-sky-700">
-                    약 {routine.totalMin}분
+                    {formatMessage(st.approxMin, { min: routine.totalMin })}
                   </span>
                   <span className="rounded-full bg-sky-50 px-1.5 py-0.5 leading-none text-sky-700">
-                    {routine.phaseLabel} 단계
+                    {formatMessage(st.phaseStep, { phase: routine.phaseLabel })}
                   </span>
                 </>
               )}
@@ -184,7 +194,7 @@ export function StrengthRoutineCard({
             </span>
           </span>
           <span className="shrink-0 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[10.5px] font-bold text-sky-700">
-            {open ? "접기 ▴" : "펼치기 ▾"}
+            {open ? st.collapse : st.expand}
           </span>
         </button>
       )}
@@ -224,7 +234,7 @@ export function StrengthRoutineCard({
           {/* 뻐근한 부위 1탭 칩 — 선택 즉시 루틴이 교체된다 */}
           {onToggleSorePart ? (
             <div className="mt-2" data-testid={`sore-parts-${routine.dayDate}`}>
-              <p className="text-[10px] leading-none font-extrabold text-slate-500">오늘 뻐근한 부위</p>
+              <p className="text-[10px] leading-none font-extrabold text-slate-500">{st.soreLabel}</p>
               <div className="mt-1 flex flex-wrap gap-1 pb-0.5">
                 <button
                   type="button"
@@ -238,7 +248,7 @@ export function StrengthRoutineCard({
                       : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50")
                   }
                 >
-                  괜찮음(자동)
+                  {st.soreOk}
                 </button>
                 {SORE_PART_OPTIONS.map((opt) => {
                   const active = soreActive.has(opt.key);
@@ -279,7 +289,7 @@ export function StrengthRoutineCard({
                 className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left"
               >
                 <span className="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-slate-600 ring-1 ring-slate-200">
-                  참고 웨이트 가이드
+                  {st.weightGuide}
                 </span>
                 <span
                   className={
@@ -289,7 +299,7 @@ export function StrengthRoutineCard({
                 >
                   {memoText}
                 </span>
-                <span className="shrink-0 text-[10px] font-bold text-slate-500">{memoOpen ? "접기 ▴" : "펼치기 ▾"}</span>
+                <span className="shrink-0 text-[10px] font-bold text-slate-500">{memoOpen ? st.collapse : st.expand}</span>
               </button>
             </div>
           ) : null}
@@ -315,7 +325,7 @@ export function StrengthRoutineCard({
                   <button
                     type="button"
                     data-testid={`strength-exercise-thumb-${routine.dayDate}-${i}`}
-                    aria-label={`${ex.shortName} 자세 이미지 크게 보기`}
+                    aria-label={formatMessage(st.viewFormAria, { name: ex.shortName })}
                     onClick={() => setGuideIndex(i)}
                     className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-sky-100 bg-white"
                   >
@@ -324,7 +334,7 @@ export function StrengthRoutineCard({
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={ex.videoPosterUrl}
-                          alt={`${ex.shortName} 영상 미리보기`}
+                          alt={formatMessage(st.posterAlt, { name: ex.shortName })}
                           loading="lazy"
                           decoding="async"
                           draggable={false}
@@ -334,14 +344,14 @@ export function StrengthRoutineCard({
                           data-testid={`strength-exercise-video-badge-${routine.dayDate}-${i}`}
                           className="absolute bottom-0.5 left-0.5 rounded-md bg-blue-600/90 px-1 py-0.5 text-[8px] leading-none font-extrabold text-white"
                         >
-                          ▶ 영상
+                          {st.videoBadge}
                         </span>
                       </>
                     ) : ex.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={ex.imageUrl}
-                        alt={`${ex.shortName} 대표 자세`}
+                        alt={formatMessage(st.formAlt, { name: ex.shortName })}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
@@ -349,7 +359,7 @@ export function StrengthRoutineCard({
                       />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-slate-400">
-                        코치
+                        {st.coachBadge}
                       </span>
                     )}
                   </button>
@@ -361,16 +371,18 @@ export function StrengthRoutineCard({
                   >
                     <span className="block text-[12.5px] leading-snug font-extrabold break-keep text-slate-900">
                       {ex.name}
-                      <span className="ml-1 text-[10px] font-bold text-blue-600">자세 보기 ›</span>
+                      <span className="ml-1 text-[10px] font-bold text-blue-600">{st.viewForm}</span>
                     </span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[10.5px] font-bold text-slate-600 tabular-nums">
                       <span className="rounded-md bg-white px-1.5 py-0.5 leading-none">
-                        {ex.sets}세트 × {ex.reps}
+                        {formatMessage(st.setsReps, { sets: ex.sets, reps: ex.reps })}
                       </span>
-                      <span className="rounded-md bg-white px-1.5 py-0.5 leading-none">휴식 {ex.restSec}초</span>
+                      <span className="rounded-md bg-white px-1.5 py-0.5 leading-none">
+                        {formatMessage(st.restLine, { sec: ex.restSec })}
+                      </span>
                       <span className="rounded-md bg-white px-1.5 py-0.5 leading-none text-slate-500">{ex.bodyPart}</span>
                       {ex.imported ? (
-                        <span className="rounded-md bg-blue-50 px-1.5 py-0.5 leading-none text-blue-700">불러온 운동</span>
+                        <span className="rounded-md bg-blue-50 px-1.5 py-0.5 leading-none text-blue-700">{st.importedBadge}</span>
                       ) : null}
                     </span>
                     {ex.tip ? (
@@ -383,8 +395,8 @@ export function StrengthRoutineCard({
                     <button
                       type="button"
                       data-testid={`strength-exercise-remove-${routine.dayDate}-${i}`}
-                      aria-label={`${ex.shortName} 루틴에서 빼기`}
-                      title="루틴에서 빼기"
+                      aria-label={formatMessage(st.removeAria, { name: ex.shortName })}
+                      title={st.removeTitle}
                       onClick={() => onRemoveExercise(ex)}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[15px] leading-none font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
                     >
@@ -395,7 +407,7 @@ export function StrengthRoutineCard({
                     type="button"
                     data-testid={`strength-exercise-check-${routine.dayDate}-${i}`}
                     aria-pressed={done}
-                    aria-label={`${ex.shortName} 완료 체크`}
+                    aria-label={formatMessage(st.doneAria, { name: ex.shortName })}
                     onClick={() => onToggleExercise(key)}
                     className={
                       "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[13px] font-extrabold transition " +
@@ -417,7 +429,7 @@ export function StrengthRoutineCard({
               data-testid={`strength-caution-${routine.dayDate}`}
               className="mt-2 rounded-xl border border-amber-100 bg-amber-50/60 px-2.5 py-1.5 text-[10.5px] leading-relaxed font-semibold break-keep text-amber-900"
             >
-              <b className="font-extrabold">이럴 땐 건너뛰세요</b> · {routine.caution}
+              <b className="font-extrabold">{st.cautionTitle}</b> · {routine.caution}
             </p>
           ) : null}
 
@@ -438,10 +450,10 @@ export function StrengthRoutineCard({
                 : "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100")
             }
           >
-            {allDone ? "보강 완료 ✓ (다시 누르면 해제)" : isRecovery ? "회복 루틴 완료 체크" : "보강 완료 체크"}
+            {allDone ? st.allDone : isRecovery ? st.recoveryDone : st.doneBtn}
           </button>
           <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-            운동 이름이나 사진을 누르면 자세 가이드가 열려요. ▶ 영상 배지가 있는 운동은 실사 영상이 반복 재생되고, 나머지는 몇 컷으로 나뉜 일러스트로 보여 줘요. 파란 부위가 그 자세에서 힘이 들어가는 곳이에요.
+            {st.footer}
           </p>
         </div>
       ) : null}
