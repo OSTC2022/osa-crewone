@@ -666,7 +666,7 @@ export function CrewRouletteBoard({
             <h1 className="text-[18px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[20px]">
               🎡 크루 룰렛 추첨
             </h1>
-            <p className="mt-1 text-[11.5px] font-semibold text-slate-500">
+            <p className="mt-1 text-[11.5px] leading-snug font-semibold break-keep text-slate-500">
               <b className="text-slate-700">{crewName}</b> · 마일리지 {board.config.kmPerSlot}km당 1칸 · 출석 1회당 1칸
             </p>
           </div>
@@ -1252,13 +1252,13 @@ export function CrewRouletteBoard({
                 <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-1 text-[10.5px] font-extrabold text-amber-950">
                   🏆 1등 자동 지급 모드 · 룰렛 미사용
                 </span>
-                <h3 className="mt-2 text-[15px] leading-snug font-extrabold tracking-tight text-slate-900">
+                <h3 className="mt-2 text-[15px] leading-snug font-extrabold tracking-tight break-keep text-slate-900">
                   {kind === "mileage"
                     ? "이 기간 가장 많이 달린 크루원이 상품을 받아요"
                     : "이 기간 가장 많이 출석한 크루원이 상품을 받아요"}
                 </h3>
-                <p className="mt-1 text-[11.5px] leading-snug font-semibold text-slate-500">
-                  룰렛 확률 추첨을 쓰지 않고 기간 내 1위에게 그대로 지급하는 모드예요
+                <p className="mt-1 text-[11.5px] leading-snug font-semibold break-keep text-slate-500">
+                  룰렛 확률 추첨 없이, 기간 내 1위에게 그대로 지급하는 모드예요
                 </p>
 
                 {topGroup.length === 0 ? (
