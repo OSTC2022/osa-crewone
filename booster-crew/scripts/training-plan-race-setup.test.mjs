@@ -574,3 +574,91 @@ test("회원 선택기 크루 필터 — 특정 크루 승인 멤버만 남기�
   assert.equal(filter.crewFilterLabel(filter.NO_CREW_KEY), "무소속");
   assert.equal(filter.crewFilterLabel("부스터 러닝크루"), "부스터 러닝크루");
 });
+
+
+/* ───────────────────── 6) 070 — 보강운동 포함 선택(러닝만 ↔ 러닝+근력·보강운동) ───────────────────── */
+
+function makeRowWithPlan(plan, extra = {}) {
+  return {
+    id: "00000000-0000-4000-8000-000000000002",
+    member_id: "11111111-1111-4111-8111-111111111112",
+    assigned_by: null,
+    title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
+    goal_event: plan.goal.distance,
+    goal_time_sec: Math.round(plan.goal.seconds),
+    weeks: plan.weeksCount,
+    start_date: plan.weeks[0].startDate,
+    race_date: plan.weeks[plan.weeks.length - 1].endDate,
+    plan_json: plan,
+    completed_dates: [],
+    status: "active",
+    created_at: "2026-12-27T00:00:00.000Z",
+    updated_at: "2026-12-27T00:00:00.000Z",
+    ...extra,
+  };
+}
+
+test("070 배정 페이로드 정규화 — includeStrength 기본 false(러닝만) · true 면 plan_json.strengthIncluded 에 저장", () => {
+  const plan = makePlan();
+  const base = { title: "", planJson: plan };
+  const dflt = ap.normalizeAssignPlanPayload(base);
+  assert.equal(dflt.ok, true);
+  assert.equal(dflt.value.includeStrength, false, "기본값은 러닝만");
+  assert.equal(dflt.value.planJson.strengthIncluded, false);
+
+  const on = ap.normalizeAssignPlanPayload({ planJson: makePlan(), includeStrength: true });
+  assert.equal(on.ok, true);
+  assert.equal(on.value.includeStrength, true);
+  assert.equal(on.value.planJson.strengthIncluded, true);
+
+  const onPlanField = ap.normalizeAssignPlanPayload({ planJson: { ...makePlan(), strengthIncluded: true } });
+  assert.equal(onPlanField.ok, true);
+  assert.equal(onPlanField.value.includeStrength, true);
+});
+
+test("070 회원 응답 강제 — 러닝만(플래그 없음/false) 플랜은 근력·보강운동 데이터를 서버에서 벗긴다", () => {
+  const plan = makePlan();
+  const hasStrengthText = plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength)));
+  assert.equal(hasStrengthText, true, "원본 플랜에는 근력 코칭 텍스트가 있다");
+
+  // 기존 배정 플랜(플래그 없음) → 기본 러닝만
+  const legacy = ap.buildMemberAssignedPlan(makeRowWithPlan(plan), "2026-12-31");
+  assert.ok(legacy);
+  assert.equal(legacy.strengthIncluded, false);
+  assert.equal(
+    legacy.plan.weeks.every((w) => w.days.every((d) => d.strength === null)),
+    true,
+    "러닝만 배정 회원 응답에는 day.strength 가 없다",
+  );
+  assert.equal(legacy.plan.weeks[0].days.length, 7, "러닝 스케줄(주간·일간)은 그대로");
+
+  // 명시적으로 false
+  const offPlan = { ...makePlan(), strengthIncluded: false };
+  const off = ap.buildMemberAssignedPlan(makeRowWithPlan(offPlan), "2026-12-31");
+  assert.equal(off.strengthIncluded, false);
+  assert.equal(off.plan.weeks.every((w) => w.days.every((d) => d.strength === null)), true);
+
+  // 관리자 검수(isAdmin)는 원본 근력 텍스트 유지
+  const adminView = ap.buildMemberAssignedPlan(makeRowWithPlan(plan), "2026-12-31", { isAdmin: true });
+  assert.equal(adminView.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
+});
+
+test("070 보강운동 포함(true) 배정 회원만 근력·보강운동 데이터가 보인다", () => {
+  const onPlan = { ...makePlan(), strengthIncluded: true };
+  const on = ap.buildMemberAssignedPlan(makeRowWithPlan(onPlan), "2026-12-31");
+  assert.ok(on);
+  assert.equal(on.strengthIncluded, true);
+  assert.equal(on.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
+
+  // 대회 설정으로 스케줄을 다시 짜도 「보강운동 포함」 표시가 유지된다
+  const row = { start_date: onPlan.weeks[0].startDate, race_date: onPlan.weeks[onPlan.weeks.length - 1].endDate, weeks: onPlan.weeksCount };
+  const norm = rs.normalizeRaceSetupRequest(setupReq({ mainDate: row.race_date }), { today: "2026-12-31" });
+  const res = rs.applyMemberRaceSetup({ plan: onPlan, row, request: norm.value, today: "2026-12-31", nowIso: "x" });
+  assert.equal(res.ok, true);
+  assert.equal(res.plan.strengthIncluded, true, "재생성 후에도 strengthIncluded 유지");
+  // 러닝만 플랜을 다시 짜면 false 유지
+  const offPlan = { ...makePlan(), strengthIncluded: false };
+  const res2 = rs.applyMemberRaceSetup({ plan: offPlan, row, request: norm.value, today: "2026-12-31", nowIso: "x" });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.plan.strengthIncluded, false, "재생성 후에도 러닝만 유지");
+});

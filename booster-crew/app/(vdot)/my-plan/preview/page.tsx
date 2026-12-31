@@ -47,7 +47,7 @@ const PREVIEW_DEMO_RACE_SETUP: RaceSetupRequest = {
   ],
 };
 
-function buildPreviewPlan(isAdmin: boolean, demo?: string) {
+function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) {
   const input: PlannerInput = {
     athleteName: "테스트회원",
     goalDistance: "full",
@@ -69,6 +69,9 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string) {
     startDate: PREVIEW_TODAY,
   };
   let plan = buildTrainingPlan(input);
+  // 070 — 미리보기 기본은 「러닝 + 근력·보강운동 포함」 배정을 재현한다(기존 E2E 유지).
+  //       ?strength=off 이면 「러닝만」 배정(근력·보강운동 숨김)을 재현한다.
+  plan.strengthIncluded = !strengthOff;
   let lastWeek = plan.weeks[plan.weeks.length - 1];
   let row: AssignedPlanRow = {
     id: "preview-plan",
@@ -122,12 +125,12 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string) {
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string; motion?: string; demo?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
   const isAdmin = sp.admin === "1";
-  const plan = buildPreviewPlan(isAdmin, sp.demo);
+  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off");
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },

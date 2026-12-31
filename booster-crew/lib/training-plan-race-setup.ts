@@ -465,6 +465,8 @@ export function applyMemberRaceSetup(args: {
     return { ok: false, error: err instanceof Error ? err.message : '스케줄을 다시 만들지 못했어요.' };
   }
 
+  // 070 — 대회 설정으로 다시 짤 때도 관리자가 배정한 「보강운동 포함」 표시는 그대로 유지한다
+  if (plan.strengthIncluded !== undefined) rebuilt.strengthIncluded = plan.strengthIncluded;
   const setup: PlanRaceSetup = {
     version: 1,
     event: request.event,

@@ -116,6 +116,8 @@ export type ActivePlanBrief = {
   mainName?: string | null;
   mainDate?: string | null;
   subRaceCount?: number;
+  /** 070 — 보강운동 포함 여부(없음/false = 러닝만) */
+  strengthIncluded?: boolean;
 };
 
 /** 069 — /my-plan 「내 대회 설정」 메인 대회 선택지 (공용 대회 일정 — crew_shared_marathons) */
@@ -569,7 +571,7 @@ export async function loadAssignableMembers(
   try {
     const { data: active, error: activeError } = await db
       .from("assigned_training_plans")
-      .select("id, member_id, title, start_date, race_date, goal_event, race_setup:plan_json->raceSetup")
+      .select("id, member_id, title, start_date, race_date, goal_event, race_setup:plan_json->raceSetup, strength_flag:plan_json->strengthIncluded")
       .eq("status", "active");
     if (activeError) {
       if (activeError.code === "42703") {
@@ -601,6 +603,7 @@ export async function loadAssignableMembers(
         race_date: string;
         goal_event?: string | null;
         race_setup?: unknown;
+        strength_flag?: boolean | null;
       };
       activePlans = ((active as ActiveRow[] | null) ?? []).map((a) => {
         // plan_json 전체(수백 KB)를 내려받지 않고 raceSetup JSONB 필드만 골라 읽었다
@@ -618,6 +621,7 @@ export async function loadAssignableMembers(
           mainName: summary.mainName,
           mainDate: summary.mainDate,
           subRaceCount: summary.subRaceCount,
+          strengthIncluded: a.strength_flag === true,
         };
       });
     }

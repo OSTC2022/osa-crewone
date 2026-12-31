@@ -1671,6 +1671,12 @@ export type TrainingPlan = {
   sourceTotals: typeof PLANNER_SOURCE_TOTALS
   /** 069 — 회원이 고른 메인 대회·종목·서브 대회 설정 (plan_json 루트에 함께 저장, 없으면 하위호환 기본값) */
   raceSetup?: import('@/lib/training-plan-race-setup').PlanRaceSetup
+  /**
+   * 070 — 관리자가 배정 시 「러닝 + 근력·보강운동 포함」을 고른 플랜인지.
+   *  · true 일 때만 회원 화면에 근력·보강운동(루틴·영상·불러오기)이 보인다.
+   *  · 없음(기존 배정)·false 는 「러닝만」 — 서버가 회원 응답에서 strength 데이터를 벗긴다.
+   */
+  strengthIncluded?: boolean
 }
 
 function weekVdotFor(input: PlannerInput, week: WeekSlice, vdotPlan: VdotPlan): number {

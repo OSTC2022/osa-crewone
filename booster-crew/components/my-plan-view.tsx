@@ -251,8 +251,10 @@ export function MyPlanView({
 }) {
   const router = useRouter();
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
+  // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
+  const showStrength = plan.strengthIncluded === true || isAdmin;
   // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
-  const showLibraryTools = canUseStrengthLibraryTools(isAdmin);
+  const showLibraryTools = showStrength && canUseStrengthLibraryTools(isAdmin);
   // 자세 가이드 글 수정값 — 관리자가 저장·되돌리기 하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
   const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
   function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
@@ -460,6 +462,8 @@ export function MyPlanView({
   const strengthByDate = useMemo(() => {
     const map = new Map<string, { weekPlan: WeekStrengthPlan; dayPlan: StrengthDayPlan }>();
     const weekPlanByIndex = new Map<number, WeekStrengthPlan>();
+    // 070 — 「러닝만」 배정 회원 화면에는 근력·보강운동 루틴·표시를 만들지 않는다
+    if (!showStrength) return { byDate: map, weekPlanByIndex };
     let prevLast: string | null = null;
     let prevKinds: PlannerDayKind[] = [];
     for (const w of plan.plan.weeks) {
@@ -482,7 +486,7 @@ export function MyPlanView({
       prevKinds = w.days.slice(-3).map((d) => d.kind);
     }
     return { byDate: map, weekPlanByIndex };
-  }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate]);
+  }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate, showStrength]);
 
   const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
   const lastReleasedWeekIndex = plan.plan.weeks[plan.plan.weeks.length - 1]?.index ?? week.index;
@@ -914,7 +918,9 @@ export function MyPlanView({
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-500">※ {todayDay.note}</p>
             ) : null}
 
-            {/* 통합 근력·보강 섹션 — 완료 체크 버튼 위에 한 번만 (중복 제거 · 참고 웨이트 가이드는 카드 안 1줄 접기) */}
+            {/* 통합 근력·보강 섹션 — 완료 체크 버튼 위에 한 번만 (중복 제거 · 참고 웨이트 가이드는 카드 안 1줄 접기)
+                070 — 「러닝만」 배정 회원에게는 이 블록 자체를 숨긴다 */}
+            {showStrength ? (
             <div className="mt-3" data-testid="my-plan-strength-section">
               {todayRoutine ? (
                 <StrengthRoutineCard
@@ -991,6 +997,7 @@ export function MyPlanView({
                 </button>
               ) : null}
             </div>
+            ) : null}
 
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <button
@@ -1258,8 +1265,8 @@ export function MyPlanView({
                 </p>
               ) : null}
 
-              {/* 주간 근력 빈도 · 운동생리학 근거 1줄 */}
-              {weekStrengthPlan ? (
+              {/* 주간 근력 빈도 · 운동생리학 근거 1줄 (070 — 러닝만 배정 회원에게는 숨김) */}
+              {showStrength && weekStrengthPlan ? (
                 <p
                   data-testid="my-plan-week-why"
                   className="mt-2 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-1.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-600"
@@ -1372,14 +1379,16 @@ export function MyPlanView({
               <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white">✓</span>
               완료
             </span>
-            <span className="inline-flex items-center gap-1">💪 보강 있음</span>
+            {showStrength ? <span className="inline-flex items-center gap-1">💪 보강 있음</span> : null}
             <span className="inline-flex items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
               실제 기록
             </span>
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-            날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요.
+            {showStrength
+              ? "날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요."
+              : "날짜를 누르면 세부 세트 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요."}
           </p>
         </section>
 
@@ -1691,6 +1700,8 @@ export function MyPlanView({
               </div>
             ) : null}
 
+            {showStrength ? (
+            <>
             {selectedRoutine ? (
               <div className="mt-2.5">
                 <StrengthRoutineCard
@@ -1747,6 +1758,8 @@ export function MyPlanView({
                   영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요
                 </p>
               </div>
+            ) : null}
+            </>
             ) : null}
             {selectedDay.note ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
@@ -1810,7 +1823,7 @@ export function MyPlanView({
       ) : null}
 
       {/* 보강운동 불러오기 피커 — 관리자 전용 · 날짜 상세 시트·오늘의 루틴 위에 뜨는 영상 보관함 선택 모달 */}
-      {showLibraryTools && importPickerDate ? (
+      {showStrength && showLibraryTools && importPickerDate ? (
         <StrengthImportPickerModal
           dateLabel={compactDateLabel(importPickerDate)}
           existingIds={importPickerBaseIds}

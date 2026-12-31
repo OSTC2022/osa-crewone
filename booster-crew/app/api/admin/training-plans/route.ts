@@ -70,10 +70,13 @@ export async function POST(request: Request) {
 
   const body = await readJsonBody(request);
   const planRaw = body.plan && typeof body.plan === "object" && !Array.isArray(body.plan) ? body.plan : body;
-  const normalized = normalizeAssignPlanPayload(planRaw);
+  const planObj = planRaw as Record<string, unknown>;
+  // 070 — 「러닝 + 근력·보강운동 포함」 선택(기본 false = 러닝만 · 회원 화면에서 근력·보강운동 숨김)
+  const includeRaw =
+    body.includeStrength ?? body.include_strength ?? planObj.includeStrength ?? planObj.include_strength;
+  const normalized = normalizeAssignPlanPayload({ ...planObj, includeStrength: includeRaw });
   if (!normalized.ok) return jsonError(normalized.error, 400);
 
-  const planObj = planRaw as Record<string, unknown>;
   const deliveryRaw = body.deliveryMode ?? body.delivery_mode ?? planObj.deliveryMode ?? planObj.delivery_mode;
   const result = await createAssignedPlans(
     getDb(),
@@ -92,6 +95,7 @@ export async function POST(request: Request) {
     planTitle: normalized.value.title,
     deliveryMode: delivery.deliveryMode,
     releasedUntilWeek: delivery.releasedUntilWeek,
+    includeStrength: normalized.value.includeStrength,
   });
 }
 

@@ -442,7 +442,7 @@ export function MyPlanRaceSetup({
             data-testid="race-current-summary"
             className="rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-2 text-[10.5px] leading-snug font-semibold text-slate-600 tabular-nums"
           >
-            현재 스케줄: {summary.weeks}주 · 테이퍼 {summary.taperWeeks}주 · 주간 피크 {summary.peakWeeklyKm}km · 최장 LSD{" "}
+            공개 주차 기준: {summary.weeks}주 · 테이퍼 {summary.taperWeeks}주 · 주간 피크 {summary.peakWeeklyKm}km · 최장 LSD{" "}
             {summary.maxLongKm}km · 품질 훈련 {summary.qualitySharePct}%
           </div>
 

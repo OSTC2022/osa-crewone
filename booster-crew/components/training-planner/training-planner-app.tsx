@@ -416,14 +416,15 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           open
           plan={plan}
           onClose={() => setAssignOpen(false)}
-          onAssigned={({ createdCount, replacedCount, deliveryMode }) => {
+          onAssigned={({ createdCount, replacedCount, deliveryMode, includeStrength }) => {
             setAssignOpen(false)
             setAssignRefresh((n) => n + 1)
             const base =
               replacedCount > 0
                 ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 업데이트(교체)`
                 : `✅ ${createdCount}명에게 배정 완료`
-            const msg = `${base}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
+            const strengthLabel = includeStrength ? '러닝+보강운동 포함' : '러닝만'
+            const msg = `${base} · ${strengthLabel}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
             setAssignToast(msg)
             window.setTimeout(() => {
               setAssignToast((cur) => (cur === msg ? null : cur))

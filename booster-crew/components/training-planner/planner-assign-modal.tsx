@@ -30,6 +30,8 @@ type ActivePlanBrief = {
   mainName?: string | null;
   mainDate?: string | null;
   subRaceCount?: number;
+  /** 070 — 보강운동 포함 여부(없음/false = 러닝만) */
+  strengthIncluded?: boolean;
 };
 
 export type AssignModalResult = {
@@ -37,6 +39,8 @@ export type AssignModalResult = {
   replacedCount: number;
   title: string;
   deliveryMode: "weekly" | "full";
+  /** 070 — 러닝 + 근력·보강운동 포함 여부 */
+  includeStrength: boolean;
 };
 
 /**
@@ -67,6 +71,8 @@ export function PlannerAssignModal({
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [deliveryMode, setDeliveryMode] = useState<"weekly" | "full">("weekly");
+  // 070 — 보강운동 포함 선택: 기본 러닝만(회원 화면에서 근력·보강운동 숨김)
+  const [includeStrength, setIncludeStrength] = useState(false);
 
   // 모달은 열릴 때마다 새로 마운트된다(초기 상태 = 검색어·선택 없음·loading). 마운트 시 회원 목록·기존 활성 플랜을 읽는다
   useEffect(() => {
@@ -166,9 +172,11 @@ export function PlannerAssignModal({
         body: JSON.stringify({
           memberIds: Array.from(selected),
           deliveryMode,
+          includeStrength,
           plan: {
             title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
             planJson: plan,
+            includeStrength,
           },
         }),
       });
@@ -185,6 +193,7 @@ export function PlannerAssignModal({
         replacedCount: Array.isArray(data.replaced) ? data.replaced.length : 0,
         title: data.planTitle ?? `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
         deliveryMode,
+        includeStrength,
       });
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "배정에 실패했습니다.");
@@ -275,6 +284,49 @@ export function PlannerAssignModal({
                 <span className="block text-[12.5px] font-extrabold text-slate-900">전체 한 번에 공개</span>
                 <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">
                   전체 주차를 저장해 두되, 회원 화면에는 매주 토요일 18:00에 한 주씩 열려요(코치 수동 공개는 즉시).
+                </span>
+              </button>
+            </div>
+          </div>
+          {/* 070 — 보강운동 포함 선택: 러닝만(기본) ↔ 러닝 + 근력·보강운동 포함 */}
+          <div className="mt-2.5" data-testid="assign-strength-mode">
+            <p className="text-[11px] font-extrabold text-slate-700">보강운동 포함</p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="보강운동 포함 선택">
+              <button
+                type="button"
+                data-testid="assign-strength-running"
+                aria-pressed={!includeStrength}
+                onClick={() => setIncludeStrength(false)}
+                className={
+                  "rounded-xl border px-2.5 py-2 text-left transition " +
+                  (!includeStrength
+                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                }
+              >
+                <span className="flex items-center gap-1 text-[12px] font-extrabold text-slate-900">
+                  🏃 러닝만
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">기본</span>
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-snug font-semibold text-slate-500">
+                  회원 화면에 러닝 훈련만 노출 · 근력·보강운동(루틴·영상)은 숨김
+                </span>
+              </button>
+              <button
+                type="button"
+                data-testid="assign-strength-included"
+                aria-pressed={includeStrength}
+                onClick={() => setIncludeStrength(true)}
+                className={
+                  "rounded-xl border px-2.5 py-2 text-left transition " +
+                  (includeStrength
+                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
+                    : "border-sky-100 bg-white hover:bg-sky-50/60")
+                }
+              >
+                <span className="block text-[12px] font-extrabold text-slate-900">🏋️ 러닝 + 근력·보강운동</span>
+                <span className="mt-0.5 block text-[10px] leading-snug font-semibold text-slate-500">
+                  오늘의 보강운동 루틴과 운동 영상까지 함께 노출
                 </span>
               </button>
             </div>
@@ -390,6 +442,7 @@ export function PlannerAssignModal({
                       existing.eventLabel ? existing.eventLabel : null,
                       existing.mainName ? `🏆 ${existing.mainName}` : `🏆 ${existing.mainDate ?? existing.raceDate} 대회`,
                       `🏁 서브 ${existing.subRaceCount ?? 0}개`,
+                      existing.strengthIncluded ? "🏋️ 보강운동 포함" : "🏃 러닝만",
                     ].filter(Boolean)
                   : [];
                 return (
