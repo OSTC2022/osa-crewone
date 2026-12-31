@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useBoardViewMode } from "@/components/board-view-mode";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import { PinOrderButtons } from "@/components/pin-order-buttons";
 import { RoomPostAdminActions } from "@/components/room-post-admin-actions";
@@ -38,13 +40,14 @@ function PostExtras({ post }: { post: RoomPostSummary }) {
 
 /** 네이버 카페식 번호 — 상단 고정 글은 [공지], 일반 글은 번호 */
 function PostNumber({ pinned, number }: { pinned: boolean; number: number }) {
+  const { m } = useI18n();
   if (pinned) {
     return (
       <span
         data-testid="room-post-notice-badge"
         className="inline-flex items-center justify-center rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-red-600"
       >
-        [공지]
+        {m.roomBoard.noticeBadge}
       </span>
     );
   }
@@ -59,12 +62,13 @@ function PostNumber({ pinned, number }: { pinned: boolean; number: number }) {
 }
 
 function PostShareButton({ url, postId, className }: { url: string; postId: string; className?: string }) {
+  const { m } = useI18n();
   return (
     <ShareLinkButton
       testId={`room-post-share-${postId}`}
       url={url}
       label="🔗"
-      title="이 글 카톡용 링크 복사 — 붙여 넣으면 바로 이 글로 열려요"
+      title={m.roomBoard.shareTitle}
       className={
         className ??
         "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-100 bg-white text-[12px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
@@ -117,6 +121,8 @@ export function RoomBoardList({
   viewerId?: string | null;
 }) {
   const viewMode = useBoardViewMode();
+  const { locale, m } = useI18n();
+  const rb = m.roomBoard;
   // 카톡 공지용 게시글 직링크 — /crews/{id}/room/{postId} (공식 주소 기준)
   const boardShareUrl = (postId?: string | null) =>
     buildBoardShareUrl(clientShareOrigin(), { crewId, postId: postId ?? null });
@@ -138,13 +144,13 @@ export function RoomBoardList({
   if (visiblePosts.length === 0) {
     return (
       <div className="panel p-10 text-center">
-        <p className="text-[15px] font-bold text-slate-900">아직 이 게시판에 글이 없습니다.</p>
+        <p className="text-[15px] font-bold text-slate-900">{rb.emptyTitle}</p>
         <p className="mt-1 text-[13px] text-slate-500">
-          {isMember ? "첫 글을 남겨 크루방을 채워 보세요." : "크루원이 되면 글을 쓰고 참석할 수 있습니다."}
+          {isMember ? rb.emptyMember : rb.emptyNonMember}
         </p>
         {isMember && (
           <Link href={`${base}/new`} className="btn-primary mt-4">
-            ✏️ 첫 글 쓰기
+            {rb.writeFirst}
           </Link>
         )}
       </div>
@@ -154,7 +160,7 @@ export function RoomBoardList({
   return (
     <div className="space-y-3">
       <div className="text-[11.5px] font-bold text-slate-500">
-        고정 {pinnedPosts.length} · 전체 {visiblePosts.length}개
+        {formatMessage(rb.countSummary, { pinned: pinnedPosts.length, total: visiblePosts.length })}
       </div>
 
       {viewMode === "list" ? (
@@ -164,18 +170,18 @@ export function RoomBoardList({
             <table className="w-full min-w-[640px] text-left text-[12.5px]">
               <thead className="bg-sky-50/70 text-[11px] text-slate-500">
                 <tr className="border-b border-sky-100">
-                  <th className="w-16 px-2 py-2 text-center font-bold">번호</th>
-                  <th className="w-24 px-2 py-2 text-center font-bold">말머리</th>
-                  <th className="px-3 py-2 font-bold">제목</th>
-                  <th className="w-32 px-3 py-2 text-right font-bold">작성자</th>
+                  <th className="w-16 px-2 py-2 text-center font-bold">{rb.thNo}</th>
+                  <th className="w-24 px-2 py-2 text-center font-bold">{rb.thCategory}</th>
+                  <th className="px-3 py-2 font-bold">{rb.thTitle}</th>
+                  <th className="w-32 px-3 py-2 text-right font-bold">{rb.thAuthor}</th>
                   <th className="w-12 px-2 py-2 text-center font-bold">❤️</th>
-                  <th className="w-20 px-3 py-2 text-center font-bold">작성일</th>
-                  <th className="w-10 px-2 py-2 text-center font-bold">{canManage ? "관리" : ""}</th>
+                  <th className="w-20 px-3 py-2 text-center font-bold">{rb.thDate}</th>
+                  <th className="w-10 px-2 py-2 text-center font-bold">{canManage ? rb.thManage : ""}</th>
                 </tr>
               </thead>
               <tbody>
                 {pinnedPosts.map((post, pinIndex) => {
-                  const meta = roomCategoryMeta(post.category);
+                  const meta = roomCategoryMeta(post.category, locale);
                   return (
                     <tr
                       key={post.id}
@@ -238,7 +244,7 @@ export function RoomBoardList({
                   );
                 })}
                 {regularPosts.map((post) => {
-                  const meta = roomCategoryMeta(post.category);
+                  const meta = roomCategoryMeta(post.category, locale);
                   return (
                     <tr
                       key={post.id}
@@ -297,7 +303,7 @@ export function RoomBoardList({
           {/* 모바일 목록 — 좌측 번호/[공지], 우측 상단 ⋯, 제목 아래 한 줄 메타([말머리] 날짜 · ♥ N) + 미니 아바타 작성자 */}
           <ul className="divide-y divide-sky-50 sm:hidden">
             {pinnedPosts.map((post, pinIndex) => {
-              const meta = roomCategoryMeta(post.category);
+              const meta = roomCategoryMeta(post.category, locale);
               return (
                 <li
                   key={post.id}
@@ -359,7 +365,7 @@ export function RoomBoardList({
               );
             })}
             {regularPosts.map((post) => {
-              const meta = roomCategoryMeta(post.category);
+              const meta = roomCategoryMeta(post.category, locale);
               return (
                 <li key={post.id} data-testid={`room-post-${post.id}`} data-pinned="false" className="px-3.5 py-2.5">
                   <div className="flex items-start gap-2">
@@ -409,7 +415,7 @@ export function RoomBoardList({
       ) : (
         <section className="space-y-2.5" data-testid="room-card-view">
           {visiblePosts.map((post) => {
-            const meta = roomCategoryMeta(post.category);
+            const meta = roomCategoryMeta(post.category, locale);
             const isMeetup = isMeetupCategory(post.category);
             const pinIndex = post.pinned ? pinnedIds.indexOf(post.id) : -1;
             const canReorder = canManage && post.pinned && pinnedPosts.length >= 2;
@@ -432,7 +438,7 @@ export function RoomBoardList({
                         </span>
                         {post.category === "notice" && (
                           <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
-                            필독
+                            {rb.mustRead}
                           </span>
                         )}
                         {(post.images?.length ?? 0) > 0 ? (
@@ -440,7 +446,7 @@ export function RoomBoardList({
                             data-testid={`room-post-images-${post.id}`}
                             className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-700"
                           >
-                            🖼️ 사진 {post.images?.length}
+                            {formatMessage(rb.photos, { count: post.images?.length ?? 0 })}
                           </span>
                         ) : null}
                         {isMeetup && post.meetup_at && (
@@ -460,8 +466,9 @@ export function RoomBoardList({
                           {post.meetup_place && <span>📍 {post.meetup_place}</span>}
                           {post.meetup_pace && <span>⚡ {post.meetup_pace}</span>}
                           <span>
-                            👥 참석 {post.rsvpCount}
-                            {post.meetup_capacity ? `/${post.meetup_capacity}` : ""}명
+                            {post.meetup_capacity
+                              ? formatMessage(rb.rsvpWithCap, { count: post.rsvpCount, cap: post.meetup_capacity })
+                              : formatMessage(rb.rsvpCount, { count: post.rsvpCount })}
                           </span>
                         </div>
                       )}

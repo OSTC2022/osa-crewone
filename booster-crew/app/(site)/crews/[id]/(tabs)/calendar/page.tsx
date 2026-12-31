@@ -11,9 +11,14 @@ import { loadCrewCalendarMonth, loadCrewDdayContext } from "@/lib/crew-events-se
 import { isDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "크루 캘린더" };
+export async function generateMetadata(): Promise<Metadata> {
+  const gt = getMessages(await getRequestLocale()).crewGate;
+  return { title: gt.metaCalendar };
+}
 
 /**
  * 크루방 캘린더 탭 — 크루 일정 · 크루원 대회 참가 · 정기런 월간 달력
@@ -28,6 +33,7 @@ export default async function CrewCalendarPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ month?: string; date?: string; event?: string }>;
 }) {
+  const gt = getMessages(await getRequestLocale()).crewGate;
   const { id } = await params;
   const sp = await searchParams;
   const db = getDb();
@@ -51,28 +57,28 @@ export default async function CrewCalendarPage({
   if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">{gt.title}</h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          <b className="text-slate-800">{crew.name}</b> 캘린더는 이 크루의 크루원만 볼 수 있습니다.
+          <b className="text-slate-800">{crew.name}</b>{gt.noteCalendar}
           {session
-            ? " 크루 코드로 이 크루에 합류하면 크루 일정과 대회 참가 현황을 확인할 수 있어요."
-            : " 로그인 후 크루원만 이용할 수 있어요."}
+            ? gt.joinCalendar
+            : gt.loginNote}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {session ? (
             <Link href={`/crews/${crew.id}`} className="btn-ghost">
-              크루 페이지로
+              {gt.backToCrew}
             </Link>
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(`/crews/${crew.id}/calendar`)}`}
               className="btn-primary"
             >
-              로그인 / 크루 합류
+              {gt.loginJoin}
             </Link>
           )}
           <Link href="/lounge?tab=crews" className="btn-ghost">
-            🏟️ 전체 광장 가기 →
+            {gt.loungeCta}
           </Link>
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { compressCoverImage } from "@/components/image-uploader";
 
 /**
@@ -15,7 +16,7 @@ export function RoomCoverEditor({
   crewId,
   hasCover,
   testIdPrefix = "room",
-  label = "📷 커버 사진",
+  label,
 }: {
   crewId: string;
   hasCover: boolean;
@@ -24,6 +25,9 @@ export function RoomCoverEditor({
   label?: string;
 }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const rc = m.roomCover;
+  const labelText = label ?? rc.defaultLabel;
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"upload" | "delete" | null>(null);
@@ -32,7 +36,7 @@ export function RoomCoverEditor({
   async function upload(file: File) {
     setError(null);
     if (!file.type.startsWith("image/")) {
-      setError("이미지 파일(jpg·png·webp)만 올릴 수 있어요.");
+      setError(rc.errImageType);
       return;
     }
     setBusy("upload");
@@ -44,12 +48,12 @@ export function RoomCoverEditor({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crewId)}`, { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : rc.errSave);
       }
       setOpen(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "커버 사진을 저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rc.errSave);
     } finally {
       setBusy(null);
     }
@@ -62,12 +66,12 @@ export function RoomCoverEditor({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crewId)}`, { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 삭제하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : rc.errDelete);
       }
       setOpen(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "커버 사진을 삭제하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rc.errDelete);
     } finally {
       setBusy(null);
     }
@@ -87,21 +91,21 @@ export function RoomCoverEditor({
         }}
         className="inline-flex items-center gap-1 rounded-full border border-sky-100 bg-white/85 px-2 py-1 text-[10.5px] leading-none font-bold whitespace-nowrap text-slate-600 backdrop-blur-sm transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
       >
-        {busy ? "📷 커버 저장 중…" : label}
+        {busy ? rc.savingCover : labelText}
       </button>
 
       {open ? (
         <>
           <button
             type="button"
-            aria-label="커버 사진 메뉴 닫기"
+            aria-label={rc.menuCloseAria}
             tabIndex={-1}
             className="fixed inset-0 z-20 cursor-default"
             onClick={() => setOpen(false)}
           />
           <div
             role="menu"
-            aria-label="커버 사진 편집"
+            aria-label={rc.menuAria}
             data-testid={`${testIdPrefix}-cover-menu`}
             className="absolute top-full right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-sky-100 bg-white p-1.5 shadow-[0_18px_38px_-16px_rgba(15,23,42,0.35)]"
           >
@@ -113,7 +117,7 @@ export function RoomCoverEditor({
               onClick={() => inputRef.current?.click()}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-slate-700 transition-colors hover:bg-sky-50 hover:text-blue-700 disabled:opacity-40"
             >
-              📷 {hasCover ? "커버 사진 교체" : "커버 사진 업로드"}
+              {hasCover ? rc.replace : rc.upload}
             </button>
             {hasCover ? (
               <button
@@ -124,11 +128,11 @@ export function RoomCoverEditor({
                 onClick={() => void remove()}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-40"
               >
-                🗑️ 커버 사진 삭제
+                {rc.delete}
               </button>
             ) : null}
             <p className="mt-0.5 px-2.5 pt-1 pb-1 text-[10px] leading-relaxed text-slate-400">
-              크루 단체사진을 올리면 카드 배경에 은은하게 깔려요.
+              {rc.hint}
             </p>
             {error ? (
               <p role="alert" className="px-2.5 pb-1 text-[10.5px] leading-snug font-bold text-rose-600">

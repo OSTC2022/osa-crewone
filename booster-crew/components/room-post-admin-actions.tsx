@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+
 /**
  * 크루방 게시글 ⋯ 메뉴
  * · 크루장·운영진: 상단 고정/해제 · 공지 전환/해제 · 삭제
@@ -29,6 +31,8 @@ export function RoomPostAdminActions({
   onBlocked?: (authorId: string) => void;
 }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const rpa = m.roomPostAdmin;
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [busy, setBusy] = useState<"pin" | "notice" | "delete" | "block" | null>(null);
@@ -108,7 +112,7 @@ export function RoomPostAdminActions({
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok !== true) {
-      throw new Error(typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다.");
+      throw new Error(typeof data.error === "string" ? data.error : rpa.errRequest);
     }
     return data;
   }
@@ -126,7 +130,7 @@ export function RoomPostAdminActions({
       router.refresh();
     } catch (err) {
       setLocalPinned(prev);
-      setError(err instanceof Error ? err.message : "상단 고정을 변경하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rpa.errPin);
     } finally {
       setBusy(null);
     }
@@ -145,7 +149,7 @@ export function RoomPostAdminActions({
       router.refresh();
     } catch (err) {
       setLocalCategory(prev);
-      setError(err instanceof Error ? err.message : "공지 전환을 처리하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rpa.errNotice);
     } finally {
       setBusy(null);
     }
@@ -159,7 +163,7 @@ export function RoomPostAdminActions({
     setOpen(false);
     if (
       !window.confirm(
-        "차단하면 이 회원의 글과 댓글이 내 화면에서 보이지 않아요. 상대방에게는 알려지지 않습니다.",
+        rpa.confirmBlock,
       )
     ) {
       return;
@@ -171,7 +175,7 @@ export function RoomPostAdminActions({
       onBlocked?.(postAuthorId);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "차단하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rpa.errBlock);
       setBusy(null);
     }
   }
@@ -179,7 +183,7 @@ export function RoomPostAdminActions({
   async function deletePost() {
     if (busy) return;
     setOpen(false);
-    if (!window.confirm("이 글을 삭제할까요? 댓글도 함께 삭제됩니다.")) return;
+    if (!window.confirm(rpa.confirmDelete)) return;
     setBusy("delete");
     setError(null);
     try {
@@ -187,7 +191,7 @@ export function RoomPostAdminActions({
       setDeleted(true); // 즉시 목록에서 숨김
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "삭제하지 못했습니다.");
+      setError(err instanceof Error ? err.message : rpa.errDelete);
       setBusy(null);
     }
   }
@@ -205,7 +209,7 @@ export function RoomPostAdminActions({
         ref={btnRef}
         type="button"
         data-testid={`${testIdPrefix}-menu-${postId}`}
-        aria-label="게시글 관리 메뉴"
+        aria-label={rpa.menuAria}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy === "delete"}
@@ -223,7 +227,7 @@ export function RoomPostAdminActions({
         <div
           ref={menuRef}
           role="menu"
-          aria-label="게시글 관리"
+          aria-label={rpa.menuLabel}
           data-testid={`${testIdPrefix}-dropdown-${postId}`}
           style={{ top: pos.top, left: pos.left }}
           className="fixed z-[80] w-[176px] overflow-hidden rounded-xl border border-sky-100 bg-white p-1 shadow-[0_18px_38px_-16px_rgba(15,23,42,0.35)]"
@@ -242,7 +246,7 @@ export function RoomPostAdminActions({
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-slate-700 transition-colors hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40"
               >
-                📌 {isPinned ? "상단 고정 해제" : "상단 고정"}
+                📌 {isPinned ? rpa.unpin : rpa.pin}
               </button>
               <button
                 type="button"
@@ -256,7 +260,7 @@ export function RoomPostAdminActions({
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
               >
-                📢 {isNotice ? "공지 해제" : "공지 전환"}
+                📢 {isNotice ? rpa.noticeOff : rpa.noticeOn}
               </button>
               <div className="my-1 h-px bg-sky-50" />
             </>
@@ -274,7 +278,7 @@ export function RoomPostAdminActions({
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-slate-600 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
             >
-              🚫 차단하기
+              {rpa.block}
             </button>
           ) : null}
           {canManage ? (
@@ -290,7 +294,7 @@ export function RoomPostAdminActions({
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-40"
           >
-            🗑️ 삭제
+            {rpa.delete}
           </button>
           ) : null}
         </div>

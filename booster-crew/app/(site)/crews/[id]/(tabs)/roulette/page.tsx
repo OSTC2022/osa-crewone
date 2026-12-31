@@ -8,9 +8,14 @@ import { resolveRouletteRole } from "@/lib/crew-roulette";
 import { loadCrewRouletteBoard } from "@/lib/crew-roulette-server";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "크루 룰렛 추첨" };
+export async function generateMetadata(): Promise<Metadata> {
+  const gt = getMessages(await getRequestLocale()).crewGate;
+  return { title: gt.metaRoulette };
+}
 
 /**
  * 크루 룰렛 추첨판 — /crews/[id]/roulette?mode=month|quarter&period=YYYY-MM|YYYY-Qn&kind=mileage|attendance
@@ -25,6 +30,7 @@ export default async function CrewRoulettePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ mode?: string; period?: string; kind?: string }>;
 }) {
+  const gt = getMessages(await getRequestLocale()).crewGate;
   const { id } = await params;
   const sp = await searchParams;
   const db = getDb();
@@ -44,28 +50,28 @@ export default async function CrewRoulettePage({
   if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">{gt.title}</h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          <b className="text-slate-800">{crew.name}</b> 룰렛 추첨판은 이 크루의 크루원만 볼 수 있습니다.
+          <b className="text-slate-800">{crew.name}</b>{gt.noteRoulette}
           {session
-            ? " 크루 코드로 이 크루에 합류하면 룰렛판·당첨 확률·이전 당첨 내역을 볼 수 있어요."
-            : " 로그인 후 크루원만 이용할 수 있어요."}
+            ? gt.joinRoulette
+            : gt.loginNote}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {session ? (
             <Link href={`/crews/${crew.id}`} className="btn-ghost">
-              크루 페이지로
+              {gt.backToCrew}
             </Link>
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(`/crews/${crew.id}/roulette`)}`}
               className="btn-primary"
             >
-              로그인 / 크루 합류
+              {gt.loginJoin}
             </Link>
           )}
           <Link href="/lounge" className="btn-ghost">
-            🏟️ 전체 광장 가기 →
+            {gt.loungeCta}
           </Link>
         </div>
       </div>
@@ -81,13 +87,13 @@ export default async function CrewRoulettePage({
   if (role === "none") {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900">⏳ 승인된 크루원만 이용할 수 있어요</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">{gt.pendingTitle}</h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          크루 가입이 승인되면 룰렛 추첨판을 볼 수 있습니다.
+          {gt.pendingRouletteBody}
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <Link href="/home" className="btn-primary">
-            내 가입 신청 현황 보기
+            {gt.pendingHomeLink}
           </Link>
         </div>
       </div>

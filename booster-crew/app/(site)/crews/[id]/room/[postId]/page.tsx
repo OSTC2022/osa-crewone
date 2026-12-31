@@ -8,9 +8,14 @@ import { getSession, isCrewAdmin, isPendingCrewMember, sessionMemberForCrew } fr
 import { getCrewPostDetail } from "@/lib/room-data";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "크루방 글" };
+export async function generateMetadata(): Promise<Metadata> {
+  const gt = getMessages(await getRequestLocale()).crewGate;
+  return { title: gt.metaPost };
+}
 
 export default async function RoomPostPage({
   params,

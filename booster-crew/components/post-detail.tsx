@@ -6,8 +6,10 @@ import { useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { ContentBody } from "@/components/content-body";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { ImageGallery } from "@/components/image-gallery";
 import { MemberNameButton } from "@/components/member-profile-modal";
+import { formatMessage } from "@/lib/i18n/messages";
 import { parseImageUrls } from "@/lib/media-shared";
 import {
   categoryBadgeClass,
@@ -53,11 +55,13 @@ export function PostDetail({
   viewer,
 }: Props) {
   const router = useRouter();
+  const { locale, m } = useI18n();
+  const pd = m.postDetail;
   const base = `/crews/${crew.id}/room`;
   // router.refresh 반영 전에도 공지 전환 버튼/라벨이 즉시 정확히 동작하도록 낙관적 로컬 값을 둔다
   const [noticeOverride, setNoticeOverride] = useState<boolean | null>(null);
   const category = noticeOverride === null ? post.category : noticeOverride ? "notice" : "training";
-  const meta = roomCategoryMeta(category);
+  const meta = roomCategoryMeta(category, locale);
   const isMeetup = isMeetupCategory(category);
 
   const [liked, setLiked] = useState(initialLiked);
@@ -81,7 +85,7 @@ export function PostDetail({
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok !== true) {
-      throw new Error(typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다.");
+      throw new Error(typeof data.error === "string" ? data.error : pd.errRequest);
     }
     return data;
   }
@@ -100,7 +104,7 @@ export function PostDetail({
     } catch (err) {
       setLiked(!next);
       setLikeCount(prevCount);
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
     }
   }
 
@@ -120,7 +124,7 @@ export function PostDetail({
               ...prev,
               {
                 memberId: myId,
-                memberName: viewer.name ?? "크루원",
+                memberName: viewer.name ?? pd.memberFallback,
                 createdAt: new Date().toISOString(),
               },
             ],
@@ -139,7 +143,7 @@ export function PostDetail({
                 ...prev,
                 {
                   memberId: myId,
-                  memberName: String(data.memberName ?? viewer.name ?? "크루원"),
+                  memberName: String(data.memberName ?? viewer.name ?? pd.memberFallback),
                   createdAt: new Date().toISOString(),
                 },
               ],
@@ -149,7 +153,7 @@ export function PostDetail({
       }
     } catch (err) {
       setRsvps(prevRsvps);
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
     } finally {
       setBusy(null);
     }
@@ -165,7 +169,7 @@ export function PostDetail({
     const tempComment: CommentView = {
       id: tempId,
       authorId: viewer.memberId,
-      authorName: viewer.name ?? "크루원",
+      authorName: viewer.name ?? pd.memberFallback,
       content,
       createdAt: new Date().toISOString(),
     };
@@ -179,20 +183,20 @@ export function PostDetail({
     } catch (err) {
       setComments((prev) => prev.filter((x) => x.id !== tempId));
       setCommentText(content);
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
     } finally {
       setBusy(null);
     }
   }
 
   async function deleteComment(commentId: string) {
-    if (!window.confirm("이 댓글을 삭제할까요?")) return;
+    if (!window.confirm(pd.confirmDeleteComment)) return;
     setError(null);
     try {
       await api(`/api/room/posts/${post.id}/comments?commentId=${encodeURIComponent(commentId)}`, "DELETE");
       setComments((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
     }
   }
 
@@ -206,7 +210,7 @@ export function PostDetail({
       router.refresh();
     } catch (err) {
       setPinned(!next);
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
     }
   }
 
@@ -219,12 +223,12 @@ export function PostDetail({
       router.refresh();
     } catch (err) {
       setNoticeOverride(category === "notice");
-      setError(err instanceof Error ? err.message : "공지 전환을 처리하지 못했습니다.");
+      setError(err instanceof Error ? err.message : pd.errNotice);
     }
   }
 
   async function deletePost() {
-    if (!window.confirm("이 글을 삭제할까요? 댓글도 함께 삭제됩니다.")) return;
+    if (!window.confirm(pd.confirmDeletePost)) return;
     setError(null);
     setBusy("delete");
     try {
@@ -232,7 +236,7 @@ export function PostDetail({
       router.push(base);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pd.errGeneric);
       setBusy(null);
     }
   }
@@ -244,7 +248,7 @@ export function PostDetail({
         <div className="flex items-center gap-2">
           {viewer.isMember && (
             <Link href={`${base}/new?category=${category}`} className="btn-ghost !px-3 !py-1.5 !text-[12px]">
-              ✏️ 새 글
+              {pd.newPost}
             </Link>
           )}
         </div>
@@ -256,11 +260,11 @@ export function PostDetail({
             {meta.icon} {meta.label}
           </span>
           {pinned && (
-            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">📌 상단 고정</span>
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">{pd.pinnedBadge}</span>
           )}
           {category === "notice" && (
             <span className="rounded-full bg-red-500 px-2.5 py-1 text-[10px] font-extrabold text-white">
-              필독
+              {pd.mustRead}
             </span>
           )}
         </div>
@@ -273,45 +277,47 @@ export function PostDetail({
           {author ? (
             <MemberNameButton memberId={author.id} name={author.name} avatarUrl={author.avatarUrl ?? null} className="font-bold text-slate-800" />
           ) : (
-            <span className="font-bold text-slate-800">크루원</span>
+            <span className="font-bold text-slate-800">{pd.memberFallback}</span>
           )}
           {author && author.crew_role !== "member" && (
             <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-600">
-              {author.crew_role === "owner" ? "크루장" : "운영진"}
+              {author.crew_role === "owner" ? pd.roleOwner : pd.roleAdmin}
             </span>
           )}
-          <span>{formatKstDateTime(post.created_at)}</span>
-          {post.updated_at !== post.created_at && <span>· 수정됨</span>}
+          <span>{formatKstDateTime(post.created_at, locale)}</span>
+          {post.updated_at !== post.created_at && <span>{pd.edited}</span>}
         </div>
 
         {isMeetup && (
           <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
             <div className="grid gap-2 text-[13px] sm:grid-cols-2">
               <div>
-                <div className="text-[10px] font-bold text-emerald-700">📅 모임 일시</div>
-                <div className="font-bold text-slate-900">{formatKstDateTime(post.meetup_at)}</div>
+                <div className="text-[10px] font-bold text-emerald-700">{pd.meetupAt}</div>
+                <div className="font-bold text-slate-900">{formatKstDateTime(post.meetup_at, locale)}</div>
               </div>
               <div>
-                <div className="text-[10px] font-bold text-emerald-700">📍 집결 장소</div>
-                <div className="font-bold text-slate-900">{post.meetup_place ?? "추후 공지"}</div>
+                <div className="text-[10px] font-bold text-emerald-700">{pd.meetupPlace}</div>
+                <div className="font-bold text-slate-900">{post.meetup_place ?? pd.meetupPlaceTbd}</div>
               </div>
               <div>
-                <div className="text-[10px] font-bold text-emerald-700">⚡ 페이스 그룹</div>
-                <div className="font-bold text-slate-900">{post.meetup_pace ?? "자유 페이스"}</div>
+                <div className="text-[10px] font-bold text-emerald-700">{pd.meetupPace}</div>
+                <div className="font-bold text-slate-900">{post.meetup_pace ?? pd.meetupPaceFree}</div>
               </div>
               <div>
-                <div className="text-[10px] font-bold text-emerald-700">👥 참석 현황</div>
+                <div className="text-[10px] font-bold text-emerald-700">{pd.meetupRsvp}</div>
                 <div className="font-bold text-slate-900">
-                  {rsvps.length}명 참석
-                  {post.meetup_capacity ? ` / 정원 ${post.meetup_capacity}명` : " / 정원 제한 없음"}
+                  {formatMessage(pd.rsvpCount, { count: rsvps.length })}
+                  {post.meetup_capacity
+                    ? formatMessage(pd.rsvpCap, { cap: post.meetup_capacity })
+                    : pd.rsvpNoCap}
                 </div>
               </div>
             </div>
 
             <div className="mt-3">
-              <div className="text-[10px] font-bold text-emerald-700">참석자 명단</div>
+              <div className="text-[10px] font-bold text-emerald-700">{pd.rsvpList}</div>
               {rsvps.length === 0 ? (
-                <p className="mt-1 text-[12px] text-slate-500">아직 참석자가 없습니다. 첫 번째로 참석해 보세요!</p>
+                <p className="mt-1 text-[12px] text-slate-500">{pd.rsvpEmpty}</p>
               ) : (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {rsvps.map((r) => (
@@ -331,15 +337,11 @@ export function PostDetail({
                   disabled={busy === "rsvp"}
                   className={joined ? "btn-danger w-full sm:w-auto" : "btn-primary w-full sm:w-auto"}
                 >
-                  {busy === "rsvp"
-                    ? "처리 중…"
-                    : joined
-                      ? "참석 취소하기"
-                      : "🙋 참석하기 (원클릭)"}
+                  {busy === "rsvp" ? pd.processing : joined ? pd.joinCancel : pd.joinGo}
                 </button>
               ) : (
                 <Link href={`/login?next=${encodeURIComponent(`${base}/${post.id}`)}`} className="btn-ghost">
-                  로그인하고 참석하기
+                  {pd.loginToJoin}
                 </Link>
               )}
             </div>
@@ -348,14 +350,14 @@ export function PostDetail({
 
         {category === "course" && post.course_km ? (
           <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[12px] font-bold text-sky-700">
-            🗺️ 코스 거리 {Number(post.course_km)}km
+            {formatMessage(pd.courseKm, { km: Number(post.course_km) })}
           </div>
         ) : null}
 
         <div className="mt-4">
           <ContentBody content={post.content} />
         </div>
-        <ImageGallery images={parseImageUrls(post.images)} altPrefix="크루방 사진" />
+        <ImageGallery images={parseImageUrls(post.images)} altPrefix={pd.imageAlt} />
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-sky-100 pt-4">
           <button
@@ -367,9 +369,9 @@ export function PostDetail({
                 ? "border-rose-300 bg-rose-50 text-rose-600"
                 : "border-sky-200 bg-sky-50 text-slate-800 hover:border-sky-300"
             } ${!viewer.isMember ? "opacity-60" : ""}`}
-            title={viewer.isMember ? "응원하기" : "크루원만 응원할 수 있어요"}
+            title={viewer.isMember ? pd.likeTitle : pd.likeTitleDisabled}
           >
-            {liked ? "❤️" : "🤍"} 응원 {likeCount}
+            {liked ? "❤️" : "🤍"} {formatMessage(pd.like, { count: likeCount })}
           </button>
 
           {canManage && (
@@ -381,7 +383,7 @@ export function PostDetail({
                   disabled={busy === "pin"}
                   className="btn-ghost !px-3 !py-1.5 !text-[12px]"
                 >
-                  {pinned ? "📌 고정 해제" : "📌 상단 고정"}
+                  {pinned ? pd.pinOff : pd.pinOn}
                 </button>
               )}
               {viewer.isCrewAdmin && (
@@ -392,11 +394,11 @@ export function PostDetail({
                   disabled={busy === "notice"}
                   className="btn-ghost !px-3 !py-1.5 !text-[12px]"
                 >
-                  {category === "notice" ? "📢 공지 해제" : "📢 공지 전환"}
+                  {category === "notice" ? pd.noticeOff : pd.noticeOn}
                 </button>
               )}
               <Link href={`${base}/${post.id}/edit`} className="btn-ghost !px-3 !py-1.5 !text-[12px]">
-                수정
+                {pd.edit}
               </Link>
               <button
                 type="button"
@@ -404,7 +406,7 @@ export function PostDetail({
                 disabled={busy === "delete"}
                 className="btn-danger !px-3 !py-1.5 !text-[12px]"
               >
-                삭제
+                {pd.delete}
               </button>
             </div>
           )}
@@ -419,10 +421,10 @@ export function PostDetail({
 
       {/* 댓글 */}
       <section className="panel p-5 sm:p-6">
-        <h2 className="text-[15px] font-extrabold text-slate-900">💬 댓글 {comments.length}</h2>
+        <h2 className="text-[15px] font-extrabold text-slate-900">{formatMessage(pd.commentsTitle, { count: comments.length })}</h2>
 
         {comments.length === 0 ? (
-          <p className="py-5 text-center text-[12px] text-slate-500">첫 댓글을 남겨 보세요.</p>
+          <p className="py-5 text-center text-[12px] text-slate-500">{pd.commentsEmpty}</p>
         ) : (
           <ul className="mt-3 divide-y divide-sky-100">
             {comments.map((c) => {
@@ -445,7 +447,7 @@ export function PostDetail({
                         onClick={() => deleteComment(c.id)}
                         className="rounded-lg px-2 py-0.5 text-[11px] text-slate-500 hover:bg-sky-50 hover:text-red-600"
                       >
-                        삭제
+                        {pd.delete}
                       </button>
                     )}
                   </div>
@@ -460,25 +462,25 @@ export function PostDetail({
           <form onSubmit={submitComment} className="mt-4 space-y-2">
             <textarea
               className="field min-h-20"
-              placeholder="댓글을 입력하세요"
-              aria-label="댓글 입력"
+              placeholder={pd.commentPlaceholder}
+              aria-label={pd.commentAria}
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               maxLength={1000}
             />
             <div className="flex justify-end">
               <button type="submit" className="btn-primary !py-2 !text-[13px]" disabled={busy === "comment"}>
-                {busy === "comment" ? "등록 중…" : "댓글 등록"}
+                {busy === "comment" ? pd.commentSaving : pd.commentSubmit}
               </button>
             </div>
           </form>
         ) : (
           <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-3 text-[12px] text-slate-700">
             {viewer.memberId ? (
-              "이 크루의 크루원만 댓글을 쓸 수 있습니다."
+              pd.membersOnlyComment
             ) : (
               <Link href={`/login?next=${encodeURIComponent(`${base}/${post.id}`)}`} className="font-bold text-blue-600 hover:underline">
-                로그인하고 댓글 쓰기 →
+                {pd.loginToComment}
               </Link>
             )}
           </div>

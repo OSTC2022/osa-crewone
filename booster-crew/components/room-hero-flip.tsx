@@ -2,6 +2,8 @@
 
 import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+
 /** 카드 본문 클릭으로 뒤집기는 버튼·링크·입력 등 인터랙티브 요소 클릭을 제외한다 */
 const FLIP_CLICK_IGNORE_SELECTOR =
   'button, a, input, textarea, select, label, [role="button"], [data-no-flip], [data-testid$="-cover-upload-button"]';
@@ -25,9 +27,9 @@ export function RoomHeroFlip({
   showFlipButton = true,
   frontLeftAction,
   frontActions,
-  flipAriaLabel = "카드 뒤집기",
-  flipTitle = "카드 뒤집기",
-  backAriaLabel = "앞면으로 돌아가기",
+  flipAriaLabel,
+  flipTitle,
+  backAriaLabel,
   clickToFlip = false,
 }: {
   front: ReactNode;
@@ -50,6 +52,10 @@ export function RoomHeroFlip({
   /** 카드 본문(글자·여백)을 눌러도 앞면↔뒷면으로 뒤집기 — 버튼·링크·입력 등은 제외, 드래그(스와이프)는 무시 */
   clickToFlip?: boolean;
 }) {
+  const { m } = useI18n();
+  const flipAria = flipAriaLabel ?? m.roomHeroFlip.flip;
+  const flipTitleText = flipTitle ?? m.roomHeroFlip.flip;
+  const backAria = backAriaLabel ?? m.roomHeroFlip.back;
   const [flipped, setFlipped] = useState(false);
   const pressRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -107,9 +113,9 @@ export function RoomHeroFlip({
                 <button
                   type="button"
                   data-testid={`${testIdPrefix}-flip-button`}
-                  aria-label={flipAriaLabel}
+                  aria-label={flipAria}
                   aria-pressed={flipped}
-                  title={flipTitle}
+                  title={flipTitleText}
                   onClick={() => setFlipped(true)}
                   className="inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/80 bg-white/85 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] backdrop-blur-sm transition hover:border-blue-300 hover:bg-white hover:text-blue-700 active:scale-95"
                 >
@@ -146,8 +152,8 @@ export function RoomHeroFlip({
             <button
               type="button"
               data-testid={`${testIdPrefix}-flip-back-button`}
-              aria-label={backAriaLabel}
-              title={backAriaLabel}
+              aria-label={backAria}
+              title={backAria}
               onClick={() => setFlipped(false)}
               className="absolute top-1.5 right-1.5 z-20 inline-flex h-8 w-8 shrink-0 aspect-square items-center justify-center rounded-full border border-white/30 bg-slate-900/45 text-white shadow-[0_6px_16px_-10px_rgba(15,23,42,0.75)] backdrop-blur-sm transition hover:bg-slate-900/65 active:scale-95"
             >

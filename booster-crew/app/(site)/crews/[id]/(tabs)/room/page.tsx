@@ -34,16 +34,21 @@ import { getPendingJoinRequestCount, getPendingJoinRequests } from "@/lib/join-r
 import { isDateKey, todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
-import { ROOM_CATEGORIES, isRoomCategory } from "@/lib/room";
+import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, isRoomCategory } from "@/lib/room";
 import { aggregateCrewAttendance, rankAttendanceMembers, sortMileageRanking, type CrewRankingMember } from "@/lib/crew-ranking";
 import { loadCrewRouletteConfig } from "@/lib/crew-roulette-server";
 import { loadCrewRankingPrizes } from "@/lib/ranking-prizes-server";
 import { isRoomTabKey, normalizeRoomTabOrder, type RoomTabKey } from "@/lib/room-tabs";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "크루방" };
+export async function generateMetadata(): Promise<Metadata> {
+  const gt = getMessages(await getRequestLocale()).crewGate;
+  return { title: gt.metaRoom };
+}
 
 function isMonthKey(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value));
@@ -61,8 +66,11 @@ function monthRange(monthKey: string): { start: string; end: string } {
   return { start: `${monthKey}-01`, end: `${monthKey}-${String(lastDay).padStart(2, "0")}` };
 }
 
-function monthLabel(monthKey: string): string {
+const MONTH_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function monthLabel(monthKey: string, locale?: string | null): string {
   const [y, m] = monthKey.split("-").map(Number);
+  if (locale === "en") return `${MONTH_SHORT_EN[Math.max(0, Math.min(11, m - 1))]} ${y}`;
   return `${y}년 ${m}월`;
 }
 
@@ -99,6 +107,11 @@ export default async function CrewRoomPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
+  const locale = await getRequestLocale();
+  const msgs = getMessages(locale);
+  const gt = msgs.crewGate;
+  const rp = msgs.crewRoomPage;
+  const roomCategoryList = locale === "en" ? ROOM_CATEGORIES_EN : ROOM_CATEGORIES;
   const db = getDb();
   // 크루 정보와 로그인 세션을 병렬로 조회
   const [{ data: crewData }, session] = await Promise.all([
@@ -125,21 +138,22 @@ export default async function CrewRoomPage({
   );
 
   if (isPendingApplicant && session) {
-    const pendingStatus = crewMembership?.joinStatus === "rejected" ? "거절" : "승인 대기";
+    const isRejected = crewMembership?.joinStatus === "rejected";
+    const pendingStatus = isRejected ? rp.statusRejected : rp.statusPending;
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center" data-testid="crew-pending-notice">
-        <h1 className="text-lg font-extrabold text-slate-900">⏳ {crew.name} 가입 {pendingStatus} 중입니다</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">
+          ⏳ {formatMessage(rp.pendingTitle, { crew: crew.name, status: pendingStatus })}
+        </h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          {pendingStatus === "승인 대기"
-            ? "크루장 또는 운영진이 가입을 승인하면 크루방·주간 훈련표·대회 일정을 이용할 수 있어요. 승인되면 바로 들어올 수 있습니다."
-            : "이번 크루 가입이 거절되었어요. 다른 크루 코드로 새로 가입 신청해 보세요."}
+          {isRejected ? rp.pendingBodyRejected : rp.pendingBodyWaiting}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link href="/home" className="btn-primary">
-            내 가입 신청 현황 보기
+            {rp.homeLink}
           </Link>
           <Link href="/lounge" className="btn-ghost">
-            🏟️ 전체 광장 가기 →
+            {rp.loungeCta}
           </Link>
         </div>
       </div>
@@ -149,25 +163,24 @@ export default async function CrewRoomPage({
   if (!isMember) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">{gt.title}</h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          <b className="text-slate-800">{crew.name}</b> 크루방은 이 크루의 크루원만 볼 수 있습니다.
-          {session
-            ? " 크루 코드로 이 크루에 합류하면 공지·정기런·훈련인증 글을 보고 참석할 수 있어요."
-            : " 로그인 후 크루원만 이용할 수 있어요."}
+          <b className="text-slate-800">{crew.name}</b>
+          {rp.gateNote}
+          {session ? rp.gateJoin : gt.loginNote}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {session ? (
             <Link href={`/crews/${crew.id}`} className="btn-ghost">
-              크루 페이지로
+              {gt.backToCrew}
             </Link>
           ) : (
             <Link href={`/login?next=${encodeURIComponent(`/crews/${crew.id}/room`)}`} className="btn-primary">
-              로그인 / 크루 합류
+              {gt.loginJoin}
             </Link>
           )}
           <Link href="/lounge" className="btn-ghost">
-            🏟️ 전체 광장 가기 →
+            {gt.loungeCta}
           </Link>
         </div>
       </div>
@@ -295,13 +308,13 @@ export default async function CrewRoomPage({
           <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
           <div className="relative flex items-center justify-between gap-2">
             <h2 className="min-w-0 truncate text-[15px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[17px]">
-              🏅 크루방 월간 랭킹
+              {rp.rankingTitle}
             </h2>
             <div className="flex shrink-0 items-center gap-1" data-testid="ranking-month-picker">
               <Link
                 href={`${base}?tab=ranking&month=${prevMonth}`}
                 data-testid="ranking-month-prev"
-                aria-label="이전 달"
+                aria-label={rp.prevMonth}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
               >
                 ◀
@@ -310,13 +323,13 @@ export default async function CrewRoomPage({
                 data-testid="ranking-month-label"
                 className="inline-flex h-7 min-w-[88px] items-center justify-center rounded-lg border border-sky-100 bg-sky-50 px-2 text-[11.5px] font-extrabold tabular-nums text-slate-800"
               >
-                {monthLabel(monthKey)}
+                {monthLabel(monthKey, locale)}
               </span>
               {nextMonth <= currentMonthKey ? (
                 <Link
                   href={`${base}?tab=ranking&month=${nextMonth}`}
                   data-testid="ranking-month-next"
-                  aria-label="다음 달"
+                  aria-label={rp.nextMonth}
                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
                 >
                   ▶
@@ -338,7 +351,7 @@ export default async function CrewRoomPage({
               slides={[
                 {
                   id: "mileage",
-                  label: "마일리지 랭킹",
+                  label: rp.slideMileage,
                   icon: "🏅",
                   bar: (
                     <RankingPrizeRow
@@ -354,7 +367,7 @@ export default async function CrewRoomPage({
                 },
                 {
                   id: "attendance",
-                  label: "출석 랭킹",
+                  label: rp.slideAttendance,
                   icon: "✅",
                   bar: (
                     <RankingPrizeRow
@@ -457,7 +470,7 @@ export default async function CrewRoomPage({
         <CrewMileagePanel
           crewId={crew.id}
           canManage={canManage}
-          monthLabel={monthLabel(monthKey)}
+          monthLabel={monthLabel(monthKey, locale)}
           totalKm={totalKm}
           initialTargetKm={targetKm}
           initialTargetIsCustom={storedTargetKm !== null}
@@ -655,8 +668,8 @@ export default async function CrewRoomPage({
           data-testid="room-pending-join-banner"
           className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-800 transition hover:bg-amber-100"
         >
-          <span>⏳ 가입 신청 {pendingJoinCount}명이 승인을 기다리고 있어요.</span>
-          <span className="shrink-0 text-blue-700">가입 신청 관리 →</span>
+          <span>{formatMessage(rp.pendingJoinBanner, { count: pendingJoinCount })}</span>
+          <span className="shrink-0 text-blue-700">{rp.pendingJoinLink}</span>
         </Link>
       ) : null}
       {sp.welcome && (
@@ -665,18 +678,17 @@ export default async function CrewRoomPage({
           <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                입장 완료
+                {rp.welcomeBadge}
               </div>
               <h2 className="mt-2 text-lg font-extrabold text-slate-900 sm:text-xl">
-                🎉 {crew.name} 크루방에 오신 걸 환영합니다!
+                {formatMessage(rp.welcomeTitle, { crew: crew.name })}
               </h2>
               <p className="mt-1 text-[13px] leading-relaxed text-slate-700">
-                이제 공지·정기런·훈련인증 글을 보고 참석할 수 있어요. 궁금한 글을 눌러 보거나 첫 글을 남겨
-                보세요.
+                {rp.welcomeBody}
               </p>
             </div>
             <Link href={`${base}/new`} className="btn-primary shrink-0">
-              ✏️ 첫 글 남기기
+              {rp.welcomeCta}
             </Link>
           </div>
         </section>
@@ -689,11 +701,11 @@ export default async function CrewRoomPage({
             {
               key: "all",
               href: boardHref({ q }),
-              label: "전체",
+              label: rp.catAll,
               active: !category,
               testId: "room-cat-all",
             },
-            ...ROOM_CATEGORIES.map((c) => ({
+            ...roomCategoryList.map((c) => ({
               key: c.id,
               href: boardHref({ category: c.id, q }),
               label: `${c.icon} ${c.label}`,
@@ -701,7 +713,7 @@ export default async function CrewRoomPage({
               testId: `room-cat-${c.id}`,
             })),
           ]}
-          ariaLabel="게시판 말머리"
+          ariaLabel={rp.catAria}
           testId="room-category-chips"
         />
 
@@ -710,10 +722,10 @@ export default async function CrewRoomPage({
           <ShareLinkButton
             testId="board-share-copy"
             url={buildBoardShareUrl(SITE_URL, { crewId: crew.id })}
-            label="🔗 링크 복사"
-            title="크루 게시판 카톡용 링크 복사"
-            shareTitle={`${crew.name} 게시판`}
-            shareText="눌러서 게시판 글 확인하기"
+            label={rp.copyLink}
+            title={rp.copyLinkTitle}
+            shareTitle={formatMessage(rp.shareTitle, { crew: crew.name })}
+            shareText={rp.shareText}
             className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
           />
         </div>
@@ -725,11 +737,11 @@ export default async function CrewRoomPage({
             name="q"
             defaultValue={q}
             className="field min-w-0 flex-1"
-            placeholder="제목·내용·작성자로 검색"
-            aria-label="크루방 검색"
+            placeholder={rp.searchPlaceholder}
+            aria-label={rp.searchAria}
           />
           <button type="submit" className="btn-ghost shrink-0 whitespace-nowrap !px-3">
-            검색
+            {rp.searchBtn}
           </button>
           {isMember ? (
             <Link
@@ -737,7 +749,7 @@ export default async function CrewRoomPage({
               data-testid="room-write-button"
               className="btn-primary shrink-0 whitespace-nowrap !px-3 !py-2 !text-[12.5px]"
             >
-              ✏️ 글쓰기
+              {rp.writeBtn}
             </Link>
           ) : null}
         </form>

@@ -20,6 +20,8 @@ import {
 } from "@/lib/crew-card-custom";
 import { countEarnedCrewBadges } from "@/lib/crew-badges";
 import { resolveCrewEmblemDisplay, type CrewEmblemStats } from "@/lib/crew-emblem-frames";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { resolveSiteUrl } from "@/lib/site-url";
 import type { CrewBadgeResult, CrewBadgeStats } from "@/lib/crew-badges";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
@@ -35,7 +37,7 @@ import type { RoomHeroExtras } from "@/lib/room-hero";
  * · 우측 상단 모서리 `↻` 아이콘 전용 버튼 → 3D 카드 플립, 뒷면에 크루 단체사진(커버) 풀블리드
  * · 크루장·운영진에게는 `↻` 바로 왼쪽에 `⚙` 설정 버튼(32×32) — 클릭 시 크루 코드·입장 링크·커버 사진 모달
  */
-export function RoomUnifiedHeader({
+export async function RoomUnifiedHeader({
   entry: e,
   crew,
   windowDays,
@@ -58,6 +60,8 @@ export function RoomUnifiedHeader({
   /** 이 크루가 로그인 회원의 메인(대항전 대표) 크루인지 — 좌측 상단 별표(★/☆) */
   isCompetitionCrew?: boolean;
 }) {
+  const locale = await getRequestLocale();
+  const rh = getMessages(locale).roomHeader;
   const achievementGlow = crewAchievementGlow(e);
   // MY CREW 카드 꾸미기 — 크루 뱃지 해금 해석 후 상단 바·글로우·대표 뱃지에 반영
   const cardCustom = resolveCrewCardCustomization(
@@ -99,19 +103,29 @@ export function RoomUnifiedHeader({
   const showMemberCount = showMembersBlock && (memberVis === "full" || memberVis === "avatars" || memberVis === "count");
   const showMemberAvatars =
     showMembersBlock && (memberVis === "full" || memberVis === "avatars") && hero.memberAvatars.length > 0;
-  const regionRankValue = rankAlone ? (showRegion ? `${e.region} 1위` : "1위") : `${hero.regionRank}위`;
+  const regionRankValue = rankAlone
+    ? showRegion
+      ? formatMessage(rh.rankFirstRegion, { region: e.region })
+      : rh.rankFirstNoRegion
+    : formatMessage(rh.rankValue, { rank: hero.regionRank });
   const regionRankSub = rankAlone
-    ? `전국 ${hero.nationalRank}위 · ${hero.nationalCrewCount}크루`
+    ? formatMessage(rh.rankSubAlone, { national: hero.nationalRank, crews: hero.nationalCrewCount })
     : showRegion
-      ? `${e.region} ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위`
-      : `${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위`;
-  const regionRankTitle = `${showRegion ? `${e.region} ` : ""}${hero.regionRank}위 / ${hero.regionCrewCount}크루 · 전국 ${hero.nationalRank}위 / ${hero.nationalCrewCount}크루 (이번 달 마일리지 기준)`;
+      ? formatMessage(rh.rankSubRegion, { region: e.region, crews: hero.regionCrewCount, national: hero.nationalRank })
+      : formatMessage(rh.rankSubNoRegion, { crews: hero.regionCrewCount, national: hero.nationalRank });
+  const regionRankTitle = formatMessage(rh.rankTitle, {
+    prefix: showRegion ? `${e.region} ` : "",
+    rank: hero.regionRank,
+    crews: hero.regionCrewCount,
+    national: hero.nationalRank,
+    nationalCrews: hero.nationalCrewCount,
+  });
   const stats = [
     {
       key: "region-rank",
       hideKey: "regionRank",
       icon: "",
-      label: "지역 순위",
+      label: rh.statRegionRank,
       value: regionRankValue,
       sub: regionRankSub,
       title: regionRankTitle,
@@ -121,20 +135,20 @@ export function RoomUnifiedHeader({
       key: "monthly-attendance",
       hideKey: "attendance",
       icon: "",
-      label: "이달 출석",
-      value: `${hero.monthlyAttendanceCount}회`,
-      sub: "정기런 출석 인정",
-      title: "이번 달(KST) 정기런 출석 인정 총 횟수",
+      label: rh.statAttendance,
+      value: formatMessage(rh.statAttendanceValue, { count: hero.monthlyAttendanceCount }),
+      sub: rh.statAttendanceSub,
+      title: rh.statAttendanceTitle,
       testId: "room-stat-monthly-attendance",
     },
     {
       key: "member-badges",
       hideKey: "badgeCount",
       icon: "",
-      label: "크루 뱃지",
-      value: `총 ${hero.memberBadgeTotal}개`,
-      sub: memberVis === "hidden" ? "전체 합계" : `크루원 ${e.memberCount}명 합계`,
-      title: "크루원 전체가 획득한 뱃지 수 합계",
+      label: rh.statBadges,
+      value: formatMessage(rh.statBadgesValue, { count: hero.memberBadgeTotal }),
+      sub: memberVis === "hidden" ? rh.statBadgesSubHidden : formatMessage(rh.statBadgesSub, { count: e.memberCount }),
+      title: rh.statBadgesTitle,
       testId: "room-stat-member-badges",
     },
   ];
@@ -144,7 +158,14 @@ export function RoomUnifiedHeader({
     visibleStats.length >= 3 ? "grid-cols-3" : visibleStats.length === 2 ? "grid-cols-2" : "grid-cols-1";
   const run = hero.nextRegularRun;
   const runTitle = run
-    ? [`다음 정기런`, `${run.weekdayLabel} ${run.dateShort}`, run.time ?? "", run.location ?? "", run.ddayLabel, `${run.signupCount}명 참여`]
+    ? [
+        rh.nextRegularRun,
+        `${run.weekdayLabel} ${run.dateShort}`,
+        run.time ?? "",
+        run.location ?? "",
+        run.ddayLabel,
+        formatMessage(rh.participants, { count: run.signupCount }),
+      ]
         .filter(Boolean)
         .join(" · ")
     : undefined;
@@ -187,7 +208,7 @@ export function RoomUnifiedHeader({
                 coverUrl={hero.coverImageUrl ?? ""}
                 crewBadges={crewBadges}
                 crewName={e.name}
-                crewTagline={e.tagline ?? "같이 달리는 사람들"}
+                crewTagline={e.tagline ?? rh.defaultTaglineShort}
                 crewColor={e.color}
                 crewAvatarUrl={e.avatarUrl}
                 crewBorderClass={e.borderClass}
@@ -250,11 +271,11 @@ export function RoomUnifiedHeader({
                 <h1
                   className={`min-w-0 max-w-full overflow-visible pr-1.5 pb-0.5 leading-snug break-words text-[21px] font-extrabold tracking-tight text-slate-900 sm:text-[25px] ${e.fontClass}`}
                 >
-                  {e.name} 크루방
+                  {e.name}{rh.titleSuffix}
                 </h1>
               </div>
               <p className={`mt-0.5 text-[12px] text-slate-500 ${e.fontClass}`}>
-                {e.tagline ?? "공지 · 정기런 · 훈련인증을 이곳에 쌓아 둡니다"}
+                {e.tagline ?? rh.defaultTagline}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5" data-testid="room-header-members" data-member-visibility={memberVis}>
                 {showMembersBlock ? (
@@ -264,7 +285,7 @@ export function RoomUnifiedHeader({
                         <span className="text-[18px] leading-none font-extrabold tabular-nums text-slate-900">
                           {e.memberCount}
                         </span>
-                        <span className="text-[11px] leading-none font-bold text-slate-400">크루원</span>
+                        <span className="text-[11px] leading-none font-bold text-slate-400">{rh.memberCountUnit}</span>
                       </>
                     ) : null}
                   </div>
@@ -307,7 +328,7 @@ export function RoomUnifiedHeader({
                       <span className="absolute inline-flex h-full w-full animate-live-pulse rounded-full bg-emerald-500" />
                       <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     </span>
-                    오늘 {hero.todayRunnerCount}명 달림
+                    {formatMessage(rh.todayRunning, { count: hero.todayRunnerCount })}
                   </span>
                 ) : null}
                 {!hideCrewItem("sub3") && e.sub3Count > 0 ? <Sub3Badge count={e.sub3Count} compact /> : null}
@@ -330,14 +351,14 @@ export function RoomUnifiedHeader({
             {!hideCrewItem("active") ? (
               <span
                 className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700"
-                title={`최근 ${windowDays}일 활동 기준`}
+                title={formatMessage(rh.activeScoreTitle, { days: windowDays })}
               >
-                활성 {e.score}
+                {formatMessage(rh.activeScore, { score: e.score })}
               </span>
             ) : null}
             {pending ? (
               <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-amber-700">
-                승인 대기
+                {rh.pendingBadge}
               </span>
             ) : null}
           </div>
@@ -356,7 +377,7 @@ export function RoomUnifiedHeader({
             className="mt-3 flex items-center gap-2 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 via-sky-50/70 to-white px-3 py-2 text-[11.5px] font-bold text-slate-700 transition-colors hover:border-blue-300 hover:from-blue-100"
           >
             <span className="min-w-0 flex-1 truncate">
-              <span className="font-extrabold text-blue-700">다음 정기런</span>
+              <span className="font-extrabold text-blue-700">{rh.nextRegularRun}</span>
               <span className="mx-1 text-slate-300">·</span>
               {run.weekdayLabel} {run.dateShort}
               {run.time ? ` ${run.time}` : ""}
@@ -366,7 +387,7 @@ export function RoomUnifiedHeader({
               {run.ddayLabel}
             </span>
             <span className="shrink-0 text-[10.5px] leading-none font-bold whitespace-nowrap text-slate-500">
-              {run.signupCount}명 참여
+              {formatMessage(rh.participants, { count: run.signupCount })}
             </span>
             <span className="hidden shrink-0 text-blue-500 sm:inline" aria-hidden="true">
               →
@@ -378,7 +399,7 @@ export function RoomUnifiedHeader({
             data-testid="room-next-regular-run-empty"
             className="mt-3 inline-flex items-center gap-1 rounded-lg px-1 py-0.5 text-[11.5px] font-bold text-slate-500 transition-colors hover:text-blue-700"
           >
-            다음 정기런 등록하기 →
+            {rh.registerRegularRun}
           </Link>
         ) : null}
 
@@ -435,11 +456,7 @@ export function RoomUnifiedHeader({
             crewName={e.name}
             canManage={canManage}
             testIdPrefix="room-hero"
-            emptyHint={
-              canManage
-                ? "아래 [📷 사진 넣기]로 크루 단체사진을 올리면 카드 앞면 배경과 뒷면에 크게 보입니다."
-                : "크루 단체사진을 올리면 카드 뒷면에 크게 보입니다."
-            }
+            emptyHint={canManage ? rh.emptyCoverHintManage : rh.emptyCoverHintMember}
           />
         }
       />

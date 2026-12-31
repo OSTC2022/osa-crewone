@@ -16,11 +16,17 @@ import { getMembersByCrew, getTeamsByCrew } from "@/lib/data";
 import { todayKstDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "챌린지" };
+export async function generateMetadata(): Promise<Metadata> {
+  const gt = getMessages(await getRequestLocale()).crewGate;
+  return { title: gt.metaChallenge };
+}
 
 export default async function CrewChallengePage({ params }: { params: Promise<{ id: string }> }) {
+  const gt = getMessages(await getRequestLocale()).crewGate;
   const { id } = await params;
   const db = getDb();
   // 크루 정보와 로그인 세션을 병렬로 조회
@@ -39,24 +45,24 @@ export default async function CrewChallengePage({ params }: { params: Promise<{ 
   if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">{gt.title}</h1>
         <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
-          <b className="text-slate-800">{crew.name}</b> 크루 챌린지는 이 크루의 크루원만 볼 수 있습니다.
+          <b className="text-slate-800">{crew.name}</b>{gt.noteChallenge}
           {session
-            ? " 크루 코드로 이 크루에 합류하면 크루 내부 챌린지에 참여할 수 있어요."
-            : " 로그인 후 크루원만 이용할 수 있어요."}
+            ? gt.joinChallenge
+            : gt.loginNote}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {session ? (
             <Link href={`/crews/${crew.id}`} className="btn-ghost">
-              크루 페이지로
+              {gt.backToCrew}
             </Link>
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(`/crews/${crew.id}/challenge`)}`}
               className="btn-primary"
             >
-              로그인 / 크루 합류
+              {gt.loginJoin}
             </Link>
           )}
         </div>

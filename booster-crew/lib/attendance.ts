@@ -131,10 +131,12 @@ export function isDateKeyInRange(dateKey: string, start: string, end: string): b
 }
 
 /** 탭에서 쓰는 짧은 날짜 라벨 — 예) 12/22 (화) */
-export function attendanceDateLabel(dateKey: string): string {
+export function attendanceDateLabel(dateKey: string, locale?: string | null): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  const wk = ["일", "월", "화", "수", "목", "금", "토"][dt.getUTCDay()];
+  const wk = (locale === "en" ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["일", "월", "화", "수", "목", "금", "토"])[
+    dt.getUTCDay()
+  ];
   return `${m}/${d} (${wk})`;
 }
 
