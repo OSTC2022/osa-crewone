@@ -665,34 +665,64 @@ test("프리셋 · 싱글 레그 카프레이즈 — 한 발 서기, 딛는 발 
   assert.ok(posUp.pelvis[1] > posDown.pelvis[1] + 0.04, "뒤꿈치 들 때 몸이 함께 올라감");
 });
 
-test("프리셋 · 싱글 레그 힙 쓰러스트 — 정점에서 어깨–골반–무릎 일직선, 반대 다리 들기, 딛는 발 바닥 유지, 양손 바닥 짚기", () => {
+test("프리셋 · 싱글 레그 힙 쓰러스트 — 정점에서 어깨–골반–무릎 일직선, 반대 다리 들기, 딛는 발 바닥 유지, 양팔은 가슴 앞 X자 교차(바닥 짚지 않음)", () => {
   const clip = presets.getMotionPreset("single-leg-hip-thrust");
   assert.equal(clip.prop, "flat-bench");
   const top = clip.keyframes.find((k) => (k.label ?? "").includes("정점"));
   const bottom = clip.keyframes.find((k) => (k.label ?? "").includes("바닥"));
   assert.ok(top && bottom);
 
-  // 양손은 바닥에 짚는다 — 정점·바닥 모두 양 손목이 바닥 높이(y≈0.06m)까지 내려오고, 손바닥(손 중심)이 지면(y≈0)에 닿는다
-  //  (실사 영상·1단계 설명 "양손은 바닥에 짚어요"와 일치 · 손은 어깨보다 앞(+Z)·골반 옆에 놓여 바닥에 평평하게 눕는다)
+  // 양손은 바닥을 짚지 않고 가슴 앞에 X자로 교차한다(ExRx·ACE Fitness 정석) —
+  //  · 가슴 로컬 좌표(가슴 관절 원점 · +X 왼쪽 · +Y 머리쪽 · +Z 가슴 앞면)에서 왼손목은 -X(오른가슴), 오른손목은 +X(왼가슴)로 건너가고
+  //  · 두 손목 모두 가슴 앞면(z>0.15m)에 떠 있어 몸통을 뚫지 않는다. 손끝은 반대쪽 어깨·가슴까지 닿는다.
+  //  · 지지하는 견갑골을 빼면 팔·손은 바닥(y=0)과 전혀 닿지 않는다(가장 가까운 손목도 y>0.5m).
+  const chestLocal = (pos, quats, p) => {
+    const pc = pos.chest;
+    const qc = quats.chest;
+    return engine.rotateVecByQuat([p[0] - pc[0], p[1] - pc[1], p[2] - pc[2]], [-qc[0], -qc[1], -qc[2], qc[3]]);
+  };
+  const handTip = (pos, quats, side) => {
+    const w = pos[`${side}Wrist`];
+    const tip = engine.rotateVecByQuat([0, -0.11, 0.008], quats[`${side}Wrist`]);
+    return [w[0] + tip[0], w[1] + tip[1], w[2] + tip[2]];
+  };
   for (const k of [top, bottom]) {
     const pos = engine.computeJointWorldPositions(k.pose);
     const quats = engine.computeJointWorldQuats(k.pose);
     for (const side of ["left", "right"]) {
+      const sign = side === "left" ? 1 : -1;
       const w = pos[`${side}Wrist`];
-      near(w[1], 0.06, 0.03, `${k.label}: ${side} 손목이 바닥 높이`);
-      const palm = engine.rotateVecByQuat([0, -0.062, 0.008], quats[`${side}Wrist`]);
-      near(w[1] + palm[1] - 0.056, 0, 0.03, `${k.label}: ${side} 손바닥이 바닥에 닿음`);
-      assert.ok(Math.abs(w[0]) > 0.2 && Math.abs(w[0]) < 0.32, `${k.label}: ${side} 손이 골반 옆 바깥쪽`);
-      assert.ok(w[2] > pos[`${side}Shoulder`][2] + 0.2, `${k.label}: ${side} 손이 어깨보다 앞(골반 옆)`);
-      const handDir = engine.rotateVecByQuat([0, -1, 0], quats[`${side}Wrist`]);
-      assert.ok(handDir[2] > 0.9, `${k.label}: ${side} 손이 앞(+Z)을 향해 바닥에 평평하게 눕는다`);
+      const wl = chestLocal(pos, quats, w);
+      const el = chestLocal(pos, quats, pos[`${side}Elbow`]);
+      const tl = chestLocal(pos, quats, handTip(pos, quats, side));
+      assert.ok(sign * wl[0] < -0.005, `${k.label}: ${side} 손목이 가슴 반대쪽으로 교차 (x=${wl[0].toFixed(3)})`);
+      assert.ok(Math.abs(wl[0]) < 0.1, `${k.label}: ${side} 손목은 몸통 중앙 부근`);
+      assert.ok(wl[2] > 0.15, `${k.label}: ${side} 손목이 가슴 앞면 밖(z=${wl[2].toFixed(3)})`);
+      assert.ok(el[2] > 0.14, `${k.label}: ${side} 팔꿈치가 가슴 앞쪽(z=${el[2].toFixed(3)})`);
+      assert.ok(sign * tl[0] < -0.05, `${k.label}: ${side} 손끝이 반대쪽 가슴까지 교차 (x=${tl[0].toFixed(3)})`);
+      assert.ok(tl[1] > -0.1 && tl[1] < 0.25, `${k.label}: ${side} 손끝이 가슴 높이`);
+      // 바닥과 전혀 닿지 않는다 — 손목·손끝·팔꿈치 모두 지면에서 0.5m 이상 위
+      assert.ok(w[1] > 0.5, `${k.label}: ${side} 손목이 바닥에서 떨어짐 (y=${w[1].toFixed(3)}m)`);
+      assert.ok(handTip(pos, quats, side)[1] > 0.5, `${k.label}: ${side} 손끝이 바닥에서 떨어짐`);
+      assert.ok(pos[`${side}Elbow`][1] > 0.5, `${k.label}: ${side} 팔꿈치가 바닥에서 떨어짐`);
     }
+    // 왼팔이 오른팔 위(가슴 앞쪽)로 살짝 얹혀 두 전완이 서로 겹치지 않는다
+    const wlL = chestLocal(pos, quats, pos.leftWrist);
+    const wlR = chestLocal(pos, quats, pos.rightWrist);
+    assert.ok(wlL[2] > wlR[2] + 0.02, `${k.label}: 왼손목이 오른손목보다 가슴 앞(위)쪽`);
+    assert.ok(wlL[1] > wlR[1] + 0.03, `${k.label}: 왼손은 윗가슴·오른손은 아랫가슴`);
   }
-  // 루프 중간(보간)에서도 손은 바닥에서 들리지 않는다
+  // 루프 중간(보간)에서도 팔이 가슴 위 교차 자세를 유지하고 바닥과 멀다
   for (const t of [0.6, 1.8, 2.8]) {
-    const pos = engine.computeJointWorldPositions(engine.sampleMotionPoseEuler(clip, t));
-    near(pos.leftWrist[1], 0.06, 0.03, `t=${t}초 왼손목 바닥 유지`);
-    near(pos.rightWrist[1], 0.06, 0.03, `t=${t}초 오른손목 바닥 유지`);
+    const pose = engine.sampleMotionPoseEuler(clip, t);
+    const pos = engine.computeJointWorldPositions(pose);
+    const quats = engine.computeJointWorldQuats(pose);
+    assert.ok(pos.leftWrist[1] > 0.5, `t=${t}초 왼손목이 바닥에서 떨어짐`);
+    assert.ok(pos.rightWrist[1] > 0.5, `t=${t}초 오른손목이 바닥에서 떨어짐`);
+    assert.ok(chestLocal(pos, quats, pos.leftWrist)[0] < -0.005, `t=${t}초 왼손이 오른가슴 위 교차 유지`);
+    assert.ok(chestLocal(pos, quats, pos.rightWrist)[0] > 0.005, `t=${t}초 오른손이 왼가슴 위 교차 유지`);
+    assert.ok(chestLocal(pos, quats, pos.leftWrist)[2] > 0.15, `t=${t}초 왼손이 가슴 앞 유지`);
+    assert.ok(chestLocal(pos, quats, pos.rightWrist)[2] > 0.15, `t=${t}초 오른손이 가슴 앞 유지`);
   }
 
   const posTop = engine.computeJointWorldPositions(top.pose);

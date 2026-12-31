@@ -5,7 +5,7 @@
  *  1) bird-dog              네발기기 — 반대팔·반대다리 교차 신전(오른팔+왼다리 → 복귀 → 왼팔+오른다리)
  *  2) seated-calf-raise     스텝박스 앉아 무릎 90° — 뒤꿈치만 확실히 올라갔다 내려오기
  *  3) single-leg-calf-raise 한 발 서기 — 서 있는 발 뒤꿈치가 확실히 들림
- *  4) single-leg-hip-thrust 견갑골 벤치 지지 — 정점에서 어깨–골반–무릎 일직선, 반대 다리 들기
+ *  4) single-leg-hip-thrust 견갑골 벤치 지지 — 정점에서 어깨–골반–무릎 일직선, 반대 다리 들기, 양팔 가슴 앞 X자 교차
  *  5) barbell-hip-thrust    벤치에 견갑골 하단 지지 + 골반 위 패드 바벨 — 양발 바닥, 정점 어깨–골반–무릎 일직선
  *
  *  1차 배치 16종 (나머지 62종 중 하체 핵심)
@@ -256,25 +256,27 @@ const SINGLE_LEG_CALF_RAISE_PRESET: MotionClip = {
 /*  4) 싱글 레그 힙 쓰러스트 — 정점 어깨–골반–무릎 일직선, 반대 다리 들기   */
 /* ------------------------------------------------------------------ */
 
-// 양손은 바닥에 짚는다 — 견갑골을 벤치 모서리에 걸치고 앉은 자세에서 양팔을 뒤·아래로 뻗어
-// 손바닥(손 중심)이 골반 옆 바닥(y≈0)에 평평하게 붙는다. 어깨 Z(±)는 바깥쪽으로 살짝 벌리고,
-// 팔꿈치·손목 X 로 손목 관절을 바닥 높이(y≈0.06m)까지 내려 손(로컬 −Y)이 앞(+Z)을 향해 바닥에 눕는다.
-//  · 정점(몸통 수평, 가슴 월드 X = −90°) · 바닥(가슴 월드 X = −65°) 모두 같은 바닥 위치에 손이 고정된다.
+// 양손은 바닥을 짚지 않고 가슴 앞에 X자로 교차한다(ExRx·ACE Fitness 정석) — 양팔을 가슴 앞으로 모아
+// 전완을 가슴 위로 대각선으로 포갠다. 왼팔을 오른팔 위에 살짝 얹어(가슴 로컬 Z +0.22 vs +0.165) 전완이
+// 서로 겹치거나 몸통을 뚫지 않는다. 팔 각도는 가슴 로컬 좌표 기준이라 정점·바닥 모두 가슴 위에 그대로 붙어 있다.
+//  · 왼쪽 손목: 가슴 로컬 (−0.027, +0.096, +0.22) — 몸통 반대쪽(오른쪽 가슴)으로 교차, 손끝은 오른 어깨 쪽.
+//  · 오른쪽 손목: 가슴 로컬 (+0.015, +0.047, +0.165) — 왼팔 아래에서 왼쪽 가슴으로 교차.
+//  · 어깨–손목 거리 0.30m(< 팔 길이 0.54m), 손목은 모두 가슴 앞면(z≥0.165m)에서 떠 바닥(y≈0)과 무관하다.
 const HIP_THRUST_ARM_TOP = {
-  leftShoulder: [54.4, 0, 6.8] as JointEuler,
-  leftElbow: [-6.2, 0, 0] as JointEuler,
-  leftWrist: [-41.4, 0, -4.6] as JointEuler,
-  rightShoulder: [54.4, 0, -6.8] as JointEuler,
-  rightElbow: [-6.2, 0, 0] as JointEuler,
-  rightWrist: [-41.4, 0, 4.6] as JointEuler,
+  leftShoulder: [-65.3, -65.1, -16.2] as JointEuler,
+  leftElbow: [-113.4, 9.2, 11.2] as JointEuler,
+  leftWrist: [0, 0, 0] as JointEuler,
+  rightShoulder: [-34, 19.1, -3.1] as JointEuler,
+  rightElbow: [-109.8, -14.9, 47.9] as JointEuler,
+  rightWrist: [0, 0, 0] as JointEuler,
 };
 const HIP_THRUST_ARM_BOTTOM = {
-  leftShoulder: [30.3, 0, 7.1] as JointEuler,
-  leftElbow: [-6.3, 0, 0] as JointEuler,
-  leftWrist: [-42.3, 0, -4.7] as JointEuler,
-  rightShoulder: [30.3, 0, -7.1] as JointEuler,
-  rightElbow: [-6.3, 0, 0] as JointEuler,
-  rightWrist: [-42.3, 0, 4.7] as JointEuler,
+  leftShoulder: [-65.3, -65.1, -16.2] as JointEuler,
+  leftElbow: [-113.4, 9.2, 11.2] as JointEuler,
+  leftWrist: [0, 0, 0] as JointEuler,
+  rightShoulder: [-34, 19.1, -3.1] as JointEuler,
+  rightElbow: [-109.8, -14.9, 47.9] as JointEuler,
+  rightWrist: [0, 0, 0] as JointEuler,
 };
 
 // 정점: 골반 -90°(몸통 수평) · 오른(딛는) 다리 고관절 0°·무릎 90° → 어깨·골반·무릎이 y=0.48m 일직선

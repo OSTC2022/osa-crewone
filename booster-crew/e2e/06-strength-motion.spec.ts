@@ -71,7 +71,7 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     await expect(page.locator('[data-testid="motion-saved-badge"]')).toHaveText("기본 프리셋 (아직 저장 전)");
     await expect(page.locator('[data-testid="motion-live-note"]')).toHaveCount(0);
 
-    // 관절 각도 수정(왼쪽 어깨 X 54.4 → 55) → 저장 안 됨 → 저장(PATCH)
+    // 관절 각도 수정(왼쪽 어깨 X −65.3 → 55) → 저장 안 됨 → 저장(PATCH)
     await page.locator('[data-testid="motion-tab-joint"]').click();
     await page.locator('[data-testid="motion-joint-chip-leftShoulder"]').click();
     await page.locator('[data-testid="motion-rot-num-x"]').fill("55");
@@ -84,9 +84,9 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     expect(body.exerciseId).toBe("single-leg-hip-thrust");
     expect(body.clip?.exerciseId).toBe("single-leg-hip-thrust");
     expect(body.clip?.keyframes?.length).toBe(4);
-    expect(body.clip?.keyframes?.[0].pose.joints.leftShoulder).toEqual([55, 0, 7.1]);
-    // 양손은 바닥에 짚는 각도(프리셋 수정값 유지) — 손목 X −42.3°
-    expect(body.clip?.keyframes?.[0].pose.joints.leftWrist[0]).toBeCloseTo(-42.3, 1);
+    expect(body.clip?.keyframes?.[0].pose.joints.leftShoulder).toEqual([55, -65.1, -16.2]);
+    // 양팔은 가슴 앞 X자 교차 각도(프리셋 수정값 유지) — 손목 로컬 회전 0
+    expect(body.clip?.keyframes?.[0].pose.joints.leftWrist).toEqual([0, 0, 0]);
 
     // 저장 즉시 — 배지 · 전 회원 반영 상태 · live note
     await expect(page.locator('[data-testid="motion-saved-badge"]')).toContainText("저장됨");

@@ -93,7 +93,7 @@ test("normalize — { overrides: { [exerciseId]: MotionClip } } 만 살리고 �
   });
   assert.deepEqual(Object.keys(normalized).sort(), ["single-leg-hip-thrust"]);
   assert.equal(normalized["single-leg-hip-thrust"].exerciseId, "single-leg-hip-thrust");
-  assert.deepEqual(normalized["single-leg-hip-thrust"].keyframes[0].pose.joints.leftShoulder, [30.3, 0, 7.1]);
+  assert.deepEqual(normalized["single-leg-hip-thrust"].keyframes[0].pose.joints.leftShoulder, [-65.3, -65.1, -16.2]);
 
   // 형태가 다르면 빈 맵 — 절대 throw 하지 않는다
   for (const raw of [null, undefined, "x", 42, [], {}, { overrides: null }, { overrides: [] }, { motions: {} }]) {
@@ -152,12 +152,13 @@ test("한발 힙쓰러스트 프리셋 — 미리보기 픽스처와 같은 클�
       assert.equal(k.pose.joints[id].every((v) => Number.isFinite(v)), true, `${k.label} ${id}`);
     }
   }
-  // 양팔은 좌우 대칭 (X 유지 · Z 부호 반전)
+  // 양팔은 가슴 앞 X자 교차 — 좌우 거울 대칭이 아니라 왼팔을 오른팔 위로 살짝 얹는다(전완끼리 겹침 방지)
   for (const k of clip.keyframes) {
-    assert.equal(k.pose.joints.leftShoulder[0], k.pose.joints.rightShoulder[0]);
-    assert.equal(k.pose.joints.leftShoulder[2], -k.pose.joints.rightShoulder[2]);
-    assert.equal(k.pose.joints.leftElbow[0], k.pose.joints.rightElbow[0]);
-    assert.equal(k.pose.joints.leftWrist[0], k.pose.joints.rightWrist[0]);
-    assert.equal(k.pose.joints.leftWrist[2], -k.pose.joints.rightWrist[2]);
+    // 양팔 모두 어깨·팔꿈치 X가 음수(가슴 앞쪽으로 접힘), 손목 관절 회전은 0
+    assert.ok(k.pose.joints.leftShoulder[0] < 0 && k.pose.joints.rightShoulder[0] < 0, `${k.label} 어깨 가슴 앞 굽힘`);
+    assert.ok(k.pose.joints.leftElbow[0] < -90 && k.pose.joints.rightElbow[0] < -90, `${k.label} 팔꿈치 깊게 굽힘`);
+    assert.deepEqual(k.pose.joints.leftWrist, [0, 0, 0]);
+    assert.deepEqual(k.pose.joints.rightWrist, [0, 0, 0]);
+    assert.notEqual(k.pose.joints.leftShoulder[1], -k.pose.joints.rightShoulder[1], `${k.label} 왼팔을 위로 얹은 비대칭 교차`);
   }
 });
