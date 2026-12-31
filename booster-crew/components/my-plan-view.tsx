@@ -262,6 +262,7 @@ export function MyPlanView({
   isAdmin = false,
   initialGuideOverrides,
   initialMotionOverrides,
+  initialHiddenIds,
   raceOptions = [],
 }: {
   plan: MemberAssignedPlan;
@@ -277,6 +278,8 @@ export function MyPlanView({
   initialGuideOverrides?: StrengthGuideOverrides;
   /** 서버에서 미리 읽어 온 저장된 3D 모션(운동 id 별) — 있으면 그 운동 모달이 3D 모션을 먼저 보여 준다 */
   initialMotionOverrides?: StrengthMotionOverrides;
+  /** 서버에서 미리 읽어 온 비공개(회원 비노출) 운동 id 목록 — 없으면 기본 15종 숨김(공개 85종) */
+  initialHiddenIds?: string[];
   /** 069 — 「내 대회 설정」 메인 대회 선택지(공용 대회 일정, 오늘 이후) */
   raceOptions?: RaceOptionLite[];
 }) {
@@ -519,6 +522,7 @@ export function MyPlanView({
         sorePartsByDate,
         prevLastStrengthDate: prevLast,
         prevDayKinds: prevKinds,
+        hiddenIds: initialHiddenIds,
       });
       weekPlanByIndex.set(w.index, weekPlan);
       for (const d of w.days) {
@@ -529,7 +533,7 @@ export function MyPlanView({
       prevKinds = w.days.slice(-3).map((d) => d.kind);
     }
     return { byDate: map, weekPlanByIndex };
-  }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate, showStrength]);
+  }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate, showStrength, initialHiddenIds]);
 
   // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴(주 2회 · 48h 간격 · 단계별 테이퍼 자동 해제)을 주차별로 계산
   //  · 「러닝 + 근력·보강운동」+ 모드 ON 인 회원 화면에만 계산한다(러닝만·모드 OFF → 빈 맵)
@@ -2219,6 +2223,7 @@ export function MyPlanView({
           onGuideOverrideChange={handleGuideOverrideChange}
           motionOverrides={motionOverrides}
           onMotionOverrideChange={handleMotionOverrideChange}
+          hiddenIds={initialHiddenIds}
           canEditGuide={isAdmin}
         />
       ) : null}

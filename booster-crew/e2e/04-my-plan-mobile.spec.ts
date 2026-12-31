@@ -76,20 +76,20 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
         .poll(async () => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 6000 })
         .toBeGreaterThan(0);
       const src = await thumb.getAttribute("src");
-      // 오늘 이지런 조합 A: 0 양발 카프레이즈 · 1 수건 집기 · 2 데드버그 · 3 힙 서클 — 50/50 전량 실사 영상
+      // 오늘 이지런 조합 A(공개 85종 기준): 0 한 발 카프레이즈 · 1 수건 집기 · 2 데드버그 · 3 힙 서클 — 전량 실사 영상
       //  4차 배치로 수건 집기(towel-toe-curl)까지 영상이 붙어 4종 모두 중간 프레임 poster + 「▶ 영상」 배지
       expect(src, "영상 포스터 webp 경로").toContain("/strength/videos/");
       await expect(page.locator(`[data-testid="strength-exercise-video-badge-2026-12-28-${i}"]`)).toHaveText("▶ 영상");
     }
 
-    // ⑤ 자세 가이드 모달 — 1차 실사 영상(양발 카프레이즈)은 <video> 즉시 자동·무한 루프 재생
+    // ⑤ 자세 가이드 모달 — 1차 실사 영상(한 발 카프레이즈)은 <video> 즉시 자동·무한 루프 재생
     await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
     const video = page.locator('[data-testid="pose-video"]');
     await expect(video).toBeVisible();
     await expect(page.locator('[data-testid="pose-video-badge"]')).toContainText("실사 영상");
-    await expect(video).toHaveAttribute("src", "/strength/videos/calf-raise-straight.mp4");
-    await expect(video).toHaveAttribute("poster", "/strength/videos/calf-raise-straight.webp");
+    await expect(video).toHaveAttribute("src", "/strength/videos/single-leg-calf-raise.mp4");
+    await expect(video).toHaveAttribute("poster", "/strength/videos/single-leg-calf-raise.webp");
     const videoAttrs = await video.evaluate((el) => {
       const v = el as HTMLVideoElement;
       return { muted: v.muted, loop: v.loop, playsInline: v.playsInline, autoPlay: v.autoplay };

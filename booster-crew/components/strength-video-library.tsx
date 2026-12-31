@@ -26,7 +26,7 @@ import {
   type StrengthLibraryChipKey,
   type StrengthLibraryEntry,
 } from "@/lib/strength-video-library";
-import { resolveLibraryExerciseForGuide } from "@/lib/training-strength-library";
+import { DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS, resolveLibraryExerciseForGuide } from "@/lib/training-strength-library";
 
 /* ------------------------------------------------------------------ */
 /*  자세 가이드 카드 슬라이드 목록 (현재 필터·검색 결과 순서 그대로)          */
@@ -57,6 +57,9 @@ function LibraryGrid({
   savedMotionIds,
   selectedIds,
   existingIds,
+  hiddenIds,
+  manageVisibility = false,
+  onToggleVisibility,
   onOpen,
   onToggleSelect,
 }: {
@@ -66,11 +69,16 @@ function LibraryGrid({
   studioTools?: boolean;
   /** 저장된 3D 모션이 있는 운동 id — 카드에 「🧊 3D」 배지 */
   savedMotionIds?: Set<string>;
+  /** 지금 비공개(회원 비노출)인 운동 id — 카드에 「비공개」 배지 + 공개 관리 토글 상태 */
+  hiddenIds?: Set<string>;
+  /** 관리자 「공개 관리」 모드 — 카드마다 공개/비공개 토글 버튼 */
+  manageVisibility?: boolean;
   selectedIds?: Set<string>;
   /** 그 날 루틴에 이미 들어 있는 운동 — 「담김」 표시 · 선택 불가 */
   existingIds?: Set<string>;
   onOpen: (entry: StrengthLibraryEntry) => void;
   onToggleSelect?: (id: string) => void;
+  onToggleVisibility?: (id: string) => void;
 }) {
   return (
     <ul className="grid grid-cols-2 gap-2" data-testid="strength-library-grid">
@@ -133,6 +141,14 @@ function LibraryGrid({
                       🧊 3D
                     </span>
                   ) : null}
+                  {hiddenIds?.has(e.id) ? (
+                    <span
+                      data-testid={`strength-library-hidden-badge-${e.id}`}
+                      className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800"
+                    >
+                      비공개
+                    </span>
+                  ) : null}
                 </span>
               </button>
 
@@ -164,7 +180,26 @@ function LibraryGrid({
                 </span>
               ) : null}
 
-              {studioTools ? (
+              {manageVisibility ? (
+                <button
+                  type="button"
+                  data-testid={`strength-library-visibility-toggle-${e.id}`}
+                  aria-pressed={hiddenIds?.has(e.id) ? "true" : "false"}
+                  aria-label={`${e.shortName} 공개 상태 바꾸기`}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    onToggleVisibility?.(e.id);
+                  }}
+                  className={
+                    "flex h-8 w-full items-center justify-center gap-1 border-t text-[10.5px] leading-none font-extrabold transition active:scale-[0.99] " +
+                    (hiddenIds?.has(e.id)
+                      ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100")
+                  }
+                >
+                  {hiddenIds?.has(e.id) ? "🔒 비공개" : "🌐 공개"}
+                </button>
+              ) : studioTools ? (
                 <Link
                   href={`/strength/studio?exercise=${encodeURIComponent(e.id)}`}
                   data-testid={`strength-library-studio-${e.id}`}
@@ -231,6 +266,7 @@ export function StrengthVideoLibraryView({
   today,
   initialGuideOverrides,
   initialMotionOverrides,
+  initialHiddenIds,
 }: {
   /** 로그인 회원 id — null 이면 게스트(담기 버튼은 로그인으로 안내) */
   memberId: string | null;
@@ -240,6 +276,8 @@ export function StrengthVideoLibraryView({
   initialGuideOverrides?: StrengthGuideOverrides;
   /** 서버에서 미리 읽어 온 저장된 3D 모션 (운동 id 별) — 있으면 그 운동 모달은 3D 모션부터 보여 준다 */
   initialMotionOverrides?: StrengthMotionOverrides;
+  /** 서버에서 미리 읽어 온 비공개(회원 비노출) 운동 id 목록 — 없으면 기본 15종 숨김 */
+  initialHiddenIds?: string[];
 }) {
   const router = useRouter();
   // 관리자가 저장한 자세 가이드 글 수정값 — 저장·되돌리기 직후 이 상태로 목록·모달에 즉시 반영한다
@@ -273,6 +311,70 @@ export function StrengthVideoLibraryView({
   const [chip, setChip] = useState<StrengthLibraryChipKey>("all");
   const [guideId, setGuideId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // 공개/비공개 목록 — saved = 지금 적용 중(서버 저장값), draft = 「공개 관리」 편집 중인 목록
+  const [savedHiddenIds, setSavedHiddenIds] = useState<Set<string>>(
+    () => new Set(initialHiddenIds ?? DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS),
+  );
+  const [draftHiddenIds, setDraftHiddenIds] = useState<Set<string>>(
+    () => new Set(initialHiddenIds ?? DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS),
+  );
+  const [manageOpen, setManageOpen] = useState(false);
+  const [visibilityFilter, setVisibilityFilter] = useState<"all" | "public" | "hidden">("all");
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
+  const [visibilityStatus, setVisibilityStatus] = useState<string | null>(null);
+  const [visibilityError, setVisibilityError] = useState(false);
+
+  function openVisibilityManage() {
+    setDraftHiddenIds(new Set(savedHiddenIds));
+    setVisibilityFilter("all");
+    setVisibilityStatus(null);
+    setVisibilityError(false);
+    setManageOpen(true);
+  }
+  function closeVisibilityManage() {
+    setDraftHiddenIds(new Set(savedHiddenIds));
+    setManageOpen(false);
+    setVisibilityFilter("all");
+    setVisibilityStatus(null);
+    setVisibilityError(false);
+  }
+  function toggleDraftVisibility(id: string) {
+    setVisibilityStatus(null);
+    setVisibilityError(false);
+    setDraftHiddenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  async function saveVisibility() {
+    if (visibilitySaving) return;
+    setVisibilitySaving(true);
+    setVisibilityStatus(null);
+    setVisibilityError(false);
+    try {
+      const res = await fetch("/api/strength/visibility", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hiddenIds: Array.from(draftHiddenIds) }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; hiddenIds?: unknown; error?: string };
+      if (!res.ok || json.ok !== true) throw new Error(json.error || "공개 설정을 저장하지 못했어요.");
+      const nextList = Array.isArray(json.hiddenIds)
+        ? json.hiddenIds.filter((v): v is string => typeof v === "string")
+        : Array.from(draftHiddenIds);
+      const nextSet = new Set(nextList);
+      setSavedHiddenIds(nextSet);
+      setDraftHiddenIds(new Set(nextSet));
+      setVisibilityStatus(`저장했어요 — 공개 ${entries.length - nextSet.size}종 · 비공개 ${nextSet.size}종`);
+    } catch (err) {
+      setVisibilityError(true);
+      setVisibilityStatus(err instanceof Error ? err.message : "공개 설정을 저장하지 못했어요.");
+    } finally {
+      setVisibilitySaving(false);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -290,7 +392,22 @@ export function StrengthVideoLibraryView({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const filtered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
+  const baseFiltered = useMemo(() => filterStrengthLibraryEntries(entries, query, chip), [entries, query, chip]);
+  // 「공개 관리」 중에는 초안(draft) 기준으로 공개/비공개 필터를 적용한다 (토글하면 즉시 반영)
+  const filtered = useMemo(() => {
+    if (!manageOpen || visibilityFilter === "all") return baseFiltered;
+    const wantHidden = visibilityFilter === "hidden";
+    return baseFiltered.filter((e) => draftHiddenIds.has(e.id) === wantHidden);
+  }, [baseFiltered, manageOpen, visibilityFilter, draftHiddenIds]);
+  const savedPublicCount = entries.length - savedHiddenIds.size;
+  const draftPublicCount = entries.length - draftHiddenIds.size;
+  const changedVisibilityCount = useMemo(() => {
+    let n = 0;
+    for (const e of entries) {
+      if (savedHiddenIds.has(e.id) !== draftHiddenIds.has(e.id)) n += 1;
+    }
+    return n;
+  }, [entries, savedHiddenIds, draftHiddenIds]);
   const addedToday = useMemo(() => new Set(memberId ? (imports[today] ?? []) : []), [imports, today, memberId]);
   // 자세 가이드 카드는 현재 필터·검색 결과 목록을 그대로 페이지로 넘긴다 (관리자 글 수정값 반영)
   const guideSlides = useGuideSlides(filtered, guideOverrides);
@@ -335,6 +452,12 @@ export function StrengthVideoLibraryView({
             <p className="mt-1 text-[11.5px] leading-relaxed font-semibold text-slate-500">
               집에서 맨몸으로 따라 하는 보강운동 — 카드를 누르면 실사 영상과 자세 포인트를 볼 수 있어요.
             </p>
+            <p
+              data-testid="strength-library-visibility-summary"
+              className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-slate-600 tabular-nums"
+            >
+              공개 {savedPublicCount}종 · 비공개 {savedHiddenIds.size}종
+            </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <Link
@@ -344,6 +467,20 @@ export function StrengthVideoLibraryView({
             >
               🧊 3D 모션 스튜디오
             </Link>
+            <button
+              type="button"
+              data-testid="strength-library-manage-btn"
+              aria-pressed={manageOpen}
+              onClick={() => (manageOpen ? closeVisibilityManage() : openVisibilityManage())}
+              className={
+                "rounded-xl px-2.5 py-1.5 text-[11px] leading-none font-extrabold transition " +
+                (manageOpen
+                  ? "border border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200"
+                  : "border border-sky-200 bg-white text-sky-700 hover:bg-sky-50")
+              }
+            >
+              ⚙️ 공개 관리
+            </button>
             <Link
               href="/my-plan"
               data-testid="strength-library-back"
@@ -416,14 +553,103 @@ export function StrengthVideoLibraryView({
         </p>
       </header>
 
+      {manageOpen ? (
+        <section
+          data-testid="strength-library-visibility-panel"
+          className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-[13px] leading-snug font-extrabold text-slate-900">⚙️ 공개 관리</h2>
+              <p className="mt-0.5 text-[10.5px] leading-relaxed font-semibold text-slate-600">
+                카드의 공개/비공개를 바꾸고 저장하면 회원 목록·검색·추천 루틴에 바로 반영돼요.
+              </p>
+            </div>
+            <span
+              data-testid="strength-library-visibility-changes"
+              className="shrink-0 rounded-full bg-white px-2 py-1 text-[10.5px] leading-none font-extrabold text-slate-700 tabular-nums"
+            >
+              변경 {changedVisibilityCount}건
+            </span>
+          </div>
+          <p
+            data-testid="strength-library-visibility-draft-count"
+            className="mt-2 text-[11px] leading-none font-extrabold text-slate-700 tabular-nums"
+          >
+            공개 {draftPublicCount}종 · 비공개 {draftHiddenIds.size}종
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="공개 상태 필터">
+            {([
+              { key: "all", label: `전체 ${entries.length}` },
+              { key: "public", label: `공개 ${draftPublicCount}` },
+              { key: "hidden", label: `비공개 ${draftHiddenIds.size}` },
+            ] as const).map((f) => {
+              const active = visibilityFilter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  data-testid={`strength-library-visibility-filter-${f.key}`}
+                  aria-pressed={active}
+                  onClick={() => setVisibilityFilter(f.key)}
+                  className={
+                    "h-8 shrink-0 rounded-full border px-3 text-[11px] font-extrabold whitespace-nowrap transition tabular-nums " +
+                    (active
+                      ? "border-amber-500 bg-amber-500 text-white"
+                      : "border-amber-200 bg-white text-slate-600 hover:bg-amber-50")
+                  }
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="strength-library-visibility-save"
+              disabled={changedVisibilityCount === 0 || visibilitySaving}
+              onClick={() => void saveVisibility()}
+              className="h-10 flex-1 rounded-xl bg-blue-600 px-4 text-[12.5px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-40"
+            >
+              {visibilitySaving ? "저장 중…" : `저장${changedVisibilityCount > 0 ? ` (${changedVisibilityCount}건)` : ""}`}
+            </button>
+            <button
+              type="button"
+              data-testid="strength-library-visibility-cancel"
+              disabled={visibilitySaving}
+              onClick={closeVisibilityManage}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-[12.5px] font-extrabold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+            >
+              취소
+            </button>
+          </div>
+          {visibilityStatus ? (
+            <p
+              data-testid="strength-library-visibility-status"
+              role="status"
+              className={
+                "mt-2 rounded-xl px-2.5 py-2 text-[11px] leading-snug font-bold " +
+                (visibilityError ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700")
+              }
+            >
+              {visibilityStatus}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="rounded-2xl border border-sky-100 bg-white/70 p-2.5 sm:p-3" data-testid="strength-library-list">
         {filtered.length > 0 ? (
           <LibraryGrid
             entries={filtered}
             studioTools
+            manageVisibility={manageOpen}
+            hiddenIds={manageOpen ? draftHiddenIds : savedHiddenIds}
             savedMotionIds={savedMotionIds}
-            existingIds={addedToday}
+            existingIds={manageOpen ? undefined : addedToday}
             onOpen={(e) => setGuideId(e.id)}
+            onToggleVisibility={toggleDraftVisibility}
           />
         ) : (
           <div data-testid="strength-library-empty" className="py-10 text-center">
@@ -497,6 +723,7 @@ export function StrengthImportPickerModal({
   onGuideOverrideChange,
   motionOverrides,
   onMotionOverrideChange,
+  hiddenIds,
   canEditGuide = false,
 }: {
   /** 대상 날짜 라벨 (예: 12월 29일 (화)) */
@@ -511,10 +738,16 @@ export function StrengthImportPickerModal({
   /** 저장된 3D 모션 — 피커 카드·가이드 모달에 반영 */
   motionOverrides?: StrengthMotionOverrides;
   onMotionOverrideChange?: (exerciseId: string, clip: MotionClip | null) => void;
+  /** 비공개(회원 비노출) 운동 id — 피커 카드에 「비공개」 배지 (관리자 피커는 100종 전부 표시) */
+  hiddenIds?: string[];
   /** 플랫폼 관리자만 — 가이드 모달 「✏️ 글 수정」 버튼 */
   canEditGuide?: boolean;
 }) {
   const activeOverrides = guideOverrides ?? NO_OVERRIDES;
+  const hiddenIdSet = useMemo(
+    () => new Set(hiddenIds ?? DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS),
+    [hiddenIds],
+  );
   const savedMotionIds = useMemo(() => savedMotionExerciseIds(motionOverrides), [motionOverrides]);
   const entries = useMemo(
     () => applyStrengthGuideOverridesToLibraryEntries(buildStrengthLibraryEntries(), activeOverrides),
@@ -651,6 +884,7 @@ export function StrengthImportPickerModal({
               entries={filtered}
               selectable
               savedMotionIds={savedMotionIds}
+              hiddenIds={hiddenIdSet}
               selectedIds={selected}
               existingIds={existingSet}
               onOpen={(e) => setGuideId(e.id)}

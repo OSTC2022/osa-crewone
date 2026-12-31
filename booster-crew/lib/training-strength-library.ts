@@ -39,6 +39,36 @@ export const STRENGTH_CATEGORY_PICKER_LABELS: Record<StrengthCategory | "all", s
   stretch: "스트레칭",
 };
 
+/**
+ * 비공개(기본 숨김) 보강운동 15종 — 보류 4종 + 주의 11종.
+ *  · 검수 완료 전까지 회원 노출(목록·검색·추천·루틴 생성)을 막는 기본값(fallback)이다.
+ *  · 데이터 원본(SEEDS·영상·포스터·3컷·3D 프리셋)은 그대로 유지하므로, 이 목록에서 빼면 바로 다시 열린다.
+ *  · 플랫폼 관리자가 /strength 「공개 관리」에서 저장한 목록이 있으면 그 저장값이 우선한다
+ *    (crew_site_settings key = "strength_hidden_exercise_ids", value = 운동 id 배열).
+ */
+export const DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS = [
+  // 보류 4종
+  "frog-pump",
+  "bodyweight-step-up",
+  "heel-drop-eccentric",
+  "foam-roller-calf",
+  // 주의 11종
+  "calf-raise-straight",
+  "pogo-hop",
+  "bird-dog",
+  "step-down",
+  "tibialis-raise",
+  "band-ankle-eversion",
+  "short-foot",
+  "copenhagen-plank",
+  "foot-ball-roll",
+  "dumbbell-romanian-deadlift",
+  "recovery-breathing",
+] as const;
+
+/** crew_site_settings 테이블에서 관리자 저장 비공개 목록을 보관하는 key (value = 운동 id 배열) */
+export const STRENGTH_HIDDEN_EXERCISE_SETTING_KEY = "strength_hidden_exercise_ids";
+
 export const STRENGTH_PHASE_GROUPS = ["base", "build", "peak", "taper"] as const;
 export type StrengthPhaseGroup = (typeof STRENGTH_PHASE_GROUPS)[number];
 
@@ -3402,6 +3432,82 @@ export function getStrengthExerciseById(id: string | null | undefined): Strength
 }
 
 /* ------------------------------------------------------------------ */
+/*  공개/비공개(숨김) 목록 — 기본 15종 숨김 · 관리자 저장값 우선            */
+/* ------------------------------------------------------------------ */
+
+/** 존재하는 라이브러리 운동 id 만 남기고 중복을 제거해 라이브러리 순서로 정리한다 (모르는 값은 조용히 버림) */
+export function normalizeHiddenStrengthExerciseIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const hidden = new Set<string>();
+  for (const v of raw) {
+    if (typeof v !== "string") continue;
+    const id = v.trim();
+    if (EXERCISE_BY_ID.has(id)) hidden.add(id);
+  }
+  return STRENGTH_EXERCISES.filter((ex) => hidden.has(ex.id)).map((ex) => ex.id);
+}
+
+/**
+ * crew_site_settings.value 로 저장된 비공개 목록을 해석한다.
+ *  · 저장값이 없으면(undefined/null) 기본 15종(DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS).
+ *  · 배열이면 정규화(모르는 id·중복 제거) — 빈 배열 [] 이면 「전부 공개」.
+ *  · { hiddenIds: [...] } · { hidden: [...] } 형태도 허용한다.
+ */
+export function resolveHiddenStrengthExerciseIdsSetting(value: unknown): string[] {
+  if (value === undefined || value === null) return [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
+  if (Array.isArray(value)) return normalizeHiddenStrengthExerciseIds(value);
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const inner = Array.isArray(obj.hiddenIds) ? obj.hiddenIds : Array.isArray(obj.hidden) ? obj.hidden : null;
+    if (inner) return normalizeHiddenStrengthExerciseIds(inner);
+  }
+  return [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
+}
+
+export type HiddenStrengthIdsInput = readonly string[] | null | undefined;
+
+/** 숨김 id 집합 — 인자를 생략(undefined)하면 기본 15종, 빈 배열 [] 이면 숨김 0종 */
+export function hiddenStrengthExerciseIdSet(hiddenIds?: HiddenStrengthIdsInput): Set<string> {
+  const list = hiddenIds === undefined ? [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS] : (hiddenIds ?? []);
+  return new Set(list);
+}
+
+/** 이 운동이 지금 비공개(회원 비노출)인가 */
+export function isStrengthExerciseHidden(id: string, hiddenIds?: HiddenStrengthIdsInput): boolean {
+  return hiddenStrengthExerciseIdSet(hiddenIds).has(id);
+}
+
+/** 회원에게 공개된 보강운동 — 기본 85종 (숨김 15종 제외, 라이브러리 순서 유지) */
+export function getPublicStrengthExercises(hiddenIds?: HiddenStrengthIdsInput): StrengthExercise[] {
+  const hidden = hiddenStrengthExerciseIdSet(hiddenIds);
+  return STRENGTH_EXERCISES.filter((ex) => !hidden.has(ex.id));
+}
+
+/** 지금 비공개로 내려간 보강운동 (라이브러리 순서 유지) */
+export function getHiddenStrengthExercises(hiddenIds?: HiddenStrengthIdsInput): StrengthExercise[] {
+  const hidden = hiddenStrengthExerciseIdSet(hiddenIds);
+  return STRENGTH_EXERCISES.filter((ex) => hidden.has(ex.id));
+}
+
+export type HiddenStrengthValidationResult =
+  | { ok: true; hiddenIds: string[] }
+  | { ok: false; error: string };
+
+/**
+ * 관리자 저장 요청(PATCH /api/strength/visibility) 검증 — 배열만 허용, 모르는 id·형식 오류는 400.
+ */
+export function validateHiddenStrengthExerciseIdsInput(raw: unknown): HiddenStrengthValidationResult {
+  if (!Array.isArray(raw)) return { ok: false, error: "비공개 목록은 운동 id 배열이어야 해요." };
+  if (raw.length > STRENGTH_EXERCISES.length) return { ok: false, error: "비공개 목록이 너무 많아요." };
+  const unknown: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== "string" || !EXERCISE_BY_ID.has(v.trim())) unknown.push(String(v));
+  }
+  if (unknown.length > 0) return { ok: false, error: `알 수 없는 운동 id 가 있어요: ${unknown.slice(0, 5).join(", ")}` };
+  return { ok: true, hiddenIds: normalizeHiddenStrengthExerciseIds(raw) };
+}
+
+/* ------------------------------------------------------------------ */
 /*  루틴 템플릿 (주기화 단계별)                                          */
 /* ------------------------------------------------------------------ */
 
@@ -3503,10 +3609,11 @@ export function makeDefaultItem(exerciseId: string, phaseGroup: StrengthPhaseGro
   };
 }
 
-/** 단계·요일에 맞는 기본 근력·보강 목록 (관리자 모달 초기값) */
+/** 단계·요일에 맞는 기본 근력·보강 목록 (관리자 모달 초기값) — 비공개 종목은 기본 제안에서 뺀다 */
 export function defaultStrengthPlanForDay(
   week: { phase: string | null | undefined; index: number },
   day: Pick<PlannerDay, "kind" | "isRace" | "strength">,
+  hiddenIds?: HiddenStrengthIdsInput,
 ): PlannedStrengthItem[] {
   if (!day || day.isRace || day.kind === "race") return [];
   const phaseGroup = phaseGroupForPhase(week.phase);
@@ -3516,7 +3623,9 @@ export function defaultStrengthPlanForDay(
       ? WARMUP_COOLDOWN_TEMPLATE
       : null;
   if (!template) return [];
+  const hidden = hiddenStrengthExerciseIdSet(hiddenIds);
   return template.exerciseIds
+    .filter((id) => !hidden.has(id))
     .map((id) => makeDefaultItem(id, phaseGroup))
     .filter((v): v is PlannedStrengthItem => Boolean(v));
 }
@@ -3777,6 +3886,8 @@ export type BuildStrengthRoutineArgs = {
   prevLastStrengthDate?: string | null;
   /** 직전 주 마지막 최대 3일 세션 종류 (월요일 피로 계산용) */
   prevDayKinds?: PlannerDayKind[];
+  /** 회원 비노출(비공개) 운동 id 목록 — 생략하면 기본 15종 숨김 */
+  hiddenIds?: HiddenStrengthIdsInput;
 };
 
 /* ------------------------------------------------------------------ */
@@ -3821,69 +3932,70 @@ const COMBO_KEYS = ["A", "B", "C", "D", "E", "F"] as const;
 /** 세션 타입별 회전 조합 — [A~F] 각 4개 운동 (주차·배치 순서로 결정론적 순환) */
 export const STRENGTH_FOCUS_COMBOS: Record<StrengthRoutineFocus, string[][]> = {
   // 이지런·회복: 발목·종아리 안정화 + 코어 + 고관절 모빌리티
+  //  · 비공개(기본 숨김 15종) 운동은 조합에서 검수 완료 공개 운동으로 대체해 두었다
   easy: [
-    ["calf-raise-straight", "towel-toe-curl", "dead-bug", "hip-circle"],
-    ["single-leg-calf-raise", "clamshell", "bird-dog", "ankle-circle"],
+    ["single-leg-calf-raise", "towel-toe-curl", "dead-bug", "hip-circle"],
+    ["single-leg-calf-raise", "clamshell", "plank-up-down", "ankle-circle"],
     ["calf-raise-bent", "dead-bug", "side-plank", "leg-swing"],
     ["seated-calf-raise", "towel-toe-curl", "shoulder-tap-plank", "pigeon-stretch"],
-    ["calf-raise-straight", "clamshell", "plank", "knee-hug-stretch"],
-    ["calf-raise-bent", "bird-dog", "glute-bridge", "hip-circle"],
+    ["calf-raise-bent", "clamshell", "plank", "knee-hug-stretch"],
+    ["calf-raise-bent", "side-plank-hip-dip", "glute-bridge", "hip-circle"],
   ],
   // 템포·스피드·인터벌: 둔근 활성 + 힙 힌지 + 스트라이드 파워 (과부하 금지 — 고부하 제외)
   quality: [
     ["glute-bridge", "clamshell", "dead-bug", "high-knees"],
-    ["glute-bridge", "bird-dog", "plank", "leg-swing"],
+    ["glute-bridge", "plank-up-down", "plank", "leg-swing"],
     ["single-leg-hip-thrust", "shoulder-tap-plank", "high-knees", "glute-bridge"],
     ["glute-bridge", "dead-bug", "single-leg-hip-thrust", "high-knees"],
   ],
-  // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스텝·스플릿 스쿼트)
+  // LSD·장거리: 하체 버티기(근지구력) + 무릎 보호 + 편측 안정(런지·스플릿 스쿼트)
   long: [
-    ["wall-sit", "step-down", "glute-bridge", "dead-bug"],
-    ["reverse-lunge", "calf-raise-straight", "side-plank", "bird-dog"],
-    ["bulgarian-split-squat", "step-down", "single-leg-calf-raise", "plank"],
+    ["wall-sit", "reverse-lunge", "glute-bridge", "dead-bug"],
+    ["reverse-lunge", "calf-raise-bent", "side-plank", "plank-up-down"],
+    ["bulgarian-split-squat", "curtsy-lunge", "single-leg-calf-raise", "plank"],
     ["squat", "wall-sit", "single-leg-hip-thrust", "dead-bug"],
-    ["step-down", "reverse-lunge", "rotational-back-extension", "shoulder-tap-plank"],
-    ["split-squat", "calf-raise-bent", "bird-dog", "hip-circle"],
+    ["split-squat", "reverse-lunge", "rotational-back-extension", "shoulder-tap-plank"],
+    ["split-squat", "calf-raise-bent", "side-plank-hip-dip", "hip-circle"],
   ],
   // 휴식일: 하체·코어 기초 체력
   rest: [
-    ["squat", "step-down", "dead-bug", "bird-dog"],
-    ["lunge", "calf-raise-straight", "side-plank", "clamshell"],
+    ["squat", "reverse-lunge", "dead-bug", "plank-up-down"],
+    ["lunge", "calf-raise-bent", "side-plank", "clamshell"],
     ["split-squat", "seated-calf-raise", "plank", "hip-circle"],
     ["rotational-back-extension", "calf-raise-bent", "bulgarian-split-squat", "shoulder-tap-plank"],
     ["lunge", "single-leg-hip-thrust", "dead-bug", "ankle-circle"],
-    ["squat", "calf-raise-straight", "reverse-lunge", "plank"],
+    ["squat", "single-leg-calf-raise", "reverse-lunge", "plank"],
   ],
   // 테이퍼: 저부하 가동성·활성화 (고부하·점프 제외, DOMS 방지)
   taper: [
-    ["leg-swing", "bird-dog", "clamshell", "foam-roller-thigh"],
+    ["leg-swing", "plank-up-down", "clamshell", "foam-roller-thigh"],
     ["hip-circle", "ankle-circle", "dead-bug", "calf-stretch-wall"],
-    ["leg-swing", "glute-bridge", "bird-dog", "recovery-breathing"],
+    ["leg-swing", "glute-bridge", "dead-bug", "calf-stretch-wall"],
     ["hip-circle", "clamshell", "ankle-circle", "pigeon-stretch"],
     ["foam-roller-thigh", "knee-hug-stretch", "dead-bug", "quad-stretch"],
-    ["hamstring-stretch", "hip-circle", "bird-dog", "recovery-breathing"],
+    ["hamstring-stretch", "hip-circle", "plank-up-down", "child-pose"],
   ],
 };
 
 /** 조합이 피로 회피로 3개 미만이 될 때 채우는 같은 초점 대체 풀 */
 const FOCUS_FALLBACK_POOLS: Record<StrengthRoutineFocus, string[]> = {
-  easy: ["dead-bug", "side-plank", "bird-dog", "clamshell", "plank", "shoulder-tap-plank", "hip-circle", "glute-bridge", "pigeon-stretch", "knee-hug-stretch", "recovery-breathing"],
-  quality: ["dead-bug", "side-plank", "plank", "shoulder-tap-plank", "bird-dog", "clamshell", "glute-bridge", "hip-circle", "leg-swing", "recovery-breathing"],
-  long: ["calf-raise-straight", "dead-bug", "bird-dog", "side-plank", "plank", "clamshell", "glute-bridge", "hip-circle", "shoulder-tap-plank", "recovery-breathing"],
-  rest: ["dead-bug", "bird-dog", "side-plank", "plank", "shoulder-tap-plank", "clamshell", "glute-bridge", "hip-circle", "calf-raise-straight", "towel-toe-curl", "recovery-breathing"],
-  taper: ["hip-circle", "ankle-circle", "dead-bug", "clamshell", "foam-roller-thigh", "leg-swing", "recovery-breathing", "glute-bridge", "pigeon-stretch"],
+  easy: ["calf-raise-bent", "dead-bug", "side-plank", "clamshell", "plank", "shoulder-tap-plank", "hip-circle", "glute-bridge", "pigeon-stretch", "knee-hug-stretch", "calf-stretch-wall"],
+  quality: ["dead-bug", "side-plank", "plank", "shoulder-tap-plank", "plank-up-down", "clamshell", "glute-bridge", "hip-circle", "leg-swing", "calf-stretch-wall"],
+  long: ["calf-raise-bent", "dead-bug", "plank-up-down", "side-plank", "plank", "clamshell", "glute-bridge", "hip-circle", "shoulder-tap-plank", "calf-stretch-wall"],
+  rest: ["dead-bug", "plank-up-down", "side-plank", "plank", "shoulder-tap-plank", "clamshell", "glute-bridge", "hip-circle", "calf-raise-bent", "towel-toe-curl", "calf-stretch-wall"],
+  taper: ["hip-circle", "ankle-circle", "dead-bug", "clamshell", "foam-roller-thigh", "leg-swing", "calf-stretch-wall", "glute-bridge", "pigeon-stretch"],
 };
 
 /** 스피드·인터벌 후(햄스트링·종아리 제외) → 코어·상체 우선 보완 순서 */
-const CORE_UPPER_PRIORITY = ["plank", "shoulder-tap-plank", "side-plank", "dead-bug", "bird-dog"];
-const HIP_MOBILITY_POOL = ["hip-circle", "clamshell", "pigeon-stretch", "knee-hug-stretch", "ankle-circle", "glute-bridge", "recovery-breathing"];
+const CORE_UPPER_PRIORITY = ["plank", "shoulder-tap-plank", "side-plank", "dead-bug", "plank-up-down"];
+const HIP_MOBILITY_POOL = ["hip-circle", "clamshell", "pigeon-stretch", "knee-hug-stretch", "ankle-circle", "glute-bridge", "figure-four-stretch"];
 
 /** 근육통 심함·통증 → 근력 스킵 · 마사지·폼롤러·부드러운 스트레칭 회복 */
 const RECOVERY_COMBOS: string[][] = [
-  ["foam-roller-thigh", "hamstring-stretch", "calf-stretch-wall", "recovery-breathing"],
-  ["foam-roller-thigh", "quad-stretch", "pigeon-stretch", "recovery-breathing"],
-  ["knee-hug-stretch", "hamstring-stretch", "calf-stretch-wall", "recovery-breathing"],
-  ["foam-roller-thigh", "quad-stretch", "calf-stretch-wall", "recovery-breathing"],
+  ["foam-roller-thigh", "hamstring-stretch", "calf-stretch-wall", "child-pose"],
+  ["foam-roller-thigh", "quad-stretch", "pigeon-stretch", "child-pose"],
+  ["knee-hug-stretch", "hamstring-stretch", "calf-stretch-wall", "child-pose"],
+  ["foam-roller-thigh", "quad-stretch", "calf-stretch-wall", "child-pose"],
 ];
 
 const FOCUS_TITLES: Record<StrengthRoutineFocus, string> = {
@@ -3964,9 +4076,10 @@ function rotateArray<T>(list: T[], offset: number): T[] {
   return [...list.slice(k), ...list.slice(0, k)];
 }
 
-function exerciseAllowedForFocus(id: string, focus: StrengthRoutineFocus, avoid: Set<StrengthMuscleGroup>): boolean {
+function exerciseAllowedForFocus(id: string, focus: StrengthRoutineFocus, avoid: Set<StrengthMuscleGroup>, hidden: Set<string>): boolean {
   const ex = getStrengthExerciseById(id);
   if (!ex) return false;
+  if (hidden.has(ex.id)) return false;
   if (ex.muscleGroups.some((g) => avoid.has(g))) return false;
   if (focus === "taper" && (ex.highLoad || ex.jump)) return false;
   if (focus === "quality" && ex.highLoad) return false;
@@ -4046,6 +4159,8 @@ export type WeekStrengthPlanOptions = {
   sorePartsByDate?: Record<string, SorePartKey[]>;
   prevLastStrengthDate?: string | null;
   prevDayKinds?: PlannerDayKind[];
+  /** 회원 비노출(비공개) 운동 id 목록 — 생략하면 기본 15종 숨김, [] 이면 전부 공개 */
+  hiddenIds?: HiddenStrengthIdsInput;
 };
 
 /** 주차/페이즈별 주간 근력 빈도 — 기초 2~3 / 강화 1~2 / 절정·테이퍼 0~1 / 대회 주간 0 */
@@ -4135,9 +4250,17 @@ function buildRecoveryRoutine(args: {
   phaseGroup: StrengthPhaseGroup;
   comboIndex: number;
   pain: boolean;
+  hidden: Set<string>;
 }): StrengthRoutine {
-  const { day, phaseGroup, comboIndex, pain } = args;
-  const combo = RECOVERY_COMBOS[comboIndex % RECOVERY_COMBOS.length];
+  const { day, phaseGroup, comboIndex, pain, hidden } = args;
+  const rawCombo = RECOVERY_COMBOS[comboIndex % RECOVERY_COMBOS.length];
+  let combo = rawCombo.filter((id) => !hidden.has(id));
+  if (combo.length === 0) {
+    // 비공개 설정이 늘어 조합이 비면 공개된 스트레칭·회복 운동으로 대체
+    combo = STRENGTH_EXERCISES.filter((ex) => ex.category === "stretch" && !hidden.has(ex.id))
+      .slice(0, 4)
+      .map((ex) => ex.id);
+  }
   const items = resolveDefaultItems(combo, phaseGroup).map((it) => ({ ...it, sets: Math.min(2, it.sets) }));
   const exercises = items.map(resolveItem);
   const adjustedLabel = pain
@@ -4176,8 +4299,9 @@ function buildScheduledRoutine(args: {
   autoAvoid: StrengthMuscleGroup[];
   autoCauseKind: PlannerDayKind | null;
   customItems: PlannedStrengthItem[] | null;
+  hidden: Set<string>;
 }): { routine: StrengthRoutine | null; hasStrength: boolean; reason: string; avoidedGroups: StrengthMuscleGroup[] } {
-  const { day, phaseGroup, focus, comboIndex, condition, completionRate, soreParts, autoAvoid, autoCauseKind, customItems } = args;
+  const { day, phaseGroup, focus, comboIndex, condition, completionRate, soreParts, autoAvoid, autoCauseKind, customItems, hidden } = args;
   if (customItems) {
     const routine = buildCustomRoutine(day, phaseGroup, customItems);
     return { routine, hasStrength: true, reason: "코치님이 직접 편성한 근력·보강", avoidedGroups: [] };
@@ -4185,7 +4309,7 @@ function buildScheduledRoutine(args: {
   const pain = condition === "pain";
   const soreAll = (soreParts ?? []).includes("sore_all");
   if (pain || soreAll) {
-    const routine = buildRecoveryRoutine({ day, phaseGroup, comboIndex, pain });
+    const routine = buildRecoveryRoutine({ day, phaseGroup, comboIndex, pain, hidden });
     return { routine, hasStrength: false, reason: routine.whyLine ?? routine.focusLabel ?? "회복 루틴", avoidedGroups: [] };
   }
 
@@ -4202,7 +4326,7 @@ function buildScheduledRoutine(args: {
     const combos = STRENGTH_FOCUS_COMBOS[focusKey];
     const combo = combos[comboIndex % combos.length];
     comboKey = COMBO_KEYS[comboIndex % combos.length];
-    const allow = (id: string) => exerciseAllowedForFocus(id, focusKey, avoid);
+    const allow = (id: string) => exerciseAllowedForFocus(id, focusKey, avoid, hidden);
     ids = combo.filter(allow);
     if (ids.length < 4) {
       const avoidCalfOrHam = avoid.has("calf") || avoid.has("hamstring") || avoid.has("foot");
@@ -4222,7 +4346,7 @@ function buildScheduledRoutine(args: {
       }
     }
   } else {
-    const allow = (id: string) => exerciseAllowedForFocus(id, "taper", avoid);
+    const allow = (id: string) => exerciseAllowedForFocus(id, "taper", avoid, hidden);
     for (const id of rotateArray(HIP_MOBILITY_POOL, comboIndex)) {
       if (ids.length >= 4) break;
       if (allow(id) && !ids.includes(id)) ids.push(id);
@@ -4354,6 +4478,9 @@ export function buildWeekStrengthPlan(
   const condition = opts.condition ?? null;
   const completionRate = opts.completionRate ?? null;
   const prevLast = opts.prevLastStrengthDate ?? null;
+  // 비공개(숨김) 운동 — 기본 15종(또는 관리자 저장 목록). 생략 시 기본값을 쓴다
+  const hiddenList = opts.hiddenIds === undefined ? [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS] : (opts.hiddenIds ?? []);
+  const hidden = new Set<string>(hiddenList);
 
   // 1) 코치 커스텀 strength_plan / 강제 제외 판별
   const forcedCustom = new Map<string, PlannedStrengthItem[]>();
@@ -4362,7 +4489,7 @@ export function buildWeekStrengthPlan(
     const extra = d as PlannerDay & { strength_plan?: unknown };
     const stored = normalizeStrengthPlan(extra.strength_plan);
     if (stored === null) continue;
-    const legacy = defaultStrengthPlanForDay({ phase: week.phase, index: week.index }, d);
+    const legacy = defaultStrengthPlanForDay({ phase: week.phase, index: week.index }, d, hiddenList);
     if (stored.length === 0) {
       if (legacy.length > 0) forcedOff.add(d.date);
       continue;
@@ -4506,6 +4633,7 @@ export function buildWeekStrengthPlan(
       autoAvoid,
       autoCauseKind,
       customItems: forcedCustom.get(dateKey) ?? null,
+      hidden,
     });
     daysOut[dateKey] = {
       date: dateKey,
@@ -4579,6 +4707,7 @@ export function buildStrengthRoutine(args: BuildStrengthRoutineArgs): StrengthRo
       sorePartsByDate: args.soreParts ? { [String(day.date).slice(0, 10)]: args.soreParts } : undefined,
       prevLastStrengthDate: args.prevLastStrengthDate,
       prevDayKinds: args.prevDayKinds,
+      hiddenIds: args.hiddenIds,
     },
   );
   return plan.days[String(day.date).slice(0, 10)]?.routine ?? null;
@@ -4591,9 +4720,15 @@ export function buildStrengthRoutine(args: BuildStrengthRoutineArgs): StrengthRo
 /** 웨이트(기구·중량) 장비 키워드 — 검색어 「웨이트」로도 걸리게 한다 */
 const WEIGHTED_EQUIPMENT_RE = /덤벨|바벨|케틀벨|머신|중량/;
 
-export function searchStrengthExercises(query: string, category: StrengthCategory | "all"): StrengthExercise[] {
+export function searchStrengthExercises(
+  query: string,
+  category: StrengthCategory | "all",
+  hiddenIds?: HiddenStrengthIdsInput,
+): StrengthExercise[] {
   const q = query.trim().toLowerCase();
+  const hidden = hiddenStrengthExerciseIdSet(hiddenIds);
   return STRENGTH_EXERCISES.filter((ex) => {
+    if (hidden.has(ex.id)) return false;
     if (category !== "all" && ex.category !== category) return false;
     if (!q) return true;
     return (

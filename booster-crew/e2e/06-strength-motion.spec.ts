@@ -15,8 +15,8 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  *      - 보관함 카드 「🧊 3D」 배지 · 모달은 저장된 3D 모션을 먼저 재생(실사 영상 아님)
  *      - 「🧊 3D 모션 | 🎬 실사 영상」 토글 → 원본 mp4 재생 → 3D 모션 복귀 · 재생/일시정지 동작
  *      - 관리자 「↺ 3D 모션 해제」(DELETE) → 모달·카드가 실사 영상 기본값으로 되돌아감
- *  · /my-plan/preview?motion=bird-dog (일반 회원)
- *      - 루틴의 버드독 모달이 3D 모션을 먼저 재생 · 실사 영상 토글 · 관리자 버튼(해제·글 수정)은 안 보임
+ *  · /my-plan/preview?motion=plank (일반 회원)
+ *      - 루틴의 플랭크 모달이 3D 모션을 먼저 재생 · 실사 영상 토글 · 관리자 버튼(해제·글 수정)은 안 보임
  *  · /api/strength/motions — 비로그인 쓰기는 401 로 거절 (실DB 0 — E2E 는 PATCH/DELETE 응답만 가로챈다)
  *  · 저장된 3D 모션이 없는 운동은 기존처럼 실사 영상이 기본값(전환 토글 없음)
  */
@@ -228,17 +228,17 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
   }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
-    await page.goto("/my-plan/preview?motion=bird-dog", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?motion=plank", { waitUntil: "networkidle" });
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
 
-    // 2027-01-01 루틴 — 클램쉘 · 버드독(3D 모션 저장본) · 발목 돌리기 · 플랭크
+    // 2027-01-01 루틴(공개 85종 조합) — 클램쉘 · 플랭크 업다운 · 발목 돌리기 · 플랭크(3D 모션 저장본)
     await page.locator('[data-testid="plan-day-2027-01-01"]').click();
     const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
     await expect(sheet).toBeVisible();
-    await sheet.locator('[data-testid="strength-exercise-2027-01-01-1"]').click();
+    await sheet.locator('[data-testid="strength-exercise-2027-01-01-3"]').click();
     const modal = page.locator('[data-testid="pose-guide-modal"]');
     await expect(modal).toBeVisible();
-    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("버드독");
+    await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("플랭크");
 
     // 3D 모션 먼저 재생 — 실사 영상 아님 · 관리자 버튼 없음
     await expect(page.locator('[data-testid="pose-motion-badge"]')).toHaveText("🧊 3D 모션 · 자동 반복");
@@ -257,11 +257,11 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     await playBtn.click();
     await expect(playBtn).toContainText("일시정지");
 
-    // 「🎬 실사 영상」 전환 → 버드독 원본 mp4 재생
+    // 「🎬 실사 영상」 전환 → 플랭크 원본 mp4 재생
     await page.locator('[data-testid="pose-media-toggle-video"]').click();
     const video = page.locator('[data-testid="pose-video"]');
     await expect(video).toBeVisible();
-    await expect(video).toHaveAttribute("src", "/strength/videos/bird-dog.mp4");
+    await expect(video).toHaveAttribute("src", "/strength/videos/plank.mp4");
     await expect(page.locator('[data-testid="pose-video-badge"]')).toContainText("실사 영상");
     await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 10000 }).toBeGreaterThanOrEqual(2);
     await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).currentTime), { timeout: 6000 }).toBeGreaterThan(0);
@@ -282,7 +282,7 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     await page.locator('[data-testid="pose-guide-close"]').click();
 
     await expectNoHorizontalOverflow(page, "일반 회원 3D 모션 모달");
-    expectNoPageIssues(issues, "/my-plan/preview?motion=bird-dog");
+    expectNoPageIssues(issues, "/my-plan/preview?motion=plank");
   });
 
   test("실사 재현 3컷 저장 — 참조 시트·개별 3컷 PNG + manifest JSON 다운로드 · 원래 재생 상태 복원", async ({ page }) => {

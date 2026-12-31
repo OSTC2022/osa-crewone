@@ -7,7 +7,9 @@ import { todayKstDateKey } from "@/lib/kst";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
 import { loadStrengthMotionOverrides } from "@/lib/strength-motion-overrides-server";
+import { loadStrengthHiddenExerciseIds } from "@/lib/strength-visibility-server";
 import { resolveStrengthLibraryAccess } from "@/lib/strength-library-access";
+import { DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS } from "@/lib/training-strength-library";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,7 @@ export default async function StrengthVideosPage({
         memberId="preview-admin"
         today={today}
         initialMotionOverrides={previewMotionOverrides(sp.motion)}
+        initialHiddenIds={[...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS]}
       />
     );
   }
@@ -59,8 +62,12 @@ export default async function StrengthVideosPage({
   if (access === "login" || !session) redirect("/login?next=/strength");
   if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
 
-  // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본값 그대로
-  const [guideLoad, motionLoad] = await Promise.all([loadStrengthGuideOverrides(), loadStrengthMotionOverrides()]);
+  // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션·공개/비공개 목록(crew_site_settings) — 실패해도 기본값으로 내려간다
+  const [guideLoad, motionLoad, visibilityLoad] = await Promise.all([
+    loadStrengthGuideOverrides(),
+    loadStrengthMotionOverrides(),
+    loadStrengthHiddenExerciseIds(),
+  ]);
 
   return (
     <StrengthVideoLibraryView
@@ -68,6 +75,7 @@ export default async function StrengthVideosPage({
       today={today}
       initialGuideOverrides={guideLoad.overrides}
       initialMotionOverrides={motionLoad.overrides}
+      initialHiddenIds={visibilityLoad.hiddenIds}
     />
   );
 }

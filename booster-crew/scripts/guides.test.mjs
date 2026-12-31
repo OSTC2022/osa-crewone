@@ -256,7 +256,7 @@ test("허위·과장 표현 가드 — 가짜 후기·허위 회원 수·수상�
   }
 });
 
-test("보강운동 100종 수치 — lib/training-strength-library.ts 실제 개수와 가이드 문구 일치", () => {
+test("보강운동 공개 85종 수치 — lib/training-strength-library.ts 실제 개수와 가이드 문구 일치", async () => {
   const src = readSrc("lib/training-strength-library.ts");
   const count = (re) => (src.match(re) ?? []).length;
   const lower = count(/category: "lower"/g);
@@ -267,14 +267,26 @@ test("보강운동 100종 수치 — lib/training-strength-library.ts 실제 개
   assert.equal(lower + ankle + core + warmup + stretch, 100, "라이브러리 운동 100종");
   assert.deepEqual({ lower, ankle, core, warmup, stretch }, { lower: 37, ankle: 16, core: 21, warmup: 12, stretch: 14 });
 
+  // 비공개 15종을 뺀 공개 85종 — 부위별 분포와 가이드 문구가 정확히 맞는다
+  const sl = await import("../lib/training-strength-library.ts");
+  const publicList = sl.getPublicStrengthExercises();
+  assert.equal(publicList.length, 85, "공개 85종");
+  const pubCounts = {};
+  for (const ex of publicList) pubCounts[ex.category] = (pubCounts[ex.category] ?? 0) + 1;
+  assert.deepEqual(pubCounts, { lower: 33, ankle: 10, core: 19, warmup: 12, stretch: 11 }, "공개 85종 부위별 분포");
+
   const strengthGuide = guidesMod.getGuideBySlug("runner-strength-routine-100");
   const featuresGuide = guidesMod.getGuideBySlug("crewone-features-guide");
   const text = JSON.stringify(strengthGuide) + JSON.stringify(featuresGuide);
-  assert.match(text, /하체 37/);
-  assert.match(text, /발목\/종아리 16/);
-  assert.match(text, /코어\/골반 21/);
+  assert.match(text, /85종/);
+  assert.match(text, /하체 33/);
+  assert.match(text, /발목\/종아리 10/);
+  assert.match(text, /코어\/골반 19/);
   assert.match(text, /워밍업 12/);
-  assert.match(text, /스트레칭\/회복 14/);
+  assert.match(text, /스트레칭\/회복 11/);
+  // 예전 100종 공개 문구가 남아 있지 않는다 (비공개 15종 관리 안내의 「전체 100종」만 허용)
+  assert.equal(/보강운동 100종/.test(text), false, "보강운동 100종 문구 잔존 0");
+  assert.equal(/하체 37|발목\/종아리 16|코어\/골반 21|스트레칭\/회복 14/.test(text), false, "예전 부위별 수치 잔존 0");
 });
 
 /* ------------------------------------------------------------------ */

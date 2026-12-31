@@ -308,9 +308,9 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await page.locator('[data-testid="pose-guide-close"]').click();
     await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
 
-    // 스케줄에 뜬 다른 운동(양발 카프레이즈)도 그대로 영상 모달
+    // 스케줄에 뜬 다른 운동(한 발 카프레이즈 · 공개 85종 조합)도 그대로 영상 모달 — 비공개 양발 카프레이즈는 뜨지 않는다
     await sheet.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
-    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/calf-raise-straight.mp4");
+    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/single-leg-calf-raise.mp4");
     await page.locator('[data-testid="pose-guide-close"]').click();
     await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
     await expect(sheet).toHaveCount(0);
@@ -349,9 +349,13 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(picker).toBeVisible();
     await expect(picker).toContainText("12월 28일 (월) 루틴에 담을 운동을 골라요");
     await expect(page.locator('[data-testid="strength-picker-confirm"]')).toBeDisabled();
-    // 기본 추천 루틴에 이미 있는 운동은 「담김」 — 선택 불가 (4차 배치로 영상이 붙은 수건 집기도 포함)
-    await expect(page.locator('[data-testid="strength-library-card-calf-raise-straight"]')).toHaveAttribute("data-existing", "1");
-    await expect(page.locator('[data-testid="strength-library-add-calf-raise-straight"]')).toBeDisabled();
+    // 기본 추천 루틴(공개 85종 조합)에 이미 있는 운동은 「담김」 — 선택 불가 (한 발 카프레이즈 · 수건 집기 포함)
+    await expect(page.locator('[data-testid="strength-library-card-single-leg-calf-raise"]')).toHaveAttribute("data-existing", "1");
+    await expect(page.locator('[data-testid="strength-library-add-single-leg-calf-raise"]')).toBeDisabled();
+    // 관리자 피커는 100종 전부 — 비공개 15종에는 「비공개」 배지가 붙는다 (양발 카프레이즈는 담김 아님)
+    await expect(page.locator('[data-testid="strength-library-card-calf-raise-straight"]')).toHaveAttribute("data-existing", "0");
+    await expect(page.locator('[data-testid="strength-library-hidden-badge-calf-raise-straight"]')).toHaveText("비공개");
+    await expect(page.locator('[data-testid="strength-library-hidden-badge-step-down"]')).toHaveText("비공개");
     await expect(page.locator('[data-testid="strength-library-card-towel-toe-curl"]')).toHaveAttribute("data-existing", "1");
     await expect(page.locator('[data-testid="strength-library-add-towel-toe-curl"]')).toBeDisabled();
     await expect(page.locator('[data-testid="strength-library-card-dead-bug"]')).toHaveAttribute("data-existing", "1");
@@ -451,8 +455,8 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     const nextBtn = page.locator('[data-testid="pose-next-btn"]');
     const doneBtn = page.locator('[data-testid="pose-done-btn"]');
 
-    // 12/28 루틴 4종 — 첫 카드는 양발 카프레이즈, 이전 비활성 · 다음 활성 · 1 / 4
-    await expect(name).toContainText("양발 카프레이즈");
+    // 12/28 루틴 4종(공개 85종 조합) — 첫 카드는 한 발 카프레이즈, 이전 비활성 · 다음 활성 · 1 / 4
+    await expect(name).toContainText("한 발 카프레이즈");
     await expect(pager).toHaveText("1 / 4");
     await expect(prevBtn).toBeDisabled();
     await expect(nextBtn).toBeEnabled();
@@ -834,6 +838,125 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
 
     await expectNoHorizontalOverflow(page, "자세 가이드 글 수정");
     expectNoPageIssues(issues, "/strength?preview=admin");
+  });
+
+  test("관리자 공개 관리 — 100종 표시 · 비공개 15종 필터 · 토글 → 저장(PATCH /api/strength/visibility) → 요약 갱신", async ({
+    page,
+  }) => {
+    const issues = trackPageIssues(page);
+    const patchBodies: Array<{ hiddenIds?: string[] }> = [];
+    await page.route("**/api/strength/visibility", async (route) => {
+      const req = route.request();
+      if (req.method() === "PATCH") {
+        const body = JSON.parse(req.postData() ?? "{}") as { hiddenIds?: string[] };
+        patchBodies.push(body);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true, hiddenIds: body.hiddenIds }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/strength?preview=admin", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-testid="strength-library-visibility-summary"]')).toHaveText("공개 85종 · 비공개 15종");
+    await expect(page.locator('[data-testid="strength-library-visibility-panel"]')).toHaveCount(0);
+
+    // 공개 관리 열기 — 초안은 지금 저장값 그대로 · 변경 0건 · 저장 비활성
+    await page.locator('[data-testid="strength-library-manage-btn"]').click();
+    const panel = page.locator('[data-testid="strength-library-visibility-panel"]');
+    await expect(panel).toBeVisible();
+    await expect(page.locator('[data-testid="strength-library-visibility-changes"]')).toHaveText("변경 0건");
+    await expect(page.locator('[data-testid="strength-library-visibility-draft-count"]')).toHaveText("공개 85종 · 비공개 15종");
+    await expect(page.locator('[data-testid="strength-library-visibility-save"]')).toBeDisabled();
+    // 100종 전부 카드 + 카드마다 공개/비공개 토글 버튼
+    await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(100);
+    await expect(page.locator('[data-testid^="strength-library-visibility-toggle-"]')).toHaveCount(100);
+    await expect(page.locator('[data-testid="strength-library-hidden-badge-bird-dog"]')).toHaveText("비공개");
+
+    // 「비공개」 필터 → 15종만
+    await page.locator('[data-testid="strength-library-visibility-filter-hidden"]').click();
+    await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(15);
+    await expect(page.locator('[data-testid="strength-library-count"]')).toHaveText("영상 15종 / 전체 100종");
+    await expect(page.locator('[data-testid="strength-library-card-bird-dog"]')).toBeVisible();
+
+    // 버드독을 공개로 토글 → 초안 공개 86 · 비공개 14 · 변경 1건
+    const birdDogToggle = page.locator('[data-testid="strength-library-visibility-toggle-bird-dog"]');
+    await expect(birdDogToggle).toHaveAttribute("aria-pressed", "true");
+    await birdDogToggle.click();
+    await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(14);
+    await expect(page.locator('[data-testid="strength-library-visibility-draft-count"]')).toHaveText("공개 86종 · 비공개 14종");
+    await expect(page.locator('[data-testid="strength-library-visibility-changes"]')).toHaveText("변경 1건");
+    const saveBtn = page.locator('[data-testid="strength-library-visibility-save"]');
+    await expect(saveBtn).toBeEnabled();
+    await expect(saveBtn).toContainText("저장 (1건)");
+
+    // 저장 → PATCH body hiddenIds 14종(bird-dog 제외) → 저장 완료 문구 · 요약 갱신
+    await saveBtn.click();
+    await expect.poll(() => patchBodies.length).toBe(1);
+    expect(patchBodies[0].hiddenIds ?? []).toHaveLength(14);
+    expect(patchBodies[0].hiddenIds).not.toContain("bird-dog");
+    expect(patchBodies[0].hiddenIds).toContain("step-down");
+    await expect(page.locator('[data-testid="strength-library-visibility-status"]')).toHaveText(
+      "저장했어요 — 공개 86종 · 비공개 14종",
+    );
+    await expect(page.locator('[data-testid="strength-library-visibility-summary"]')).toHaveText("공개 86종 · 비공개 14종");
+    await expect(saveBtn).toBeDisabled();
+
+    // 취소로 닫기 → 저장된 상태 유지(버드독 비공개 배지 사라짐 · 스텝다운은 그대로) · 100종 그리드
+    await page.locator('[data-testid="strength-library-visibility-cancel"]').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(100);
+    await expect(page.locator('[data-testid="strength-library-hidden-badge-bird-dog"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="strength-library-hidden-badge-step-down"]')).toHaveText("비공개");
+
+    await expectNoHorizontalOverflow(page, "/strength 공개 관리");
+    expectNoPageIssues(issues, "/strength?preview=admin 공개 관리");
+  });
+
+  test("공개 설정 API — 비로그인 조회(GET)·저장(PATCH)은 401 로 거절", async ({ request }) => {
+    const patch = await request.patch("/api/strength/visibility", { data: { hiddenIds: [] } });
+    expect(patch.status(), "비로그인 PATCH 401").toBe(401);
+    const get = await request.get("/api/strength/visibility");
+    expect(get.status(), "비로그인 GET 401").toBe(401);
+  });
+
+  test("일반 회원 공개 85종 — /my-plan/preview 추천 루틴에 비공개 15종 미노출 · 공개 가이드는 검수 85종 문구", async ({
+    page,
+  }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+    const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+    await expect(sheet).toBeVisible();
+    const card = sheet.locator('[data-testid="strength-routine-card-2026-12-28"]');
+    await expect(card).toContainText("완료 0/4");
+    // 공개 85종 조합 A — 한 발 카프레이즈 · 수건 집기 · 데드버그 · 힙 서클
+    await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-0"]')).toContainText("한 발 카프레이즈");
+    await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-1"]')).toContainText("수건 집기");
+    await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-2"]')).toContainText("데드버그");
+    await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-3"]')).toContainText("힙 써클");
+    // 비공개 15종(양발 카프레이즈·버드독·스텝다운 등)은 회원 루틴에 없다
+    for (const hiddenName of ["양발 카프레이즈", "버드독", "스텝다운", "포고 점프", "복식호흡 연습"]) {
+      await expect(sheet).not.toContainText(hiddenName);
+    }
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+    await expect(sheet).toHaveCount(0);
+
+    // 비로그인 공개 가이드 — 검수 완료 85종 수치 안내
+    const res = await page.goto("/guides/runner-strength-routine-100", { waitUntil: "networkidle" });
+    expect(res?.status(), "/guides 보강운동 가이드 HTTP 200").toBe(200);
+    const article = page.locator('[data-testid="guide-article"]');
+    await expect(article).toContainText("85종");
+    await expect(article).toContainText("하체 33");
+    await expect(article).not.toContainText("보강운동 100종");
+
+    await expectNoHorizontalOverflow(page, "일반 회원 85종");
+    expectNoPageIssues(issues, "/my-plan/preview (85종)");
   });
 });
 

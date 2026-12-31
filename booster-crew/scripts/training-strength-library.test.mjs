@@ -992,11 +992,19 @@ test("개인차·부상 예방 변수 문구 — 모든 초점(이지·품질·�
 });
 
 test("검색 · 기본 목록 — 카테고리 필터와 키워드, 단계별 기본 스펙", () => {
+  // 기본 검색은 비공개 15종을 뺀 공개 85종만 돌려준다
   const all = sl.searchStrengthExercises("", "all");
-  assert.equal(all.length, sl.STRENGTH_EXERCISES.length);
+  assert.equal(all.length, 85);
+  assert.equal(all.length, sl.getPublicStrengthExercises().length);
+  // 관리자 편집 피커처럼 hiddenIds: [] 를 주면 100종 전체
+  const allAdmin = sl.searchStrengthExercises("", "all", []);
+  assert.equal(allAdmin.length, sl.STRENGTH_EXERCISES.length);
+  assert.equal(allAdmin.length, 100);
   const lower = sl.searchStrengthExercises("", "lower");
   assert.ok(lower.length >= 6 && lower.every((e) => e.category === "lower"));
-  const found = sl.searchStrengthExercises("스텝다운", "all");
+  const hiddenSearch = sl.searchStrengthExercises("스텝다운", "all");
+  assert.equal(hiddenSearch.length, 0, "비공개 스텝다운은 기본 검색에서 빠진다");
+  const found = sl.searchStrengthExercises("스텝다운", "all", []);
   assert.ok(found.some((e) => e.id === "step-down"));
   const byBody = sl.searchStrengthExercises("종아리", "ankle");
   assert.ok(byBody.length >= 2);
@@ -1189,17 +1197,31 @@ test("실사 루프 영상 1~9차 배치 100종(전량) — 등록·mp4/poster �
   // 해석된 루틴: 모든 운동이 videoUrl/poster 연결 (미배정 운동 null 폴백 없음 · 일러스트 프레임은 폴백용으로 유지)
   const plan = makePlan();
   const w1 = plan.weeks[0];
+  // 기본(공개 85종) 루틴 — 비공개 양발 카프레이즈는 빠지고 공개 운동만 영상 연결
   const routine = sl.buildStrengthRoutine({ week: w1, day: w1.days[0], condition: "good", completionRate: 0.9 });
-  const withVideo = routine.exercises.find((e) => e.exerciseId === "calf-raise-straight");
-  assert.ok(withVideo, "오늘 이지런 조합에 양발 카프레이즈 포함");
-  assert.equal(withVideo.videoUrl, "/strength/videos/calf-raise-straight.mp4");
-  assert.equal(withVideo.videoPosterUrl, "/strength/videos/calf-raise-straight.webp");
-  assert.ok(withVideo.frames.length >= 2, "일러스트 폴백 프레임은 그대로 유지");
+  assert.equal(routine.exercises.some((e) => e.exerciseId === "calf-raise-straight"), false, "비공개 양발 카프레이즈 미포함");
   const towel = routine.exercises.find((e) => e.exerciseId === "towel-toe-curl");
   assert.ok(towel, "수건 집기 운동 포함");
   assert.equal(towel.videoUrl, "/strength/videos/towel-toe-curl.mp4", "4차 배치도 실사 영상 연결");
   assert.equal(towel.videoPosterUrl, "/strength/videos/towel-toe-curl.webp");
   for (const ex of routine.exercises) {
+    assert.ok(ex.videoUrl && ex.videoPosterUrl, `${ex.exerciseId} — 루틴의 모든 운동에 영상 연결`);
+    assert.equal(sl.isStrengthExerciseHidden(ex.exerciseId), false, `${ex.exerciseId} — 공개 운동만`);
+  }
+  // 숨김 목록을 직접 바꾸면 그 운동이 루틴에서 빠지고 공개 대체 운동이 들어온다
+  const routineNoFirst = sl.buildStrengthRoutine({
+    week: w1,
+    day: w1.days[0],
+    condition: "good",
+    completionRate: 0.9,
+    hiddenIds: ["single-leg-calf-raise"],
+  });
+  assert.equal(routineNoFirst.exercises.some((e) => e.exerciseId === "single-leg-calf-raise"), false, "숨긴 운동 제외");
+  assert.ok(routineNoFirst.exercises.every((e) => e.videoUrl && e.videoPosterUrl), "대체 운동도 영상 연결");
+  assert.ok(routineNoFirst.exercises.length >= 3, "루틴 길이 유지");
+  // hiddenIds: [] (전부 공개) 이어도 루틴·영상 연결은 그대로
+  const routineAll = sl.buildStrengthRoutine({ week: w1, day: w1.days[0], condition: "good", completionRate: 0.9, hiddenIds: [] });
+  for (const ex of routineAll.exercises) {
     assert.ok(ex.videoUrl && ex.videoPosterUrl, `${ex.exerciseId} — 루틴의 모든 운동에 영상 연결`);
   }
 });
@@ -1357,15 +1379,18 @@ test("웨이트 보강 16종 + 6차 케틀벨 데드리프트 — 카테고리·
     return Boolean(guide && guide.videoUrl === `/strength/videos/${id}.mp4` && guide.videoPosterUrl === `/strength/videos/${id}.webp`);
   }
 
-  // 검색 — 장비 키워드
-  const byWeight = sl.searchStrengthExercises("웨이트", "all").map((e) => e.id);
-  assert.equal(byWeight.length, 20, "「웨이트」 검색 = 20종 (5차 16 + 케틀벨 데드리프트 + 8차 수트케이스 캐리·덤벨 사이드 벤드 + 9차 덤벨 불가리안)");
+  // 검색 — 장비 키워드 (기본은 공개 85종 기준 · 관리자 피커 hiddenIds: [] 는 100종 기준)
+  const byWeightPublic = sl.searchStrengthExercises("웨이트", "all").map((e) => e.id);
+  assert.equal(byWeightPublic.length, 19, "공개 「웨이트」 검색 = 19종 (비공개 덤벨 루마니안 데드리프트 제외)");
+  assert.equal(byWeightPublic.includes("dumbbell-romanian-deadlift"), false, "비공개 덤벨 RDL 은 기본 검색에서 빠진다");
+  const byWeight = sl.searchStrengthExercises("웨이트", "all", []).map((e) => e.id);
+  assert.equal(byWeight.length, 20, "전체 「웨이트」 검색 = 20종 (5차 16 + 케틀벨 데드리프트 + 8차 수트케이스 캐리·덤벨 사이드 벤드 + 9차 덤벨 불가리안)");
   for (const id of [...expected.lower, ...expected.ankle, ...expected.core]) assert.ok(byWeight.includes(id), `웨이트 검색에 ${id}`);
-  assert.ok(sl.searchStrengthExercises("덤벨", "all").some((e) => e.id === "goblet-squat"));
-  assert.deepEqual(sl.searchStrengthExercises("바벨", "all").map((e) => e.id).sort(), ["barbell-back-squat", "barbell-hip-thrust"]);
-  assert.deepEqual(sl.searchStrengthExercises("케틀벨", "all").map((e) => e.id).sort(), ["goblet-squat", "kettlebell-deadlift", "kettlebell-sumo-squat", "kettlebell-swing", "suitcase-carry"]);
-  assert.ok(sl.searchStrengthExercises("머신", "all").some((e) => e.id === "leg-press"));
-  assert.ok(sl.searchStrengthExercises("머신", "all").some((e) => e.id === "cable-pallof-press"));
+  assert.ok(sl.searchStrengthExercises("덤벨", "all", []).some((e) => e.id === "goblet-squat"));
+  assert.deepEqual(sl.searchStrengthExercises("바벨", "all", []).map((e) => e.id).sort(), ["barbell-back-squat", "barbell-hip-thrust"]);
+  assert.deepEqual(sl.searchStrengthExercises("케틀벨", "all", []).map((e) => e.id).sort(), ["goblet-squat", "kettlebell-deadlift", "kettlebell-sumo-squat", "kettlebell-swing", "suitcase-carry"]);
+  assert.ok(sl.searchStrengthExercises("머신", "all", []).some((e) => e.id === "leg-press"));
+  assert.ok(sl.searchStrengthExercises("머신", "all", []).some((e) => e.id === "cable-pallof-press"));
   // 하체 웨이트는 고부하 — 통증·테이퍼에서 제외 대상
   for (const id of ["barbell-back-squat", "barbell-hip-thrust", "kettlebell-swing", "goblet-squat"]) {
     assert.equal(sl.getStrengthExerciseById(id).highLoad, true, `[${id}] 고부하`);
