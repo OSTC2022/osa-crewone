@@ -14,7 +14,7 @@ export async function SiteFooter() {
     <footer className="mt-auto border-t border-sky-100 bg-gradient-to-b from-white to-sky-50/80" data-testid="site-footer">
       <div className="mx-auto grid w-full max-w-6xl gap-7 px-4 py-8 sm:px-6 lg:grid-cols-[1.5fr_0.8fr_0.8fr] lg:gap-10 lg:px-8">
         <div>
-          <CrewOneLogo href="/" sizeClassName="h-9 sm:h-10" />
+          <CrewOneLogo href="/" sizeClassName="h-9 sm:h-10" ariaLabel={m.nav.logoAria} altText={locale === "en" ? "CrewOne" : undefined} />
           <p className="mt-3 max-w-sm text-[12.5px] leading-relaxed text-slate-500">
             {t.tagline1}
             <br />

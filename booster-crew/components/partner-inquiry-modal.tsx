@@ -3,16 +3,20 @@
 import { useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 
 const INQUIRY_TYPES = ["입점", "협찬", "할인쿠폰", "광고"] as const;
+const INQUIRY_TYPE_KEY: Record<(typeof INQUIRY_TYPES)[number], string> = { 입점: "typeListing", 협찬: "typeSponsor", 할인쿠폰: "typeCoupon", 광고: "typeAd" };
 
-/** /shop 상단 [🤝 입점·제휴 문의] 버튼 + 접수 모달 */
+/** /shop 상단 [{pt.trigger}] 버튼 + 접수 모달 */
 export function PartnerInquiryModal({
   triggerClassName = "btn-primary !px-3.5 !py-2 !text-[12px]",
 }: {
   /** 트리거 버튼(🤝 입점·제휴 문의)에 덧붙일 클래스 — 컴팩트 헤더용 크기 조절 */
   triggerClassName?: string;
 } = {}) {
+    const { m } = useI18n();
+  const pt = m.partner;
   const [open, setOpen] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [contactName, setContactName] = useState("");
@@ -45,12 +49,12 @@ export function PartnerInquiryModal({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "문의를 접수하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : pt.errSubmit);
       }
       setDone(true);
       resetForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "문의를 접수하지 못했습니다.");
+      setError(err instanceof Error ? err.message : pt.errSubmit);
     } finally {
       setBusy(false);
     }
@@ -78,17 +82,17 @@ export function PartnerInquiryModal({
           if (!next) setDone(false);
         }}
         maxWidthClass="max-w-lg"
-        title="🤝 입점·제휴 문의"
-        description="크루원 상점 입점, 제품 협찬, 크루원 할인 쿠폰, 광고 제휴를 제안해 주세요. 확인 후 순차적으로 연락드립니다."
+        title={pt.title}
+        description={pt.description}
       >
         {done ? (
           <div className="space-y-3 text-center" data-testid="partner-inquiry-done">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-[22px]">
               ✅
             </div>
-            <p className="text-[15px] font-extrabold text-slate-900">문의가 접수되었습니다!</p>
+            <p className="text-[15px] font-extrabold text-slate-900">{pt.doneTitle}</p>
             <p className="text-[12.5px] leading-relaxed text-slate-500">
-              남겨 주신 연락처로 운영자가 확인 후 답변드릴게요. 감사합니다.
+              {pt.doneBody}
             </p>
             <button
               type="button"
@@ -99,7 +103,7 @@ export function PartnerInquiryModal({
                 setOpen(false);
               }}
             >
-              확인
+              {pt.ok}
             </button>
           </div>
         ) : (
@@ -107,7 +111,7 @@ export function PartnerInquiryModal({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pi-company" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  업체명 <span className="text-rose-500">*</span>
+                  {pt.company} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="pi-company"
@@ -115,14 +119,14 @@ export function PartnerInquiryModal({
                   className="field"
                   required
                   maxLength={80}
-                  placeholder="예: 러닝샵"
+                  placeholder={pt.companyPh}
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                 />
               </div>
               <div>
                 <label htmlFor="pi-contact-name" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  담당자명 <span className="text-rose-500">*</span>
+                  {pt.contactName} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="pi-contact-name"
@@ -130,7 +134,7 @@ export function PartnerInquiryModal({
                   className="field"
                   required
                   maxLength={40}
-                  placeholder="예: 김러닝"
+                  placeholder={pt.contactNamePh}
                   value={contactName}
                   onChange={(e) => setContactName(e.target.value)}
                 />
@@ -139,7 +143,7 @@ export function PartnerInquiryModal({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pi-contact-info" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  이메일 / 연락처 <span className="text-rose-500">*</span>
+                  {pt.contactInfo} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="pi-contact-info"
@@ -147,14 +151,14 @@ export function PartnerInquiryModal({
                   className="field"
                   required
                   maxLength={120}
-                  placeholder="예: hello@shop.kr · 010-0000-0000"
+                  placeholder={pt.contactInfoPh}
                   value={contactInfo}
                   onChange={(e) => setContactInfo(e.target.value)}
                 />
               </div>
               <div>
                 <label htmlFor="pi-type" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  문의 유형
+                  {pt.type}
                 </label>
                 <select
                   id="pi-type"
@@ -165,7 +169,7 @@ export function PartnerInquiryModal({
                 >
                   {INQUIRY_TYPES.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {(pt as unknown as Record<string, string>)[INQUIRY_TYPE_KEY[t]] ?? t}
                     </option>
                   ))}
                 </select>
@@ -173,7 +177,7 @@ export function PartnerInquiryModal({
             </div>
             <div>
               <label htmlFor="pi-message" className="mb-1 block text-[12px] font-bold text-slate-700">
-                문의 내용 <span className="text-rose-500">*</span>
+                {pt.message} <span className="text-rose-500">*</span>
               </label>
               <textarea
                 id="pi-message"
@@ -182,7 +186,7 @@ export function PartnerInquiryModal({
                 required
                 rows={4}
                 maxLength={2000}
-                placeholder="입점·협찬·할인 쿠폰·광고 중 어떤 제안인지와 상품·조건을 간단히 적어 주세요."
+                placeholder={pt.messagePh}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
               />
@@ -202,7 +206,7 @@ export function PartnerInquiryModal({
                 disabled={busy}
                 onClick={() => setOpen(false)}
               >
-                취소
+                {pt.cancel}
               </button>
               <button
                 type="submit"
@@ -216,7 +220,7 @@ export function PartnerInquiryModal({
                   message.trim().length < 5
                 }
               >
-                {busy ? "접수 중…" : "문의 접수하기"}
+                {busy ? pt.submitting : pt.submit}
               </button>
             </div>
           </form>
