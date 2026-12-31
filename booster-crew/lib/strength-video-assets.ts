@@ -1,9 +1,9 @@
 /**
- * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) + 7차 10종 + 8차 26종(맨몸·밴드·덤벨) = 93종 (전량)
+ * 크루원 「근력·보강 실사 루프 영상」 — 1차 7종 + 2차 10종 + 3차 8종 + 4차 8종 + 5차 16종(웨이트) + 6차 8종(맨몸·코어) + 7차 10종 + 8차 26종(맨몸·밴드·덤벨) + 9차 7종(맨몸·밴드·덤벨) = 100종 (전량)
  *
  *  · public/strength/videos/{id}.mp4  — 종목별 5~8초(동작 가동범위에 맞춘 길이) · 무음(-an) · H.264 Main yuv420p · 1138×640 · 24fps · +faststart · 110~330KB
  *  · public/strength/videos/{id}.webp — 중간 프레임 포스터 (640×360) — 로딩 전 0.1초에 깔끔하게 표시
- *  · 라이브러리 93종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
+ *  · 라이브러리 100종 전부가 실사 MP4 — 자세 가이드 모달에서 무한 루프 재생한다.
  *    (3컷 폴백 프레임은 영상 로딩 전·실패 시 폴백으로만 남아 있다.)
  *
  *  순수 모듈 — 서버·클라이언트·단위 테스트 공용.
@@ -118,13 +118,21 @@ const VIDEO_IDS = [
   "butterfly-stretch", // 나비 스트레칭 (안쪽 허벅지)
   "foot-ball-roll", // 골프볼로 발바닥 풀기
   "supine-twist", // 누워서 허리 비틀기
+  // 9차 배치 (7종) — 하체 1종 + 발목·발바닥 4종 + 코어 2종 → 100종 완주
+  "dumbbell-bulgarian-split-squat", // 덤벨 불가리안 스플릿 스쿼트
+  "ankle-rock-dorsiflexion", // 무릎 벽으로 (발목 앞쪽 가동성)
+  "copenhagen-plank", // 코펜하겐 플랭크
+  "short-foot", // 발 아치 만들기 (숏 풋)
+  "band-ankle-eversion", // 밴드로 발목 바깥으로 돌리기
+  "toe-lift", // 엄지발가락만 들기
+  "bear-crawl", // 베어 크롤 (무릎 띄우고 네발 걷기)
 ] as const;
 
 export const STRENGTH_VIDEO_ASSETS: Record<string, StrengthVideoAsset> = Object.fromEntries(
   VIDEO_IDS.map((id) => [id, { src: `/strength/videos/${id}.mp4`, poster: `/strength/videos/${id}.webp` }]),
 );
 
-/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 + 7차 10 + 8차 26 = 93종) */
+/** 실사 영상 등록 운동 id 목록 (1차 7 + 2차 10 + 3차 8 + 4차 8 + 5차 웨이트 16 + 6차 8 + 7차 10 + 8차 26 + 9차 7 = 100종) */
 export const STRENGTH_VIDEO_IDS: string[] = [...VIDEO_IDS];
 
 export function getStrengthVideoAsset(exerciseId: string | null | undefined): StrengthVideoAsset | null {
