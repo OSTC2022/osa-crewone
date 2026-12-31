@@ -12,7 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -513,4 +513,24 @@ test("헤더 「오늘의 훈련」 아이콘 — 065 컬럼이 없는 옛 행(�
   // 확인 시각보다 알림 시각이 1초라도 나중이면 ON
   const oneSec = makeRow({ ...tz, last_notified_at: "2026-12-28T09:10:01+09:00" });
   assert.equal(ap.buildPlanNavState(oneSec, "2026-12-28"), "lit");
+});
+
+test("헤더 「맞춤 훈련」 아이콘 — 미확인 새 스케줄은 크루원 블루(#0057FF) 완전 컬러 + 알림 불(dot), 확인하면 차분한 회색으로 복귀", () => {
+  const src = readFileSync(path.join(root, "components/plan-nav-button.tsx"), "utf8");
+  // lit(미확인): 아이콘을 꽉 채운 크루원 블루(#0057FF) + 흰 아이콘(완전 컬러)
+  assert.match(src, /lit\s*\?\s*"border-\[#0057FF\] bg-\[#0057FF\] text-white/);
+  // off(확인 후): 기존 차분한 회색 아이콘
+  assert.match(src, /:\s*"border-sky-100 bg-white text-slate-500/);
+  // 우상단 알림 불(dot)은 lit 일 때만 렌더 + pulse
+  assert.match(src, /\{lit \? \(\s*<span\s+data-testid=\{`\$\{testId\}-dot`\}/);
+  assert.match(src, /animate-ping rounded-full bg-amber-400/);
+  // 접근성 라벨 — 미확인 상태에서 새 스케줄 도착을 알린다
+  assert.match(src, /const label = lit \? "새 맞춤 훈련 스케줄 도착" : "오늘의 훈련";/);
+  assert.match(src, /aria-label=\{label\}/);
+  // 비로그인/배정 플랜 없음(null) → 기존과 동일하게 아이콘 미노출
+  assert.match(src, /if \(!state\) return null;/);
+  // /my-plan 진입 즉시 불 OFF + 서버 읽음 처리
+  const myPlan = readFileSync(path.join(root, "components/my-plan-view.tsx"), "utf8");
+  assert.match(myPlan, /emitPlanNavState\("off"\)/);
+  assert.match(myPlan, /postPlanSeen\(\)/);
 });
