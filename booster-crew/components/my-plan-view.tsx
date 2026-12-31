@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
+import { AnkleStiffnessCard } from "@/components/ankle-stiffness-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
@@ -85,6 +86,12 @@ import {
   nutritionDayTypeForKind,
   trainingPhaseForWeek,
 } from "@/lib/elite-nutrition-periodization";
+import {
+  ankleRoutineSessionForDate,
+  buildAnkleWeekPlan,
+  type AnkleRoutineSession,
+  type AnkleWeekPlan,
+} from "@/lib/elite-ankle-stiffness";
 import { resolveWeightTier } from "@/lib/training-planner-patterns";
 import type { PlannerDay, PlannerDayKind, PlannerWeek } from "@/lib/training-planner";
 
@@ -277,6 +284,10 @@ export function MyPlanView({
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
   const showStrength = plan.strengthIncluded === true || isAdmin;
+  // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴: 「러닝 + 근력·보강운동」 배정(strengthIncluded) + 모드 ON 인 경우에만
+  //  (러닝만 배정·모드 OFF 면 완전 숨김. 관리자 검수(isAdmin)여도 strengthIncluded 가 없으면 보이지 않는다)
+  const showAnkleRoutine =
+    plan.strengthIncluded === true && (plan.eliteStrengthMode === true || plan.plan.eliteStrengthMode === true);
   // 영상 보관함 링크 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
   const canUseLibraryTools = canUseStrengthLibraryTools(isAdmin);
   const showLibraryTools = showStrength && canUseLibraryTools;
@@ -519,6 +530,37 @@ export function MyPlanView({
     }
     return { byDate: map, weekPlanByIndex };
   }, [plan.plan, feedbackByWeek, completedSet, sorePartsByDate, showStrength]);
+
+  // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴(주 2회 · 48h 간격 · 단계별 테이퍼 자동 해제)을 주차별로 계산
+  //  · 「러닝 + 근력·보강운동」+ 모드 ON 인 회원 화면에만 계산한다(러닝만·모드 OFF → 빈 맵)
+  const ankleWeekByIndex = useMemo(() => {
+    const map = new Map<number, AnkleWeekPlan>();
+    if (!showAnkleRoutine) return map;
+    const tier = resolveWeightTier(plan.plan.weight?.tier ?? plan.plan.input?.weightTier ?? null);
+    const totalWeeks = plan.totalWeeks || plan.plan.weeksCount;
+    for (const w of plan.plan.weeks) {
+      map.set(
+        w.index,
+        buildAnkleWeekPlan({
+          weekIndex: w.index,
+          totalWeeks,
+          phase: w.phase,
+          days: w.days.map((d) => ({ date: d.date, kind: d.kind, isRace: d.isRace })),
+          tier,
+          muscleCondition: plan.plan.input?.muscleCondition ?? null,
+          sorePartsByDate,
+        }),
+      );
+    }
+    return map;
+  }, [plan.plan, plan.totalWeeks, showAnkleRoutine, sorePartsByDate]);
+  function ankleSessionForDate(dateKey: string): AnkleRoutineSession | null {
+    if (!showAnkleRoutine) return null;
+    const wk = findPlanWeek(plan.plan, dateKey);
+    if (!wk) return null;
+    const weekPlan = ankleWeekByIndex.get(wk.index);
+    return weekPlan ? ankleRoutineSessionForDate(weekPlan, dateKey) : null;
+  }
 
   const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
   const lastReleasedWeekIndex = plan.plan.weeks[plan.plan.weeks.length - 1]?.index ?? week.index;
@@ -822,6 +864,7 @@ export function MyPlanView({
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
   const firstPhase = plan.plan.weeks[0]?.phase ?? null;
   const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
+  const todayAnkleSession = ankleSessionForDate(today);
   const todayRoutineBase = todayStrength?.routine ?? null;
   const todayOffNotice = todayStrength && !todayStrength.routine ? todayStrength.offNotice : null;
   const weekStrengthPlan = strengthByDate.weekPlanByIndex.get(week.index) ?? null;
@@ -842,6 +885,7 @@ export function MyPlanView({
       day: cardDay,
       week: cardWeek,
       strengthDay,
+      ankleSession: ankleSessionForDate(dateKey),
       offNotice: strengthDay && !strengthDay.routine ? strengthDay.offNotice : null,
       routine: applyImportedExercises(routineBase, dateKey, importsByDate[dateKey], phaseGroup),
       doneKeys: doneKeysByDate.get(dateKey) ?? new Set<string>(),
@@ -1221,6 +1265,9 @@ export function MyPlanView({
                     </div>
                   </div>
                 </div>
+              ) : null}
+              {todayAnkleSession ? (
+                <AnkleStiffnessCard session={todayAnkleSession} testIdPrefix="my-plan-today-ankle-routine" />
               ) : null}
               {showStrength ? (
                 <div data-testid="my-plan-today-import">
@@ -2050,6 +2097,12 @@ export function MyPlanView({
                                   </span>
                                 ) : null}
                               </div>
+                            ) : null}
+                            {card.ankleSession ? (
+                              <AnkleStiffnessCard
+                                session={card.ankleSession}
+                                testIdPrefix={active ? "my-plan-sheet-ankle-routine" : "my-plan-sheet-ankle-routine-peek"}
+                              />
                             ) : null}
                             {showStrength ? (
                               <div className="mt-2" data-testid={active ? "my-plan-sheet-import" : undefined}>

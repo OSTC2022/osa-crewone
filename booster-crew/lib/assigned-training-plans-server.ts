@@ -1103,6 +1103,8 @@ export type UpdateAssignedPlanContentResult =
       startDate: string;
       raceDate: string;
       strengthIncluded: boolean;
+      /** 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드 저장값 */
+      eliteStrengthMode: boolean;
       /** 새 기간과 겹쳐 그대로 유지되는 회원 완료 체크 날짜 */
       preservedCompletedDates: string[];
     }
@@ -1164,10 +1166,25 @@ export async function updateAssignedPlanContent(
   else if (includeRaw === false || includeRaw === "false") includeStrength = false;
   else includeStrength = existingPlan?.strengthIncluded === true;
 
-  const normalized = normalizeAssignPlanPayload({ ...payload, includeStrength });
+  // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(PR #62 수정 폼 round-trip)
+  const eliteRaw =
+    body.eliteStrengthMode ??
+    body.elite_strength_mode ??
+    planWrap.eliteStrengthMode ??
+    planWrap.elite_strength_mode;
+  let eliteStrengthMode: boolean;
+  if (eliteRaw === true || eliteRaw === "true") eliteStrengthMode = true;
+  else if (eliteRaw === false || eliteRaw === "false") eliteStrengthMode = false;
+  else eliteStrengthMode = existingPlan?.eliteStrengthMode === true;
+  eliteStrengthMode = includeStrength && eliteStrengthMode;
+
+  const normalized = normalizeAssignPlanPayload({ ...payload, includeStrength, eliteStrengthMode });
   if (!normalized.ok) return { ok: false, status: 400, error: normalized.error };
 
-  const mergedPlan = mergeEditedPlanJson(existing.plan_json, normalized.value.planJson, { includeStrength });
+  const mergedPlan = mergeEditedPlanJson(existing.plan_json, normalized.value.planJson, {
+    includeStrength,
+    eliteStrengthMode,
+  });
   const nowIso = new Date().toISOString();
   const { data: updated, error: updateError } = await db
     .from("assigned_training_plans")
@@ -1209,6 +1226,7 @@ export async function updateAssignedPlanContent(
     startDate: normalized.value.startDate,
     raceDate: normalized.value.raceDate,
     strengthIncluded: includeStrength,
+    eliteStrengthMode: normalized.value.eliteStrengthMode,
     preservedCompletedDates,
   };
 }

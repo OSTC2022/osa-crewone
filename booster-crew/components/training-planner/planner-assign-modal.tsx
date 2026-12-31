@@ -10,6 +10,7 @@ import {
   listAssignableCrewChips,
 } from "@/lib/assign-member-filter";
 import type { TrainingPlan } from "@/lib/training-planner";
+import { resolveWeightTier } from "@/lib/training-planner-patterns";
 
 type AssignableMember = {
   id: string;
@@ -41,6 +42,8 @@ export type AssignModalResult = {
   deliveryMode: "weekly" | "full";
   /** 070 — 러닝 + 근력·보강운동 포함 여부 */
   includeStrength: boolean;
+  /** 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(러닝 + 근력·보강운동일 때만 true) */
+  eliteStrengthMode: boolean;
 };
 
 /**
@@ -73,6 +76,10 @@ export function PlannerAssignModal({
   const [deliveryMode, setDeliveryMode] = useState<"weekly" | "full">("weekly");
   // 070 — 보강운동 포함 선택: 기본 러닝만(회원 화면에서 근력·보강운동 숨김)
   const [includeStrength, setIncludeStrength] = useState(false);
+  // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(기본은 플랜 설정값 · 러닝만이면 무시)
+  const [eliteStrengthMode, setEliteStrengthMode] = useState(plan.eliteStrengthMode === true);
+  const eliteOn = includeStrength && eliteStrengthMode;
+  const planWeightTier = resolveWeightTier(plan.weight?.tier ?? plan.input?.weightTier ?? null);
 
   // 모달은 열릴 때마다 새로 마운트된다(초기 상태 = 검색어·선택 없음·loading). 마운트 시 회원 목록·기존 활성 플랜을 읽는다
   useEffect(() => {
@@ -173,10 +180,12 @@ export function PlannerAssignModal({
           memberIds: Array.from(selected),
           deliveryMode,
           includeStrength,
+          eliteStrengthMode: eliteOn,
           plan: {
             title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
             planJson: plan,
             includeStrength,
+            eliteStrengthMode: eliteOn,
           },
         }),
       });
@@ -194,6 +203,7 @@ export function PlannerAssignModal({
         title: data.planTitle ?? `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
         deliveryMode,
         includeStrength,
+        eliteStrengthMode: eliteOn,
       });
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "배정에 실패했습니다.");
@@ -322,6 +332,47 @@ export function PlannerAssignModal({
               </button>
             </div>
           </div>
+          {/* 엘리트 코칭 엔진 2단계 — 「러닝 + 근력·보강운동」 선택 시 ⚡ 엘리트 탄력·발목 강성 모드 토글 (기본 OFF) */}
+          {includeStrength ? (
+            <div className="mt-2.5" data-testid="assign-elite-strength-mode">
+              <label
+                className={
+                  "flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition " +
+                  (eliteOn
+                    ? "border-blue-500 bg-blue-50/80 ring-1 ring-blue-300"
+                    : planWeightTier === 'general'
+                      ? "border-sky-100 bg-white hover:bg-sky-50/60"
+                      : "border-amber-300 bg-amber-50/70 hover:bg-amber-50")
+                }
+              >
+                <input
+                  type="checkbox"
+                  data-testid="assign-elite-strength-checkbox"
+                  checked={eliteStrengthMode}
+                  onChange={(e) => setEliteStrengthMode(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[12px] leading-tight font-extrabold text-slate-900">
+                    ⚡ 엘리트 탄력·발목 강성 모드
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+                    주 2회 · 48시간 간격 — 등척성 카프 홀드 · 저접지 플라이오 · 전방 회복 드릴
+                  </span>
+                  <span
+                    className={
+                      "mt-1 block text-[10.5px] leading-snug font-bold break-keep " +
+                      (planWeightTier === 'general' ? "text-slate-500" : "text-amber-800")
+                    }
+                  >
+                    {planWeightTier === 'general'
+                      ? "일반 건강 — 기본형(양발 포고 홉)으로 자동 조정 · 켜면 회원 훈련일에 발목 탄성 루틴 표시"
+                      : "기록형·엘리트 권장 — 켜면 회원 훈련일에 발목 탄성·짧은 접지 루틴 표시"}
+                  </span>
+                </span>
+              </label>
+            </div>
+          ) : null}
         </div>
 
         <div className="px-4 pt-3">

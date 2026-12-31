@@ -15,7 +15,7 @@ type RouteContext = { params: Promise<{ id: string }> };
  *   GET   /api/admin/training-plans/[id]
  *         → { plan: 상세(저장된 input · strengthIncluded · raceSetup · 완료 날짜 등 수정 폼 복원용) }
  *   PATCH /api/admin/training-plans/[id]
- *         { planJson(또는 plan.planJson), title?, includeStrength? }
+ *         { planJson(또는 plan.planJson), title?, includeStrength?, eliteStrengthMode? }
  *         → 기존 id 유지 · title · goal_event · goal_time_sec · weeks · start_date · race_date · plan_json 만 갱신
  *         → 완료 체크(completed_dates) · 공개 주차 · 상태는 보존
  *
@@ -69,6 +69,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     startDate: result.startDate,
     raceDate: result.raceDate,
     strengthIncluded: result.strengthIncluded,
+    eliteStrengthMode: result.eliteStrengthMode,
     preservedCompletedDates: result.preservedCompletedDates,
     message: "수정 저장됐어요 ✓",
   });

@@ -93,6 +93,12 @@ export type PlannerInput = {
    *  회원이 대회 날짜를 직접 골라 「그 날이 마지막 날」이 되도록 다시 짤 때 사용한다(주기화 단계는 거리별로 자동 배분).
    */
   weeksOverride?: number | null
+  /**
+   * 엘리트 코칭 엔진 2단계 — 「⚡ 엘리트 탄력·발목 강성 모드」(아킬레스·발목 강성 & 짧은 접지 루틴).
+   *  · 기본 OFF. 「러닝 + 근력·보강운동」 배정에서만 유효하다(러닝만이면 무시).
+   *  · plan_json 루트 eliteStrengthMode 로 저장된다(새 SQL 없음).
+   */
+  eliteStrengthMode?: boolean
 }
 
 export type PlannerValidation = { ok: true; errors: [] } | { ok: false; errors: string[] }
@@ -1771,6 +1777,11 @@ export type TrainingPlan = {
    *  · 없음(기존 배정)·false 는 「러닝만」 — 서버가 회원 응답에서 strength 데이터를 벗긴다.
    */
   strengthIncluded?: boolean
+  /**
+   * 엘리트 코칭 엔진 2단계 — 「⚡ 엘리트 탄력·발목 강성 모드」 on/off.
+   *  · strengthIncluded === true 이고 eliteStrengthMode === true 일 때만 회원 화면에 발목 탄성·짧은 접지 루틴이 보인다.
+   */
+  eliteStrengthMode?: boolean
 }
 
 function weekVdotFor(input: PlannerInput, week: WeekSlice, vdotPlan: VdotPlan): number {
@@ -2297,6 +2308,7 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     principles: ONESTEP_COACHING_RULES,
     sources: PLANNER_SOURCE_SERIES,
     sourceTotals: PLANNER_SOURCE_TOTALS,
+    eliteStrengthMode: rawInput.eliteStrengthMode === true,
   }
 }
 

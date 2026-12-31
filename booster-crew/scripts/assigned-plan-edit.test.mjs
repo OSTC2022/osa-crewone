@@ -592,7 +592,11 @@ test("편집 모드 UI — 편집 배너(✏️ {회원명} 배정 플랜 수정
   assert.match(app, /data-testid="plan-edit-strength-included"/);
   // 저장: PATCH → 토스트(수정 저장됐어요 ✓) → 목록 자동 새로고침 → 편집 모드 종료
   assert.match(app, /method: 'PATCH'/);
-  assert.match(app, /body: JSON\.stringify\(\{ title, planJson: nextPlan, includeStrength: editing\.includeStrength \}\)/);
+  // 엘리트 코칭 엔진 2단계 — eliteStrengthMode 도 같은 PATCH 로 round-trip(러닝 + 근력·보강운동일 때만)
+  assert.match(
+    app,
+    /body: JSON\.stringify\(\{\s*title,\s*planJson: nextPlan,\s*includeStrength: editing\.includeStrength,\s*eliteStrengthMode: editing\.includeStrength && draft\.eliteStrengthMode === true,\s*\}\)/,
+  );
   assert.match(app, /const message = '수정 저장됐어요 ✓'/);
   assert.match(app, /data-testid="plan-edit-toast"/);
   assert.match(app, /setAssignRefresh\(\(n\) => n \+ 1\)/);

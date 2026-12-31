@@ -208,6 +208,8 @@ export type MemberAssignedPlan = {
   raceSetup: PlanRaceSetup;
   /** 070 — 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜인지(기본 false = 러닝만 → 근력·보강운동 숨김) */
   strengthIncluded: boolean;
+  /** 엘리트 코칭 엔진 2단계 — 「⚡ 엘리트 탄력·발목 강성 모드」(strengthIncluded === true && eliteStrengthMode === true 일 때만 회원 화면에 표시) */
+  eliteStrengthMode: boolean;
 };
 
 export type AdminAssignedPlanMeta = {
@@ -220,6 +222,8 @@ export type AdminAssignedPlanMeta = {
 export type AdminAssignedPlanDetail = AdminAssignedPlanSummary & {
   /** plan_json 루트 strengthIncluded (없음/false = 러닝만) */
   strengthIncluded: boolean;
+  /** plan_json 루트 eliteStrengthMode (⚡ 엘리트 탄력·발목 강성 모드 — 수정 폼 복원용) */
+  eliteStrengthMode: boolean;
   /** 배정 당시 /pace/planner 입력값 — 수정 폼에 그대로 복원한다 */
   input: PlannerInput | null;
   raceSetup: PlanRaceSetup | null;
@@ -953,11 +957,14 @@ export function buildMemberAssignedPlan(
   if (!rawPlan) return null;
   const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst, opts);
   const strengthIncluded = rawPlan.strengthIncluded === true;
+  // 엘리트 코칭 엔진 2단계 — 「러닝만」 배정이면 모드 플래그를 무시한다(러닝만 또는 모드 OFF → 발목 루틴 완전 숨김)
+  const eliteStrengthMode = strengthIncluded && rawPlan.eliteStrengthMode === true;
   // 070 — 「러닝만」 플랜(또는 표시 없는 기존 플랜)은 일반 회원 응답에서 근력·보강운동 데이터를 벗긴다(서버 레벨 제어)
   const plan =
     !strengthIncluded && !opts?.isAdmin
       ? {
           ...prepared.plan,
+          eliteStrengthMode: false,
           weeks: prepared.plan.weeks.map((w) => ({
             ...w,
             days: w.days.map((d) => (d.strength ? { ...d, strength: null } : d)),
@@ -997,6 +1004,7 @@ export function buildMemberAssignedPlan(
     feedbackByWeek: prepared.feedbackByWeek,
     raceSetup: readPlanRaceSetup(rawPlan, race),
     strengthIncluded,
+    eliteStrengthMode,
   };
 }
 
@@ -1058,6 +1066,8 @@ export type NormalizedAssignPlan = {
   raceDate: string;
   /** 070 — 관리자가 고른 「러닝 + 근력·보강운동 포함」 여부(기본 false = 러닝만) */
   includeStrength: boolean;
+  /** 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(러닝 + 근력·보강운동일 때만 유효) */
+  eliteStrengthMode: boolean;
   planJson: TrainingPlan;
 };
 
@@ -1097,10 +1107,16 @@ export function normalizeAssignPlanPayload(
     plan.strengthIncluded === true;
   // plan_json 루트에 「보강운동 포함」 플래그를 저장한다(새 SQL 없이 JSONB 필드)
   plan.strengthIncluded = includeStrength;
+  // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(러닝만 배정이면 항상 OFF)
+  const eliteRaw = raw.eliteStrengthMode ?? raw.elite_strength_mode;
+  // 기본 OFF — 모드를 켜려면 요청이 명시해야 한다(planJson 안에 남은 과거 값으로 저절로 켜지지 않는다)
+  const eliteRequested = eliteRaw === true || eliteRaw === "true";
+  const eliteStrengthMode = includeStrength && eliteRequested;
+  plan.eliteStrengthMode = eliteStrengthMode;
 
   return {
     ok: true,
-    value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, includeStrength, planJson: plan },
+    value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, includeStrength, eliteStrengthMode, planJson: plan },
   };
 }
 
@@ -1218,6 +1234,7 @@ export function readPlannerInputForEdit(rawPlan: unknown, fallbackStartDate = ""
     duration: pickFromList<string>(rawInput.duration, EDIT_DURATIONS, "4m") as PlannerInput["duration"],
     startDate,
     weeksOverride,
+    eliteStrengthMode: root.eliteStrengthMode === true || rawInput.eliteStrengthMode === true,
   };
 }
 
@@ -1230,12 +1247,16 @@ export function readPlannerInputForEdit(rawPlan: unknown, fallbackStartDate = ""
 export function mergeEditedPlanJson(
   existingPlanJson: unknown,
   newPlan: TrainingPlan,
-  opts?: { includeStrength?: boolean | null },
+  opts?: { includeStrength?: boolean | null; eliteStrengthMode?: boolean | null },
 ): TrainingPlan {
   const oldRoot = readPlanRootRecord(existingPlanJson) ?? {};
   const merged: Record<string, unknown> = { ...oldRoot, ...(newPlan as unknown as Record<string, unknown>) };
   if (typeof opts?.includeStrength === "boolean") merged.strengthIncluded = opts.includeStrength;
   else if (oldRoot.strengthIncluded !== undefined) merged.strengthIncluded = oldRoot.strengthIncluded === true;
+  if (typeof opts?.eliteStrengthMode === "boolean") merged.eliteStrengthMode = opts.eliteStrengthMode;
+  else if (oldRoot.eliteStrengthMode !== undefined) merged.eliteStrengthMode = oldRoot.eliteStrengthMode === true;
+  // 러닝만 배정이면 모드 플래그는 항상 OFF
+  if (merged.strengthIncluded !== true) merged.eliteStrengthMode = false;
   return merged as unknown as TrainingPlan;
 }
 
@@ -1252,6 +1273,7 @@ export function buildAdminAssignedPlanDetail(
   return {
     ...summary,
     strengthIncluded: rawPlan?.strengthIncluded === true,
+    eliteStrengthMode: rawPlan?.strengthIncluded === true && rawPlan?.eliteStrengthMode === true,
     input: readPlannerInputForEdit(row.plan_json, start),
     raceSetup: rawPlan ? readPlanRaceSetup(rawPlan, race) : null,
     completedDates: normalizeCompletedDates(row.completed_dates, start, race),

@@ -310,7 +310,12 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
       const res = await fetch(`/api/admin/training-plans/${encodeURIComponent(editing.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, planJson: nextPlan, includeStrength: editing.includeStrength }),
+        body: JSON.stringify({
+          title,
+          planJson: nextPlan,
+          includeStrength: editing.includeStrength,
+          eliteStrengthMode: editing.includeStrength && draft.eliteStrengthMode === true,
+        }),
       })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       if (!res.ok || data.ok !== true) throw new Error(data.error || '수정 내용을 저장하지 못했어요.')
@@ -535,6 +540,27 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
                 🏋️ 러닝 + 근력·보강운동
               </button>
             </div>
+            {editing.includeStrength ? (
+              <label
+                data-testid="plan-edit-elite-strength-mode"
+                className="mt-2 flex cursor-pointer items-start gap-2 rounded-xl border border-amber-200 bg-white/80 px-2.5 py-1.5"
+              >
+                <input
+                  type="checkbox"
+                  data-testid="plan-edit-elite-strength-checkbox"
+                  disabled={editBusy}
+                  checked={draft.eliteStrengthMode === true}
+                  onChange={(e) => patchDraft({ eliteStrengthMode: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+                />
+                <span className="min-w-0 text-[10.5px] leading-snug font-bold break-keep text-amber-900">
+                  ⚡ 엘리트 탄력·발목 강성 모드
+                  <span className="block font-semibold text-amber-700">
+                    주 2회 · 48시간 간격 — 등척성 카프 홀드 · 저접지 플라이오 · 전방 회복 드릴 (회원 화면 노출)
+                  </span>
+                </span>
+              </label>
+            ) : null}
             {editError ? (
               <p data-testid="plan-edit-error" role="alert" className="mt-1.5 rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-700">
                 {editError}
@@ -629,7 +655,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
               <p className="text-[11px] font-semibold text-rose-600">클립보드 복사가 차단되었습니다. 화면의 텍스트를 길게 눌러 복사해 주세요.</p>
             ) : null}
 
-            <PlannerOverview plan={plan} showEliteNutrition />
+            <PlannerOverview plan={plan} showEliteNutrition showEliteStrength />
 
             <Card className="p-3 sm:p-4">
               <PlannerSchedule
@@ -667,7 +693,7 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
           open
           plan={plan}
           onClose={() => setAssignOpen(false)}
-          onAssigned={({ createdCount, replacedCount, deliveryMode, includeStrength }) => {
+          onAssigned={({ createdCount, replacedCount, deliveryMode, includeStrength, eliteStrengthMode }) => {
             setAssignOpen(false)
             setEditing(null)
             setEditError(null)
@@ -677,7 +703,8 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
                 ? `✅ ${createdCount}명에게 배정 완료 · 기존 활성 플랜 ${replacedCount}건 업데이트(교체)`
                 : `✅ ${createdCount}명에게 배정 완료`
             const strengthLabel = includeStrength ? '러닝+보강운동 포함' : '러닝만'
-            const msg = `${base} · ${strengthLabel}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
+            const eliteLabel = includeStrength && eliteStrengthMode ? ' · ⚡ 발목 강성 모드' : ''
+            const msg = `${base} · ${strengthLabel}${eliteLabel}${deliveryMode === 'weekly' ? ' · 1주차부터 공개' : ' · 전체 주차 공개'}`
             setAssignToast(msg)
             window.setTimeout(() => {
               setAssignToast((cur) => (cur === msg ? null : cur))
