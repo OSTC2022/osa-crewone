@@ -185,7 +185,9 @@ export const MOTION_LIMITS = {
   durationMin: 2,
   durationMax: 10,
   pelvisHeightMin: -0.85,
-  pelvisHeightMax: 0.15,
+  // +0.55m: 40cm 스텝박스 위에 올라서거나(발끝으로 선 자세 포함) 박스 모서리 카프레이즈처럼
+  // 골반이 바닥 기준 1.5m 안팎까지 올라가는 자세를 저장·검증에서 자르지 않도록 한다.
+  pelvisHeightMax: 0.55,
   pelvisForeAftMin: -0.5,
   pelvisForeAftMax: 0.5,
   rotationMin: -360,

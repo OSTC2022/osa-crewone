@@ -137,7 +137,7 @@ test("previewMotionOverrides — 프리셋이 있는 운동 id 만 \"저장된 3
   assert.equal(checked.ok, true);
 
   // 프리셋이 없는 운동 · 빈 값 · 이상한 값은 빈 맵
-  for (const id of ["kettlebell-swing", "calf-stretch-wall", "", null, undefined, "../x"]) {
+  for (const id of ["leg-press", "calf-stretch-wall", "", null, undefined, "../x"]) {
     assert.deepEqual(presets.previewMotionOverrides(id), {});
   }
 });
