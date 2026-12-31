@@ -8,10 +8,12 @@ import { AdminQuickAccessWidget } from "@/components/admin-quick-access";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { CrewOneLogo } from "@/components/crewone-logo";
 import { CrewSwitcher, type SwitchCrewItem } from "@/components/crew-switcher";
+import { CountryGlobeSwitcher, useCountryPreference } from "@/components/global/country-globe-switcher";
 import { LogoutButton } from "@/components/logout-button";
 import { NotificationBell } from "@/components/notification-bell";
 import { PlanNavButton } from "@/components/plan-nav-button";
 import type { PlanNavState } from "@/lib/assigned-training-plans";
+import { getCountryLabels, type CountryCode } from "@/lib/i18n/countries";
 
 type NavItem = { href: string; label: string; testId?: string; mobileTestId?: string };
 
@@ -33,6 +35,8 @@ export type SiteNavProps = {
   isSeller?: boolean;
   /** 오늘의 훈련 아이콘 불 상태 — null 이면 아이콘 자체를 노출하지 않는다(활성 배정 훈련 없음) */
   planNavState?: PlanNavState | null;
+  /** 🌐 지구본 국가 스위처 초기값 — 서버 쿠키(crewone_country) 기준 */
+  country?: CountryCode;
 };
 
 function isActivePath(pathname: string, href: string): boolean {
@@ -57,8 +61,12 @@ export function SiteNav({
   canCreateCrew = false,
   isSeller = false,
   planNavState = null,
+  country,
 }: SiteNavProps) {
   const pathname = usePathname() ?? "";
+  // 🌐 공개 헤더(비로그인) 국가 스위처 — 선택하면 한국어/English 로그인·가입 버튼과 가입 폼이 바로 바뀐다
+  const { country: liveCountry, setCountry: setLiveCountry } = useCountryPreference(country);
+  const countryLabels = getCountryLabels(liveCountry);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -331,14 +339,20 @@ export function SiteNav({
             </>
           ) : (
             <>
-              <Link href="/login?tab=login" className={`${linkClass("/login")} ml-2`}>
-                로그인
+              <CountryGlobeSwitcher
+                country={liveCountry}
+                onChange={setLiveCountry}
+                compact
+                className="ml-2"
+              />
+              <Link href="/login?tab=login" className={`${linkClass("/login")} ml-1.5`}>
+                {liveCountry === "KR" ? "로그인" : countryLabels.loginSubmit}
               </Link>
               <Link
                 href="/login?tab=signup"
                 className="ml-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:bg-blue-700"
               >
-                회원가입
+                {liveCountry === "KR" ? "회원가입" : countryLabels.tabSignup}
               </Link>
             </>
           )}
@@ -377,18 +391,19 @@ export function SiteNav({
           </button>
           </div>
         ) : (
-          <div className="ml-auto flex items-center gap-1.5 lg:hidden">
+          <div className="ml-auto flex items-center gap-1 lg:hidden">
+            <CountryGlobeSwitcher country={liveCountry} onChange={setLiveCountry} compact iconOnly />
             <Link
               href="/login?tab=login"
-              className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-bold text-slate-700 hover:bg-sky-50"
+              className="whitespace-nowrap rounded-lg px-2 py-1.5 text-[12px] font-bold text-slate-700 hover:bg-sky-50"
             >
-              로그인
+              {liveCountry === "KR" ? "로그인" : countryLabels.loginSubmit}
             </Link>
             <Link
               href="/login?tab=signup"
-              className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-[12px] font-bold text-white"
+              className="whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-bold text-white"
             >
-              회원가입
+              {liveCountry === "KR" ? "회원가입" : countryLabels.tabSignup}
             </Link>
           </div>
         )}

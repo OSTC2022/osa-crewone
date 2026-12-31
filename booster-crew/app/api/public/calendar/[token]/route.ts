@@ -2,6 +2,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { resolveCrewCalendarShareByToken } from "@/lib/crew-calendar-share";
 import { isCalendarMonthKey } from "@/lib/crew-events";
 import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
+import { parseCountryCookie, todayDateKeyForCountry } from "@/lib/i18n/countries";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +20,12 @@ export async function GET(request: Request, { params }: RouteContext) {
   if (!found) return jsonError("공유 링크를 찾을 수 없습니다. 링크가 만료되었거나 공유가 꺼졌어요.", 404);
   const url = new URL(request.url);
   const month = url.searchParams.get("month");
+  // 🌐 방문자 국가 쿠키 기준 오늘 날짜(UTC+8 대응) — 없으면 Asia/Seoul
+  const todayKey = todayDateKeyForCountry(parseCountryCookie(request.headers.get("cookie")));
   const monthData = await loadCrewCalendarMonth(
     { id: found.crew.id, card_customization: found.crew.card_customization, name: found.crew.name },
     isCalendarMonthKey(month) ? month : null,
-    { canManage: false, publicView: true },
+    { canManage: false, publicView: true, todayKey },
   );
   const response = jsonOk({ month: monthData });
   response.headers.set("Cache-Control", "no-store");

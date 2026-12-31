@@ -2,15 +2,25 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { CountryGlobeSwitcher, useCountryPreference } from "@/components/global/country-globe-switcher";
 import { PhoneInput } from "@/components/phone-input";
 import { CrewOneWordmark } from "@/components/crewone-logo";
 import { CREW_DESCRIPTION_MAX, PASSWORD_MIN } from "@/lib/account";
 import { normalizeCrewCodeInput } from "@/lib/crew-code";
+import {
+  formatBirthDateInput,
+  formatLocalPhoneInput,
+  genderOptionsForCountry,
+  getCountry,
+  getCountryLabels,
+  toLegacyBirthDate6,
+  type CountryCode,
+  type IntlGender,
+} from "@/lib/i18n/countries";
 import { PROVINCES, citiesOfProvince } from "@/lib/regions";
 import {
-  signupErrorSummary,
   validateSignupForm,
   type SignupFieldIssue,
   type SignupFieldKey,
@@ -42,6 +52,7 @@ export function LoginView({
   oauthProviders = { kakao: false, google: false },
   oauthError = "",
   oauthErrorProvider = null,
+  initialCountry = "KR",
 }: {
   initialCode: string;
   nextPath: string;
@@ -55,8 +66,15 @@ export function LoginView({
   /** /login?oauth_error=… 콜백 오류를 서버에서 문구로 바꿔 전달 */
   oauthError?: string;
   oauthErrorProvider?: "kakao" | "google" | null;
+  /** 지구본 국가 스위처 초기값 — 서버가 crewone_country 쿠키(또는 ?country=)로 넘긴다 */
+  initialCountry?: CountryCode;
 }) {
   const router = useRouter();
+  const { country, setCountry } = useCountryPreference(initialCountry);
+  const cfg = getCountry(country);
+  const isKr = country === "KR";
+  const L = getCountryLabels(country);
+  const genderOptions = genderOptionsForCountry(country, L);
   const [tab, setTab] = useState<"login" | "signup">(initialTab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,12 +82,13 @@ export function LoginView({
   const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [oauthErr, setOauthErr] = useState<string>(oauthError);
 
-  const providerLabel = (provider: "kakao" | "google") => (provider === "kakao" ? "카카오" : "구글");
+  const providerLabel = (provider: "kakao" | "google") =>
+    provider === "kakao" ? L.providerKakao : L.providerGoogle;
   function startOAuth(provider: "kakao" | "google") {
     setError(null);
     setOauthErr("");
     if (!oauthProviders[provider]) {
-      setOauthNotice(`${providerLabel(provider)} 키 연결 준비 중이에요. 지금은 이메일로 가입할 수 있어요.`);
+      setOauthNotice(L.oauthPreparing(providerLabel(provider)));
       return;
     }
     setOauthNotice(null);
@@ -91,6 +110,10 @@ export function LoginView({
   const [name, setName] = useState("");
   const [birth6, setBirth6] = useState("");
   const [genderDigit, setGenderDigit] = useState("");
+  // 해외(SG·MY·PH) 가입 — YYYY-MM-DD 생년월일 · 선택적 성별 버튼 · 지역 선택
+  const [intlBirthDate, setIntlBirthDate] = useState("");
+  const [intlGender, setIntlGender] = useState<IntlGender>("unspecified");
+  const [intlRegion, setIntlRegion] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [emailCode, setEmailCode] = useState("");
@@ -128,6 +151,23 @@ export function LoginView({
 
   const [inviteCode, setInviteCode] = useState(initialCode);
   const [lookup, setLookup] = useState<LookupCrew | null>(null);
+
+  /** 지구본에서 국가를 바꾸면 — 국가별 입력칸(전화·생년월일·성별·지역)만 비우고 즉시 폼을 전환한다 */
+  function changeCountry(next: CountryCode) {
+    if (next === country) return;
+    setCountry(next);
+    setError(null);
+    setOauthNotice(null);
+    setOauthErr("");
+    setPhone("");
+    setBirth6("");
+    setGenderDigit("");
+    setIntlBirthDate("");
+    setIntlGender("unspecified");
+    setIntlRegion("");
+    setRegionCity("");
+    clearAllIssues();
+  }
   const [lookupBusy, setLookupBusy] = useState(false);
   const [teamId, setTeamId] = useState("");
 
@@ -154,7 +194,7 @@ export function LoginView({
     return data;
   }
 
-  const lookupCode = useCallback(async (raw: string) => {
+  async function lookupCode(raw: string) {
     const code = normalizeCode(raw);
     if (!code) {
       setError("크루 코드를 입력해 주세요.");
@@ -182,7 +222,7 @@ export function LoginView({
     } finally {
       setLookupBusy(false);
     }
-  }, []);
+  }
 
   // 크루 코드 링크(/login?code=XXXX)로 들어오면 크루 정보를 미리 확인해 둔다
   useEffect(() => {
@@ -207,6 +247,20 @@ export function LoginView({
     };
   }, [initialCode]);
 
+  // 다른 스위처(헤더 지구본 등)로 국가가 바뀌었을 때도 국가별 입력칸을 비워 새 국가 폼으로 맞춘다
+  const prevCountryRef = useRef<CountryCode>(initialCountry);
+  useEffect(() => {
+    if (prevCountryRef.current === country) return;
+    prevCountryRef.current = country;
+    setPhone("");
+    setBirth6("");
+    setGenderDigit("");
+    setIntlBirthDate("");
+    setIntlGender("unspecified");
+    setIntlRegion("");
+    setRegionCity("");
+  }, [country]);
+
   function goAfterAuth(data: Record<string, unknown>) {
     const fallback = typeof data.redirect === "string" ? data.redirect : "/home";
     const target = nextPath && nextPath.startsWith("/") ? nextPath : fallback;
@@ -218,7 +272,7 @@ export function LoginView({
     e.preventDefault();
     setError(null);
     if (!loginUsername.trim() || !loginPassword) {
-      setError("아이디와 비밀번호를 입력해 주세요.");
+      setError(L.loginEmptyError);
       return;
     }
     setBusy(true);
@@ -244,7 +298,7 @@ export function LoginView({
   async function sendEmailCode() {
     const target = email.trim().toLowerCase();
     if (!target || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
-      setEmailError("올바른 이메일 주소를 입력해 주세요.");
+      setEmailError(L.emailErrorInvalid);
       return;
     }
     setEmailBusy("send");
@@ -267,7 +321,7 @@ export function LoginView({
       setEmailVerified(false);
       setVerifiedEmail("");
       setEmailCooldown(Number(data.cooldownSeconds ?? 60) || 60);
-      setEmailNotice(typeof data.message === "string" ? data.message : "인증번호를 보냈습니다. 10분 안에 입력해 주세요.");
+      setEmailNotice(typeof data.message === "string" && isKr ? data.message : L.emailNoticeSent);
       setEmailDevCode(typeof data.devCode === "string" ? data.devCode : null);
       clearIssue("email", "emailVerify");
     } catch (err) {
@@ -281,11 +335,11 @@ export function LoginView({
     const target = email.trim().toLowerCase();
     const code = digitsOnly(emailCode, 6);
     if (!target) {
-      setEmailError("이메일을 먼저 입력해 주세요.");
+      setEmailError(L.emailErrorNoEmail);
       return;
     }
     if (code.length !== 6) {
-      setEmailError("6자리 인증번호를 입력해 주세요.");
+      setEmailError(L.emailErrorCodeLen);
       return;
     }
     setEmailBusy("verify");
@@ -303,7 +357,7 @@ export function LoginView({
       setEmailVerified(true);
       setVerifiedEmail(target);
       setEmailDevCode(null);
-      setEmailNotice("이메일 인증이 완료되었습니다.");
+      setEmailNotice(L.emailNoticeVerified);
       clearIssue("email", "emailVerify");
     } catch (err) {
       setEmailError(err instanceof Error ? err.message : "인증번호를 확인하지 못했습니다.");
@@ -317,12 +371,15 @@ export function LoginView({
     setError(null);
     const check = validateSignupForm({
       mode,
+      country,
       username: signupUsername,
       password: signupPassword,
       password2: signupPassword2,
       name,
       birth6,
+      birthDate: intlBirthDate,
       genderDigit,
+      gender: intlGender,
       phone,
       email,
       emailSent,
@@ -334,8 +391,8 @@ export function LoginView({
       inviteCode,
       lookupClosed: lookup?.crew.acceptingMembers === false,
       crewName,
-      region,
-      regionCity,
+      region: isKr ? region : intlRegion,
+      regionCity: isKr ? regionCity : intlRegion,
       crewDescription,
       crewCode,
     });
@@ -369,7 +426,7 @@ export function LoginView({
         name,
         phone,
         email,
-        birthDate6: birth6,
+        birthDate6: isKr ? birth6 : toLegacyBirthDate6(country, intlBirthDate),
         genderDigit,
         address,
         pb5k,
@@ -378,15 +435,22 @@ export function LoginView({
         pbFull,
         remember: rememberSignup,
         mode,
+        // 선택된 국가·시간대를 가입 payload 에 함께 전달 (KR 은 기존 payload 그대로 + country/timeZone)
+        country,
+        timeZone: cfg.timeZone,
       };
+      if (!isKr) {
+        payload.birthDate = intlBirthDate;
+        payload.gender = intlGender;
+      }
       if (mode === "join") {
         payload.inviteCode = normalizeCode(inviteCode);
         payload.teamId = teamId || null;
       } else if (mode === "create") {
         payload.crewName = crewName;
         payload.crewCode = normalizeCrewCodeInput(crewCode);
-        payload.region = region;
-        payload.regionCity = regionCity;
+        payload.region = isKr ? region : intlRegion;
+        payload.regionCity = isKr ? regionCity : "";
         payload.mainSpot = mainSpot;
         payload.description = crewDescription;
         payload.color = color;
@@ -394,7 +458,7 @@ export function LoginView({
       const data = await postJson("/api/auth/signup", payload);
       goAfterAuth(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "회원가입하지 못했습니다.");
+      setError(err instanceof Error ? err.message : isKr ? "회원가입하지 못했습니다." : "Could not sign up.");
       setBusy(false);
       // 서버 오류(중복 아이디·이메일 등)도 화면 맨 위 배너로 스크롤해 반드시 보이게 한다
       window.requestAnimationFrame(() => {
@@ -412,24 +476,30 @@ export function LoginView({
     }`;
 
   return (
-    <div className="panel relative overflow-hidden p-5 sm:p-7">
+    <>
+      {/* 🌐 지구본 국가/언어 스위처 — 한국(KR) · 싱가포르(SG) · 말레이시아(MY) · 필리핀(PH) */}
+      <div className="mb-3 flex items-center justify-between gap-2" data-testid="login-country-row">
+        <span className="min-w-0 truncate pl-1 text-[11.5px] font-semibold text-slate-500">
+          {isKr ? "🌏 Running together, anywhere — country & language" : "🌏 Choose your country for a faster sign-up"}
+        </span>
+        <CountryGlobeSwitcher country={country} onChange={changeCountry} className="shrink-0" />
+      </div>
+      <div className="panel relative overflow-hidden p-5 sm:p-7">
       <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-sky-100 blur-3xl" />
       <div className="relative flex flex-col items-center text-center">
         <CrewOneWordmark className="h-20" />
         <h1 className="mt-1.5 text-xl font-extrabold text-slate-900 sm:text-2xl">
-          {tab === "login" ? "크루원 로그인" : "크루원 회원가입"}
+          {tab === "login" ? L.loginTitle : L.signupTitle}
         </h1>
         <p className="mt-1 text-[13px] text-slate-500">
-          {tab === "login"
-            ? "아이디와 비밀번호로 내 크루원에 들어가세요."
-            : "계정을 만들고 크루에 합류하거나 새 크루를 개설하세요."}
+          {tab === "login" ? L.loginSubtitle : L.signupSubtitle}
         </p>
         {kakaoHint ? (
           <p
             data-testid="login-kakao-hint"
             className="mt-2 rounded-lg bg-sky-50 px-3 py-1.5 text-[11.5px] leading-snug font-semibold text-slate-600"
           >
-            카톡에서 여셨다면 오른쪽 위 ⋮ → 브라우저에서 열기 후 로그인해 주세요.
+            {L.kakaoHint}
           </p>
         ) : null}
       </div>
@@ -448,7 +518,7 @@ export function LoginView({
           }}
           className={tabClass(tab === "login")}
         >
-          로그인
+          {L.tabLogin}
         </button>
         <button
           type="button"
@@ -463,7 +533,7 @@ export function LoginView({
           }}
           className={tabClass(tab === "signup")}
         >
-          회원가입
+          {L.tabSignup}
         </button>
       </div>
 
@@ -503,15 +573,15 @@ export function LoginView({
               id="oauth-kakao"
               data-testid="oauth-kakao"
               data-oauth-configured={oauthProviders.kakao ? "true" : "false"}
-              aria-label="카카오로 시작하기"
-              title="카카오로 시작하기"
+              aria-label={L.oauthStartKakao}
+              title={L.oauthStartKakao}
               onClick={() => startOAuth("kakao")}
               className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FEE500] text-[#191919] shadow-sm ring-1 ring-black/5 transition-all duration-150 hover:scale-105 hover:bg-[#F9DB00] hover:shadow-md active:scale-95 active:bg-[#F2D400] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
             >
               <KakaoIcon />
             </button>
             <span className="text-[11px] font-medium text-slate-500" aria-hidden="true">
-              {oauthProviders.kakao ? "카카오" : "카카오 · 준비 중"}
+              {oauthProviders.kakao ? L.providerKakao : `${L.providerKakao} · ${isKr ? "준비 중" : "soon"}`}
             </span>
           </div>
           <div className="flex flex-col items-center gap-1.5">
@@ -520,15 +590,15 @@ export function LoginView({
               id="oauth-google"
               data-testid="oauth-google"
               data-oauth-configured={oauthProviders.google ? "true" : "false"}
-              aria-label="구글로 시작하기"
-              title="구글로 시작하기"
+              aria-label={L.oauthStartGoogle}
+              title={L.oauthStartGoogle}
               onClick={() => startOAuth("google")}
               className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-200/90 bg-white shadow-sm transition-all duration-150 hover:scale-105 hover:border-slate-300 hover:shadow-md active:scale-95 active:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
             >
               <GoogleIcon />
             </button>
             <span className="text-[11px] font-medium text-slate-500" aria-hidden="true">
-              {oauthProviders.google ? "구글" : "구글 · 준비 중"}
+              {oauthProviders.google ? L.providerGoogle : `${L.providerGoogle} · ${isKr ? "준비 중" : "soon"}`}
             </span>
           </div>
         </div>
@@ -552,7 +622,7 @@ export function LoginView({
         ) : null}
         <div className="mt-4 flex items-center gap-3 text-[11px] font-bold text-slate-400">
           <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
-          <span>또는</span>
+          <span>{L.orText}</span>
           <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
         </div>
       </div>
@@ -563,31 +633,48 @@ export function LoginView({
             <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[12px] text-slate-700">
               {lookup ? (
                 <>
-                  <b className="text-slate-900">{lookup.crew.name}</b> 초대 링크로 들어왔어요.
-                  {lookup.crew.acceptingMembers === false ? (
-                    <span
-                      data-testid="login-invite-closed"
-                      className="ml-1 inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-700"
-                    >
-                      모집 마감
-                    </span>
-                  ) : null}
-                  {" "}계정이 없으면 [회원가입] 탭에서 코드가 미리 채워진 채로 가입할 수 있습니다.
+                  {isKr ? (
+                    <>
+                      <b className="text-slate-900">{lookup.crew.name}</b> 초대 링크로 들어왔어요.
+                      {lookup.crew.acceptingMembers === false ? (
+                        <span
+                          data-testid="login-invite-closed"
+                          className="ml-1 inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-700"
+                        >
+                          {L.inviteBannerClosedTag}
+                        </span>
+                      ) : null}
+                      {" "}계정이 없으면 [회원가입] 탭에서 코드가 미리 채워진 채로 가입할 수 있습니다.
+                    </>
+                  ) : (
+                    <>
+                      <b className="text-slate-900">{lookup.crew.name}</b> invited you via a crew link.
+                      {lookup.crew.acceptingMembers === false ? (
+                        <span
+                          data-testid="login-invite-closed"
+                          className="ml-1 inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-700"
+                        >
+                          {L.inviteBannerClosedTag}
+                        </span>
+                      ) : null}
+                      {" "}No account yet? Sign up and the crew code will be pre-filled.
+                    </>
+                  )}
                 </>
               ) : (
-                "크루 초대 링크로 들어왔어요. 계정이 없으면 [회원가입] 탭에서 코드가 미리 채워진 채로 가입할 수 있습니다."
+                L.inviteBanner(null)
               )}
             </div>
           )}
           <form id="login-form" onSubmit={onLogin} className="space-y-4">
             <div>
               <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="login-username">
-                아이디 (또는 이메일)
+                {L.loginUsernameLabel}
               </label>
               <input
                 id="login-username"
                 className="field"
-                placeholder="아이디 또는 이메일"
+                placeholder={L.loginUsernamePlaceholder}
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
                 autoComplete="username"
@@ -599,21 +686,21 @@ export function LoginView({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="block text-[12px] font-bold text-slate-700" htmlFor="login-password">
-                  비밀번호
+                  {L.loginPasswordLabel}
                 </label>
                 <Link
                   href="/forgot-password"
                   id="login-forgot-link"
                   className="text-[11.5px] font-bold text-blue-600 hover:underline"
                 >
-                  비밀번호를 잊으셨나요?
+                  {L.loginForgot}
                 </Link>
               </div>
               <input
                 id="login-password"
                 type="password"
                 className="field"
-                placeholder="비밀번호"
+                placeholder={L.loginPasswordPlaceholder}
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 autoComplete="current-password"
@@ -628,15 +715,15 @@ export function LoginView({
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
               />
-              로그인 상태 유지 <span className="font-normal text-slate-400">(60일)</span>
+              {L.loginRemember} <span className="font-normal text-slate-400">{L.loginRememberDays}</span>
             </label>
             <button id="login-submit" type="submit" className="btn-primary w-full" disabled={busy}>
-              {busy ? "로그인 중…" : "로그인"}
+              {busy ? L.loginBusy : L.loginSubmit}
             </button>
           </form>
 
           <p className="text-center text-[12px] text-slate-500">
-            아직 계정이 없나요?{" "}
+            {L.noAccount}{" "}
             <button
               type="button"
               className="font-bold text-blue-600 hover:underline"
@@ -645,7 +732,7 @@ export function LoginView({
                 setError(null);
               }}
             >
-              회원가입 →
+              {L.signupArrow}
             </button>
           </p>
         </div>
@@ -660,9 +747,9 @@ export function LoginView({
                 setError(null);
                 clearAllIssues();
               }}
-              className={`${tabClass(mode === "solo")} !text-[12px]`}
+              className={`${tabClass(mode === "solo")} !text-[11.5px] sm:!text-[12px]`}
             >
-              크루 없이 시작
+              {L.modeSolo}
             </button>
             <button
               type="button"
@@ -672,9 +759,9 @@ export function LoginView({
                 setError(null);
                 clearAllIssues();
               }}
-              className={`${tabClass(mode === "join")} !text-[12px]`}
+              className={`${tabClass(mode === "join")} !text-[11.5px] sm:!text-[12px]`}
             >
-              코드로 가입 신청
+              {L.modeJoin}
             </button>
             <button
               type="button"
@@ -684,9 +771,9 @@ export function LoginView({
                 setError(null);
                 clearAllIssues();
               }}
-              className={`${tabClass(mode === "create")} !text-[12px]`}
+              className={`${tabClass(mode === "create")} !text-[11.5px] sm:!text-[12px]`}
             >
-              새 크루 개설
+              {L.modeCreate}
             </button>
           </div>
 
@@ -694,12 +781,12 @@ export function LoginView({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-username">
-                  아이디 <span className="font-normal text-slate-400">(이메일 가능)</span>
+                  {L.usernameLabel} <span className="font-normal text-slate-400">{L.usernameHint}</span>
                 </label>
                 <input
                   id="signup-username"
                   className={fieldClass("username")}
-                  placeholder="영문·숫자 4자 이상"
+                  placeholder={L.usernamePlaceholder}
                   value={signupUsername}
                   onChange={(e) => {
                     setSignupUsername(e.target.value);
@@ -716,12 +803,12 @@ export function LoginView({
               </div>
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-name">
-                  이름
+                  {L.nameLabel}
                 </label>
                 <input
                   id="signup-name"
                   className={fieldClass("name")}
-                  placeholder="예) 홍길동"
+                  placeholder={L.namePlaceholder}
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
@@ -736,13 +823,13 @@ export function LoginView({
               </div>
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-password">
-                  비밀번호
+                  {L.passwordLabel}
                 </label>
                 <input
                   id="signup-password"
                   type="password"
                   className={fieldClass("password")}
-                  placeholder={`${PASSWORD_MIN}자 이상`}
+                  placeholder={isKr ? `${PASSWORD_MIN}자 이상` : L.passwordPlaceholder}
                   value={signupPassword}
                   onChange={(e) => {
                     setSignupPassword(e.target.value);
@@ -757,13 +844,13 @@ export function LoginView({
               </div>
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-password2">
-                  비밀번호 확인
+                  {L.password2Label}
                 </label>
                 <input
                   id="signup-password2"
                   type="password"
                   className={fieldClass("password2")}
-                  placeholder="다시 입력"
+                  placeholder={L.password2Placeholder}
                   value={signupPassword2}
                   onChange={(e) => {
                     setSignupPassword2(e.target.value);
@@ -776,9 +863,10 @@ export function LoginView({
                 />
                 <FieldError id="signup-error-password2" message={fieldIssues.password2?.message} />
               </div>
+              {isKr ? (
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-birth6">
-                  생년월일 <span className="font-normal text-slate-400">(앞 6자리 - 뒷자리 1자리 성별)</span>
+                  {L.birthLabel} <span className="font-normal text-slate-400">{L.birthHintKr}</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -813,21 +901,77 @@ export function LoginView({
                       setGenderDigit(digitsOnly(e.target.value, 1));
                       clearIssue("gender");
                     }}
-                    aria-label="주민등록번호 뒷자리 1자리 (성별)"
+                    aria-label={L.genderDigitAria}
                     aria-invalid={fieldIssues.gender ? true : undefined}
                     aria-describedby={fieldIssues.gender ? "signup-error-gender" : undefined}
                     required
                   />
-                  <span className="text-[11.5px] text-slate-400">1·3 남성 · 2·4 여성</span>
+                  <span className="text-[11.5px] text-slate-400">{L.genderDigitHint}</span>
                 </div>
                 <FieldError id="signup-error-birth6" message={fieldIssues.birth6?.message} />
                 <FieldError id="signup-error-gender" message={fieldIssues.gender?.message} />
-                <p className="mt-1 text-[11px] text-slate-400">숫자만 입력하면 6자리 입력 시 뒷자리 칸으로 자동 이동합니다.</p>
+                <p className="mt-1 text-[11px] text-slate-400">{L.birthNoteKr}</p>
               </div>
+              ) : (
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-birth6">
+                  {L.birthLabel} <span className="font-normal text-slate-400">{L.birthHintIntl}</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    id="signup-birth6"
+                    data-testid="signup-birth-date"
+                    className={`${fieldClass("birth6")} w-[168px] max-w-[168px] font-mono tracking-[0.06em]`}
+                    placeholder={L.birthPlaceholder}
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={intlBirthDate}
+                    onChange={(e) => {
+                      setIntlBirthDate(formatBirthDateInput(e.target.value));
+                      clearIssue("birth6");
+                    }}
+                    autoComplete="bday"
+                    aria-invalid={fieldIssues.birth6 ? true : undefined}
+                    aria-describedby={fieldIssues.birth6 ? "signup-error-birth6" : undefined}
+                    required
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={L.genderTitle}>
+                    {genderOptions.map((g) => {
+                      const active = intlGender === g.value;
+                      return (
+                        <button
+                          key={g.value}
+                          type="button"
+                          id={g.value === "unspecified" ? "signup-gender" : `signup-gender-${g.value}`}
+                          data-testid={`signup-gender-${g.value}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            setIntlGender(g.value);
+                            clearIssue("gender");
+                          }}
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] font-bold transition-colors ${
+                            active
+                              ? "border-blue-500 bg-blue-50 text-blue-700"
+                              : "border-sky-100 bg-white text-slate-600 hover:bg-sky-50"
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <FieldError id="signup-error-birth6" message={fieldIssues.birth6?.message} />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {L.birthNoteIntl} {L.genderTitle}
+                </p>
+              </div>
+              )}
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-phone">
-                  연락처
+                  {L.phoneLabel}
                 </label>
+                {isKr ? (
                 <PhoneInput
                   id="signup-phone"
                   className={fieldClass("phone")}
@@ -841,19 +985,43 @@ export function LoginView({
                   aria-describedby={fieldIssues.phone ? "signup-error-phone" : undefined}
                   required
                 />
+                ) : (
+                <div className="flex items-stretch">
+                  <span className="inline-flex shrink-0 items-center rounded-l-[14px] border border-r-0 border-slate-200 bg-slate-50 px-2.5 text-[12.5px] font-extrabold text-slate-600">
+                    {cfg.dialCode}
+                  </span>
+                  <input
+                    id="signup-phone"
+                    data-testid="signup-phone-intl"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    className={`${fieldClass("phone")} rounded-l-none`}
+                    placeholder={cfg.phonePlaceholder}
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(formatLocalPhoneInput(country, e.target.value));
+                      clearIssue("phone");
+                    }}
+                    aria-invalid={fieldIssues.phone ? true : undefined}
+                    aria-describedby={fieldIssues.phone ? "signup-error-phone" : undefined}
+                    required
+                  />
+                </div>
+                )}
                 <FieldError id="signup-error-phone" message={fieldIssues.phone?.message} />
-                <p className="mt-1 text-[11px] text-slate-400">숫자만 입력해도 010-0000-0000 형식으로 자동 변환됩니다.</p>
+                <p className="mt-1 text-[11px] text-slate-400">{isKr ? L.phoneNoteKr : L.phoneNote(cfg.dialCode, cfg.name)}</p>
               </div>
               <div>
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-email">
-                  이메일 <span className="font-normal text-rose-500">(필수 · 비밀번호 찾기용)</span>
+                  {L.emailLabel} <span className="font-normal text-rose-500">{L.emailHint}</span>
                 </label>
                 <div className="flex gap-2">
                   <input
                     id="signup-email"
                     type="email"
                     className={fieldClass("email")}
-                    placeholder="예) runner@example.com"
+                    placeholder={L.emailPlaceholder}
                     value={email}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -891,19 +1059,19 @@ export function LoginView({
                     onClick={() => void sendEmailCode()}
                   >
                     {emailBusy === "send"
-                      ? "발송 중…"
+                      ? L.emailSending
                       : emailCooldown > 0
-                        ? `${emailCooldown}초 후 재발송`
+                        ? L.emailCooldown(emailCooldown)
                         : emailSent
-                          ? "재발송"
-                          : "인증번호 발송"}
+                          ? L.emailResend
+                          : L.emailSend}
                   </button>
                 </div>
                 <FieldError id="signup-error-email" message={fieldIssues.email?.message} />
                 {fieldIssues.emailVerify?.targetId === "signup-email-send-btn" ? (
                   <FieldError id="signup-error-emailVerify" message={fieldIssues.emailVerify.message} />
                 ) : null}
-                <p className="mt-1 text-[11px] text-slate-400">비밀번호를 잊었을 때 재설정 안내를 받을 이메일이에요. (필수)</p>
+                <p className="mt-1 text-[11px] text-slate-400">{isKr ? L.emailNoteKr : L.emailNoteIntl}</p>
                 {emailNotice ? (
                   <p
                     data-testid="signup-email-code-notice"
@@ -912,7 +1080,7 @@ export function LoginView({
                     {emailNotice}
                     {emailDevCode ? (
                       <span className="ml-1 font-mono font-extrabold text-blue-700">
-                        테스트 인증번호: <span data-testid="signup-email-dev-code">{emailDevCode}</span>
+                        {L.emailTestCode} <span data-testid="signup-email-dev-code">{emailDevCode}</span>
                       </span>
                     ) : null}
                   </p>
@@ -927,13 +1095,13 @@ export function LoginView({
                       }`}
                       inputMode="numeric"
                       maxLength={6}
-                      placeholder="6자리 인증번호"
+                      placeholder={L.emailCodePlaceholder}
                       value={emailCode}
                       onChange={(e) => {
                         setEmailCode(digitsOnly(e.target.value, 6));
                         clearIssue("emailVerify");
                       }}
-                      aria-label="이메일 인증번호 6자리"
+                      aria-label={L.emailCodeAria}
                       aria-invalid={fieldIssues.emailVerify?.targetId === "signup-email-code" ? true : undefined}
                       aria-describedby={fieldIssues.emailVerify?.targetId === "signup-email-code" ? "signup-error-emailVerify" : undefined}
                     />
@@ -947,7 +1115,7 @@ export function LoginView({
                       disabled={emailBusy !== null || emailCode.length !== 6}
                       onClick={() => void verifyEmailCode()}
                     >
-                      {emailBusy === "verify" ? "확인 중…" : "인증 확인"}
+                      {emailBusy === "verify" ? L.emailVerifying : L.emailVerify}
                     </button>
                   </div>
                 ) : null}
@@ -956,7 +1124,7 @@ export function LoginView({
                 ) : null}
                 {emailVerified ? (
                   <p data-testid="signup-email-verified" className="mt-2 text-[11.5px] font-bold text-emerald-600">
-                    ✓ 이메일 인증이 완료되었습니다.
+                    {L.emailVerified}
                   </p>
                 ) : null}
                 {emailError ? (
@@ -967,43 +1135,41 @@ export function LoginView({
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-address">
-                  주소 <span className="font-normal text-slate-400">(선택)</span>
+                  {L.addressLabel} <span className="font-normal text-slate-400">{L.optional}</span>
                 </label>
                 <input
                   id="signup-address"
                   className="field"
-                  placeholder="예) 서울특별시 송파구 올림픽로 123"
+                  placeholder={L.addressPlaceholder}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   autoComplete="street-address"
                   maxLength={200}
                 />
-                <p className="mt-1 text-[11px] text-slate-400">
-                  경품 이벤트 당첨 안내·대회 관련 안내 등에 활용됩니다. (본인에게만 보이며 다른 크루원에게 공개되지 않아요)
-                </p>
+                <p className="mt-1 text-[11px] text-slate-400">{isKr ? L.addressNoteKr : L.addressNoteIntl}</p>
               </div>
             </div>
 
             <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5">
               <div className="mb-2 text-[12px] font-bold text-slate-700">
-                개인 PB <span className="font-normal text-slate-400">(선택 · 나중에 [내 기록]에서 바꿀 수 있어요)</span>
+                {L.pbTitle} <span className="font-normal text-slate-400">{L.pbNote}</span>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
-                  <label htmlFor="signup-pb5k" className="mb-1 block text-[11px] font-bold text-slate-600">PB 5K</label>
-                  <input id="signup-pb5k" className="field" maxLength={20} placeholder="예) 19:30" value={pb5k} onChange={(e) => setPb5k(e.target.value)} />
+                  <label htmlFor="signup-pb5k" className="mb-1 block text-[11px] font-bold text-slate-600">{L.pb5k}</label>
+                  <input id="signup-pb5k" className="field" maxLength={20} placeholder={L.pbPlaceholder} value={pb5k} onChange={(e) => setPb5k(e.target.value)} />
                 </div>
                 <div>
-                  <label htmlFor="signup-pb10k" className="mb-1 block text-[11px] font-bold text-slate-600">PB 10K</label>
-                  <input id="signup-pb10k" className="field" maxLength={20} placeholder="예) 41:20" value={pb10k} onChange={(e) => setPb10k(e.target.value)} />
+                  <label htmlFor="signup-pb10k" className="mb-1 block text-[11px] font-bold text-slate-600">{L.pb10k}</label>
+                  <input id="signup-pb10k" className="field" maxLength={20} placeholder={L.pbPlaceholder} value={pb10k} onChange={(e) => setPb10k(e.target.value)} />
                 </div>
                 <div>
-                  <label htmlFor="signup-pbhalf" className="mb-1 block text-[11px] font-bold text-slate-600">PB 하프</label>
-                  <input id="signup-pbhalf" className="field" maxLength={20} placeholder="예) 1:32:10" value={pbHalf} onChange={(e) => setPbHalf(e.target.value)} />
+                  <label htmlFor="signup-pbhalf" className="mb-1 block text-[11px] font-bold text-slate-600">{L.pbHalf}</label>
+                  <input id="signup-pbhalf" className="field" maxLength={20} placeholder={L.pbPlaceholder} value={pbHalf} onChange={(e) => setPbHalf(e.target.value)} />
                 </div>
                 <div>
-                  <label htmlFor="signup-pbfull" className="mb-1 block text-[11px] font-bold text-slate-600">PB 풀코스</label>
-                  <input id="signup-pbfull" className="field" maxLength={20} placeholder="예) 3:15:00" value={pbFull} onChange={(e) => setPbFull(e.target.value)} />
+                  <label htmlFor="signup-pbfull" className="mb-1 block text-[11px] font-bold text-slate-600">{L.pbFull}</label>
+                  <input id="signup-pbfull" className="field" maxLength={20} placeholder={L.pbPlaceholder} value={pbFull} onChange={(e) => setPbFull(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -1012,13 +1178,13 @@ export function LoginView({
               <div className="space-y-3 rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5">
                 <div>
                   <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-invite-code">
-                    크루 코드
+                    {L.joinCodeLabel}
                   </label>
                   <div className="flex gap-2">
                     <input
                       id="signup-invite-code"
                       className={`${fieldClass("inviteCode")} font-mono uppercase tracking-[0.14em]`}
-                      placeholder="크루장에게 받은 코드"
+                      placeholder={L.joinCodePlaceholder}
                       value={inviteCode}
                       onChange={(e) => {
                         setInviteCode(normalizeCode(e.target.value));
@@ -1037,12 +1203,12 @@ export function LoginView({
                       onClick={() => lookupCode(inviteCode)}
                       disabled={lookupBusy || !inviteCode.trim()}
                     >
-                      {lookupBusy ? "확인 중…" : "크루 확인"}
+                      {lookupBusy ? L.lookupBusy : L.lookup}
                     </button>
                   </div>
                   <FieldError id="signup-error-inviteCode" message={fieldIssues.inviteCode?.message} />
                   <p className="mt-1 text-[11px] text-slate-400">
-                    크루 코드로 가입 신청하면 크루장·운영진의 승인 후 정식 크루원이 됩니다. (승인 전까지는 승인 대기)
+                    {L.lookupNote}
                   </p>
                 </div>
 
@@ -1056,7 +1222,7 @@ export function LoginView({
                           data-testid="signup-lookup-closed"
                           className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 ring-1 ring-slate-200"
                         >
-                          모집 마감
+                          {L.lookupClosed}
                         </span>
                       ) : null}
                       {lookup.crew.tagline && (
@@ -1065,13 +1231,13 @@ export function LoginView({
                     </div>
                     {lookup.crew.acceptingMembers === false ? (
                       <p data-testid="signup-lookup-closed-notice" className="mt-2 text-[11.5px] font-semibold text-rose-600">
-                        현재 신규 크루원을 모집하지 않는 크루입니다.
+                        {L.lookupClosedNotice}
                       </p>
                     ) : null}
                     {lookup.teams.length > 0 && (
                       <div className="mt-2.5">
                         <label className="mb-1 block text-[11.5px] font-bold text-slate-600" htmlFor="signup-team">
-                          팀 선택 (나중에 크루장이 바꿀 수 있어요)
+                          {L.teamLabel}
                         </label>
                         <select
                           id="signup-team"
@@ -1079,7 +1245,7 @@ export function LoginView({
                           value={teamId}
                           onChange={(e) => setTeamId(e.target.value)}
                         >
-                          <option value="">미배정</option>
+                          <option value="">{L.teamUnassigned}</option>
                           {lookup.teams.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name}
@@ -1095,12 +1261,12 @@ export function LoginView({
               <div className="space-y-3 rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5">
                 <div>
                   <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-crew-name">
-                    크루 명
+                    {L.crewNameLabel}
                   </label>
                   <input
                     id="signup-crew-name"
                     className={fieldClass("crewName")}
-                    placeholder="예) 새벽 러닝클럽"
+                    placeholder={L.crewNamePlaceholder}
                     value={crewName}
                     onChange={(e) => {
                       setCrewName(e.target.value);
@@ -1114,7 +1280,7 @@ export function LoginView({
 
                 <div>
                   <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-crew-code">
-                    크루 코드 <span className="font-normal text-slate-400">(선택 · 영문·숫자 6~8자, 비우면 자동 발급)</span>
+                    {L.crewCodeLabel} <span className="font-normal text-slate-400">{L.crewCodeOptional}</span>
                   </label>
                   <input
                     id="signup-crew-code"
@@ -1134,18 +1300,19 @@ export function LoginView({
                   />
                   <FieldError id="signup-error-crewCode" message={fieldIssues.crewCode?.message} />
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    대문자로 자동 변환되고 특수문자·한글은 입력되지 않아요. 비워 두면 무작위 6자리가 자동 발급됩니다.
+                    {L.crewCodeNote}
                   </p>
                 </div>
 
+                {isKr ? (
                 <div>
                   <span className="mb-1.5 block text-[12px] font-bold text-slate-700">
-                    활동 지역 <span className="font-normal text-slate-400">(시/도 → 시/군/구 → 메인 활동 장소)</span>
+                    {L.crewRegionLabel} <span className="font-normal text-slate-400">{L.crewRegionHintKr}</span>
                   </span>
                   <div className="grid gap-2 sm:grid-cols-3">
                     <div>
                       <label htmlFor="signup-crew-region" className="mb-1 block text-[11px] font-bold text-slate-500">
-                        1단계 · 시/도
+                        {L.crewRegionStep1Kr}
                       </label>
                       <select
                         id="signup-crew-region"
@@ -1166,7 +1333,7 @@ export function LoginView({
                     </div>
                     <div>
                       <label htmlFor="signup-crew-region-city" className="mb-1 block text-[11px] font-bold text-slate-500">
-                        2단계 · 시/군/구
+                        {L.crewRegionStep2Kr}
                       </label>
                       <select
                         id="signup-crew-region-city"
@@ -1180,7 +1347,7 @@ export function LoginView({
                         aria-describedby={fieldIssues.regionCity ? "signup-error-regionCity" : undefined}
                         required
                       >
-                        <option value="">선택해 주세요</option>
+                        <option value="">{L.crewRegionSelectPlaceholder}</option>
                         {cityOptions.map((c) => (
                           <option key={c} value={c}>
                             {c}
@@ -1191,30 +1358,79 @@ export function LoginView({
                     </div>
                     <div>
                       <label htmlFor="signup-crew-main-spot" className="mb-1 block text-[11px] font-bold text-slate-500">
-                        3단계 · 메인 활동 장소 <span className="font-normal text-slate-400">(선택)</span>
+                        {L.crewRegionStep3} <span className="font-normal text-slate-400">{L.optional}</span>
                       </label>
                       <input
                         id="signup-crew-main-spot"
                         className="field"
-                        placeholder="예) 종합운동장"
+                        placeholder={L.crewMainSpotPlaceholder}
                         value={mainSpot}
                         onChange={(e) => setMainSpot(e.target.value)}
                         maxLength={60}
                       />
                     </div>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">메인 활동 장소는 비워 두면 공백으로 저장됩니다.</p>
+                  <p className="mt-1 text-[11px] text-slate-400">{L.crewRegionNoteKr}</p>
                 </div>
+                ) : (
+                <div>
+                  <span className="mb-1.5 block text-[12px] font-bold text-slate-700">
+                    {L.crewRegionLabel} <span className="font-normal text-slate-400">{L.crewRegionHintIntl(cfg.name)}</span>
+                  </span>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="signup-crew-region-city" className="mb-1 block text-[11px] font-bold text-slate-500">
+                        {L.crewRegionRegion}
+                      </label>
+                      <select
+                        id="signup-crew-region-city"
+                        data-testid="signup-crew-region-intl"
+                        className={fieldClass("regionCity")}
+                        value={intlRegion}
+                        onChange={(e) => {
+                          setIntlRegion(e.target.value);
+                          clearIssue("regionCity");
+                        }}
+                        aria-invalid={fieldIssues.regionCity ? true : undefined}
+                        aria-describedby={fieldIssues.regionCity ? "signup-error-regionCity" : undefined}
+                        required
+                      >
+                        <option value="">{L.crewRegionSelectPlaceholder}</option>
+                        {cfg.regions.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <FieldError id="signup-error-regionCity" message={fieldIssues.regionCity?.message} />
+                    </div>
+                    <div>
+                      <label htmlFor="signup-crew-main-spot" className="mb-1 block text-[11px] font-bold text-slate-500">
+                        {L.crewRegionStep3} <span className="font-normal text-slate-400">{L.optional}</span>
+                      </label>
+                      <input
+                        id="signup-crew-main-spot"
+                        className="field"
+                        placeholder={L.crewMainSpotPlaceholder}
+                        value={mainSpot}
+                        onChange={(e) => setMainSpot(e.target.value)}
+                        maxLength={60}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-400">{L.crewRegionNoteIntl}</p>
+                </div>
+                )}
 
                 <div>
                   <label className="mb-1.5 block text-[12px] font-bold text-slate-700" htmlFor="signup-crew-description">
-                    크루 소개 <span className="font-normal text-slate-400">(선택 · 50자 이내)</span>
+                    {L.crewDescriptionLabel} <span className="font-normal text-slate-400">{L.crewDescriptionOptional}</span>
                   </label>
                   <textarea
                     id="signup-crew-description"
                     rows={2}
                     className={`${fieldClass("crewDescription")} resize-none`}
-                    placeholder="예) 매주 한강을 달리는 아침 러닝 크루입니다."
+                    placeholder={L.crewDescriptionPlaceholder}
                     value={crewDescription}
                     onChange={(e) => {
                       setCrewDescription(e.target.value.slice(0, CREW_DESCRIPTION_MAX));
@@ -1226,18 +1442,18 @@ export function LoginView({
                   />
                   <FieldError id="signup-error-crewDescription" message={fieldIssues.crewDescription?.message} />
                   <div className="mt-1 text-right text-[10.5px] font-semibold text-slate-500">
-                    {crewDescription.length}/{CREW_DESCRIPTION_MAX}자
+                    {crewDescription.length}/{CREW_DESCRIPTION_MAX}{isKr ? "자" : " chars"}
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[12px] font-bold text-slate-700">대표 색상</span>
+                  <span className="text-[12px] font-bold text-slate-700">{L.crewColor}</span>
                   <div className="flex items-center gap-1.5">
                     {COLOR_OPTIONS.map((c) => (
                       <button
                         key={c}
                         type="button"
-                        aria-label={`색상 ${c}`}
+                        aria-label={`${L.crewColor} ${c}`}
                         onClick={() => setColor(c)}
                         className={`h-7 w-7 rounded-full ring-2 ring-offset-2 ring-offset-white ${
                           color === c ? "ring-blue-500" : "ring-transparent"
@@ -1249,18 +1465,34 @@ export function LoginView({
                 </div>
 
                 <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-[12px] leading-relaxed text-slate-700">
-                  <b className="text-blue-700">크루 개설 안내</b> — 베타 테스트 기간에는 새 크루가{" "}
-                  <b className="text-slate-900">개설 즉시 정식 승인</b>됩니다. 크루 코드로 가입 신청한 크루원만 크루장·운영진의
-                  승인 후 입장해요. 크루 코드는 <b className="text-slate-900">영문·숫자 6~8자로 직접 정하거나</b>, 비워 두면{" "}
-                  <b className="text-slate-900">자동으로 무작위 발급</b>됩니다. 크루 코드는 크루 안에서만 확인할 수 있어요.
+                  {isKr ? (
+                    <>
+                      <b className="text-blue-700">크루 개설 안내</b> — 베타 테스트 기간에는 새 크루가{" "}
+                      <b className="text-slate-900">개설 즉시 정식 승인</b>됩니다. 크루 코드로 가입 신청한 크루원만 크루장·운영진의
+                      승인 후 입장해요. 크루 코드는 <b className="text-slate-900">영문·숫자 6~8자로 직접 정하거나</b>, 비워 두면{" "}
+                      <b className="text-slate-900">자동으로 무작위 발급</b>됩니다. 크루 코드는 크루 안에서만 확인할 수 있어요.
+                    </>
+                  ) : (
+                    <>
+                      <b className="text-blue-700">Creating a crew</b> — {L.crewCreateNoticeIntl}
+                    </>
+                  )}
                 </div>
               </div>
             ) : null}
 
             {mode === "solo" ? (
               <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-[12px] leading-relaxed text-slate-700">
-                <b className="text-blue-700">크루 없이 먼저 시작하기</b> — 크루 코드가 없어도 바로 가입할 수 있어요. 가입 후{" "}
-                <b className="text-slate-900">홈·광장</b>에서 전국 크루를 검색하고 가입 신청하거나, 필요한 때 새 크루를 개설하면 됩니다.
+                {isKr ? (
+                  <>
+                    <b className="text-blue-700">크루 없이 먼저 시작하기</b> — 크루 코드가 없어도 바로 가입할 수 있어요. 가입 후{" "}
+                    <b className="text-slate-900">홈·광장</b>에서 전국 크루를 검색하고 가입 신청하거나, 필요한 때 새 크루를 개설하면 됩니다.
+                  </>
+                ) : (
+                  <>
+                    <b className="text-blue-700">Start without a crew</b> — {L.soloNoticeIntl}
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -1283,25 +1515,25 @@ export function LoginView({
                 className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
               />
               <span>
-                <b className="text-slate-900">[필수]</b>{" "}
+                <b className="text-slate-900">{L.termsRequiredTag}</b>{" "}
                 <a
                   href="/terms"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-bold text-blue-700 underline underline-offset-2"
                 >
-                  이용약관
-                </a>{" "}
-                및{" "}
+                  {L.termsLinkTerms}
+                </a>
+                {isKr ? " 및 " : " & "}
                 <a
                   href="/privacy"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-bold text-blue-700 underline underline-offset-2"
                 >
-                  개인정보처리방침
-                </a>
-                에 동의합니다
+                  {L.termsLinkPrivacy}
+                </a>{" "}
+                {isKr ? "에 동의합니다" : "."}
               </span>
             </label>
             <FieldError id="signup-error-terms" message={fieldIssues.terms?.message} />
@@ -1315,7 +1547,7 @@ export function LoginView({
                 className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12.5px] leading-snug font-bold text-rose-700"
               >
                 <span aria-hidden="true">⚠</span>
-                <span>{signupErrorSummary(issueCount)}</span>
+                <span>{L.errorSummary(issueCount)}</span>
               </div>
             ) : null}
 
@@ -1326,25 +1558,29 @@ export function LoginView({
               disabled={busy || (mode === "join" && lookup?.crew.acceptingMembers === false)}
             >
               {busy
-                ? "가입 중…"
+                ? L.submitBusy
                 : mode === "solo"
-                  ? "회원가입하고 크루원 시작하기"
+                  ? L.submitSolo
                   : mode === "join"
                     ? lookup
                       ? lookup.crew.acceptingMembers === false
-                        ? "현재 모집 마감"
-                        : `${lookup.crew.name}에 가입 신청하기`
-                      : "회원가입하고 크루에 가입 신청하기"
-                    : "회원가입하고 새 크루 개설하기"}
+                        ? L.submitClosed
+                        : L.submitJoinLookup(lookup.crew.name)
+                      : L.submitJoin
+                    : L.submitCreate}
             </button>
-            <p className="text-center text-[11px] leading-relaxed text-slate-500">
-              가입하면 바로 <b className="text-slate-700">크루원 메인 홈</b>으로 이동합니다. 비밀번호는 암호화해
-              안전하게 저장됩니다.
-            </p>
+            {isKr ? (
+              <p className="text-center text-[11px] leading-relaxed text-slate-500">
+                가입하면 바로 <b className="text-slate-700">크루원 메인 홈</b>으로 이동합니다. 비밀번호는 암호화해
+                안전하게 저장됩니다.
+              </p>
+            ) : (
+              <p className="text-center text-[11px] leading-relaxed text-slate-500">{L.footerNoteIntl}</p>
+            )}
           </form>
 
           <p className="mt-4 text-center text-[12px] text-slate-500">
-            이미 계정이 있나요?{" "}
+            {L.haveAccount}{" "}
             <button
               type="button"
               className="font-bold text-blue-600 hover:underline"
@@ -1354,12 +1590,13 @@ export function LoginView({
                 clearAllIssues();
               }}
             >
-              로그인 →
+              {L.loginArrow}
             </button>
           </p>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
 

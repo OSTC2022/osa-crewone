@@ -1,7 +1,10 @@
+import { cookies } from "next/headers";
+
 import { SiteNav } from "@/components/site-nav";
 import { loadPlanNavStateForMember } from "@/lib/assigned-training-plans-server";
 import { approvedMemberships, canCreateCrewNow, getSession, isCrewAdmin, isPendingCrewMember, isPlatformAdmin } from "@/lib/auth";
 import { countMemberCrews } from "@/lib/crew-memberships";
+import { COUNTRY_COOKIE, normalizeCountryCode } from "@/lib/i18n/countries";
 import { todayKstDateKey } from "@/lib/kst";
 import { getSellerByMember } from "@/lib/seller-server";
 import { getUnreadNotificationCount } from "@/lib/social";
@@ -9,6 +12,8 @@ import { getDb } from "@/lib/supabase";
 
 export async function SiteHeader() {
   const session = await getSession();
+  // 🌐 공개 헤더 지구본 국가 스위처 초기값 — 쿠키(crewone_country) 기준(없으면 KR)
+  const initialCountry = normalizeCountryCode((await cookies()).get(COUNTRY_COOKIE)?.value);
   const member = session?.member ?? null;
   const crew = session?.crew ?? null;
   // 소속 크루(최대 2개) 전환 메뉴용
@@ -48,6 +53,7 @@ export async function SiteHeader() {
       canCreateCrew={canCreateCrew}
       isSeller={isSeller}
       planNavState={planNavState}
+      country={initialCountry}
     />
   );
 }

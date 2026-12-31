@@ -9,7 +9,8 @@ import {
   validateRsvpNickname,
 } from "@/lib/crew-rsvp";
 import { hashGuestKey, loadPublicRsvpWeek, verifyRsvpTarget } from "@/lib/crew-rsvp-server";
-import { isDateKey, todayKstDateKey } from "@/lib/kst";
+import { parseCountryCookie, todayDateKeyForCountry } from "@/lib/i18n/countries";
+import { isDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
 
@@ -33,6 +34,11 @@ function noStore(data: Record<string, unknown>, status = 200): Response {
   return response;
 }
 
+/** 🌐 방문자 국가 쿠키(crewone_country) 기준 오늘 날짜 — SG/MY/PH 는 UTC+8, 없으면 KST 그대로 */
+function todayKeyForRequest(request: Request): string {
+  return todayDateKeyForCountry(parseCountryCookie(request.headers.get("cookie")));
+}
+
 /**
  * 공개 캘린더(/cal/{token}) 비로그인 간편 참여 체크(RSVP)
  *  · GET    /api/public/calendar/{token}/rsvps
@@ -52,6 +58,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const guestKey = guestKeyFrom(request);
   const week = await loadPublicRsvpWeek(found.crew, found.share, {
     guestKeyHash: guestKey ? hashGuestKey(guestKey) : null,
+    todayKey: todayKeyForRequest(request),
   });
   return noStore({ ...week });
 }
@@ -79,7 +86,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   if (!isRsvpTargetType(targetType) || !UUID_RE.test(targetId) || !isDateKey(occurrenceDate)) {
     return jsonError("참여 체크할 일정을 확인해 주세요.", 400);
   }
-  const range = rsvpWeekRange(todayKstDateKey());
+  const range = rsvpWeekRange(todayKeyForRequest(request));
   if (occurrenceDate < range.from || occurrenceDate > range.to) {
     return jsonError("이번 주 일정에만 참여 체크를 남길 수 있어요.", 400);
   }
@@ -122,7 +129,10 @@ export async function POST(request: Request, { params }: RouteContext) {
     return jsonError("참여 체크를 남기지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
   }
 
-  const week = await loadPublicRsvpWeek(found.crew, found.share, { guestKeyHash });
+  const week = await loadPublicRsvpWeek(found.crew, found.share, {
+    guestKeyHash,
+    todayKey: todayKeyForRequest(request),
+  });
   return noStore({ ...week }, 201);
 }
 
@@ -161,6 +171,9 @@ export async function DELETE(request: Request, { params }: RouteContext) {
     return jsonError("참여 체크를 취소하지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
   }
 
-  const week = await loadPublicRsvpWeek(found.crew, found.share, { guestKeyHash: hashGuestKey(guestKey) });
+  const week = await loadPublicRsvpWeek(found.crew, found.share, {
+    guestKeyHash: hashGuestKey(guestKey),
+    todayKey: todayKeyForRequest(request),
+  });
   return noStore({ ...week });
 }

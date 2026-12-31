@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { LoginView } from "@/components/login-view";
 import { getSession } from "@/lib/auth";
+import {
+  COUNTRY_COOKIE,
+  isCountryCode,
+  normalizeCountryCode,
+  type CountryCode,
+} from "@/lib/i18n/countries";
 import { getOAuthProviderStatus, isOAuthProvider, oauthErrorMessage } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +33,7 @@ export default async function LoginPage({
     reset?: string;
     oauth_error?: string;
     provider?: string;
+    country?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -46,7 +53,17 @@ export default async function LoginPage({
     sp.tab === "login" ? "login" : sp.tab === "signup" || sp.tab === "create" || sp.tab === "join" || initialCode
       ? "signup"
       : "login";
-  const notice = sp.reset === "1" ? "비밀번호를 변경했습니다. 새 비밀번호로 로그인해 주세요." : "";
+  // 🌐 지구본 국가 선택 — ?country=SG 우선, 없으면 crewone_country 쿠키, 둘 다 없으면 KR
+  const cookieCountryRaw = (await cookies()).get(COUNTRY_COOKIE)?.value;
+  const initialCountry: CountryCode = isCountryCode(sp.country?.toUpperCase())
+    ? (sp.country!.toUpperCase() as CountryCode)
+    : normalizeCountryCode(cookieCountryRaw);
+  const notice =
+    sp.reset === "1"
+      ? initialCountry === "KR"
+        ? "비밀번호를 변경했습니다. 새 비밀번호로 로그인해 주세요."
+        : "Password changed. Please log in with your new password."
+      : "";
   // 카카오톡 인앱 브라우저(KAKAOTALK UA)로 /login?next=/pace 를 열었을 때만 짧은 「브라우저에서 열기」 안내 1줄
   const userAgent = (await headers()).get("user-agent") ?? "";
   const kakaoHint = /KAKAOTALK/i.test(userAgent) && (nextPath === "/pace" || nextPath.startsWith("/pace?"));
@@ -68,6 +85,7 @@ export default async function LoginPage({
         oauthProviders={oauthProviders}
         oauthError={oauthError}
         oauthErrorProvider={oauthProvider}
+        initialCountry={initialCountry}
       />
     </div>
   );

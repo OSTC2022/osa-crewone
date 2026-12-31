@@ -15,6 +15,17 @@ import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
 import { issueSession, setSessionCookie } from "@/lib/auth";
 import { validateCustomCrewCode } from "@/lib/crew-code";
 import { isValidPhone, normalizePhone } from "@/lib/format";
+import {
+  genderToLegacyDigit,
+  getCountry,
+  isValidBirthDateForCountry,
+  isValidPhoneForCountry,
+  isValidRegionForCountry,
+  normalizeCountryCode,
+  normalizeIntlGender,
+  normalizePhoneForCountry,
+  toLegacyBirthDate6,
+} from "@/lib/i18n/countries";
 import { inviteSlugFromCookieHeader } from "@/lib/invite-links";
 import { recordInviteSignup } from "@/lib/invite-links-server";
 import { hashPassword } from "@/lib/password";
@@ -44,14 +55,45 @@ function digitOnly(value: unknown, maxLength: number): string {
 }
 
 type PersonalFields = {
+  /** DB crew_members.birth_date6 ('^[0-9]{6}$') — 해외도 YYYY-MM-DD → YYMMDD 로 호환 저장 */
   birthDate6: string;
-  genderDigit: string;
+  /** DB crew_members.gender_digit ('1'~'4') — 해외는 선택적 성별 male→'1' · female→'2' · 미선택→NULL */
+  genderDigit: string | null;
   address: string | null;
   pb5k: string | null;
   pb10k: string | null;
   pbHalf: string | null;
   pbFull: string | null;
 };
+
+/** 해외(SG·MY·PH) 개인정보 필드 — YYYY-MM-DD 생년월일 + 선택적 성별 → 기존 DB 컬럼과 호환 저장 */
+function readIntlPersonalFields(
+  body: Record<string, unknown>,
+  country: string,
+): { ok: true; value: PersonalFields } | { ok: false; error: string } {
+  const birthDate = str(body.birthDate).trim();
+  if (!isValidBirthDateForCountry(country, birthDate)) {
+    return { ok: false, error: "Please enter your date of birth as YYYY-MM-DD." };
+  }
+  const gender = normalizeIntlGender(body.gender);
+  const address = str(body.address).slice(0, 200) || null;
+  const pb5k = str(body.pb5k).slice(0, 20) || null;
+  const pb10k = str(body.pb10k).slice(0, 20) || null;
+  const pbHalf = str(body.pbHalf).slice(0, 20) || null;
+  const pbFull = str(body.pbFull).slice(0, 20) || null;
+  return {
+    ok: true,
+    value: {
+      birthDate6: toLegacyBirthDate6(country, birthDate),
+      genderDigit: gender === "unspecified" ? null : genderToLegacyDigit(gender),
+      address,
+      pb5k,
+      pb10k,
+      pbHalf,
+      pbFull,
+    },
+  };
+}
 
 function readPersonalFields(body: Record<string, unknown>): { ok: true; value: PersonalFields } | { ok: false; error: string } {
   const birthDate6 = digitOnly(body.birthDate6, 6);
@@ -88,24 +130,43 @@ export async function POST(request: Request) {
   const rawMode = str(body.mode);
   const mode = rawMode === "create" ? "create" : rawMode === "solo" || rawMode === "none" ? "solo" : "join";
   const name = str(body.name);
-  const phone = normalizePhone(str(body.phone));
+  // 🌐 국가 코드 — 없거나 알 수 없으면 KR (기존 한국 가입 경로 100% 그대로)
+  const country = normalizeCountryCode(str(body.country));
+  const isIntl = country !== "KR";
+  const countryCfg = getCountry(country);
+  const requestedTimeZone = str(body.timeZone).slice(0, 60) || countryCfg.timeZone;
+  const phoneRaw = str(body.phone);
+  // 저장 형식: KR 은 기존 숫자(01012345678) 그대로 · SG/MY/PH 는 E.164 (+6591234567)
+  const phone = isIntl ? normalizePhoneForCountry(country, phoneRaw) : normalizePhone(phoneRaw);
   const remember = body.remember !== false;
   // 초대 링크(?from=) 첫 유입 슬러그 — proxy.ts 가 저장한 crewone_from 쿠키(없으면 null)
   const inviteSlug = inviteSlugFromCookieHeader(request.headers.get("cookie"));
 
-  if (!isValidUsername(username)) return jsonError(usernameRuleText());
-  if (!isValidPassword(password)) return jsonError(passwordRuleText());
-  if (name.length < 2) return jsonError("이름을 2자 이상 입력해 주세요.");
-  if (!isValidPhone(phone)) return jsonError("연락처를 정확히 입력해 주세요.");
+  if (!isValidUsername(username)) {
+    return jsonError(isIntl ? "Username must be 4–20 lowercase letters, numbers, . _ - or an email address." : usernameRuleText());
+  }
+  if (!isValidPassword(password)) {
+    return jsonError(isIntl ? "Password must be at least 6 characters." : passwordRuleText());
+  }
+  if (name.trim().length < 2) return jsonError(isIntl ? "Please enter your name (at least 2 characters)." : "이름을 2자 이상 입력해 주세요.");
+  if (isIntl) {
+    if (!isValidPhoneForCountry(country, phoneRaw)) {
+      return jsonError(`Enter a valid ${countryCfg.name} mobile number.`);
+    }
+  } else if (!isValidPhone(phone)) {
+    return jsonError("연락처를 정확히 입력해 주세요.");
+  }
 
-  const personal = readPersonalFields(body);
+  const personal = isIntl ? readIntlPersonalFields(body, country) : readPersonalFields(body);
   if (!personal.ok) return jsonError(personal.error);
   const p = personal.value;
 
   // 이메일: 필수 입력(비밀번호 찾기·안내·이메일 인증용, 소문자 정규화)
   const emailInput = str(body.email).trim().toLowerCase();
-  if (!emailInput) return jsonError("이메일을 입력해 주세요. (필수 · 비밀번호 찾기용)");
-  if (!isEmailLike(emailInput)) return jsonError("이메일 형식을 확인해 주세요.");
+  if (!emailInput) {
+    return jsonError(isIntl ? "Please enter your email address. (required · for password reset)" : "이메일을 입력해 주세요. (필수 · 비밀번호 찾기용)");
+  }
+  if (!isEmailLike(emailInput)) return jsonError(isIntl ? "Please check the email format." : "이메일 형식을 확인해 주세요.");
   const email = emailInput;
 
   const db = getDb();
@@ -116,7 +177,9 @@ export async function POST(request: Request) {
     .select("id")
     .eq("username", username)
     .maybeSingle();
-  if (takenUsername) return jsonError("이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.", 409);
+  if (takenUsername) {
+    return jsonError(isIntl ? "That username is already taken. Please choose another." : "이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.", 409);
+  }
 
   // 중복 가입 원천 차단 — 이메일 · 연락처 · 이름+생년월일6+성별1
   const { data: takenEmail } = await db
@@ -125,7 +188,10 @@ export async function POST(request: Request) {
     .ilike("email", email)
     .maybeSingle();
   if (takenEmail) {
-    return jsonError("이미 가입된 이메일입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+    return jsonError(
+      isIntl ? "This email is already registered. Try resetting your password." : "이미 가입된 이메일입니다. 비밀번호 찾기를 이용해 주세요.",
+      409,
+    );
   }
   const { data: takenPhone } = await db
     .from("crew_members")
@@ -133,7 +199,10 @@ export async function POST(request: Request) {
     .eq("phone", phone)
     .maybeSingle();
   if (takenPhone) {
-    return jsonError("이미 가입된 연락처입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+    return jsonError(
+      isIntl ? "This phone number is already registered. Try resetting your password." : "이미 가입된 연락처입니다. 비밀번호 찾기를 이용해 주세요.",
+      409,
+    );
   }
   // 이름+생년월일6+성별1 중복은 DB 부분 유니크 인덱스(crew_members_identity_unique_idx)가 최종 판정한다 — 삽입 시 23505 → 안내
 
@@ -149,7 +218,11 @@ export async function POST(request: Request) {
     .limit(1)
     .maybeSingle();
   if (!verification) {
-    return jsonError("이메일 인증을 완료해 주세요. [인증번호 발송] 후 [인증 확인]을 해 주세요.");
+    return jsonError(
+      isIntl
+        ? "Please verify your email first. Tap [Send code], then [Verify]."
+        : "이메일 인증을 완료해 주세요. [인증번호 발송] 후 [인증 확인]을 해 주세요.",
+    );
   }
 
   const now = new Date().toISOString();
@@ -158,6 +231,21 @@ export async function POST(request: Request) {
   // 인증에 사용한 이메일 인증 기록은 가입 완료 후 정리(재사용 방지)
   const consumeVerification = async () => {
     await db.from("crew_email_verifications").delete().ilike("email", email);
+  };
+
+  // 선택 SQL(069_global_country_signup.sql)이 적용돼 있으면 country·time_zone 컬럼에 기록한다.
+  //  · 마이그레이션 전에도 가입이 절대 실패하지 않도록 best-effort — 컬럼이 없으면 오류를 삼킨다.
+  const saveCountryMeta = async (memberId: string) => {
+    if (!isIntl) return;
+    try {
+      const { error: metaError } = await db
+        .from("crew_members")
+        .update({ country, time_zone: requestedTimeZone })
+        .eq("id", memberId);
+      if (metaError) console.warn("[signup] country meta skipped:", metaError.message);
+    } catch {
+      // 선택 컬럼 미적용 — 무시
+    }
   };
 
   // 크루 없이 먼저 시작하기 — 무소속 회원(crew_id NULL), 가입 즉시 정식 계정
@@ -186,10 +274,16 @@ export async function POST(request: Request) {
       .single();
     if (error || !created) {
       if (error?.code === "23505") {
-        return jsonError("이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+        return jsonError(
+          isIntl
+            ? "This phone, email or member details are already registered. Try resetting your password."
+            : "이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.",
+          409,
+        );
       }
-      return jsonError(error?.message ?? "회원가입에 실패했습니다.", 500);
+      return jsonError(error?.message ?? (isIntl ? "Could not sign up." : "회원가입에 실패했습니다."), 500);
     }
+    await saveCountryMeta(created.id);
     await consumeVerification();
     await recordInviteSignup(db, created.id, inviteSlug);
     const response = jsonOk({
@@ -206,18 +300,21 @@ export async function POST(request: Request) {
   if (mode === "join") {
     const inviteCode = str(body.inviteCode).toUpperCase().replace(/[^A-Z0-9]/g, "");
     const teamId = str(body.teamId) || null;
-    if (!inviteCode) return jsonError("크루 코드를 입력해 주세요.");
+    if (!inviteCode) return jsonError(isIntl ? "Please enter the crew code." : "크루 코드를 입력해 주세요.");
 
     const { data: crewData } = await db
       .from("crews")
       .select("*")
       .eq("invite_code", inviteCode)
       .maybeSingle();
-    if (!crewData) return jsonError("크루 코드가 맞지 않습니다.", 404);
+    if (!crewData) return jsonError(isIntl ? "That crew code doesn't match any crew." : "크루 코드가 맞지 않습니다.", 404);
     const crew = crewData as CrewRow;
     // 크루원 모집 마감(is_recruiting=false) 크루는 크루 코드 가입 신청을 서버에서 차단
     if (crew.is_recruiting === false) {
-      return jsonError("현재 신규 크루원을 모집하지 않는 크루입니다.", 403);
+      return jsonError(
+        isIntl ? "This crew is not accepting new members right now." : "현재 신규 크루원을 모집하지 않는 크루입니다.",
+        403,
+      );
     }
 
     let validTeamId: string | null = null;
@@ -260,10 +357,16 @@ export async function POST(request: Request) {
       .single();
     if (error || !created) {
       if (error?.code === "23505") {
-        return jsonError("이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+        return jsonError(
+          isIntl
+            ? "This phone, email or member details are already registered. Try resetting your password."
+            : "이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.",
+          409,
+        );
       }
-      return jsonError(error?.message ?? "회원가입에 실패했습니다.", 500);
+      return jsonError(error?.message ?? (isIntl ? "Could not sign up." : "회원가입에 실패했습니다."), 500);
     }
+    await saveCountryMeta(created.id);
 
     // 가입 승인제 — 승인된 크루는 크루장·운영진 승인 전까지 '승인 대기(pending)'
     // 승인 대기 신청이면 크루장·운영진 우측 상단 🔔 알림 (join 카테고리 · 인앱 + 웹 푸시)
@@ -329,11 +432,19 @@ export async function POST(request: Request) {
   const regionCity = str(body.regionCity);
   const mainSpot = str(body.mainSpot).slice(0, 60) || null;
   const descriptionRaw = str(body.description);
-  if (descriptionRaw.length > 50) return jsonError("크루 소개는 50자 이내로 입력해 주세요.");
+  if (descriptionRaw.length > 50) {
+    return jsonError(isIntl ? "Crew intro must be 50 characters or fewer." : "크루 소개는 50자 이내로 입력해 주세요.");
+  }
 
-  if (crewName.length < 2) return jsonError("크루 이름을 2자 이상 입력해 주세요.");
-  if (!isValidProvince(region)) return jsonError("활동 지역 시/도를 선택해 주세요.");
-  if (!isValidProvinceCity(region, regionCity)) return jsonError("활동 지역 시/군/구를 선택해 주세요.");
+  if (crewName.length < 2) return jsonError(isIntl ? "Please enter a crew name (at least 2 characters)." : "크루 이름을 2자 이상 입력해 주세요.");
+  if (isIntl) {
+    if (!isValidRegionForCountry(country, region)) {
+      return jsonError("Please select your activity region.");
+    }
+  } else {
+    if (!isValidProvince(region)) return jsonError("활동 지역 시/도를 선택해 주세요.");
+    if (!isValidProvinceCity(region, regionCity)) return jsonError("활동 지역 시/군/구를 선택해 주세요.");
+  }
 
   // 크루 코드 — 선택 입력(영문·숫자 6~8자, 대문자 자동 변환) · 비우면 서버가 무작위 6자리 자동 발급(중복 시 재발급)
   const customCodeResult = validateCustomCrewCode(body.crewCode);
@@ -361,29 +472,45 @@ export async function POST(request: Request) {
   const betaInstant = await getBetaInstantCrewApproval();
   const crewApprovalStatus = betaInstant ? "approved" : "pending";
 
+  // 해외 크루는 선택 SQL(069)로 추가되는 country·time_zone 컬럼과 지역 CHECK 완화가 필요하다.
+  //  · 마이그레이션 전이면 친절한 안내로 돌려보낸다(기존 KR 크루 개설은 그대로).
+  const crewInsert: Record<string, unknown> = {
+    name: crewName,
+    tagline: null,
+    color,
+    region,
+    region_city: regionCity || null,
+    main_spot: mainSpot,
+    description: descriptionRaw || null,
+    invite_code: inviteCode,
+    plan: "basic",
+    subscription_status: "active",
+    trial_ends_at: null,
+    approval_status: crewApprovalStatus,
+  };
+  if (isIntl) {
+    crewInsert.country = country;
+    crewInsert.time_zone = requestedTimeZone;
+  }
   const { data: crewData, error: crewError } = await db
     .from("crews")
-    .insert({
-      name: crewName,
-      tagline: null,
-      color,
-      region,
-      region_city: regionCity,
-      main_spot: mainSpot,
-      description: descriptionRaw || null,
-      invite_code: inviteCode,
-      plan: "basic",
-      subscription_status: "active",
-      trial_ends_at: null,
-      approval_status: crewApprovalStatus,
-    })
+    .insert(crewInsert)
     .select("*")
     .single();
   if (crewError || !crewData) {
     if (crewError?.code === "23505") {
-      return jsonError("이미 사용 중인 크루 코드입니다. 다른 코드를 사용해 주세요.", 409);
+      return jsonError(
+        isIntl ? "That crew code is already in use. Please choose another." : "이미 사용 중인 크루 코드입니다. 다른 코드를 사용해 주세요.",
+        409,
+      );
     }
-    return jsonError(crewError?.message ?? "크루 개설에 실패했습니다.", 500);
+    if (isIntl && (crewError?.code === "23514" || crewError?.code === "42703" || crewError?.code === "PGRST204")) {
+      return jsonError(
+        "Global crew creation is not open yet. You can still join with a crew code or start solo — please check back soon.",
+        400,
+      );
+    }
+    return jsonError(crewError?.message ?? (isIntl ? "Could not create the crew." : "크루 개설에 실패했습니다."), 500);
   }
   const crew = crewData as CrewRow;
 
@@ -412,11 +539,17 @@ export async function POST(request: Request) {
   if (memberError || !created) {
     await db.from("crews").delete().eq("id", crew.id);
     if (memberError?.code === "23505") {
-      return jsonError("이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+      return jsonError(
+        isIntl
+          ? "This phone, email or member details are already registered. Try resetting your password."
+          : "이미 가입된 연락처/이메일 또는 회원 정보입니다. 비밀번호 찾기를 이용해 주세요.",
+        409,
+      );
     }
-    return jsonError(memberError?.message ?? "회원가입에 실패했습니다.", 500);
+    return jsonError(memberError?.message ?? (isIntl ? "Could not sign up." : "회원가입에 실패했습니다."), 500);
   }
   await db.from("crews").update({ owner_member_id: created.id }).eq("id", crew.id);
+  await saveCountryMeta(created.id);
   await consumeVerification();
   await recordInviteSignup(db, created.id, inviteSlug);
 
