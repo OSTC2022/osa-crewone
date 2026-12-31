@@ -544,3 +544,18 @@ export function formatRunDateLabelsEn(
     shortDateLabel: `${y === thisYear ? "" : `${y} `}${MONTH_SHORT_EN[mo - 1]} ${da} (${wd}) ${hh}:${mm}`,
   };
 }
+
+/** 크루 뱃지 카테고리 영문 라벨 — ko 는 lib/crew-badges 의 한국어 라벨 그대로 */
+export const CREW_BADGE_CATEGORY_EN: Record<string, string> = {
+  size: "Scale & growth",
+  monthly: "Monthly mileage",
+  total: "Total mileage",
+  race: "Races & elite",
+  activity: "Regular runs & community",
+  battle: "Crew battle",
+};
+
+export function localizeCrewBadgeCategory(key: string | null | undefined, locale: LocaleLike, koLabel: string): string {
+  if (!isEn(locale)) return koLabel;
+  return CREW_BADGE_CATEGORY_EN[String(key ?? "")] ?? koLabel;
+}

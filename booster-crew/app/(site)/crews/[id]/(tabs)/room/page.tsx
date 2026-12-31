@@ -363,7 +363,7 @@ export default async function CrewRoomPage({
                       rouletteEnabled={rouletteConfig.rouletteEnabled.mileage}
                     />
                   ),
-                  node: <MileageRankingCard viewerId={viewerId} members={ranked} />,
+                  node: <MileageRankingCard viewerId={viewerId} members={ranked} locale={locale} />,
                 },
                 {
                   id: "attendance",
@@ -379,7 +379,7 @@ export default async function CrewRoomPage({
                       rouletteEnabled={rouletteConfig.rouletteEnabled.attendance}
                     />
                   ),
-                  node: <AttendanceRankingCard viewerId={viewerId} entries={attendanceRanking} />,
+                  node: <AttendanceRankingCard viewerId={viewerId} entries={attendanceRanking} locale={locale} />,
                 },
               ]}
             />

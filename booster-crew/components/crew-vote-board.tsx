@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { ShareLinkButton } from "@/components/share-link-button";
 import {
   CREW_VOTE_DESCRIPTION_MAX,
@@ -14,6 +15,7 @@ import {
   formatVoteDeadline,
   type CrewVoteItem,
 } from "@/lib/crew-votes";
+import { formatMessage } from "@/lib/i18n/messages";
 import { buildVoteShareUrl, clientShareOrigin } from "@/lib/share-links";
 
 type VoteForm = {
@@ -58,6 +60,8 @@ export function CrewVoteBoard({
   /** 딥링크 — ?vote={투표 id} 그 투표 카드로 스크롤·강조 */
   focusVoteId?: string | null;
 }) {
+  const { m } = useI18n();
+  const cv = m.crewVotes;
   const [votes, setVotes] = useState<CrewVoteItem[]>(initialVotes);
   const [form, setForm] = useState<VoteForm | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -129,35 +133,35 @@ export function CrewVoteBoard({
     if (!form || saving) return;
     const title = form.title.trim();
     if (!title) {
-      setFormError("투표 질문을 입력해 주세요.");
+      setFormError(cv.errTitleReq);
       return;
     }
     if (title.length > CREW_VOTE_TITLE_MAX) {
-      setFormError(`질문은 ${CREW_VOTE_TITLE_MAX}자 이내로 입력해 주세요.`);
+      setFormError(formatMessage(cv.errTitleMax, { max: CREW_VOTE_TITLE_MAX }));
       return;
     }
     const options = form.options.map((o) => o.trim()).filter(Boolean);
     if (options.length < CREW_VOTE_OPTION_MIN) {
-      setFormError(`선택지를 ${CREW_VOTE_OPTION_MIN}개 이상 입력해 주세요.`);
+      setFormError(formatMessage(cv.errOptionsMin, { min: CREW_VOTE_OPTION_MIN }));
       return;
     }
     if (new Set(options).size !== options.length) {
-      setFormError("같은 선택지는 두 번 넣을 수 없어요.");
+      setFormError(cv.errDupOption);
       return;
     }
     if (options.some((o) => o.length > CREW_VOTE_OPTION_LABEL_MAX)) {
-      setFormError(`선택지는 ${CREW_VOTE_OPTION_LABEL_MAX}자 이내로 입력해 주세요.`);
+      setFormError(formatMessage(cv.errOptionMax, { max: CREW_VOTE_OPTION_LABEL_MAX }));
       return;
     }
     let closesAt = "";
     if (form.closesAt.trim()) {
       const d = new Date(form.closesAt);
       if (Number.isNaN(d.getTime())) {
-        setFormError("마감 시각을 올바르게 입력해 주세요.");
+        setFormError(cv.errDeadlineInvalid);
         return;
       }
       if (d.getTime() <= nowMs()) {
-        setFormError("마감 시각은 지금보다 이후로 정해 주세요.");
+        setFormError(cv.errDeadlinePast);
         return;
       }
       closesAt = d.toISOString();
@@ -181,13 +185,13 @@ export function CrewVoteBoard({
       });
       const data = (await res.json().catch(() => null)) as VotesResponse | null;
       if (!res.ok || !data || data.ok !== true || !Array.isArray(data.votes)) {
-        throw new Error(data?.error || "투표를 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data?.error || cv.errCreate);
       }
       setVotes(data.votes);
       setForm(null);
-      showToast("투표를 만들었어요 · 크루원들이 바로 투표할 수 있어요.");
+      showToast(cv.toastCreated);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "투표를 만들지 못했어요.");
+      setFormError(err instanceof Error ? err.message : cv.errCreateShort);
     } finally {
       setSaving(false);
     }
@@ -206,7 +210,7 @@ export function CrewVoteBoard({
       nextIds = [optionId];
     }
     if (nextIds.length === 0) {
-      showToast("복수 선택 투표도 최소 한 개는 선택해야 해요.");
+      showToast(cv.toastMultiMin);
       return;
     }
     setVotingId(vote.id);
@@ -219,12 +223,12 @@ export function CrewVoteBoard({
       });
       const data = (await res.json().catch(() => null)) as VotesResponse | null;
       if (!res.ok || !data || data.ok !== true || !Array.isArray(data.votes)) {
-        throw new Error(data?.error || "투표를 저장하지 못했어요.");
+        throw new Error(data?.error || cv.errSaveVote);
       }
       setVotes(data.votes);
-      showToast(vote.myVoted ? "선택을 바꿨어요." : "투표했어요!");
+      showToast(vote.myVoted ? cv.toastChanged : cv.toastVoted);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "투표를 저장하지 못했어요.");
+      showToast(err instanceof Error ? err.message : cv.errSaveVote);
     } finally {
       setVotingId(null);
     }
@@ -244,12 +248,12 @@ export function CrewVoteBoard({
       });
       const data = (await res.json().catch(() => null)) as VotesResponse | null;
       if (!res.ok || !data || data.ok !== true || !Array.isArray(data.votes)) {
-        throw new Error(data?.error || "투표를 변경하지 못했어요.");
+        throw new Error(data?.error || cv.errChange);
       }
       setVotes(data.votes);
-      showToast(action === "close" ? "투표를 마감했어요." : "투표를 다시 열었어요.");
+      showToast(action === "close" ? cv.toastClosed : cv.toastReopened);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "투표를 변경하지 못했어요.");
+      showToast(err instanceof Error ? err.message : cv.errChange);
     } finally {
       setActionBusyId(null);
     }
@@ -269,13 +273,13 @@ export function CrewVoteBoard({
       });
       const data = (await res.json().catch(() => null)) as VotesResponse | null;
       if (!res.ok || !data || data.ok !== true || !Array.isArray(data.votes)) {
-        throw new Error(data?.error || "투표를 삭제하지 못했어요.");
+        throw new Error(data?.error || cv.errDelete);
       }
       setVotes(data.votes);
       setDeleting(null);
-      showToast("투표를 삭제했어요.");
+      showToast(cv.toastDeleted);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "투표를 삭제하지 못했어요.");
+      setDeleteError(err instanceof Error ? err.message : cv.errDelete);
     } finally {
       setDeleteBusy(false);
     }
@@ -290,17 +294,17 @@ export function CrewVoteBoard({
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]">🗳️ 크루 투표</h2>
+            <h2 className="text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]">{cv.title}</h2>
             <p className="mt-1 text-[11.5px] text-slate-500">
-              질문을 올리고 투표하세요 · 결과는 바로 반영됩니다 (복수 선택·마감 설정 가능)
+              {cv.subtitle}
             </p>
           </div>
           <div className="relative flex shrink-0 flex-wrap items-center gap-1.5">
             <ShareLinkButton
               testId="vote-share-copy"
               url={voteShareUrl(focusVoteId)}
-              label="🔗 링크 복사"
-              title="크루 투표 카톡용 링크 복사"
+              label={cv.copyLink}
+              title={cv.copyLinkTitle}
               className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
             />
             <button
@@ -309,12 +313,12 @@ export function CrewVoteBoard({
               onClick={openCreate}
               className="btn-primary !h-9 shrink-0 !px-3 !py-0 !text-[12px] whitespace-nowrap"
             >
-              + 투표 만들기
+              {cv.createOpen}
             </button>
           </div>
         </div>
         <p className="relative mt-2 text-[10.5px] font-semibold text-slate-400" data-testid="crew-votes-count">
-          총 {votes.length}개 투표 · 진행 중 {openCount}개
+          {formatMessage(cv.countSummary, { total: votes.length, open: openCount })}
         </p>
       </section>
 
@@ -323,9 +327,11 @@ export function CrewVoteBoard({
           className="panel px-4 py-10 text-center text-[12.5px] text-slate-500"
           data-testid="crew-votes-empty"
         >
-          아직 등록된 투표가 없어요.
+          {cv.emptyLine1}
           <br />
-          위 <b className="text-slate-700">+ 투표 만들기</b> 로 크루원 의견을 모아 보세요.
+          {cv.emptyLine2Pre}
+          <b className="text-slate-700">{cv.createOpen}</b>
+          {cv.emptyLine2Post}
         </section>
       ) : (
         <ul className="space-y-3" data-testid="crew-votes-list">
@@ -349,11 +355,11 @@ export function CrewVoteBoard({
                         : "border-emerald-200 bg-emerald-50 text-emerald-700"
                     }`}
                   >
-                    {vote.isClosed ? (vote.closedReason === "deadline" ? "⏰ 기한 마감" : "🔒 마감됨") : "🟢 진행 중"}
+                    {vote.isClosed ? (vote.closedReason === "deadline" ? cv.statusDeadline : cv.statusClosed) : cv.statusOpen}
                   </span>
                   {vote.allowMultiple ? (
                     <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-extrabold text-indigo-700">
-                      ☑️ 복수 선택
+                      {cv.multiBadge}
                     </span>
                   ) : null}
                   {vote.myVoted && !vote.isClosed ? (
@@ -361,12 +367,12 @@ export function CrewVoteBoard({
                       data-testid={`vote-done-badge-${vote.id}`}
                       className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700"
                     >
-                      ✅ 투표 완료
+                      {cv.votedBadge}
                     </span>
                   ) : null}
                   {vote.closesAt ? (
                     <span className="text-[10.5px] font-bold text-slate-400" data-testid={`vote-deadline-${vote.id}`}>
-                      {vote.isClosed ? "마감" : "마감"} {formatVoteDeadline(vote.closesAt)}
+                      {formatMessage(cv.deadlineLabel, { time: formatVoteDeadline(vote.closesAt) })}
                     </span>
                   ) : null}
                 </div>
@@ -380,7 +386,7 @@ export function CrewVoteBoard({
                   </p>
                 ) : null}
                 <p className="mt-1 text-[10.5px] font-semibold text-slate-400">
-                  {vote.createdByName ?? "크루원"} · {formatVoteDeadline(vote.createdAt)}
+                  {vote.createdByName ?? cv.authorFallback} · {formatVoteDeadline(vote.createdAt)}
                 </p>
 
                 <ul className="mt-3 space-y-1.5" data-testid={`vote-options-${vote.id}`}>
@@ -437,7 +443,7 @@ export function CrewVoteBoard({
                               data-testid={`vote-option-count-${opt.id}`}
                               className="shrink-0 text-right text-[11.5px] font-extrabold tabular-nums whitespace-nowrap text-slate-600"
                             >
-                              {opt.count}표 · {opt.percent}%
+                              {formatMessage(cv.optionCount, { count: opt.count, percent: opt.percent })}
                             </span>
                           </span>
                         </button>
@@ -447,7 +453,7 @@ export function CrewVoteBoard({
                               .slice(0, 8)
                               .map((v) => v.name)
                               .join(", ")}
-                            {opt.voters.length > 8 ? ` 외 ${opt.voters.length - 8}명` : ""}
+                            {opt.voters.length > 8 ? formatMessage(cv.votersMore, { count: opt.voters.length - 8 }) : ""}
                           </p>
                         ) : null}
                       </li>
@@ -457,15 +463,15 @@ export function CrewVoteBoard({
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-sky-50 pt-2.5">
                   <span className="text-[11px] font-bold text-slate-500" data-testid={`vote-total-${vote.id}`}>
-                    {vote.totalVoters}명 참여
-                    {vote.isClosed ? "" : isVoting ? " · 저장 중…" : " · 눌러서 투표 · 다시 누르면 변경"}
+                    {formatMessage(cv.totalVoters, { count: vote.totalVoters })}
+                    {vote.isClosed ? "" : isVoting ? cv.votingSave : cv.votingHint}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <ShareLinkButton
                       testId={`vote-share-${vote.id}`}
                       url={voteShareUrl(vote.id)}
-                      label="🔗 링크"
-                      title="이 투표 링크 복사 — 카톡에 붙여 넣으면 바로 이 투표로 열려요"
+                      label={cv.shareLink}
+                      title={cv.shareTitle}
                       className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
                     />
                     {vote.canManage ? (
@@ -477,7 +483,7 @@ export function CrewVoteBoard({
                         onClick={() => void toggleClose(vote)}
                         className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
                       >
-                        {isActionBusy ? "처리 중…" : vote.isClosed ? "다시 열기" : "마감하기"}
+                        {isActionBusy ? cv.processing : vote.isClosed ? cv.reopen : cv.close}
                       </button>
                       <button
                         type="button"
@@ -488,7 +494,7 @@ export function CrewVoteBoard({
                         }}
                         className="inline-flex h-8 items-center rounded-lg border border-rose-200 bg-white px-2.5 text-[11.5px] font-bold text-rose-600 transition hover:bg-rose-50"
                       >
-                        삭제
+                        {cv.delete}
                       </button>
                       </>
                     ) : null}
@@ -506,15 +512,15 @@ export function CrewVoteBoard({
         onOpenChange={(open) => {
           if (!open && !saving) setForm(null);
         }}
-        title="크루 투표 만들기"
-        description="질문과 선택지를 넣으면 크루원들이 바로 투표할 수 있어요. 복수 선택 허용과 마감 시각은 선택 사항입니다."
+        title={cv.modalTitle}
+        description={cv.modalDesc}
         maxWidthClass="max-w-lg"
       >
         {form ? (
           <div className="space-y-3" data-testid="crew-vote-modal">
             <div>
               <label htmlFor="vote-title" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                질문 <span className="text-rose-500">*</span>
+                {cv.labelQuestion} <span className="text-rose-500">*</span>
               </label>
               <input
                 id="vote-title"
@@ -522,13 +528,13 @@ export function CrewVoteBoard({
                 className="field"
                 value={form.title}
                 maxLength={CREW_VOTE_TITLE_MAX}
-                placeholder="예) 이번 달 정기런 장소는 어디로 갈까요?"
+                placeholder={cv.phQuestion}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
               />
             </div>
             <div>
               <label htmlFor="vote-description" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                설명 <span className="font-bold text-slate-400">(선택)</span>
+                {cv.labelDescription} <span className="font-bold text-slate-400">{cv.optional}</span>
               </label>
               <textarea
                 id="vote-description"
@@ -536,15 +542,15 @@ export function CrewVoteBoard({
                 className="field min-h-[60px] resize-y"
                 value={form.description}
                 maxLength={CREW_VOTE_DESCRIPTION_MAX}
-                placeholder="투표 배경·참고 사항"
+                placeholder={cv.phDescription}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
             </div>
             <div>
               <div className="mb-1 text-[11.5px] font-extrabold text-slate-700">
-                선택지 <span className="text-rose-500">*</span>{" "}
+                {cv.labelOptions} <span className="text-rose-500">*</span>{" "}
                 <span className="font-bold text-slate-400">
-                  ({CREW_VOTE_OPTION_MIN}~{CREW_VOTE_OPTION_MAX}개)
+                  {formatMessage(cv.optionsRange, { min: CREW_VOTE_OPTION_MIN, max: CREW_VOTE_OPTION_MAX })}
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -555,13 +561,13 @@ export function CrewVoteBoard({
                       className="field min-w-0 flex-1"
                       value={value}
                       maxLength={CREW_VOTE_OPTION_LABEL_MAX}
-                      placeholder={`선택지 ${index + 1}`}
+                      placeholder={formatMessage(cv.phOption, { n: index + 1 })}
                       onChange={(e) => updateOption(index, e.target.value)}
                     />
                     <button
                       type="button"
                       data-testid={`vote-option-remove-${index}`}
-                      aria-label={`선택지 ${index + 1} 삭제`}
+                      aria-label={formatMessage(cv.removeOptionAria, { n: index + 1 })}
                       disabled={form.options.length <= CREW_VOTE_OPTION_MIN}
                       onClick={() => removeOption(index)}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-[13px] font-bold text-slate-500 transition hover:border-rose-200 hover:text-rose-600 disabled:opacity-30"
@@ -578,7 +584,7 @@ export function CrewVoteBoard({
                   onClick={addOption}
                   className="mt-1.5 inline-flex h-8 items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-[11.5px] font-extrabold text-blue-700 transition hover:border-blue-300"
                 >
-                  + 선택지 추가
+                  {cv.addOption}
                 </button>
               ) : null}
             </div>
@@ -587,9 +593,9 @@ export function CrewVoteBoard({
               className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2.5"
             >
               <span>
-                <span className="block text-[12px] font-extrabold text-slate-800">복수 선택 허용</span>
+                <span className="block text-[12px] font-extrabold text-slate-800">{cv.allowMultiTitle}</span>
                 <span className="mt-0.5 block text-[10.5px] text-slate-500">
-                  켜면 크루원이 여러 선택지를 한꺼번에 고를 수 있어요. 끄면 1개만 고를 수 있어요.
+                  {cv.allowMultiDesc}
                 </span>
               </span>
               <span className="relative inline-flex shrink-0">
@@ -607,7 +613,7 @@ export function CrewVoteBoard({
             </label>
             <div>
               <label htmlFor="vote-closes-at" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
-                마감 시각 <span className="font-bold text-slate-400">(선택 · 비우면 마감 없음)</span>
+                {cv.labelDeadline} <span className="font-bold text-slate-400">{cv.deadlineOptional}</span>
               </label>
               <input
                 id="vote-closes-at"
@@ -618,7 +624,7 @@ export function CrewVoteBoard({
                 onChange={(e) => setForm({ ...form, closesAt: e.target.value })}
               />
               <p className="mt-1 text-[10.5px] font-semibold text-slate-500">
-                마감 시각이 지나면 자동으로 마감되어 결과만 볼 수 있어요. 언제든 작성자·운영진이 다시 열 수 있어요.
+                {cv.deadlineHint}
               </p>
             </div>
             {formError ? (
@@ -634,7 +640,7 @@ export function CrewVoteBoard({
                 onClick={() => setForm(null)}
                 className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
               >
-                취소
+                {cv.cancel}
               </button>
               <button
                 type="button"
@@ -643,7 +649,7 @@ export function CrewVoteBoard({
                 onClick={() => void submitVote()}
                 className="btn-primary !px-4 !py-2 !text-[12.5px]"
               >
-                {saving ? "저장 중…" : "투표 만들기"}
+                {saving ? cv.saving : cv.submit}
               </button>
             </div>
           </div>
@@ -656,10 +662,10 @@ export function CrewVoteBoard({
         onClose={() => {
           if (!deleteBusy) setDeleting(null);
         }}
-        title="투표 삭제"
-        targetLabel="삭제할 투표"
+        title={cv.delTitle}
+        targetLabel={cv.delTargetLabel}
         targetName={deleting?.title ?? ""}
-        warning="투표와 크루원들의 응답이 모두 삭제됩니다. 되돌릴 수 없습니다."
+        warning={cv.delWarning}
         busy={deleteBusy}
         error={deleteError}
         testIdPrefix="vote-delete-confirm"

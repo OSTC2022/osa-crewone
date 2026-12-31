@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgeEmblem, TIER_BAR_CLASS, TIER_CHIP_CLASS, TIER_DETAIL_CLASS } from "@/components/badge-emblem";
 import { CrewModal } from "@/components/crew-modal";
 import { H_CHIP_ACTIVE, H_CHIP_CLASS, H_CHIP_IDLE } from "@/components/h-scroll-chips";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
+import { localizeCrewBadgeCategory } from "@/lib/i18n/labels";
 import { BADGE_TIERS } from "@/lib/badges";
 import {
   CREW_BADGE_CATEGORIES,
@@ -34,6 +37,9 @@ export function CrewBadgeBoard({
   embedded?: boolean;
   detailAsModal?: boolean;
 }) {
+  const { locale, m } = useI18n();
+  const cb = m.crewBadges;
+  const tierLabel = (tier: CrewBadgeResult["tier"]) => (locale === "en" ? BADGE_TIERS[tier].en : BADGE_TIERS[tier].label);
   const [cat, setCat] = useState<CategoryFilter>("all");
   const [onlyEarned, setOnlyEarned] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -89,23 +95,25 @@ export function CrewBadgeBoard({
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[15px] font-extrabold text-slate-900">{b.name}</span>
           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${TIER_CHIP_CLASS[b.tier]}`}>
-            {BADGE_TIERS[b.tier].label}
+            {tierLabel(b.tier)}
           </span>
           {b.earned ? (
             <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
-              획득 완료
+              {cb.earnedBadge}
             </span>
           ) : (
             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-              미획득
+              {cb.unearnedBadge}
             </span>
           )}
-          <span className="text-[10.5px] font-bold text-slate-500">· {CREW_BADGE_CATEGORY_LABEL[b.category]}</span>
+          <span className="text-[10.5px] font-bold text-slate-500">
+            · {localizeCrewBadgeCategory(b.category, locale, CREW_BADGE_CATEGORY_LABEL[b.category])}
+          </span>
         </div>
         <p className="mt-1.5 text-[12px] leading-relaxed text-slate-600">
           {b.hint}
           <span className="mt-1 block text-slate-500">
-            획득 조건 · <b className="text-slate-800">{b.requirement}</b>
+            {cb.requirementLabel} · <b className="text-slate-800">{b.requirement}</b>
           </span>
         </p>
         <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/80 ring-1 ring-black/5">
@@ -135,16 +143,18 @@ export function CrewBadgeBoard({
       {/* 헤더 — 제목 · 획득 카운트 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="whitespace-nowrap text-[15px] font-extrabold text-slate-900">🎖️ 크루 뱃지 컬렉션</h2>
+          <h2 className="whitespace-nowrap text-[15px] font-extrabold text-slate-900">{cb.title}</h2>
           <span
             data-testid="crew-badge-earned-count"
             className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-sky-100"
           >
-            획득 <b className="text-blue-700">{earnedCount}</b> / {total}
+            {cb.earnedPrefix}
+            <b className="text-blue-700">{earnedCount}</b>
+            {formatMessage(cb.totalSuffix, { total })}
           </span>
         </div>
         <span className="rounded-full border border-sky-100 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-500">
-          단체 스케일 · {total}종
+          {formatMessage(cb.scaleNote, { total })}
         </span>
       </div>
 
@@ -164,12 +174,12 @@ export function CrewBadgeBoard({
         <div className="flex shrink-0 items-center gap-1">
           {topEarned.length > 0 ? (
             topEarned.map((b) => (
-              <span key={b.id} data-testid={`crew-badge-preview-${b.id}`} title={`${b.name} · ${BADGE_TIERS[b.tier].label}`}>
+              <span key={b.id} data-testid={`crew-badge-preview-${b.id}`} title={`${b.name} · ${tierLabel(b.tier)}`}>
                 <BadgeEmblem badge={b} earned size={28} />
               </span>
             ))
           ) : (
-            <span className="text-[11px] font-bold text-slate-400">아직 획득한 크루 뱃지가 없어요</span>
+            <span className="text-[11px] font-bold text-slate-400">{cb.noEarnedYet}</span>
           )}
         </div>
         <div
@@ -178,12 +188,13 @@ export function CrewBadgeBoard({
         >
           {nextGoal ? (
             <>
-              다음 목표: <span className="font-extrabold text-blue-700">{nextGoal.name}</span>
+              {cb.nextGoal}
+              <span className="font-extrabold text-blue-700">{nextGoal.name}</span>
               <span className="text-slate-400"> · </span>
               <span className="whitespace-nowrap tabular-nums text-slate-600">{nextGoal.progressShort}</span>
             </>
           ) : (
-            "31종 크루 뱃지 완성! 🎉"
+            cb.allDone
           )}
         </div>
       </div>
@@ -193,7 +204,7 @@ export function CrewBadgeBoard({
         className="no-scrollbar -mx-0.5 mt-3.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto scroll-smooth px-0.5 py-0.5 pb-1 snap-x snap-proximity"
         data-testid="crew-badge-category-chips"
         role="tablist"
-        aria-label="크루 뱃지 카테고리"
+        aria-label={cb.catAria}
       >
         <button
           type="button"
@@ -203,7 +214,7 @@ export function CrewBadgeBoard({
           onClick={() => setCat("all")}
           className={`${H_CHIP_CLASS} ${cat === "all" ? H_CHIP_ACTIVE : H_CHIP_IDLE}`}
         >
-          전체 ({counts.all})
+          {formatMessage(cb.chipAll, { count: counts.all })}
         </button>
         {CREW_BADGE_CATEGORIES.map((c) => (
           <button
@@ -215,7 +226,7 @@ export function CrewBadgeBoard({
             onClick={() => setCat(c.key)}
             className={`${H_CHIP_CLASS} ${cat === c.key ? H_CHIP_ACTIVE : H_CHIP_IDLE}`}
           >
-            {c.label} ({counts[c.key]})
+            {localizeCrewBadgeCategory(c.key, locale, c.label)} ({counts[c.key]})
           </button>
         ))}
       </div>
@@ -230,7 +241,7 @@ export function CrewBadgeBoard({
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ background: `linear-gradient(135deg, ${BADGE_TIERS[t].stops.join(",")})` }}
               />
-              {BADGE_TIERS[t].label}
+              {tierLabel(t)}
             </span>
           ))}
         </div>
@@ -245,7 +256,7 @@ export function CrewBadgeBoard({
               : "border-sky-100 bg-white text-slate-500 hover:border-blue-300"
           }`}
         >
-          {onlyEarned ? "✓ " : ""}획득만
+          {onlyEarned ? "✓ " : ""}{cb.onlyEarned}
         </button>
       </div>
 
@@ -270,7 +281,7 @@ export function CrewBadgeBoard({
                 className={`group flex flex-col items-center gap-1.5 rounded-xl p-1.5 pt-2 text-center transition-colors ${
                   isSelected ? "bg-blue-50 ring-1 ring-blue-200" : "hover:bg-sky-50/70"
                 }`}
-                title={`${b.name} · ${BADGE_TIERS[b.tier].label} — ${b.requirement}`}
+                title={`${b.name} · ${tierLabel(b.tier)} — ${b.requirement}`}
               >
                 <BadgeEmblem
                   badge={b}
@@ -294,7 +305,8 @@ export function CrewBadgeBoard({
           data-testid="crew-badge-empty-filter"
           className="mt-4 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-5 text-center text-[12px] font-bold text-slate-500"
         >
-          이 조건에 해당하는 뱃지가 아직 없어요. {onlyEarned ? "획득만 보기를 꺼 보세요." : ""}
+          {cb.emptyFilter}
+          {onlyEarned ? cb.emptyFilterHint : ""}
         </p>
       )}
 
@@ -321,10 +333,10 @@ export function CrewBadgeBoard({
           }}
           title={
             <span data-testid="crew-badge-detail-modal-title">
-              {modalBadge ? `${modalBadge.emoji} ${modalBadge.name}` : "크루 뱃지"}
+              {modalBadge ? `${modalBadge.emoji} ${modalBadge.name}` : cb.modalTitleFallback}
             </span>
           }
-          description="크루 실데이터로 자동 판정되는 단체 뱃지입니다."
+          description={cb.modalDesc}
           maxWidthClass="max-w-md"
           footer={
             <button
@@ -332,7 +344,7 @@ export function CrewBadgeBoard({
               className="btn-ghost !px-3.5 !py-2 !text-[12px]"
               onClick={() => setModalId(null)}
             >
-              닫기
+              {cb.close}
             </button>
           }
         >
