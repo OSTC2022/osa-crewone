@@ -236,7 +236,7 @@ export function PlanRequestForm({
             setFormError(null);
           }}
           maxLength={30}
-          placeholder="예: 김유나"
+          placeholder="이름을 입력해 주세요"
           autoComplete="name"
           className={inputClass}
         />
