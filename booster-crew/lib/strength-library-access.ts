@@ -30,3 +30,15 @@ export function resolveStrengthLibraryAccess(input: {
 export function canUseStrengthLibraryTools(isPlatformAdmin: boolean): boolean {
   return Boolean(isPlatformAdmin);
 }
+
+/**
+ * 일반 회원에게는 「＋ 보강운동 불러오기」 버튼을 숨기지 않고 잠근 채로 보여 준다.
+ *  · 버튼은 disabled(회색 잠금 스타일)이고, 버튼 아래 안내 문구를 이 문구로 바꾼다.
+ *  · 실제 동작(피커 열기)은 canUseStrengthLibraryTools(isPlatformAdmin) 가드로 막는다.
+ */
+export const STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE = "🔒 관리자 권한 필요 (준비 중)";
+
+/** 보강운동 불러오기 버튼이 잠긴 상태인지 (일반 회원) */
+export function isStrengthImportLocked(isPlatformAdmin: boolean): boolean {
+  return !canUseStrengthLibraryTools(isPlatformAdmin);
+}
