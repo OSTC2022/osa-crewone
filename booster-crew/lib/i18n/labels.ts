@@ -441,3 +441,106 @@ export function localizePlanRequestError(message: string | null | undefined, loc
   }
   return raw;
 }
+
+// ── 트레이닝 랩(/pace) — 가민 활동명 · VDOT 레벨 · 종목 라벨 · 날짜 표시 ─────────
+
+/** 가민 활동 라벨(서버 데이터, 한국어) → 영문 표시. ko 는 원문 그대로 */
+const RUN_ACTIVITY_EN: Record<string, string> = {
+  "트레드밀 러닝": "Treadmill run",
+  "트레일 러닝": "Trail run",
+  "트랙 러닝": "Track run",
+  "야외 러닝": "Outdoor run",
+  러닝: "Run",
+};
+
+export function localizeRunActivityLabel(label: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(label ?? "");
+  if (!isEn(locale)) return raw;
+  return RUN_ACTIVITY_EN[raw] ?? raw;
+}
+
+/** VDOT 레벨 이름(러너 등급) 영문 표시 — ko 는 원문 그대로 */
+const VDOT_LEVEL_EN: Record<string, string> = {
+  스타터: "Starter",
+  "클럽 러너": "Club runner",
+  "상급 러너": "Advanced runner",
+  엘리트: "Elite",
+  "국내 정상급": "National-level",
+  월드클래스: "World-class",
+};
+
+export function localizeVdotLevel(level: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(level ?? "");
+  if (!isEn(locale)) return raw;
+  return VDOT_LEVEL_EN[raw] ?? raw;
+}
+
+/** VDOT 레벨 한 줄 설명(levelHint) 영문 — ko 는 원문 그대로 */
+const VDOT_LEVEL_HINT_EN: Record<string, string> = {
+  "달리기 습관을 만드는 단계": "Building the running habit",
+  "지구력 베이스를 쌓는 단계": "Building your endurance base",
+  "대회 기록을 끌어올리는 단계": "Raising your race times",
+  "전문 훈련이 기록을 가르는 단계": "Structured training makes the difference",
+  "상위 대회권 퍼포먼스": "Top-end race performance",
+  "세계 정상권 퍼포먼스": "World-class performance",
+};
+
+export function localizeVdotHint(hint: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(hint ?? "");
+  if (!isEn(locale)) return raw;
+  return VDOT_LEVEL_HINT_EN[raw] ?? raw;
+}
+
+/** 표본 부족 배지(서버 상수) 영문 — ko 는 원문 그대로 */
+export function localizeVdotLowSampleBadge(badge: string | null | undefined, locale: LocaleLike): string {
+  const raw = String(badge ?? "");
+  if (!isEn(locale)) return raw;
+  if (raw === "표본 부족 (참고치)") return "Small sample (for reference)";
+  return raw;
+}
+
+/** 종목 키(5k·10k·half·full) 영문 라벨 — ko 는 넘겨받은 한국어 라벨 그대로 */
+const VDOT_RACE_KEY_EN: Record<string, string> = {
+  "5k": "5K",
+  "10k": "10K",
+  half: "Half",
+  full: "Full",
+};
+
+export function localizeRaceKeyLabel(key: string | null | undefined, locale: LocaleLike, koLabel: string): string {
+  if (!isEn(locale)) return koLabel;
+  return VDOT_RACE_KEY_EN[String(key ?? "")] ?? koLabel;
+}
+
+/** "2026-12-14" → ko: "12월 14일" · en: "Dec 14" */
+const MONTH_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function localizeVo2MaxDate(dateKey: string | null | undefined, locale: LocaleLike): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey ?? ""));
+  if (!m) return "";
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!isEn(locale)) return `${month}월 ${day}일`;
+  if (month < 1 || month > 12) return "";
+  return `${MONTH_SHORT_EN[month - 1]} ${day}`;
+}
+
+/** 러닝 시작 epoch(초) → 영문 날짜 라벨 (KST 기준 · 서버 데이터의 한국어 라벨 대체용) */
+export function formatRunDateLabelsEn(
+  startEpochSec: number,
+  offsetSec = 9 * 3600,
+  todayKst?: string,
+): { dateLabel: string; shortDateLabel: string } {
+  const d = new Date((startEpochSec + offsetSec) * 1000);
+  const y = d.getUTCFullYear();
+  const mo = d.getUTCMonth() + 1;
+  const da = d.getUTCDate();
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  const wd = WEEKDAY_EN[d.getUTCDay()];
+  const thisYear = todayKst ? Number(todayKst.slice(0, 4)) : new Date().getUTCFullYear();
+  return {
+    dateLabel: `${MONTH_SHORT_EN[mo - 1]} ${da} (${wd}) ${hh}:${mm}`,
+    shortDateLabel: `${y === thisYear ? "" : `${y} `}${MONTH_SHORT_EN[mo - 1]} ${da} (${wd}) ${hh}:${mm}`,
+  };
+}

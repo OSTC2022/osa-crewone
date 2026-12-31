@@ -1,4 +1,5 @@
 import { formatDuration } from "@/lib/format";
+import { formatRunDateLabelsEn } from "@/lib/i18n/labels";
 import { pickLatestVo2Max, pickNewerVo2Max, pickVo2MaxFromRawPayload, type GarminVo2Max, type GarminVo2MaxReading } from "@/lib/garmin-vo2max";
 import { loadGarminVo2MaxFromOneStep } from "@/lib/garmin-vo2max-source";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
@@ -144,6 +145,17 @@ export type VdotDetailData = {
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
+/** 영문 시간 요약 — "1h 05m" · "46m 08s" · "38m" */
+function formatDurationEn(seconds: number): string {
+  const total = Math.max(0, Math.round(Number(seconds ?? 0)));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return s > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${m}m`;
+  return `${s}s`;
+}
+
 type RawPayload = Record<string, unknown>;
 
 function num(value: unknown): number | null {
@@ -246,13 +258,18 @@ function ageYearsFromBirthDate6(birthDate6: string | null | undefined, today: st
   return age;
 }
 
-function kstLabels(startEpochSec: number, offsetSec: number): { dateLabel: string; shortDateLabel: string } {
+function kstLabels(
+  startEpochSec: number,
+  offsetSec: number,
+  locale?: string | null,
+): { dateLabel: string; shortDateLabel: string } {
   const d = new Date((startEpochSec + offsetSec) * 1000);
   const y = d.getUTCFullYear();
   const mo = d.getUTCMonth() + 1;
   const da = d.getUTCDate();
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  if (locale === "en") return formatRunDateLabelsEn(startEpochSec, offsetSec);
   const wd = WEEKDAYS[d.getUTCDay()];
   return {
     dateLabel: `${mo}월 ${da}일 (${wd}) ${hh}:${mm}`,
@@ -261,9 +278,10 @@ function kstLabels(startEpochSec: number, offsetSec: number): { dateLabel: strin
 }
 
 /** 회원의 가민 러닝 최근 기록 + VDOT + 자료 체크리스트를 한 번에 불러온다 */
-export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDetailData> {
+export async function loadVdotDetailData(member: CrewMemberRow, locale?: string | null): Promise<VdotDetailData> {
   const db = getDb();
   const today = todayKstDateKey();
+  const isEn = locale === "en";
 
   const [logsRes, vdotSource, garminConnRes] = await Promise.all([
     db
@@ -328,7 +346,7 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     // startTimeInSeconds 가 없으면 activity_date 기준으로만 정렬한다
     const dateEpoch = Math.floor(Date.parse(`${String(r.activity_date).slice(0, 10)}T00:00:00+09:00`) / 1000);
     const startEpoch = startEpochRaw ?? dateEpoch + offsetSec - 9 * 3600;
-    const labels = kstLabels(startEpoch, startEpochRaw != null ? offsetSec : 9 * 3600);
+    const labels = kstLabels(startEpoch, startEpochRaw != null ? offsetSec : 9 * 3600, locale);
 
     const paceMinPerKmRaw = num(raw.averagePaceInMinutesPerKilometer);
     const paceSecPerKm =
@@ -373,7 +391,9 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     .sort((a, b) => b.durationSec - a.durationSec);
   const longest = longRuns[0] ?? null;
   const longRunSummary = longest
-    ? `${longest.distanceKm.toFixed(2).replace(/\.?0+$/, "")} km · ${formatDuration(longest.durationSec)} · 평균 ${longest.avgHr}${longest.maxHr != null ? ` / 최대 ${longest.maxHr}` : ""} bpm`
+    ? isEn
+      ? `${longest.distanceKm.toFixed(2).replace(/\.?0+$/, "")} km · ${formatDurationEn(longest.durationSec)} · avg ${longest.avgHr}${longest.maxHr != null ? ` / max ${longest.maxHr}` : ""} bpm`
+      : `${longest.distanceKm.toFixed(2).replace(/\.?0+$/, "")} km · ${formatDuration(longest.durationSec)} · 평균 ${longest.avgHr}${longest.maxHr != null ? ` / 최대 ${longest.maxHr}` : ""} bpm`
     : null;
 
   let vdot: number | null = null;
