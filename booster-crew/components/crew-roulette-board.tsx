@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 
+import { CrewModal } from "@/components/crew-modal";
 import { MemberAvatar } from "@/components/member-avatar";
 import {
   buildRouletteLayout,
@@ -46,6 +47,13 @@ type ApiDrawResponse = {
   canManage?: boolean;
 };
 type ApiConfigResponse = { ok?: boolean; error?: string; config?: RouletteConfig };
+type ApiHistoryDeleteResponse = {
+  ok?: boolean;
+  error?: string;
+  removed?: RouletteHistoryEntry;
+  board?: RouletteBoardData;
+  canManage?: boolean;
+};
 
 const KINDS: RouletteKind[] = ["mileage", "attendance"];
 const CX = 160;
@@ -251,6 +259,10 @@ export function CrewRouletteBoard({
   const [excludeDraft, setExcludeDraft] = useState(initialBoard.config.excludePreviousWinners);
   const [selectedTieId, setSelectedTieId] = useState("");
   const [rotation, setRotation] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<RouletteHistoryEntry | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
 
   const rotationRef = useRef(0);
   const wheelRef = useRef<WheelSnapshot>({
@@ -597,6 +609,48 @@ export function CrewRouletteBoard({
       setError(err instanceof Error ? err.message : "1등 확정을 저장하지 못했어요.");
     } finally {
       setConfirming(false);
+    }
+  }
+
+  /* ── 추첨 당첨 내역 1건 삭제 (크루장·운영진·플랫폼 총관리자) ─────────── */
+  async function handleDeleteHistory() {
+    if (!canManage || !deleteTarget || deletingId !== null || spinning || confirming || loading) return;
+    const target = deleteTarget;
+    setDeletingId(target.id);
+    setDeleteError(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/crew/roulette/history", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          crewId,
+          entryId: target.id,
+          mode: board.mode,
+          period: board.period.key,
+          kind: board.kind,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as ApiHistoryDeleteResponse;
+      if (!res.ok || data.ok !== true || !data.board) {
+        throw new Error(data.error ?? "당첨 내역을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      }
+      const nextBoard = data.board;
+      setBoard(nextBoard);
+      syncConfigDrafts(nextBoard.config);
+      // 후보·칸수·확률(중복 당첨 제외 복귀 포함)과 당첨 내역 목록을 서버 계산 결과로 즉시 갱신
+      syncWheel(nextBoard);
+      setSelectedTieId("");
+      setResult((prev) => (prev && prev.id === target.id ? null : prev));
+      setWinningId((prev) => (prev === target.winnerMemberId ? null : prev));
+      setDeleteTarget(null);
+      setHistoryNotice("추첨 당첨 내역을 삭제했어요 · 후보에 다시 반영됐어요");
+      window.setTimeout(() => setHistoryNotice(null), 2800);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "당첨 내역을 삭제하지 못했어요.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -1401,6 +1455,15 @@ export function CrewRouletteBoard({
             최신 {Math.min(board.history.length, 20)}건
           </span>
         </div>
+        {historyNotice ? (
+          <p
+            role="status"
+            data-testid="roulette-history-notice"
+            className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] font-bold text-emerald-700"
+          >
+            {historyNotice}
+          </p>
+        ) : null}
         {board.history.length === 0 ? (
           <p
             data-testid="roulette-history-empty"
@@ -1438,9 +1501,24 @@ export function CrewRouletteBoard({
                     >
                       {h.awardMode === "first" ? "🏆 1등 자동 지급" : "🎡 룰렛 추첨"}
                     </span>
-                    {current ? (
-                      <span className="ml-auto text-[10px] font-extrabold text-amber-700">지금 보는 기간</span>
-                    ) : null}
+                    <span className="ml-auto inline-flex items-center gap-1.5">
+                      {current ? <span className="text-[10px] font-extrabold text-amber-700">지금 보는 기간</span> : null}
+                      {canManage ? (
+                        <button
+                          type="button"
+                          data-testid={`roulette-history-delete-${h.id}`}
+                          aria-label={`${h.winnerName} ${h.periodLabel} 당첨 내역 삭제`}
+                          disabled={deletingId !== null || spinning || confirming || loading}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteTarget(h);
+                          }}
+                          className="inline-flex items-center rounded-lg border border-rose-200 bg-white px-2 py-[3px] text-[10.5px] leading-none font-extrabold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 disabled:opacity-40"
+                        >
+                          삭제
+                        </button>
+                      ) : null}
+                    </span>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <MemberAvatar name={h.winnerName} avatarUrl={h.winnerAvatarUrl} size={28} ring={false} />
@@ -1589,6 +1667,83 @@ export function CrewRouletteBoard({
             document.body,
           )
         : null}
+
+      {/* ── 추첨 당첨 내역 삭제 확인 모달 (운영진·크루장·플랫폼 총관리자) ── */}
+      <CrewModal
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && deletingId === null) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        maxWidthClass="max-w-sm"
+        title="🗑️ 추첨 당첨 내역 삭제"
+        description="이 당첨 내역을 삭제할까요? 삭제하면 후보에서도 다시 돌아와요."
+      >
+        <div className="space-y-3" data-testid="roulette-history-delete-modal">
+          {deleteTarget ? (
+            <div
+              className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3"
+              data-testid="roulette-history-delete-target"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
+                  {deleteTarget.kind === "mileage" ? "🏅 마일리지" : "✅ 출석"}
+                </span>
+                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 ring-1 ring-rose-100">
+                  {deleteTarget.periodLabel}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                    deleteTarget.awardMode === "first" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"
+                  }`}
+                >
+                  {deleteTarget.awardMode === "first" ? "🏆 1등 자동 지급" : "🎡 룰렛 추첨"}
+                </span>
+              </div>
+              <p className="mt-2 text-[13.5px] font-extrabold text-slate-900">
+                {deleteTarget.winnerName}
+                <span className="ml-1.5 text-[11px] font-semibold text-slate-500">
+                  {valueText(deleteTarget.kind, deleteTarget.value)} · {formatKstDateTime(deleteTarget.drawnAt)}
+                </span>
+              </p>
+            </div>
+          ) : null}
+          {deleteError ? (
+            <p
+              role="alert"
+              data-testid="roulette-history-delete-error"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] font-semibold text-rose-600"
+            >
+              {deleteError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              data-testid="roulette-history-delete-cancel"
+              disabled={deletingId !== null}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+              className="btn-ghost !py-2 !text-[12.5px] disabled:opacity-50"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              data-testid="roulette-history-delete-confirm"
+              disabled={deletingId !== null}
+              onClick={() => void handleDeleteHistory()}
+              className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white transition-colors hover:bg-rose-600 disabled:opacity-60"
+            >
+              {deletingId !== null ? "삭제 중…" : "삭제"}
+            </button>
+          </div>
+        </div>
+      </CrewModal>
 
       <p className="px-1 text-center text-[10px] font-semibold text-slate-400" data-testid="roulette-viewer">
         {viewerName}님으로 보고 있어요 · 룰렛은 {rouletteOn ? "칸 수 비율 확률 추첨" : "1등 자동 지급"} 모드

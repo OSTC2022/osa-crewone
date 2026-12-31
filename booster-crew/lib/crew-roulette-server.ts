@@ -20,6 +20,7 @@ import {
   parseRouletteConfig,
   parseRouletteHistory,
   pickRouletteWinner,
+  removeRouletteHistoryEntry,
   resolveRoulettePeriod,
   resolveRouletteRole,
   rouletteConfigKey,
@@ -197,6 +198,65 @@ async function saveCrewRouletteHistory(crewId: string, entries: RouletteHistoryE
   } catch (error) {
     console.error("[crew-roulette] history save failed", error instanceof Error ? error.message : error);
     return false;
+  }
+}
+
+type HistoryRow = { value: unknown; updatedAt: string | null };
+
+/** crew_roulette_history:<crewId> 행을 value 와 updated_at 까지 읽는다 (삭제 CAS 용) */
+async function loadCrewRouletteHistoryRow(
+  crewId: string,
+): Promise<{ ok: true; row: HistoryRow | null } | { ok: false }> {
+  try {
+    const db = getDb();
+    const { data, error } = await db
+      .from("crew_site_settings")
+      .select("value, updated_at")
+      .eq("key", rouletteHistoryKey(crewId))
+      .maybeSingle();
+    if (error) {
+      console.error("[crew-roulette] history row load failed", error.code, error.message);
+      return { ok: false };
+    }
+    if (!data) return { ok: true, row: null };
+    const r = data as { value?: unknown; updated_at?: unknown };
+    return {
+      ok: true,
+      row: { value: r.value, updatedAt: typeof r.updated_at === "string" ? r.updated_at : null },
+    };
+  } catch (error) {
+    console.error("[crew-roulette] history row load failed", error instanceof Error ? error.message : error);
+    return { ok: false };
+  }
+}
+
+/**
+ * 이력 배열을 "읽었을 때의 updated_at" 과 같을 때만 덮어쓴다 — 낙관적 동시성(CAS)으로 "그 1건 삭제"를 원자적으로
+ *  · saved: 이 요청이 이력을 바꿨다 · conflict: 그 사이 다른 요청이 이력을 바꿈 → 최신 행을 다시 읽어 재시도
+ */
+async function saveCrewRouletteHistoryIfUnchanged(
+  crewId: string,
+  entries: RouletteHistoryEntry[],
+  prevUpdatedAt: string | null,
+): Promise<"saved" | "conflict" | "error"> {
+  try {
+    const db = getDb();
+    const base = db
+      .from("crew_site_settings")
+      .update({ value: { entries }, updated_at: new Date().toISOString() })
+      .eq("key", rouletteHistoryKey(crewId));
+    const { data, error } = await (prevUpdatedAt === null
+      ? base.is("updated_at", null)
+      : base.eq("updated_at", prevUpdatedAt)
+    ).select("key");
+    if (error) {
+      console.error("[crew-roulette] history delete save failed", error.code, error.message);
+      return "error";
+    }
+    return Array.isArray(data) && data.length > 0 ? "saved" : "conflict";
+  } catch (error) {
+    console.error("[crew-roulette] history delete save failed", error instanceof Error ? error.message : error);
+    return "error";
   }
 }
 
@@ -445,6 +505,77 @@ export async function drawCrewRoulette(params: DrawCrewRouletteParams): Promise<
 
   const nextBoard = await computeBoard({ ...inputs, history: nextHistory });
   return { ok: true, entry, board: nextBoard };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  추첨 당첨 내역 1건 삭제                                                     */
+/* -------------------------------------------------------------------------- */
+
+export type DeleteCrewRouletteHistoryParams = {
+  crewId: string;
+  entryId: unknown;
+  /** 삭제 후 돌려줄 보드의 조회 조건 — 화면이 보고 있던 기간·종목 (없으면 월간·마일리지·현재 기간) */
+  mode?: unknown;
+  period?: unknown;
+  kind?: unknown;
+  todayKey?: string;
+};
+
+export type DeleteCrewRouletteHistoryResult =
+  | { ok: true; removed: RouletteHistoryEntry; board: RouletteBoardData }
+  | { ok: false; error: string; status: number };
+
+const HISTORY_DELETE_MAX_ATTEMPTS = 5;
+
+/**
+ * 「추첨 당첨 내역」 1건 삭제 — 크루장·운영진·플랫폼 총관리자 전용 (권한은 API 라우트에서 resolveRouletteAccess 로 확인)
+ *  · crew_site_settings(key = crew_roulette_history:<crewId>) 에서 entryId 1건만 정확히 제거 (다른 항목은 절대 건드리지 않는다)
+ *  · 낙관적 동시성: 읽은 updated_at 과 같을 때만 update → 동시 변경과 겹치면 최신 행을 다시 읽어 재시도(최대 5회)
+ *  · 삭제 후 그 기간·종목의 실제 기록으로 후보·칸수·확률을 다시 계산한 최신 보드를 돌려준다
+ *      → 중복 당첨 제외로 후보에서 빠졌던 당첨자가 삭제 즉시 후보로 복귀
+ *  · 없는 entryId → 404 · 저장소 장애 → 503 · 연속 충돌 → 409
+ */
+export async function deleteCrewRouletteHistory(
+  params: DeleteCrewRouletteHistoryParams,
+): Promise<DeleteCrewRouletteHistoryResult> {
+  const crewId = String(params.crewId ?? "").trim();
+  if (!crewId) return { ok: false, error: "크루 정보를 찾을 수 없습니다.", status: 400 };
+  const entryId = typeof params.entryId === "string" ? params.entryId.trim() : "";
+  if (!entryId) return { ok: false, error: "삭제할 당첨 내역을 확인해 주세요.", status: 400 };
+  if (!isDbConfigured()) return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
+
+  let removed: RouletteHistoryEntry | null = null;
+  for (let attempt = 0; attempt < HISTORY_DELETE_MAX_ATTEMPTS; attempt += 1) {
+    const loaded = await loadCrewRouletteHistoryRow(crewId);
+    if (!loaded.ok) return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
+    const history = parseRouletteHistory(loaded.row?.value);
+    const stripped = removeRouletteHistoryEntry(history, entryId);
+    if (!stripped.removed) {
+      return { ok: false, error: "이미 삭제되었거나 찾을 수 없는 당첨 내역입니다.", status: 404 };
+    }
+    const saved = await saveCrewRouletteHistoryIfUnchanged(crewId, stripped.entries, loaded.row?.updatedAt ?? null);
+    if (saved === "saved") {
+      removed = stripped.removed;
+      break;
+    }
+    if (saved === "error") return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
+    // conflict → 다른 요청이 이력을 바꿨다 → 최신 행을 다시 읽어 한 번 더 시도
+  }
+  if (!removed) {
+    return { ok: false, error: "당첨 내역이 동시에 바뀌고 있어요. 잠시 후 다시 시도해 주세요.", status: 409 };
+  }
+
+  const todayKey = params.todayKey ?? todayKstDateKey();
+  const mode: RoulettePeriodMode = isRoulettePeriodMode(params.mode) ? params.mode : "month";
+  const kind: RouletteKind = isRouletteKind(params.kind) ? params.kind : "mileage";
+  const periodKey = typeof params.period === "string" ? params.period.trim() : undefined;
+  const [config, history, prizes] = await Promise.all([
+    loadCrewRouletteConfig(crewId),
+    loadCrewRouletteHistory(crewId),
+    loadCrewRankingPrizes(crewId),
+  ]);
+  const board = await computeBoard({ crewId, kind, mode, periodKey, todayKey, config, history, prizes });
+  return { ok: true, removed, board };
 }
 
 /* -------------------------------------------------------------------------- */
