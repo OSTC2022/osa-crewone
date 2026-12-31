@@ -14,6 +14,7 @@ import {
   formatRaceTime,
   type TrainingPlan,
 } from '@/lib/training-planner'
+import { buildEliteNutritionSummary } from '@/lib/elite-nutrition-periodization'
 import { Card, CardTitle } from './planner-ui'
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -35,14 +36,27 @@ const WARN_STYLES: Record<string, string> = {
 export function PlannerOverview({
   plan,
   totalPeriod,
+  showEliteNutrition = false,
 }: {
   plan: TrainingPlan
   /** 주간 공개 모드에서 plan.weeks 가 공개 주차만 담긴 때 — 전체 기간 표시용 */
   totalPeriod?: { startDate: string; endDate: string; weeksCount: number }
+  /** 총관리자 플래너(/pace/planner) 전용 — 영양·체성분 주기화 요약 블록(회원 화면·가이드 탭에서는 숨김) */
+  showEliteNutrition?: boolean
 }) {
   const [showPrinciples, setShowPrinciples] = useState(false)
   const dur = PLANNER_DURATIONS[plan.input.duration]
   const w = plan.weight
+  const eliteNutrition = showEliteNutrition
+    ? buildEliteNutritionSummary({
+        weightTier: resolveWeightTier(w.tier),
+        gender: plan.input.gender,
+        currentWeightKg: w.currentKg,
+        targetWeightKg: w.targetKg,
+        weekPhases: plan.weeks.map((wk) => ({ index: wk.index, phase: wk.phase })),
+        totalWeeks: totalPeriod?.weeksCount ?? plan.weeksCount,
+      })
+    : null
   // 저장된 기존 플랜(수준·체지방 범위 필드 없음)은 일반 건강 기준으로 하위호환 표시
   const weightTier = resolveWeightTier(w.tier)
   const weightTierLabel = PLANNER_WEIGHT_TIERS[weightTier].label
@@ -228,6 +242,74 @@ export function PlannerOverview({
                 <li key={i}>· {t}</li>
               ))}
             </ul>
+          ) : null}
+
+          {/* 총관리자 전용 — 영양·체성분 주기화 요약 (기초기 유지 → 정밀 컷팅 → 테이퍼 충전) */}
+          {eliteNutrition ? (
+            <div
+              data-testid="planner-nutrition-summary"
+              className="mt-3 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-[11.5px] font-extrabold text-slate-800">🥗 영양·체성분 주기화 요약</p>
+                <span className="rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                  {eliteNutrition.tierLabel} 기준
+                </span>
+              </div>
+              <p
+                data-testid="planner-nutrition-protein"
+                className="mt-1.5 break-keep text-[11.5px] leading-snug font-bold text-slate-700 tabular-nums"
+              >
+                {eliteNutrition.protein.label}{' '}
+                <span className="font-semibold text-slate-500">({eliteNutrition.protein.ratioLabel})</span>
+              </p>
+              <p className="mt-0.5 break-keep text-[10.5px] leading-snug font-semibold text-slate-500">
+                {eliteNutrition.bodyFatRangeLabel}
+                {eliteNutrition.needsLoss
+                  ? ` · 체중 여지 ${eliteNutrition.gapKg}kg`
+                  : ' · 감량 여지 없음(유지)'}
+              </p>
+              <ul
+                data-testid="planner-nutrition-day-strategies"
+                className="mt-2 space-y-1 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] leading-snug text-slate-700"
+              >
+                {(
+                  [
+                    ['quality', '🎯'],
+                    ['lsd', '🎯'],
+                    ['easy', '·'],
+                    ['rest', '·'],
+                  ] as const
+                ).map(([dt, mark]) => (
+                  <li key={dt} className="flex gap-1.5 break-keep">
+                    <span className="w-3 shrink-0 text-center font-bold text-sky-600" aria-hidden="true">
+                      {mark}
+                    </span>
+                    <span className="min-w-0 font-semibold">{eliteNutrition.dayStrategies[dt]}</span>
+                  </li>
+                ))}
+              </ul>
+              <ol data-testid="planner-nutrition-timeline" className="mt-2 space-y-1">
+                {eliteNutrition.timeline.map((step, i) => (
+                  <li key={step.id} className="flex items-start gap-2 rounded-lg border border-sky-100 bg-white/85 px-2.5 py-1.5">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[9.5px] font-bold text-white">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                        <p className="text-[11.5px] leading-tight font-extrabold text-slate-800">{step.label}</p>
+                        <p className="text-[10.5px] leading-tight font-bold text-sky-700 tabular-nums">{step.weeksLabel}</p>
+                      </div>
+                      <p className="text-[10.5px] leading-snug break-keep text-slate-500">{step.headline}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                근거: IOC REDs(2023) · Stellingwerff et al.(2019) · Burke et al.(2019) · Fuel for the Work Required ·
+                Blagrove et al.(2017) — 총관리자 화면 전용 요약
+              </p>
+            </div>
           ) : null}
         </Card>
 
