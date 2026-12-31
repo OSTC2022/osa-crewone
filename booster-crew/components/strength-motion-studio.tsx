@@ -125,6 +125,13 @@ async function requestMotionApi(
   }
 }
 
+/** 한국어 목적격 조사 — 받침 유무에 따라 을/를 ("목을" · "머리를") */
+function withObjectParticle(label: string): string {
+  const code = label.charCodeAt(label.length - 1);
+  const hasFinalConsonant = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
+  return label + (hasFinalConsonant ? "을" : "를");
+}
+
 function formatClock(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -290,8 +297,8 @@ export function StrengthMotionStudio({
       : null;
     setStatus(
       selectedLinked && partnerLabel
-        ? `${activeJointMeta.label}·${partnerLabel} 관절을 함께 0°로 되돌렸어요.`
-        : `${activeJointMeta.label} 관절을 0°로 되돌렸어요.`,
+        ? `${activeJointMeta.label} + ${partnerLabel} 함께 0°로 되돌렸어요.`
+        : `${withObjectParticle(activeJointMeta.label)} 0°로 되돌렸어요.`,
     );
   }
 
