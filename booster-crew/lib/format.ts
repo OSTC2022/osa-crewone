@@ -50,6 +50,8 @@ export function formatPhoneInput(raw: string | null | undefined): string {
 export function formatPhone(normalized: string): string {
   // 소셜 자리값(oauth:...)은 실제 번호가 아니므로 빈 문자열 — 표시하는 쪽에서 「-」로 대체한다
   if (isOAuthPlaceholderPhone(normalized)) return "";
+  // 🌐 해외 가입자 전화번호는 E.164(+6591234567 · +60123456789 · +639171234567) 그대로 표시한다
+  if (String(normalized ?? "").trim().startsWith("+")) return String(normalized).trim();
   if (normalized.length === 11) {
     return `${normalized.slice(0, 3)}-${normalized.slice(3, 7)}-${normalized.slice(7)}`;
   }

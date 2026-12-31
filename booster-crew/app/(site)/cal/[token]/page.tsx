@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -11,6 +12,7 @@ import { resolveCrewCalendarShareByToken } from "@/lib/crew-calendar-share";
 import { loadPublicRsvpWeek } from "@/lib/crew-rsvp-server";
 import { isCalendarMonthKey } from "@/lib/crew-events";
 import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
+import { COUNTRY_COOKIE, normalizeCountryCode, todayDateKeyForCountry } from "@/lib/i18n/countries";
 import { isDateKey } from "@/lib/kst";
 import {
   SITE_LOCALE,
@@ -100,9 +102,14 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
   const focusEventId = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
   const crewLite = { id: crew.id, card_customization: crew.card_customization, name: crew.name };
 
+  // 🌐 공유 캘린더 UTC+8 대응 — 방문자의 국가 쿠키(crewone_country) 시간대로 "오늘"을 계산한다.
+  //  · 쿠키가 없거나 KR 이면 Asia/Seoul 그대로(기존과 완전히 같음) · SG/MY/PH 는 Asia/Singapore · Kuala_Lumpur · Manila
+  const visitorCountry = normalizeCountryCode((await cookies()).get(COUNTRY_COOKIE)?.value);
+  const todayKey = todayDateKeyForCountry(visitorCountry);
+
   const [initialMonth, rsvpWeek] = await Promise.all([
-    loadCrewCalendarMonth(crewLite, monthParam, { canManage: false, publicView: true }),
-    loadPublicRsvpWeek(crewLite, share),
+    loadCrewCalendarMonth(crewLite, monthParam, { canManage: false, publicView: true, todayKey }),
+    loadPublicRsvpWeek(crewLite, share, { todayKey }),
   ]);
 
   // 로그인한 해당 크루 크루장·운영진(또는 플랫폼 관리자)이면 공개 캘린더에서도 참여 체크를 삭제할 수 있다

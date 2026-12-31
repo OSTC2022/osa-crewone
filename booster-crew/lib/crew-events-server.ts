@@ -42,7 +42,7 @@ import {
 import { loadAllCrewRegularRunSchedules, loadCrewRegularRunSchedule } from "@/lib/crew-regular-run-server";
 import { getCrewApprovedMembers } from "@/lib/crew-memberships";
 import { getMembersByCrew } from "@/lib/data";
-import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
+import { diffDateKeys, isDateKey, todayKstDateKey } from "@/lib/kst";
 import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
 import { isSharedScopeToken, resolveSharedSignupScope } from "@/lib/shared-marathon-scope";
 import { getDb } from "@/lib/supabase";
@@ -285,12 +285,18 @@ async function loadCrewRaceItems(
 export async function loadCrewCalendarMonth(
   crew: Pick<CrewRow, "id" | "card_customization"> & { name?: string | null },
   rawMonthKey: string | null | undefined,
-  opts?: { canManage?: boolean; publicView?: boolean; viewerMemberId?: string | null },
+  opts?: {
+    canManage?: boolean;
+    publicView?: boolean;
+    viewerMemberId?: string | null;
+    /** 기준 오늘 날짜(YYYY-MM-DD) — 공유 캘린더가 방문자 국가 시간대(예: UTC+8)로 넘긴다. 없으면 KST */
+    todayKey?: string;
+  },
 ): Promise<CrewCalendarMonth> {
   const db = getDb();
   const publicView = opts?.publicView === true;
   const viewerMemberId = publicView ? null : (opts?.viewerMemberId ?? null);
-  const todayKey = todayKstDateKey();
+  const todayKey = opts?.todayKey && isDateKey(opts.todayKey) ? opts.todayKey : todayKstDateKey();
   const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonthKey ?? "") ? (rawMonthKey as string) : todayKey.slice(0, 7);
   const { start: from, end: to } = monthRangeOf(monthKey);
 
