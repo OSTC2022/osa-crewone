@@ -1161,6 +1161,8 @@ export function CrewRouletteBoard({
                       <li
                         key={c.memberId}
                         data-testid={`roulette-candidate-${c.memberId}`}
+                        data-member-id={c.memberId}
+                        data-name={c.name}
                         data-slots={c.slots}
                         data-probability={c.probability.toFixed(4)}
                         className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${
