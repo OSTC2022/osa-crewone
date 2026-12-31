@@ -456,12 +456,34 @@ test("키프레임 편집 — 추가(빈 자리로 밀기) · 복제 · 삭제(�
 });
 
 // ── 프리셋 5종 ───────────────────────────────────────────────────────
-test("기본 프리셋 5종 — 정확한 id · JSON 검증 통과 · 깊은 복사 반환", () => {
-  assert.deepEqual(
-    presets.MOTION_PRESET_EXERCISE_IDS,
-    ["bird-dog", "seated-calf-raise", "single-leg-calf-raise", "single-leg-hip-thrust", "barbell-hip-thrust"],
-  );
+test("기본 프리셋 21종 — 정확한 id · JSON 검증 통과 · 깊은 복사 반환", () => {
+  assert.deepEqual(presets.MOTION_PRESET_EXERCISE_IDS, [
+    "bird-dog",
+    "seated-calf-raise",
+    "single-leg-calf-raise",
+    "single-leg-hip-thrust",
+    "barbell-hip-thrust",
+    "glute-bridge",
+    "single-leg-glute-bridge",
+    "glute-bridge-march",
+    "frog-pump",
+    "squat",
+    "goblet-squat",
+    "barbell-back-squat",
+    "kettlebell-sumo-squat",
+    "wall-sit",
+    "sit-to-stand",
+    "lunge",
+    "reverse-lunge",
+    "bulgarian-split-squat",
+    "split-squat",
+    "dumbbell-reverse-lunge",
+    "dumbbell-split-squat",
+  ]);
+  assert.equal(presets.MOTION_PRESETS.length, 21);
+  assert.equal(new Set(presets.MOTION_PRESET_EXERCISE_IDS).size, 21, "운동 id 중복 0");
   assert.equal(presets.hasMotionPreset("barbell-hip-thrust"), true);
+  assert.equal(presets.hasMotionPreset("squat"), true);
   for (const preset of presets.MOTION_PRESETS) {
     assert.ok(engine.parseMotionClipJSON(engine.serializeMotionClip(preset)), `${preset.exerciseId} 스키마 통과`);
     assert.ok(preset.duration >= 2 && preset.duration <= 10, "루프 길이 2~10초");
@@ -475,8 +497,8 @@ test("기본 프리셋 5종 — 정확한 id · JSON 검증 통과 · 깊은 복
     clone.keyframes[0].pose.joints.pelvis[0] += 99;
     assert.notEqual(clone.keyframes[0].pose.joints.pelvis[0], preset.keyframes[0].pose.joints.pelvis[0], "깊은 복사");
   }
-  assert.equal(presets.getMotionPreset("squat"), null);
-  assert.equal(presets.hasMotionPreset("squat"), false);
+  assert.equal(presets.getMotionPreset("kettlebell-swing"), null, "아직 프리셋 없는 운동은 null");
+  assert.equal(presets.hasMotionPreset("kettlebell-swing"), false);
   assert.equal(presets.hasMotionPreset("bird-dog"), true);
 });
 
@@ -791,6 +813,575 @@ test("프리셋 · 바벨 힙 쓰러스트 — 벤치에 견갑골·정점 일�
   for (const k of clip.keyframes) {
     for (const j of ["Shoulder", "Elbow", "Wrist"]) {
       assert.deepEqual(k.pose.joints[`right${j}`], engine.mirrorJointEuler(k.pose.joints[`left${j}`]), `${k.label} ${j} 좌우 대칭`);
+    }
+  }
+});
+
+// ── 1차 배치 16종 프리셋 (하체 핵심: 브릿지·힙 4 · 스쿼트 6 · 런지·스플릿 6) ──
+const BATCH1_IDS = [
+  "glute-bridge",
+  "single-leg-glute-bridge",
+  "glute-bridge-march",
+  "frog-pump",
+  "squat",
+  "goblet-squat",
+  "barbell-back-squat",
+  "kettlebell-sumo-squat",
+  "wall-sit",
+  "sit-to-stand",
+  "lunge",
+  "reverse-lunge",
+  "bulgarian-split-squat",
+  "split-squat",
+  "dumbbell-reverse-lunge",
+  "dumbbell-split-squat",
+];
+
+const vMid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+
+/** 신발(박스 + 앞코 구 + 밑창)의 가장 낮은 월드 y — 바닥(y=0) 접지 검증용 */
+function shoeLowest(pos, quats, side) {
+  const a = pos[`${side}Ankle`];
+  const q = quats[`${side}Ankle`];
+  let minY = Infinity;
+  for (const [hx, hy, hz, c] of [
+    [0.0525, 0.031, 0.1125, [0, -0.036, 0.05]],
+    [0.056, 0.009, 0.125, [0, -0.062, 0.052]],
+  ]) {
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const r = engine.rotateVecByQuat([c[0] + sx * hx, c[1] + sy * hy, c[2] + sz * hz], q);
+          minY = Math.min(minY, a[1] + r[1]);
+        }
+  }
+  for (const dz of [-0.03, 0, 0.03]) {
+    const r = engine.rotateVecByQuat([0, -0.03, 0.16 + dz], q);
+    minY = Math.min(minY, a[1] + r[1]);
+  }
+  return minY;
+}
+const shoeLow = (pose, side) => shoeLowest(engine.computeJointWorldPositions(pose), engine.computeJointWorldQuats(pose), side);
+const handCenter = (pos, quats, side) => {
+  const w = pos[`${side}Wrist`];
+  const o = engine.rotateVecByQuat([0, -0.062, 0.008], quats[`${side}Wrist`]);
+  return [w[0] + o[0], w[1] + o[1], w[2] + o[2]];
+};
+const pelvisBottomY = (pos, quats) => pos.pelvis[1] + engine.rotateVecByQuat([0, -0.116, -0.015], quats.pelvis)[1];
+const headCenter = (pos, quats) => {
+  const o = engine.rotateVecByQuat([0, 0.1, 0], quats.head);
+  return [pos.head[0] + o[0], pos.head[1] + o[1], pos.head[2] + o[2]];
+};
+const kfByTime = (clip, t) => clip.keyframes.find((k) => Math.abs(k.time - t) < 1e-6);
+const kfFirst = (clip, part) => clip.keyframes.find((k) => (k.label ?? "").includes(part));
+
+test("1차 배치 16종 — 전부 프리셋 존재 · 스키마 통과 · 키프레임 4개 이상 · 시각 오름차순(0초 시작) · 2~10초 루프", () => {
+  assert.equal(presets.MOTION_PRESETS.length, 21);
+  for (const id of BATCH1_IDS) {
+    const clip = presets.getMotionPreset(id);
+    assert.ok(clip, `${id} 프리셋 존재`);
+    assert.equal(clip.exerciseId, id);
+    assert.ok(engine.parseMotionClipJSON(engine.serializeMotionClip(clip)), `${id} 스키마 통과`);
+    assert.ok(clip.duration >= 2 && clip.duration <= 10, `${id} 루프 길이`);
+    assert.ok(clip.keyframes.length >= 4, `${id} 키프레임 4개 이상`);
+    assert.equal(clip.keyframes[0].time, 0, `${id} 첫 키프레임 0초`);
+    for (let i = 1; i < clip.keyframes.length; i++) {
+      assert.ok(clip.keyframes[i].time > clip.keyframes[i - 1].time, `${id} 시각 오름차순`);
+      assert.ok(clip.keyframes[i].time < clip.duration, `${id} 키프레임 시각 < 루프 길이`);
+    }
+    // 키프레임 사이에 실제 자세 변화가 있어야 한다 (정지 자세 금지)
+    let maxDelta = 0;
+    for (const k of clip.keyframes) {
+      for (const j of types.MOTION_JOINT_IDS) {
+        for (let a = 0; a < 3; a++) maxDelta = Math.max(maxDelta, Math.abs(k.pose.joints[j][a] - clip.keyframes[0].pose.joints[j][a]));
+      }
+      maxDelta = Math.max(maxDelta, Math.abs(k.pose.pelvisOffset.height - clip.keyframes[0].pose.pelvisOffset.height) * 400);
+    }
+    assert.ok(maxDelta >= 30, `${id} 프레임 변화 충분 (${maxDelta.toFixed(1)}°)`);
+    // 선 자세([0,0,0] 관절 + 골반 오프셋 0) 그대로인 프리셋은 없다
+    assert.ok(
+      clip.keyframes.some((k) => types.MOTION_JOINT_IDS.some((j) => k.pose.joints[j].some((v) => Math.abs(v) > 5)) || Math.abs(k.pose.pelvisOffset.height) > 0.05),
+      `${id} 선 자세 고정 아님`,
+    );
+  }
+});
+
+test("1차 배치 16종 — 모든 키프레임에서 신발이 바닥(y=0)을 뚫지 않는다 · 루프 전체(보간 포함)에서도 2.5cm 이내", () => {
+  for (const id of BATCH1_IDS) {
+    const clip = presets.getMotionPreset(id);
+    for (const k of clip.keyframes) {
+      for (const side of ["left", "right"]) {
+        const y = shoeLow(k.pose, side);
+        assert.ok(y >= -0.012, `${id} t=${k.time} ${side} 신발이 바닥을 뚫음 (${y.toFixed(3)}m)`);
+      }
+    }
+    // 보간(재생) 중간 프레임에서도 크게 뚫리지 않는다 (미끄러짐 보정 키프레임 포함)
+    for (let i = 0; i < 64; i++) {
+      const p = engine.sampleMotionPoseEuler(clip, (clip.duration * i) / 64);
+      for (const side of ["left", "right"]) {
+        const y = shoeLow(p, side);
+        assert.ok(y >= -0.025, `${id} 보간 t=${((clip.duration * i) / 64).toFixed(2)} ${side} 신발 뚫림 (${y.toFixed(3)}m)`);
+      }
+    }
+  }
+});
+
+test("1차 배치 16종 — 좌우 대칭 프리셋은 모든 키프레임에서 왼/오른 팔·다리가 mirrorJointEuler 거울상", () => {
+  const symmetric = ["glute-bridge", "frog-pump", "squat", "goblet-squat", "barbell-back-squat", "kettlebell-sumo-squat", "wall-sit", "sit-to-stand"];
+  for (const id of symmetric) {
+    const clip = presets.getMotionPreset(id);
+    for (const k of clip.keyframes) {
+      for (const j of ["Shoulder", "Elbow", "Wrist", "Hip", "Knee", "Ankle"]) {
+        assert.deepEqual(
+          k.pose.joints[`right${j}`],
+          engine.mirrorJointEuler(k.pose.joints[`left${j}`]),
+          `${id} t=${k.time} ${j} 좌우 대칭`,
+        );
+      }
+    }
+  }
+});
+
+test("프리셋 · 글루트 브릿지 — 누워서(골반 · 등 · 머리 매트) 엉덩이 들어 올려 어깨–골반–무릎 일직선, 양발 고정", () => {
+  const clip = presets.getMotionPreset("glute-bridge");
+  assert.equal(clip.prop, "mat");
+  const down = kfFirst(clip, "내림");
+  const up = kfFirst(clip, "정점");
+  assert.ok(down && up);
+  const d = { pos: engine.computeJointWorldPositions(down.pose), q: engine.computeJointWorldQuats(down.pose) };
+  const u = { pos: engine.computeJointWorldPositions(up.pose), q: engine.computeJointWorldQuats(up.pose) };
+
+  // 내림: 등을 대고 눕는다 — 골반·등 뒤·머리가 매트에 (y≈0.11~0.13), 무릎은 세워 높이 올라옴
+  near(d.pos.pelvis[1], 0.125, 0.02, "내림 골반 높이(매트에 누움)");
+  assert.ok(d.pos.chest[1] + engine.rotateVecByQuat([0, 0, -0.125], d.q.chest)[1] <= 0.04, "내림 등이 매트에 닿음");
+  assert.ok(headCenter(d.pos, d.q)[1] - 0.113 <= 0.03 && headCenter(d.pos, d.q)[1] - 0.113 >= -0.02, "내림 머리가 매트에 닿음");
+  assert.ok(d.pos.leftKnee[1] > 0.35, "내림 무릎 세움");
+  near(shoeLow(down.pose, "left"), 0, 0.012, "내림 왼발 바닥");
+  near(shoeLow(down.pose, "right"), 0, 0.012, "내림 오른발 바닥");
+
+  // 정점: 어깨–골반–무릎 일직선 (y 0.094 → 0.301 → 0.47), 골반이 12cm 이상 올라감
+  const sh = vMid(u.pos.leftShoulder, u.pos.rightShoulder);
+  const hip = vMid(u.pos.leftHip, u.pos.rightHip);
+  const knee = vMid(u.pos.leftKnee, u.pos.rightKnee);
+  const v1 = [sh[1] - hip[1], sh[2] - hip[2]];
+  const v2 = [knee[1] - hip[1], knee[2] - hip[2]];
+  const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2));
+  assert.ok(cos <= -0.998, `정점 어깨–골반–무릎 일직선 (cos=${cos.toFixed(4)})`);
+  assert.ok(u.pos.pelvis[1] - d.pos.pelvis[1] >= 0.12, "정점에서 골반이 12cm 이상 올라감");
+  assert.ok(sh[1] < 0.14, "정점에서 어깨(위등)는 매트에 지지");
+  near(u.pos.leftKnee[2], u.pos.leftAnkle[2], 0.01, "정점 정강이 수직");
+  near(u.pos.pelvis[2], 0, 0.01, "골반 위치 고정(앞뒤 미끄러짐 없음)");
+  near(headCenter(u.pos, u.q)[1] - 0.113, 0, 0.03, "정점에서도 머리가 매트 위(뚫지 않음)");
+
+  // 양발은 정점·내림 같은 자리 (미끄러지지 않음) + 바닥 평평
+  for (const side of ["left", "right"]) {
+    for (let a = 0; a < 3; a++) near(u.pos[`${side}Ankle`][a], d.pos[`${side}Ankle`][a], 0.005, `${side} 발 고정`);
+    near(shoeLow(up.pose, side), 0, 0.012, `정점 ${side} 발 바닥`);
+  }
+});
+
+test("프리셋 · 한 발 브릿지 — 오른발로 딛고 왼 무릎을 가슴으로, 왼발은 바닥에서 뜬다", () => {
+  const clip = presets.getMotionPreset("single-leg-glute-bridge");
+  assert.equal(clip.prop, "mat");
+  const down = clip.keyframes[0];
+  const up = clip.keyframes[1];
+  for (const [k, name] of [[down, "내림"], [up, "정점"]]) {
+    assert.ok(shoeLow(k.pose, "right") <= 0.012, `${name} 오른발 바닥`);
+    assert.ok(shoeLow(k.pose, "left") > 0.25, `${name} 왼발 바닥에서 뜸 (${shoeLow(k.pose, "left").toFixed(2)}m)`);
+    const pos = engine.computeJointWorldPositions(k.pose);
+    assert.ok(pos.leftKnee[1] > pos.rightKnee[1] + 0.03, `${name} 왼무릎이 오른무릎보다 위(가슴 쪽으로 당김)`);
+  }
+  assert.ok(up.pose.pelvisOffset.height - down.pose.pelvisOffset.height >= 0.12, "정점에서 골반 상승");
+  near(down.pose.joints.pelvis[0], -90, 1e-9);
+  near(down.pose.joints.leftHip[0], -100, 1e-9, "왼 고관절 굴곡(무릎 가슴으로)");
+  near(down.pose.joints.rightKnee[0], 126.63, 0.01, "오른 무릎 126.63°(딛는 다리)");
+  near(up.pose.joints.rightHip[0], 0, 1e-9, "정점 오른 고관절 신전(일직선)");
+  // 정점: 오른 어깨–골반–오른 무릎 일직선
+  const pos = engine.computeJointWorldPositions(up.pose);
+  const sh = vMid(pos.leftShoulder, pos.rightShoulder);
+  const hip = vMid(pos.leftHip, pos.rightHip);
+  const v1 = [sh[1] - hip[1], sh[2] - hip[2]];
+  const v2 = [pos.rightKnee[1] - hip[1], pos.rightKnee[2] - hip[2]];
+  const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2));
+  assert.ok(cos <= -0.998, `정점 일직선 (cos=${cos.toFixed(4)})`);
+});
+
+test("프리셋 · 브릿지 마치 — 브릿지 높이를 유지한 채 왼발·오른발 번갈아 든다", () => {
+  const clip = presets.getMotionPreset("glute-bridge-march");
+  assert.equal(clip.prop, "mat");
+  assert.equal(clip.duration, 6);
+  const hold = kfByTime(clip, 0);
+  const left = kfByTime(clip, 1.5);
+  const right = kfByTime(clip, 4.5);
+  assert.ok(hold && left && right);
+  near(hold.pose.pelvisOffset.height, left.pose.pelvisOffset.height - 0, 1e-9, "브릿지 높이 유지(왼)");
+  near(hold.pose.pelvisOffset.height, right.pose.pelvisOffset.height - 0, 1e-9, "브릿지 높이 유지(오른)");
+  assert.ok(shoeLow(hold.pose, "left") <= 0.012 && shoeLow(hold.pose, "right") <= 0.012, "유지 프레임 양발 바닥");
+  assert.ok(shoeLow(left.pose, "left") > 0.15, "왼발 들기");
+  assert.ok(shoeLow(left.pose, "right") <= 0.012, "왼발 들 때 오른발 딛고 유지");
+  assert.ok(shoeLow(right.pose, "right") > 0.15, "오른발 들기");
+  assert.ok(shoeLow(right.pose, "left") <= 0.012, "오른발 들 때 왼발 딛고 유지");
+  // 왼쪽 들기 프레임과 오른쪽 들기 프레임은 정확한 거울상 (든 다리 ↔ 든 다리)
+  for (const j of ["Hip", "Knee", "Ankle"]) {
+    assert.deepEqual(left.pose.joints[`left${j}`], engine.mirrorJointEuler(right.pose.joints[`right${j}`]), `왼 들기 ${j} ↔ 오른 들기 ${j} 거울상`);
+    assert.deepEqual(left.pose.joints[`right${j}`], engine.mirrorJointEuler(right.pose.joints[`left${j}`]), `딛는 다리 ${j} 거울상`);
+  }
+  // 브릿지 유지 프레임은 좌우 대칭
+  for (const j of ["Hip", "Knee", "Ankle"]) {
+    assert.deepEqual(hold.pose.joints[`right${j}`], engine.mirrorJointEuler(hold.pose.joints[`left${j}`]), `유지 ${j} 좌우 대칭`);
+  }
+});
+
+test("프리셋 · 개구리 펌프 — 발바닥 맞대고 무릎 벌린 채(개구리) 엉덩이 들어 올리기", () => {
+  const clip = presets.getMotionPreset("frog-pump");
+  assert.equal(clip.prop, "mat");
+  const down = clip.keyframes[0];
+  const up = clip.keyframes[1];
+  for (const [k, name] of [[down, "내림"], [up, "정점"]]) {
+    const pos = engine.computeJointWorldPositions(k.pose);
+    const q = engine.computeJointWorldQuats(k.pose);
+    // 발바닥이 서로 마주본다 — 왼발 바닥 법선이 안쪽(−X)
+    const soleL = engine.rotateVecByQuat([0, -1, 0], q.leftAnkle);
+    const soleR = engine.rotateVecByQuat([0, -1, 0], q.rightAnkle);
+    assert.ok(soleL[0] < -0.9, `${name} 왼 발바닥 안쪽을 봄 (${soleL[0].toFixed(2)})`);
+    assert.ok(soleR[0] > 0.9, `${name} 오른 발바닥 안쪽을 봄 (${soleR[0].toFixed(2)})`);
+    // 양 발은 가운데에서 맞대고 있다
+    assert.ok(Math.abs(pos.leftAnkle[0]) > 0.04 && Math.abs(pos.leftAnkle[0]) < 0.10, `${name} 왼 발목 가운데`);
+    assert.ok(pos.leftAnkle[0] > 0 && pos.rightAnkle[0] < 0, `${name} 좌우 발 위치`);
+    // 무릎을 활짝 벌린 개구리 자세
+    assert.ok(pos.leftKnee[0] > 0.35 && pos.rightKnee[0] < -0.35, `${name} 무릎 바깥으로 벌림`);
+    assert.ok(shoeLow(k.pose, "left") <= 0.03 && shoeLow(k.pose, "left") >= -0.012, `${name} 왼발 바닥 근처`);
+  }
+  assert.ok(up.pose.pelvisOffset.height - down.pose.pelvisOffset.height >= 0.12, "정점에서 골반 12cm 이상 상승");
+  assert.ok(up.pose.joints.leftHip[0] - down.pose.joints.leftHip[0] >= 40, "정점에서 고관절 신전(‑72° → ‑12°)");
+  near(up.pose.joints.pelvis[0], -115, 1e-9, "정점 몸통 기울기");
+  assert.ok(shoeLow(up.pose, "left") <= 0.03, "정점에서도 발이 바닥에");
+});
+
+test("프리셋 · 스쿼트 — 선 자세 → 허벅지 수평 이하 최저(고관절 < 무릎) → 선 자세, 발 고정·팔 앞으로 나란히", () => {
+  const clip = presets.getMotionPreset("squat");
+  assert.equal(clip.prop, "none");
+  const stand = kfFirst(clip, "선 자세");
+  const bottom = kfFirst(clip, "최저");
+  assert.ok(stand && bottom);
+  near(stand.pose.pelvisOffset.height, 0, 1e-9);
+  near(stand.pose.joints.leftHip[0], 0, 1e-9);
+  const s = engine.computeJointWorldPositions(stand.pose);
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  // 선 자세: 다리 펴고 서 있음
+  near(s.pelvis[1], 0.95, 1e-9);
+  near(s.leftKnee[1], 0.47, 0.005);
+  // 최저: 깊게 앉음 — 고관절이 무릎보다 낮고(허벅지 수평 아래), 무릎 114.9°, 상체 42° 앞으로
+  assert.ok(b.pelvis[1] < 0.55, `최저 골반 높이 (${b.pelvis[1].toFixed(3)}m)`);
+  assert.ok(b.leftHip[1] < b.leftKnee[1] - 0.01, `최저 고관절이 무릎보다 낮음 (hip ${b.leftHip[1].toFixed(3)} < knee ${b.leftKnee[1].toFixed(3)})`);
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 105, "최저 무릎 굴곡 105° 이상");
+  assert.ok(bottom.pose.joints.pelvis[0] >= 35, "최저 상체 앞 기울기 35° 이상");
+  // 발 고정: 모든 키프레임에서 발목 위치 같음 (미끄러지지 않음) + 발바닥 평평
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    for (let a = 0; a < 3; a++) near(p.leftAnkle[a], s.leftAnkle[a], 0.006, `t=${k.time} 왼발 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 왼발 바닥`);
+  }
+  // 팔: 최저에서 앞으로 나란히 (손이 어깨보다 0.4m 이상 앞)
+  const q = engine.computeJointWorldQuats(bottom.pose);
+  const bsh = vMid(b.leftShoulder, b.rightShoulder);
+  const bh = vMid(handCenter(b, q, "left"), handCenter(b, q, "right"));
+  assert.ok(bh[2] > bsh[2] + 0.4, "최저에서 팔이 앞으로 나란히 뻗음");
+  assert.ok(Math.abs(bh[1] - bsh[1]) < 0.25, "팔이 어깨 높이 부근 수평");
+});
+
+test("프리셋 · 고블릿 스쿼트 — 케틀벨을 가슴 앞에 안고 상체 세워 앉기 · 깊이는 스쿼트와 같은 수준", () => {
+  const clip = presets.getMotionPreset("goblet-squat");
+  assert.equal(clip.prop, "kettlebell");
+  const stand = kfFirst(clip, "선 자세");
+  const bottom = kfFirst(clip, "최저");
+  const q = engine.computeJointWorldQuats(bottom.pose);
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  assert.ok(b.leftHip[1] < b.leftKnee[1], "최저 고관절이 무릎보다 낮음");
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 105, "최저 무릎 굴곡");
+  assert.ok(bottom.pose.joints.pelvis[0] <= 32, "상체를 세움 (스쿼트보다 덜 기울임)");
+  // 케틀벨(오른 손목에 부착) 중심: 가슴 앞·가운데에서 매닮 (좌우 |x|<0.12)
+  for (const [k, name] of [[stand, "선 자세"], [bottom, "최저"]]) {
+    const pos = engine.computeJointWorldPositions(k.pose);
+    const qq = engine.computeJointWorldQuats(k.pose);
+    const off = engine.rotateVecByQuat([0, -0.15, 0.015], qq.rightWrist);
+    const bell = [pos.rightWrist[0] + off[0], pos.rightWrist[1] + off[1], pos.rightWrist[2] + off[2]];
+    assert.ok(Math.abs(bell[0]) < 0.12, `${name} 케틀벨이 몸 가운데`);
+    assert.ok(bell[2] > pos.chest[2] + 0.12, `${name} 케틀벨이 가슴 앞`);
+    assert.ok(bell[1] > pos.pelvis[1] + 0.05 && bell[1] < pos.chest[1] + 0.1, `${name} 케틀벨이 배·가슴 높이`);
+    // 두 손이 가운데에서 모여 손잡이를 잡는다
+    const hl = handCenter(pos, qq, "left"), hr = handCenter(pos, qq, "right");
+    assert.ok(Math.abs(hl[0] - hr[0]) < 0.2 && Math.abs(hl[1] - hr[1]) < 0.02 && Math.abs(hl[2] - hr[2]) < 0.03, `${name} 양손이 모여 잡음`);
+  }
+  void q;
+});
+
+test("프리셋 · 바벨 백 스쿼트 — 승모근 위 바벨을 양손으로 넓게 잡고 앉기 · 손이 바벨에 붙어 함께 움직임", () => {
+  const clip = presets.getMotionPreset("barbell-back-squat");
+  assert.equal(clip.prop, "barbell");
+  const stand = kfFirst(clip, "선 자세");
+  const bottom = kfFirst(clip, "최저");
+  for (const [k, name] of [[stand, "선 자세"], [bottom, "최저"]]) {
+    const pos = engine.computeJointWorldPositions(k.pose);
+    const q = engine.computeJointWorldQuats(k.pose);
+    // 바벨(가슴 부착) 중심 — 승모근 위, 목 뒤 어깨선
+    const off = engine.rotateVecByQuat([0, 0.128, -0.015], q.chest);
+    const bar = [pos.chest[0] + off[0], pos.chest[1] + off[1], pos.chest[2] + off[2]];
+    for (const side of ["left", "right"]) {
+      const h = handCenter(pos, q, side);
+      assert.ok(Math.abs(h[1] - bar[1]) < 0.04, `${name} ${side} 손이 바벨 높이 (dy=${(h[1] - bar[1]).toFixed(3)})`);
+      assert.ok(Math.abs(h[2] - bar[2]) < 0.04, `${name} ${side} 손이 바벨 앞뒤 (dz=${(h[2] - bar[2]).toFixed(3)})`);
+      assert.ok(Math.abs(h[0]) > 0.28 && Math.abs(h[0]) < 0.5, `${name} ${side} 손이 어깨보다 넓게`);
+      assert.ok(Math.sign(h[0]) === (side === "left" ? 1 : -1), `${name} ${side} 손 좌우`);
+    }
+    const b = pos;
+    if (name === "최저") {
+      assert.ok(b.leftHip[1] < b.leftKnee[1], "최저 고관절이 무릎보다 낮음");
+      assert.ok(k.pose.joints.leftKnee[0] >= 105, "최저 무릎 굴곡");
+    }
+  }
+  // 바벨은 몸통을 따라 움직인다: 최저에서 선 자세보다 0.4m 이상 내려감
+  const bs = engine.computeJointWorldPositions(stand.pose), qs = engine.computeJointWorldQuats(stand.pose);
+  const bb = engine.computeJointWorldPositions(bottom.pose), qb = engine.computeJointWorldQuats(bottom.pose);
+  const barY = (pos, q) => pos.chest[1] + engine.rotateVecByQuat([0, 0.128, -0.015], q.chest)[1];
+  assert.ok(barY(bs, qs) - barY(bb, qb) > 0.4, "최저에서 바벨이 0.4m 이상 내려감");
+});
+
+test("프리셋 · 케틀벨 스모 스쿼트 — 다리 넓게·발끝 바깥으로 앉고 케틀벨은 다리 사이에", () => {
+  const clip = presets.getMotionPreset("kettlebell-sumo-squat");
+  assert.equal(clip.prop, "kettlebell");
+  const stand = kfFirst(clip, "선 자세");
+  const bottom = kfFirst(clip, "최저");
+  const s = engine.computeJointWorldPositions(stand.pose);
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  const qb = engine.computeJointWorldQuats(bottom.pose);
+  // 스탠스: 발목 x ±0.285 (어깨 1.5배) — 스쿼트(±0.165)보다 훨씬 넓다
+  assert.ok(Math.abs(s.leftAnkle[0]) >= 0.26 && Math.abs(b.leftAnkle[0]) >= 0.26, "넓은 스탠스");
+  // 발끝이 바깥(왼발 +X · 오른발 −X) 34° — 모든 키프레임
+  for (const k of clip.keyframes) {
+    const q = engine.computeJointWorldQuats(k.pose);
+    const tl = engine.rotateVecByQuat([0, 0, 1], q.leftAnkle);
+    const tr = engine.rotateVecByQuat([0, 0, 1], q.rightAnkle);
+    assert.ok(tl[0] > 0.45 && tr[0] < -0.45, `t=${k.time} 발끝 바깥 회전`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 왼발 바닥`);
+    near(shoeLow(k.pose, "right"), 0, 0.012, `t=${k.time} 오른발 바닥`);
+  }
+  // 최저: 고관절이 무릎보다 낮고(수평 이하) 무릎이 바깥(x 0.35 이상)으로 벌어짐
+  assert.ok(b.leftHip[1] < b.leftKnee[1], "최저 고관절 < 무릎");
+  assert.ok(b.leftKnee[0] > 0.35, "무릎 바깥으로 벌림");
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 105, "최저 무릎 굴곡");
+  // 케틀벨: 다리 사이 가운데, 바닥에서 떠 있다
+  for (const [k, name] of [[stand, "선 자세"], [bottom, "최저"]]) {
+    const pos = engine.computeJointWorldPositions(k.pose);
+    const q = engine.computeJointWorldQuats(k.pose);
+    const off = engine.rotateVecByQuat([0, -0.15, 0.015], q.rightWrist);
+    const bell = [pos.rightWrist[0] + off[0], pos.rightWrist[1] + off[1], pos.rightWrist[2] + off[2]];
+    assert.ok(Math.abs(bell[0]) < 0.12, `${name} 케틀벨이 좌우 가운데`);
+    assert.ok(bell[1] > 0.18, `${name} 케틀벨이 바닥 위`);
+    assert.ok(Math.abs(bell[0]) < Math.abs(pos.leftKnee[0]) && Math.abs(bell[0]) < Math.abs(pos.rightKnee[0]), `${name} 케틀벨이 다리 사이`);
+  }
+  void qb;
+});
+
+test("프리셋 · 월싯 — 등 벽에 세운 채 미끄러져 내려가 허벅지 수평·무릎 90°로 버티기, 발 고정", () => {
+  const clip = presets.getMotionPreset("wall-sit");
+  assert.equal(clip.prop, "none");
+  const stand = kfByTime(clip, 0);
+  const hold = kfByTime(clip, 3);
+  assert.ok(stand && hold);
+  near(stand.pose.pelvisOffset.height, 0, 1e-9);
+  const s = engine.computeJointWorldPositions(stand.pose);
+  const h = engine.computeJointWorldPositions(hold.pose);
+  // 월싯: 무릎 90° · 허벅지 수평(고관절 = 무릎 높이 0.47) · 정강이 수직 · 몸통 세로
+  near(hold.pose.joints.leftHip[0], -90, 1e-9);
+  near(hold.pose.joints.leftKnee[0], 90, 1e-9);
+  near(h.leftKnee[1], h.leftHip[1], 0.005, "허벅지 수평");
+  near(h.leftAnkle[2], h.leftKnee[2], 0.005, "정강이 수직");
+  near(h.pelvis[1], 0.55, 0.005, "골반 높이(무릎 90° 의자 높이)");
+  assert.ok(hold.pose.joints.pelvis[0] === 0, "등·몸통은 벽에 세로");
+  // 발 고정: 모든 키프레임에서 발목 z=0.40 · y=0.07, 평평
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    near(p.leftAnkle[2], 0.4, 0.005, `t=${k.time} 발 앞뒤 고정`);
+    near(p.leftAnkle[1], 0.07, 0.005, `t=${k.time} 발 높이 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 발바닥`);
+  }
+  // 골반은 뒤로(벽 쪽) 빠지며 내려간다 · 유지 구간 동안 같은 자리
+  assert.ok(hold.pose.pelvisOffset.foreAft < s.pelvis[2] - 0.35, "골반이 벽 쪽(뒤)으로 빠지며 내려감");
+  assert.deepEqual(kfByTime(clip, 4.8).pose, hold.pose, "3~4.8초 월싯 유지");
+  assert.ok(kfByTime(clip, 5.7).pose.pelvisOffset.height > hold.pose.pelvisOffset.height + 0.1, "5.7초 다시 일어서기");
+});
+
+test("프리셋 · 의자 스쿼트(스텝박스) — 박스에 앉아 손 없이 일어나기, 발 고정 · 앉으면 골반이 박스 윗면에", () => {
+  const clip = presets.getMotionPreset("sit-to-stand");
+  assert.equal(clip.prop, "step-box");
+  assert.equal(clip.duration, 6);
+  const seat = kfByTime(clip, 0);
+  const rise = kfByTime(clip, 1.3);
+  const stand = kfByTime(clip, 2.6);
+  const s = engine.computeJointWorldPositions(stand.pose);
+  const st = engine.computeJointWorldPositions(seat.pose);
+  const qst = engine.computeJointWorldQuats(seat.pose);
+  // 앉음: 골반 아래가 스텝박스 윗면(0.4045m)에 살짝 닿는다
+  near(pelvisBottomY(st, qst), 0.4045, 0.02, "앉았을 때 골반 아래 = 스텝박스 윗면");
+  near(seat.pose.joints.leftKnee[0], 95.1, 0.01, "앉은 자세 무릎 95°");
+  assert.ok(st.leftKnee[2] > st.pelvis[2] + 0.3, "허벅지가 앞으로 나옴");
+  // 일어선 자세: 다리 폄 · 골반이 발 위(앞)로 이동
+  near(stand.pose.pelvisOffset.height, 0, 1e-9);
+  near(stand.pose.joints.leftHip[0], 0, 1e-9);
+  near(s.pelvis[1], 0.95, 1e-9);
+  assert.ok(stand.pose.pelvisOffset.foreAft > seat.pose.pelvisOffset.foreAft + 0.3, "일어나며 골반이 앞으로");
+  // 일어서는 중: 상체를 앞으로 기울임 (무게 중심을 발 위로)
+  assert.ok(rise.pose.joints.pelvis[0] >= 25, "일어서는 중 상체 앞 기울기");
+  assert.ok(rise.pose.pelvisOffset.height > seat.pose.pelvisOffset.height + 0.1 && rise.pose.pelvisOffset.height < 0.9, "중간 높이");
+  // 발 고정(박스 앞 z=0.40) · 모든 키프레임 발바닥 평평
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    near(p.leftAnkle[2], 0.4, 0.006, `t=${k.time} 발 앞뒤 고정`);
+    near(p.leftAnkle[1], 0.07, 0.005, `t=${k.time} 발 높이 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 발바닥`);
+  }
+  // 손을 쓰지 않는다 — 팔은 앞으로 뻗은 자세 유지(어깨 X 음수), 2.6~4초 선 자세 유지
+  for (const k of clip.keyframes) assert.ok(k.pose.joints.leftShoulder[0] <= -80, `t=${k.time} 팔 앞으로 뻗음`);
+  assert.deepEqual(kfByTime(clip, 4).pose, stand.pose, "2.6~4초 일어선 자세 유지");
+});
+
+test("프리셋 · 런지 — 왼발 앞으로 내딛어 앞무릎 90°·뒷무릎 바닥 7.5cm, 상체 세움", () => {
+  const clip = presets.getMotionPreset("lunge");
+  assert.equal(clip.prop, "none");
+  const bottom = kfFirst(clip, "최저");
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  // 앞(왼) 다리: 무릎 약 90°, 허벅지 수평·정강이 수직, 발바닥 평평
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 85 && bottom.pose.joints.leftKnee[0] <= 92, `앞무릎 90° (${bottom.pose.joints.leftKnee[0]})`);
+  near(b.leftKnee[1], b.leftHip[1], 0.02, "앞 허벅지 수평");
+  near(b.leftAnkle[2], b.leftKnee[2], 0.02, "앞 정강이 수직");
+  near(shoeLow(bottom.pose, "left"), 0, 0.012, "앞발 바닥");
+  // 뒤(오른) 다리: 무릎이 바닥 7.5cm 위, 앞꿈치로 서 있음(뒤꿈치 들림)
+  near(b.rightKnee[1], 0.075, 0.02, "뒷무릎 바닥 7.5cm 위");
+  assert.ok(b.rightAnkle[1] > 0.14, "뒷발 뒤꿈치 들림");
+  const q = engine.computeJointWorldQuats(bottom.pose);
+  const heelR = engine.rotateVecByQuat([0, -0.071, -0.070], q.rightAnkle);
+  assert.ok(b.rightAnkle[1] + heelR[1] > 0.04, "뒷발 뒤꿈치는 바닥에서 떠 있음");
+  near(shoeLow(bottom.pose, "right"), 0, 0.012, "뒷발 앞꿈치 바닥");
+  // 상체는 곧게 세움
+  const sh = vMid(b.leftShoulder, b.rightShoulder);
+  assert.ok(sh[2] - b.pelvis[2] < 0.12 && sh[1] - b.pelvis[1] > 0.37, "상체 세움");
+  // 앞발은 선 자세(z=0)에서 앞으로 내디뎌 z≈0.89로 · 뒷발은 제자리(앞뒤 ±0.05)
+  const stand = kfByTime(clip, 0);
+  const st = engine.computeJointWorldPositions(stand.pose);
+  assert.ok(b.leftAnkle[2] - st.leftAnkle[2] > 0.7, "앞발이 크게 앞으로");
+  assert.ok(Math.abs(b.rightAnkle[2] - st.rightAnkle[2]) < 0.08, "뒷발은 거의 제자리");
+  // 손은 허리에 (손 중심이 골반 옆 · 골반 높이 부근)
+  const hc = handCenter(b, q, "left");
+  assert.ok(Math.abs(hc[0]) > 0.13 && Math.abs(hc[0]) < 0.26, "손이 골반 옆");
+  assert.ok(Math.abs(hc[1] - b.pelvis[1]) < 0.08, "손이 허리 높이");
+});
+
+test("프리셋 · 리버스 런지 — 앞발 제자리, 한 발 뒤로 내딛어 앞무릎 90°·뒷무릎 바닥 7.5cm", () => {
+  const clip = presets.getMotionPreset("reverse-lunge");
+  assert.equal(clip.prop, "none");
+  const bottom = kfFirst(clip, "최저");
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 85 && bottom.pose.joints.leftKnee[0] <= 93, `앞무릎 90° (${bottom.pose.joints.leftKnee[0]})`);
+  near(b.leftKnee[1], b.leftHip[1], 0.02, "앞 허벅지 수평");
+  near(b.leftAnkle[2], b.leftKnee[2], 0.02, "앞 정강이 수직");
+  near(b.leftAnkle[2], 0, 0.005, "앞발은 제자리(z=0)");
+  near(shoeLow(bottom.pose, "left"), 0, 0.012, "앞발 바닥");
+  near(b.rightKnee[1], 0.075, 0.02, "뒷무릎 바닥 7.5cm 위");
+  assert.ok(b.rightAnkle[2] < -0.6, "뒷발이 뒤로 크게");
+  near(shoeLow(bottom.pose, "right"), 0, 0.012, "뒷발 앞꿈치 바닥");
+  // 앞발은 모든 키프레임에서 제자리(z=0) · 평평
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    near(p.leftAnkle[2], 0, 0.006, `t=${k.time} 앞발 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 앞발 바닥`);
+  }
+  const stand = kfByTime(clip, 0);
+  assert.ok(Math.abs(engine.computeJointWorldPositions(stand.pose).rightAnkle[2]) < 0.005, "선 자세 두 발 모음");
+});
+
+test("프리셋 · 불가리안 스쿼트 — 플랫 벤치에 뒷발을 올리고 앞무릎 90°까지 앉기, 최저에서 뒷무릎이 바닥 가까이", () => {
+  const clip = presets.getMotionPreset("bulgarian-split-squat");
+  assert.equal(clip.prop, "flat-bench");
+  const top = kfByTime(clip, 0);
+  const bottom = kfFirst(clip, "최저");
+  const t = engine.computeJointWorldPositions(top.pose);
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  // 뒷발(오른발)은 플랫 벤치 윗면(0.424m) 위에 — 모든 키프레임에서 같은 자리
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    near(shoeLow(k.pose, "right"), 0.424, 0.015, `t=${k.time} 뒷발이 벤치 위`);
+    near(p.rightAnkle[2], -0.24, 0.01, `t=${k.time} 뒷발 앞뒤 고정`);
+    near(p.leftAnkle[2], 0.46, 0.006, `t=${k.time} 앞발 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 앞발 바닥`);
+  }
+  // 최저: 앞무릎 90° · 앞 허벅지 수평 · 뒷무릎은 바닥 11cm 위 & 벤치 앞 가장자리(z=−0.11) 밖
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 86 && bottom.pose.joints.leftKnee[0] <= 93, `앞무릎 90° (${bottom.pose.joints.leftKnee[0]})`);
+  near(b.leftKnee[1], b.leftHip[1], 0.02, "앞 허벅지 수평");
+  assert.ok(b.rightKnee[1] < 0.16 && b.rightKnee[1] > 0.07, `뒷무릎 바닥 가까이 (${b.rightKnee[1].toFixed(3)}m)`);
+  // 벤치 패드 아래는 비어 있다(패드 밑면 y=0.35) — 뒷무릎(y<0.16)이 패드보다 아래라 부딪히지 않는다
+  assert.ok(b.rightKnee[2] > -0.18 && b.rightKnee[1] + 0.058 < 0.35, "뒷무릎이 벤치 패드 아래·앞 가장자리 부근(안 부딪힘)");
+  assert.ok(top.pose.pelvisOffset.height - bottom.pose.pelvisOffset.height > 0.3, "위→아래 30cm 이상");
+  assert.ok(t.pelvis[1] > 0.88, "위 자세에서 서 있음");
+});
+
+test("프리셋 · 스플릿 스쿼트 — 앞뒤 스플릿 자세(두 발 바닥), 상체 세우고 수직으로 내려 앞무릎 90°", () => {
+  const clip = presets.getMotionPreset("split-squat");
+  assert.equal(clip.prop, "none");
+  const top = kfByTime(clip, 0);
+  const bottom = kfFirst(clip, "최저");
+  const b = engine.computeJointWorldPositions(bottom.pose);
+  // 두 발 모두 바닥 · 모든 키프레임 같은 자리
+  for (const k of clip.keyframes) {
+    const p = engine.computeJointWorldPositions(k.pose);
+    near(p.leftAnkle[2], 0.4, 0.006, `t=${k.time} 앞발 고정`);
+    near(p.rightAnkle[2], -0.25, 0.006, `t=${k.time} 뒷발 고정`);
+    near(shoeLow(k.pose, "left"), 0, 0.012, `t=${k.time} 앞발 바닥`);
+    near(shoeLow(k.pose, "right"), 0, 0.012, `t=${k.time} 뒷발 앞꿈치 바닥`);
+  }
+  assert.ok(top.pose.pelvisOffset.height > bottom.pose.pelvisOffset.height + 0.3, "높이 변화 30cm 이상");
+  assert.ok(bottom.pose.joints.leftKnee[0] >= 85 && bottom.pose.joints.leftKnee[0] <= 92, `최저 앞무릎 90° (${bottom.pose.joints.leftKnee[0]})`);
+  near(b.leftKnee[1], b.leftHip[1], 0.02, "최저 앞 허벅지 수평");
+  assert.ok(b.rightKnee[1] < 0.13 && b.rightKnee[1] > 0.07, `최저 뒷무릎 바닥 가까이 (${b.rightKnee[1].toFixed(3)}m)`);
+  assert.ok(bottom.pose.joints.pelvis[0] <= 12, "상체 세움");
+  // 최저에서 골반이 앞뒤로 수직으로 내려온다 (앞뒤 이동 ≤ 0.2m)
+  assert.ok(Math.abs(top.pose.pelvisOffset.foreAft - bottom.pose.pelvisOffset.foreAft) <= 0.2, "수직 하강");
+});
+
+test("프리셋 · 덤벨 리버스 런지 / 덤벨 스플릿 스쿼트 — 덤벨을 양손에 들고(팔 몸 옆) 같은 하체 동작", () => {
+  for (const [id, baseId] of [
+    ["dumbbell-reverse-lunge", "reverse-lunge"],
+    ["dumbbell-split-squat", "split-squat"],
+  ]) {
+    const clip = presets.getMotionPreset(id);
+    const base = presets.getMotionPreset(baseId);
+    assert.equal(clip.prop, "dumbbells", `${id} 소품 = 덤벨(양손)`);
+    assert.equal(clip.keyframes.length, base.keyframes.length, `${id} 키프레임 수`);
+    for (let i = 0; i < clip.keyframes.length; i++) {
+      const k = clip.keyframes[i];
+      const bk = base.keyframes[i];
+      near(k.time, bk.time, 1e-9, `${id} 시각`);
+      for (const j of ["pelvis", "leftHip", "leftKnee", "leftAnkle", "rightHip", "rightKnee", "rightAnkle"]) {
+        assert.deepEqual(k.pose.joints[j], bk.pose.joints[j], `${id} t=${k.time} ${j} = ${baseId}`);
+      }
+      near(k.pose.pelvisOffset.height, bk.pose.pelvisOffset.height, 1e-9);
+      near(k.pose.pelvisOffset.foreAft, bk.pose.pelvisOffset.foreAft, 1e-9);
+      // 팔은 몸 옆에 내려 덤벨을 든다 — 손이 골반 바깥 옆(±0.24~0.34), 어깨보다 아래
+      const pos = engine.computeJointWorldPositions(k.pose);
+      const q = engine.computeJointWorldQuats(k.pose);
+      for (const side of ["left", "right"]) {
+        const h = handCenter(pos, q, side);
+        assert.ok(Math.abs(h[0]) > 0.2 && Math.abs(h[0]) < 0.36, `${id} t=${k.time} ${side} 손이 몸 옆`);
+        assert.ok(Math.sign(h[0]) === (side === "left" ? 1 : -1), `${id} ${side} 좌우`);
+        assert.ok(h[1] < pos[`${side}Shoulder`][1] - 0.4, `${id} t=${k.time} ${side} 팔을 내림`);
+      }
+      near(shoeLow(k.pose, "left"), 0, 0.012, `${id} t=${k.time} 왼발 바닥`);
+    }
+    // 좌우 팔 대칭
+    for (const k of clip.keyframes) {
+      for (const j of ["Shoulder", "Elbow", "Wrist"]) {
+        assert.deepEqual(k.pose.joints[`right${j}`], engine.mirrorJointEuler(k.pose.joints[`left${j}`]), `${id} ${j} 대칭`);
+      }
     }
   }
 });
