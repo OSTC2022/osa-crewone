@@ -54,7 +54,11 @@ export default async function PacePage({
       checklist={data.checklist}
       defaultRunId={data.defaultRunId}
       defaultHrMax={data.defaultHrMax}
+      defaultHrMaxSource={data.defaultHrMaxSource}
+      ageYears={data.ageYears}
       garminMaxHr={data.garminMaxHr}
+      garminRestingHr={data.garminRestingHr}
+      predictionRuns={data.predictionRuns}
       isGarminConnected={data.isGarminConnected}
       garminVo2Max={data.garminVo2Max}
       isKakaoTalk={isKakaoTalk}

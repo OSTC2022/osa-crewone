@@ -4,10 +4,20 @@ import { loadGarminVo2MaxFromOneStep } from "@/lib/garmin-vo2max-source";
 import { loadVdotGarminLogs } from "@/lib/garmin-vdot-source";
 import { extractRoutePointsFromRaw, extractStickerMetricsFromRaw, type StickerRoutePoint } from "@/lib/run-sticker";
 import { extractLapsFromRaw, type ShareLap } from "@/lib/share-card";
-import { todayKstDateKey } from "@/lib/kst";
+import { addDaysToDateKey, isoToKstDateKey, todayKstDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
-import { computeVdotTrainingSummary } from "@/lib/training-vdot";
+import { classifyGarminRunningType, computeVdotTrainingSummary } from "@/lib/training-vdot";
 import { computePbVdot, formatPbBasisLine, formatPace, formatRaceTime, type RaceDistanceKey } from "@/lib/vdot";
+import {
+  KARVONEN_FALLBACK_HR_MAX,
+  KARVONEN_WINDOW_DAYS,
+  resolveObservedHrMax,
+  tanakaHrMax,
+  type KarvonenHrMaxSource,
+  type KarvonenRun,
+  type KarvonenRunLap,
+} from "@/lib/vdot-karvonen";
+import { clampHrMax } from "@/lib/vdot-hr-zones";
 import type { CrewMemberRow } from "@/lib/types";
 
 /**
@@ -119,6 +129,17 @@ export type VdotDetailData = {
    * 가민 VO2 Max 가 없으면 null (VDOT 등 추정치로 채우지 않는다).
    */
   garminVo2Max: GarminVo2Max | null;
+  /**
+   * 카르보넨(%HRR) VDOT 추정용 최근 90일 러닝 기록 — 평균/최대 심박·케이던스·랩·고도 포함.
+   * (가민 활동 테이블로 심박이 비어 있는 기록을 보강한다)
+   */
+  predictionRuns: KarvonenRun[];
+  /** 가민 웰니스(원스텝) 저장 안정시 심박 — 현재 저장값이 없으면 null (추정치로 채우지 않는다) */
+  garminRestingHr: number | null;
+  /** 사용자가 직접 입력한 심박 설정이 없을 때의 기본 최대심박 출처 */
+  defaultHrMaxSource: KarvonenHrMaxSource;
+  /** 나이(세) — birth_date6 가 있을 때만 (최대심박 나이 추정 라벨용) */
+  ageYears: number | null;
 };
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -158,6 +179,73 @@ function hasAnyKey(raw: RawPayload, needles: string[]): boolean {
   return Object.keys(raw).some((k) => needles.some((n) => k.toLowerCase().includes(n)));
 }
 
+type CrewMileageLogRow = {
+  id: string;
+  activity_date: string;
+  distance_km: number | string | null;
+  duration_seconds: number | null;
+  activity_type: string | null;
+  raw_activity_type: string | null;
+  memo: string | null;
+  source: string | null;
+  raw_payload: unknown;
+};
+
+type GarminActRow = {
+  summary_id?: string | null;
+  activity_type: string | null;
+  start_time_utc: string | null;
+  duration_seconds: number | null;
+  distance_meters: number | string | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  avg_cadence: number | null;
+};
+
+/** 가민 케이던스 값 정규화 — 110 미만이면 편측(사이클) 값으로 보고 ×2, 범위 밖은 null */
+function normalizeCadenceSpm(value: number | null | undefined): number | null {
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw <= 0) return null;
+  const spm = raw < 110 ? raw * 2 : raw;
+  if (spm < 100 || spm > 260) return null;
+  return Math.round(spm);
+}
+
+function validHrValue(value: number | null | undefined): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 30 || n >= 250) return null;
+  return Math.round(n);
+}
+
+/** 랩 배열 → 예상 기록 추정용 경량 랩 (거리·시간·평균/최대 심박만) */
+function compactLaps(laps: ShareLap[]): KarvonenRunLap[] {
+  return laps
+    .filter((l) => Number.isFinite(l.distanceKm) && l.distanceKm > 0 && Number.isFinite(l.durationSeconds) && l.durationSeconds > 0)
+    .map((l) => ({
+      distanceKm: l.distanceKm,
+      durationSec: l.durationSeconds,
+      avgHr: validHrValue(l.avgHr),
+      maxHr: validHrValue(l.maxHr),
+    }));
+}
+
+/** birth_date6(YYMMDD) → 기준일 기준 만 나이(세). 형식이 어그러지면 null */
+function ageYearsFromBirthDate6(birthDate6: string | null | undefined, today: string): number | null {
+  const raw = String(birthDate6 ?? "").trim();
+  if (!/^\d{6}$/.test(raw)) return null;
+  const yy = Number(raw.slice(0, 2));
+  const mm = Number(raw.slice(2, 4));
+  const dd = Number(raw.slice(4, 6));
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  const year = yy > 30 ? 1900 + yy : 2000 + yy;
+  const [ty, tm, td] = today.split("-").map(Number);
+  if (!ty || !tm || !td) return null;
+  let age = ty - year;
+  if (tm < mm || (tm === mm && td < dd)) age -= 1;
+  if (age < 10 || age > 100) return null;
+  return age;
+}
+
 function kstLabels(startEpochSec: number, offsetSec: number): { dateLabel: string; shortDateLabel: string } {
   const d = new Date((startEpochSec + offsetSec) * 1000);
   const y = d.getUTCFullYear();
@@ -182,7 +270,9 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
       .from("crew_mileage_logs")
       .select("id, activity_date, distance_km, duration_seconds, activity_type, raw_activity_type, memo, source, raw_payload")
       .eq("member_id", member.id)
-      .eq("source", "garmin")
+      // 러닝 페이지의 기록 목록(runs)은 가민 연동 기록만 보여 주고,
+      // 예상 완주 기록(카르보넨 %HRR) 추정에는 수누토·코로스·FIT 업로드 기록의 심박·랩도 함께 쓴다.
+      .in("source", ["garmin", "suunto", "coros", "file_upload"])
       .order("activity_date", { ascending: false })
       .limit(200),
     loadVdotGarminLogs(db, member),
@@ -192,20 +282,11 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
 
   const isGarminConnected = Boolean(garminConnRes.data);
 
-  type LogRow = {
-    id: string;
-    activity_date: string;
-    distance_km: number | string | null;
-    duration_seconds: number | null;
-    activity_type: string | null;
-    raw_activity_type: string | null;
-    memo: string | null;
-    raw_payload: unknown;
-  };
-
-  const rows = ((logsRes.data as LogRow[] | null) ?? []).filter(
+  const allRows = ((logsRes.data as CrewMileageLogRow[] | null) ?? []).filter(
     (r) => r && r.id && r.distance_km != null && Number(r.distance_km) > 0,
   );
+  // 러닝 기록 목록(runs)은 기존처럼 가민 연동 기록만 사용한다
+  const rows = allRows.filter((r) => r.source === "garmin");
 
   let maxObservedHr: number | null = null;
   let hasGarminLactate = false;
@@ -361,6 +442,171 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
   const runsWithHr = candidates.filter((r) => r.avgHr != null && r.maxHr != null).length;
   const defaultRunId = runs.find((r) => r.avgHr != null)?.id ?? runs[0]?.id ?? null;
 
+  // ── 카르보넨(%HRR) VDOT 추정용 최근 90일 러닝 기록 ─────────────────────
+  //  · crew_mileage_logs(raw_payload) 의 평균/최대 심박·케이던스·랩·고도
+  //  · 원스텝 garmin_activities(가민 push 필드)의 평균/최대 심박·케이던스로 날짜·거리가 같은 기록을 보강한다.
+  //  · 읽기 전용 — 어떤 테이블도 수정하지 않는다.
+  let predictionRuns: KarvonenRun[] = [];
+  let garminActs: GarminActRow[] = [];
+  try {
+    const filters: string[] = [];
+    if (vdotSource.garminUserIds.length > 0) filters.push(`garmin_user_id.in.(${vdotSource.garminUserIds.join(",")})`);
+    if (vdotSource.oneStepMemberIds.length > 0) filters.push(`member_id.in.(${vdotSource.oneStepMemberIds.join(",")})`);
+    if (filters.length > 0) {
+      const actRes = await db
+        .from("garmin_activities")
+        .select("summary_id, activity_type, start_time_utc, duration_seconds, distance_meters, avg_hr, max_hr, avg_cadence")
+        .or(filters.join(","))
+        .order("start_time_utc", { ascending: false })
+        .limit(500);
+      if (actRes.error) {
+        console.warn("[vdot-detail] garmin_activities(enriched) lookup failed", actRes.error.message);
+      } else {
+        garminActs = (actRes.data as GarminActRow[] | null) ?? [];
+      }
+    }
+  } catch (error) {
+    console.warn("[vdot-detail] garmin_activities(enriched) lookup threw", error instanceof Error ? error.message : error);
+  }
+  try {
+    const windowStart = addDaysToDateKey(today, -(KARVONEN_WINDOW_DAYS - 1));
+    const actsByDate = new Map<string, GarminActRow[]>();
+    for (const act of garminActs) {
+      const dateKey = isoToKstDateKey(act.start_time_utc);
+      if (!dateKey) continue;
+      const list = actsByDate.get(dateKey) ?? [];
+      list.push(act);
+      actsByDate.set(dateKey, list);
+    }
+    const matchedActs = new Set<GarminActRow>();
+    const out: KarvonenRun[] = [];
+    for (const r of allRows) {
+      const dateKey = String(r.activity_date ?? "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < windowStart || dateKey > today) continue;
+      const raw = (r.raw_payload && typeof r.raw_payload === "object" ? r.raw_payload : {}) as RawPayload;
+      const rawType = String(raw.activityType ?? r.raw_activity_type ?? r.activity_type ?? "");
+      if (!isRunningType(rawType, r.memo)) continue;
+      const km = Number(r.distance_km);
+      const sec = Math.round(Number(r.duration_seconds ?? raw.durationInSeconds ?? 0));
+      if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(sec) || sec <= 0) continue;
+      const metrics = extractStickerMetricsFromRaw(raw);
+      let avgHr = validHrValue(num(raw.averageHeartRateInBeatsPerMinute) ?? num(raw.averageHR));
+      let maxHr = validHrValue(num(raw.maxHeartRateInBeatsPerMinute) ?? num(raw.maxHR));
+      let cadenceSpm = normalizeCadenceSpm(num(raw.averageRunCadenceInStepsPerMinute) ?? metrics.cadenceSpm);
+      let isTreadmill = /TREADMILL|INDOOR|VIRTUAL/.test(rawType.toUpperCase());
+      // 심박·케이던스가 비어 있으면 같은 날짜·거리의 가민 활동 레코드에서 보강
+      if (avgHr == null || cadenceSpm == null || maxHr == null) {
+        let best: GarminActRow | null = null;
+        let bestDiff = Infinity;
+        for (const act of actsByDate.get(dateKey) ?? []) {
+          if (matchedActs.has(act)) continue;
+          const akm = Number(act.distance_meters) / 1000;
+          if (!Number.isFinite(akm) || akm <= 0) continue;
+          const diff = Math.abs(akm - km);
+          if (diff <= Math.max(0.1, km * 0.02) && diff < bestDiff) {
+            best = act;
+            bestDiff = diff;
+          }
+        }
+        if (best) {
+          matchedActs.add(best);
+          if (avgHr == null) avgHr = validHrValue(best.avg_hr);
+          if (maxHr == null) maxHr = validHrValue(best.max_hr);
+          if (cadenceSpm == null) cadenceSpm = normalizeCadenceSpm(best.avg_cadence);
+          if (/TREADMILL|INDOOR|VIRTUAL/.test(String(best.activity_type ?? "").toUpperCase())) isTreadmill = true;
+        }
+      }
+      out.push({
+        id: r.id,
+        dateKey,
+        distanceKm: km,
+        durationSec: sec,
+        avgHr,
+        maxHr,
+        cadenceSpm,
+        elevationGainM: metrics.elevationGainM,
+        elevationLossM: metrics.elevationLossM,
+        isTreadmill,
+        laps: compactLaps(extractLapsFromRaw(raw)),
+      });
+    }
+    // crew_mileage_logs 에 없는 가민 활동(원스텝 기록만 있는 경우)도 보탠다
+    for (const act of garminActs) {
+      if (matchedActs.has(act)) continue;
+      if (classifyGarminRunningType(act.activity_type) === null) continue;
+      const dateKey = isoToKstDateKey(act.start_time_utc);
+      if (!dateKey || dateKey < windowStart || dateKey > today) continue;
+      const km = Number(act.distance_meters) / 1000;
+      const sec = Math.round(Number(act.duration_seconds ?? 0));
+      if (!Number.isFinite(km) || km <= 0 || !Number.isFinite(sec) || sec <= 0) continue;
+      out.push({
+        id: `act-${act.summary_id ?? dateKey}`,
+        dateKey,
+        distanceKm: km,
+        durationSec: sec,
+        avgHr: validHrValue(act.avg_hr),
+        maxHr: validHrValue(act.max_hr),
+        cadenceSpm: normalizeCadenceSpm(act.avg_cadence),
+        elevationGainM: null,
+        elevationLossM: null,
+        isTreadmill: /TREADMILL|INDOOR|VIRTUAL/.test(String(act.activity_type ?? "").toUpperCase()),
+        laps: [],
+      });
+    }
+    out.sort((a, b) => String(b.dateKey).localeCompare(String(a.dateKey)));
+    predictionRuns = out.slice(0, 160);
+  } catch (error) {
+    console.warn("[vdot-detail] prediction runs build failed", error instanceof Error ? error.message : error);
+  }
+
+  // 가민 웰니스(원스텝)에 저장된 안정시 심박 — 현재 전 회원 미저장(null)이면 그대로 null
+  let garminRestingHr: number | null = null;
+  if (vdotSource.oneStepMemberIds.length > 0) {
+    try {
+      const wellRes = await db
+        .from("garmin_wellness_daily")
+        .select("resting_hr")
+        .in("member_id", vdotSource.oneStepMemberIds)
+        .not("resting_hr", "is", null)
+        .order("metric_date", { ascending: false })
+        .limit(5);
+      if (wellRes.error) {
+        console.warn("[vdot-detail] garmin_wellness_daily resting_hr lookup failed", wellRes.error.message);
+      } else {
+        for (const row of (wellRes.data as { resting_hr: number | string | null }[] | null) ?? []) {
+          const v = Number(row.resting_hr);
+          if (Number.isFinite(v) && v >= 30 && v <= 100) {
+            garminRestingHr = Math.round(v);
+            break;
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("[vdot-detail] garmin_wellness_daily resting_hr lookup threw", error instanceof Error ? error.message : error);
+    }
+  }
+
+  // 기본 최대심박(사용자 설정이 없을 때)
+  //  · 가민 기록에서 나온 "관측 최고 심박"(센서 스파이크 제외)이 나이 추정치보다 높으면 실측 최고를 쓴다
+  //  · 그렇지 않으면 Tanaka(208 − 0.7 × 나이) 추정치, 나이도 없으면 관측 최고, 그것도 없으면 175
+  const ageYears = ageYearsFromBirthDate6(member.birth_date6 ?? null, today);
+  const observedHrClean = resolveObservedHrMax(predictionRuns);
+  if (observedHrClean != null) maxObservedHr = observedHrClean;
+  const tanaka = tanakaHrMax(ageYears);
+  let defaultHrMax = KARVONEN_FALLBACK_HR_MAX;
+  let defaultHrMaxSource: KarvonenHrMaxSource = "default";
+  if (observedHrClean != null && (tanaka == null || observedHrClean > tanaka)) {
+    defaultHrMax = observedHrClean;
+    defaultHrMaxSource = "garmin_observed";
+  } else if (tanaka != null) {
+    defaultHrMax = tanaka;
+    defaultHrMaxSource = "age_estimate";
+  } else if (observedHrClean != null) {
+    defaultHrMax = observedHrClean;
+    defaultHrMaxSource = "garmin_observed";
+  }
+  defaultHrMax = clampHrMax(defaultHrMax);
+
   return {
     runs,
     vdot,
@@ -369,10 +615,14 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     vdotSource: vdotSourceInfo,
     pbVdot,
     defaultRunId,
-    defaultHrMax: 175,
+    defaultHrMax,
+    defaultHrMaxSource,
+    ageYears,
     garminMaxHr: maxObservedHr,
     isGarminConnected,
     garminVo2Max,
+    predictionRuns,
+    garminRestingHr,
     checklist: {
       pb5k: member.pb_5k ?? null,
       pb10k: member.pb_10k ?? null,
