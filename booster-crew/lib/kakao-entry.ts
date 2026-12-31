@@ -297,12 +297,8 @@ export function clampEntryDescription(text: string, max = ENTRY_OG_DESCRIPTION_M
 /* ─────────────────────────── UI 문구 (ko/en) ─────────────────────────── */
 
 export type EntryText = {
-  today: string;
-  tomorrow: string;
-  attendees: string;
   attendeesNone: string;
   attendingAs: string;
-  attendingNamesMore: string;
   joinCta: string;
   joinedDone: string;
   cancel: string;
@@ -324,12 +320,8 @@ export type EntryText = {
 
 export const ENTRY_TEXT: Record<EntryLocale, EntryText> = {
   ko: {
-    today: "오늘",
-    tomorrow: "내일",
-    attendees: "🙋 {count}명 참석 중",
     attendeesNone: "🙋 아직 0명",
     attendingAs: "{name} 님으로 참석",
-    attendingNamesMore: "{names} 외 {more}명",
     joinCta: "🙋 참석하기",
     joinedDone: "✅ {name} 님 참석 완료",
     cancel: "취소",
@@ -349,12 +341,8 @@ export const ENTRY_TEXT: Record<EntryLocale, EntryText> = {
     linkFailed: "링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.",
   },
   en: {
-    today: "Today",
-    tomorrow: "Tomorrow",
-    attendees: "🙋 {count} going",
     attendeesNone: "🙋 0 going",
     attendingAs: "Going as {name}",
-    attendingNamesMore: "{names} +{more}",
     joinCta: "🙋 I'm going",
     joinedDone: "✅ {name}, you're going",
     cancel: "Cancel",
