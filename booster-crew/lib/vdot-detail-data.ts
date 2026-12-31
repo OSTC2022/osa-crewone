@@ -494,27 +494,26 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
       let maxHr = validHrValue(num(raw.maxHeartRateInBeatsPerMinute) ?? num(raw.maxHR));
       let cadenceSpm = normalizeCadenceSpm(num(raw.averageRunCadenceInStepsPerMinute) ?? metrics.cadenceSpm);
       let isTreadmill = /TREADMILL|INDOOR|VIRTUAL/.test(rawType.toUpperCase());
-      // 심박·케이던스가 비어 있으면 같은 날짜·거리의 가민 활동 레코드에서 보강
-      if (avgHr == null || cadenceSpm == null || maxHr == null) {
-        let best: GarminActRow | null = null;
-        let bestDiff = Infinity;
-        for (const act of actsByDate.get(dateKey) ?? []) {
-          if (matchedActs.has(act)) continue;
-          const akm = Number(act.distance_meters) / 1000;
-          if (!Number.isFinite(akm) || akm <= 0) continue;
-          const diff = Math.abs(akm - km);
-          if (diff <= Math.max(0.1, km * 0.02) && diff < bestDiff) {
-            best = act;
-            bestDiff = diff;
-          }
+      // 같은 날짜·거리의 가민 활동 레코드를 찾아 두 가지를 한다:
+      //  ① 비어 있는 심박·케이던스 보강  ② 이미 크루원 로그에 있는 활동이 중복 추가되지 않도록 matched 표시
+      let best: GarminActRow | null = null;
+      let bestDiff = Infinity;
+      for (const act of actsByDate.get(dateKey) ?? []) {
+        if (matchedActs.has(act)) continue;
+        const akm = Number(act.distance_meters) / 1000;
+        if (!Number.isFinite(akm) || akm <= 0) continue;
+        const diff = Math.abs(akm - km);
+        if (diff <= Math.max(0.1, km * 0.02) && diff < bestDiff) {
+          best = act;
+          bestDiff = diff;
         }
-        if (best) {
-          matchedActs.add(best);
-          if (avgHr == null) avgHr = validHrValue(best.avg_hr);
-          if (maxHr == null) maxHr = validHrValue(best.max_hr);
-          if (cadenceSpm == null) cadenceSpm = normalizeCadenceSpm(best.avg_cadence);
-          if (/TREADMILL|INDOOR|VIRTUAL/.test(String(best.activity_type ?? "").toUpperCase())) isTreadmill = true;
-        }
+      }
+      if (best) {
+        matchedActs.add(best);
+        if (avgHr == null) avgHr = validHrValue(best.avg_hr);
+        if (maxHr == null) maxHr = validHrValue(best.max_hr);
+        if (cadenceSpm == null) cadenceSpm = normalizeCadenceSpm(best.avg_cadence);
+        if (/TREADMILL|INDOOR|VIRTUAL/.test(String(best.activity_type ?? "").toUpperCase())) isTreadmill = true;
       }
       out.push({
         id: r.id,
