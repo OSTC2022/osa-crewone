@@ -208,8 +208,9 @@ export function formatWonNumber(value: number): string {
   return n.toLocaleString("ko-KR");
 }
 
-export function formatWon(value: number | null | undefined): string {
+export function formatWon(value: number | null | undefined, locale: string = "ko"): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "-";
+  if (locale === "en") return `₩${formatWonNumber(Number(value))}`;
   return `${formatWonNumber(Number(value))}원`;
 }
 

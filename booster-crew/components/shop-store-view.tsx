@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { PartnerInquiryModal } from "@/components/partner-inquiry-modal";
 import { ShopCartButton } from "@/components/shop-cart";
+import { localizeStoreCategory, localizeStoreCategoryDesc } from "@/lib/i18n/labels";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import {
   STORE_CATEGORIES,
   formatWon,
@@ -16,12 +19,7 @@ import {
 
 export type ShopStoreViewer = { isLoggedIn: boolean; isSeller: boolean };
 
-const SORT_OPTIONS: { id: StoreSortKey; label: string }[] = [
-  { id: "featured", label: "추천순" },
-  { id: "newest", label: "신상품" },
-  { id: "price_asc", label: "낮은 가격" },
-  { id: "price_desc", label: "높은 가격" },
-];
+const SORT_OPTION_IDS: StoreSortKey[] = ["featured", "newest", "price_asc", "price_desc"];
 
 function matchesQuery(p: StoreProductView, terms: string[]): boolean {
   if (terms.length === 0) return true;
@@ -31,15 +29,18 @@ function matchesQuery(p: StoreProductView, terms: string[]): boolean {
   return terms.every((t) => hay.includes(t));
 }
 
-function freeShippingBadge(p: StoreProductView): string | null {
-  if (p.shippingFeeKrw === 0) return "무료배송";
-  if (p.freeShippingOverKrw > 0) return `${formatWon(p.freeShippingOverKrw)} 이상 무료배송`;
+function freeShippingBadge(p: StoreProductView, t: Messages["shop"], locale: string): string | null {
+  if (p.shippingFeeKrw === 0) return t.freeShipping;
+  if (p.freeShippingOverKrw > 0) return formatMessage(t.freeShippingOver, { amount: formatWon(p.freeShippingOverKrw, locale) });
   return null;
 }
 
 export function StoreProductCard({ p }: { p: StoreProductView }) {
-  const badge = freeShippingBadge(p);
+  const { m, locale } = useI18n();
+  const t = m.shop;
+  const badge = freeShippingBadge(p, t, locale);
   const soldOut = p.soldOut;
+  const categoryLabel = localizeStoreCategory(p.category, locale, p.categoryLabel);
   return (
     <Link
       href={`/shop/${p.id}`}
@@ -62,18 +63,18 @@ export function StoreProductCard({ p }: { p: StoreProductView }) {
             <span className="text-[46px] leading-none" aria-hidden="true">
               {p.emoji || storeCategoryEmoji(p.category)}
             </span>
-            <span className="text-[10px] font-extrabold tracking-widest text-blue-500/70">{p.categoryLabel}</span>
+            <span className="text-[10px] font-extrabold tracking-widest text-blue-500/70">{categoryLabel}</span>
           </div>
         )}
 
         {/* 좌상단 뱃지 */}
         <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
           {soldOut ? (
-            <span className="rounded-full bg-slate-900/85 px-2 py-0.5 text-[10px] font-extrabold text-white">품절</span>
+            <span className="rounded-full bg-slate-900/85 px-2 py-0.5 text-[10px] font-extrabold text-white">{t.soldOut}</span>
           ) : null}
           {p.isFeatured && !soldOut ? (
             <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
-              ⭐ 추천
+              {t.featured}
             </span>
           ) : null}
         </div>
@@ -90,7 +91,7 @@ export function StoreProductCard({ p }: { p: StoreProductView }) {
 
         {soldOut ? (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-900/45" data-testid="shop-soldout-overlay">
-            <span className="rounded-full bg-white px-4 py-1.5 text-[13px] font-extrabold text-slate-800 shadow">품절</span>
+            <span className="rounded-full bg-white px-4 py-1.5 text-[13px] font-extrabold text-slate-800 shadow">{t.soldOut}</span>
           </div>
         ) : null}
       </div>
@@ -113,20 +114,24 @@ export function StoreProductCard({ p }: { p: StoreProductView }) {
           ) : null}
           {p.hasPrice ? (
             <>
-              <span className="text-[15.5px] font-extrabold tracking-tight text-slate-900">{formatWon(p.priceKrw)}</span>
+              <span className="text-[15.5px] font-extrabold tracking-tight text-slate-900">{formatWon(p.priceKrw, locale)}</span>
               {p.originalPriceKrw && p.originalPriceKrw > (p.priceKrw ?? 0) ? (
-                <span className="text-[11px] font-semibold text-slate-400 line-through">{formatWon(p.originalPriceKrw)}</span>
+                <span className="text-[11px] font-semibold text-slate-400 line-through">{formatWon(p.originalPriceKrw, locale)}</span>
               ) : null}
             </>
           ) : (
-            <span className="text-[12.5px] font-extrabold text-slate-600">{p.legacyPriceText || "가격 문의"}</span>
+            <span className="text-[12.5px] font-extrabold text-slate-600">{p.legacyPriceText || t.priceInquiry}</span>
           )}
         </div>
         {p.hasPrice ? (
           <p className="mt-1 text-[10px] font-semibold text-slate-400">
             {p.shippingFeeKrw === 0
-              ? "무료배송"
-              : `배송비 ${formatWon(p.shippingFeeKrw)}${p.freeShippingOverKrw > 0 ? ` · ${formatWon(p.freeShippingOverKrw)} 이상 무료배송` : ""}`}
+              ? t.freeShipping
+              : `${formatMessage(t.shippingFee, { fee: formatWon(p.shippingFeeKrw, locale) })}${
+                  p.freeShippingOverKrw > 0
+                    ? formatMessage(t.shippingFreeOver, { amount: formatWon(p.freeShippingOverKrw, locale) })
+                    : ""
+                }`}
           </p>
         ) : null}
       </div>
@@ -135,6 +140,8 @@ export function StoreProductCard({ p }: { p: StoreProductView }) {
 }
 
 export function ShopStoreView({ products, viewer }: { products: StoreProductView[]; viewer: ShopStoreViewer }) {
+  const { m, locale } = useI18n();
+  const t = m.shop;
   const [category, setCategory] = useState<"all" | StoreCategoryId>("all");
   const [sort, setSort] = useState<StoreSortKey>("featured");
   const [query, setQuery] = useState("");
@@ -176,7 +183,9 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
   }, [products, category, terms, sort]);
 
   const activeCategoryLabel =
-    category === "all" ? "전체 상품" : (STORE_CATEGORIES.find((c) => c.id === category)?.label ?? "상품");
+    category === "all"
+      ? t.allProducts
+      : localizeStoreCategory(category, locale, STORE_CATEGORIES.find((c) => c.id === category)?.label ?? t.productFallback);
 
   return (
     <div className="space-y-3.5 sm:space-y-5" data-testid="shop-page">
@@ -194,9 +203,9 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
               🏁 CREWONE STORE
             </span>
             <h1 className="truncate text-[17px] leading-none font-extrabold tracking-tight text-slate-900 sm:text-[21px]">
-              크루원 스토어
+              {t.storeTitle}
             </h1>
-            <span className="hidden text-[12px] font-bold text-slate-500 md:inline">뉴트리션 · 러닝기어</span>
+            <span className="hidden text-[12px] font-bold text-slate-500 md:inline">{t.storeSubtitle}</span>
           </div>
 
           {/* 액션 버튼 — 데스크톱은 타이틀 우측 한 줄, 모바일은 검색바 아래 한 줄 */}
@@ -208,7 +217,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
               data-testid="shop-orders-link"
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-extrabold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 sm:h-9 sm:rounded-xl sm:px-3 sm:text-[12px]"
             >
-              📦 내 주문
+              {t.myOrders}
             </Link>
             {viewer.isSeller ? (
               <Link
@@ -216,7 +225,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
                 data-testid="shop-seller-center-link"
                 className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition hover:bg-emerald-600 sm:h-9 sm:rounded-xl sm:px-3 sm:text-[12px]"
               >
-                🏪 판매자 센터
+                {t.sellerCenter}
               </Link>
             ) : null}
             {!viewer.isLoggedIn ? (
@@ -224,14 +233,14 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
                 href="/login?next=/shop"
                 className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-extrabold text-blue-700 transition hover:bg-blue-100 sm:h-9 sm:rounded-xl sm:px-3 sm:text-[12px]"
               >
-                로그인
+                {t.login}
               </Link>
             ) : null}
           </div>
 
           {/* 슬림 검색바 */}
           <label className="relative order-2 block sm:order-3 sm:col-span-2">
-            <span className="sr-only">상품 검색</span>
+            <span className="sr-only">{t.searchAria}</span>
             <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]" aria-hidden="true">
               🔍
             </span>
@@ -239,7 +248,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="아미노산 · 에너지젤 · 러닝기어 검색"
+              placeholder={t.searchPlaceholder}
               data-testid="shop-search-input"
               className="h-10 w-full rounded-xl border border-sky-200 bg-white pr-3 pl-9 text-[13px] font-semibold text-slate-900 shadow-[0_1px_2px_rgba(37,99,235,0.06)] placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-sky-300/60"
             />
@@ -261,7 +270,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
                 : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-blue-700"
             }`}
           >
-            전체
+            {t.all}
             <span className={`text-[10.5px] tabular-nums ${category === "all" ? "text-white/80" : "text-slate-400"}`}>
               {products.length}
             </span>
@@ -282,7 +291,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
                 }`}
               >
                 <span aria-hidden="true">{c.emoji}</span>
-                {c.label}
+                {localizeStoreCategory(c.id, locale, c.label)}
                 <span className={`text-[10.5px] tabular-nums ${active ? "text-white/80" : "text-slate-400"}`}>
                   {counts.get(c.id) ?? 0}
                 </span>
@@ -293,19 +302,19 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
 
         <div className="flex items-center justify-between gap-2">
           <p className="text-[12px] font-bold text-slate-600" data-testid="shop-result-count">
-            {activeCategoryLabel} · <b className="text-blue-600">{visible.length}개</b>
-            {query.trim() ? ` · ‘${query.trim()}’ 검색` : ""}
+            {formatMessage(t.resultCount, { label: activeCategoryLabel, count: visible.length })}
+            {query.trim() ? formatMessage(t.searchSuffix, { query: query.trim() }) : ""}
           </p>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as StoreSortKey)}
-            aria-label="정렬"
+            aria-label={t.sortAria}
             data-testid="shop-sort"
             className="h-9 rounded-xl border border-sky-200 bg-white px-2.5 text-[12px] font-bold text-slate-700 focus:border-blue-400 focus:outline-none"
           >
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
+            {SORT_OPTION_IDS.map((id) => (
+              <option key={id} value={id}>
+                {{ featured: t.sortFeatured, newest: t.sortNewest, price_asc: t.sortPriceAsc, price_desc: t.sortPriceDesc }[id]}
               </option>
             ))}
           </select>
@@ -319,12 +328,10 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
             {query.trim() ? "🔍" : "🛍️"}
           </span>
           <p className="text-[13.5px] font-extrabold text-slate-700">
-            {query.trim() ? "검색 결과가 없어요." : products.length === 0 ? "아직 등록된 상품이 없어요." : "이 카테고리에는 아직 상품이 없어요."}
+            {query.trim() ? t.emptySearchTitle : products.length === 0 ? t.emptyNoProducts : t.emptyCategory}
           </p>
           <p className="text-[12px] text-slate-500">
-            {query.trim()
-              ? "다른 검색어로 찾아보거나 카테고리를 ‘전체’로 바꿔 보세요."
-              : "판매자가 상품을 등록하면 여기에 바로 표시됩니다."}
+            {query.trim() ? t.emptySearchBody : t.emptyBody}
           </p>
           {query.trim() || category !== "all" ? (
             <button
@@ -335,7 +342,7 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
               }}
               className="btn-ghost mt-1 !px-4 !py-2 !text-[12px]"
             >
-              전체 상품 보기
+              {t.showAll}
             </button>
           ) : null}
         </section>
@@ -364,8 +371,8 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
                 {c.emoji}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-[12px] font-extrabold text-slate-800">{c.label}</span>
-                <span className="block truncate text-[10.5px] text-slate-500">{c.desc}</span>
+                <span className="block truncate text-[12px] font-extrabold text-slate-800">{localizeStoreCategory(c.id, locale, c.label)}</span>
+                <span className="block truncate text-[10.5px] text-slate-500">{localizeStoreCategoryDesc(c.id, locale, c.desc)}</span>
               </span>
             </button>
           ))}
@@ -374,9 +381,9 @@ export function ShopStoreView({ products, viewer }: { products: StoreProductView
 
       {/* 최소 법적 고지 */}
       <p className="pt-2 text-center text-[10.5px] leading-relaxed text-slate-400" data-testid="shop-disclosure">
-        상품·배송·교환·환불 문의는 각 상품의 판매자 CS 안내를 따라 주세요.
+        {t.disclosure1}
         <br />
-        크루원은 판매자와 구매자 간 거래를 연결하는 장터이며, 판매자가 지정된 회원만 상품을 등록할 수 있습니다.
+        {t.disclosure2}
       </p>
     </div>
   );

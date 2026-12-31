@@ -1,3 +1,6 @@
+"use client";
+
+import { useI18n } from "@/components/i18n/locale-provider";
 import { distanceShortLabel, getRoomBadge, type LiveRoom } from "@/lib/live-tracking";
 
 const badgeStyle: Record<string, string> = {
@@ -21,7 +24,8 @@ export function LiveStatusPill({
   size?: "sm" | "md";
   className?: string;
 }) {
-  const badge = getRoomBadge(room, todayKey);
+  const { locale } = useI18n();
+  const badge = getRoomBadge(room, todayKey, locale);
   const sizeClass = size === "md" ? "px-2.5 py-1 text-[11.5px]" : "px-2 py-0.5 text-[10.5px]";
   return (
     <span
@@ -42,12 +46,13 @@ export function LiveStatusPill({
 
 /** 거리 칩 — 5K / 10K / 하프 / 풀 / 그 외 12.5K */
 export function LiveDistanceChip({ distanceKm, className = "" }: { distanceKm: number; className?: string }) {
+  const { locale } = useI18n();
   return (
     <span
       data-testid="live-distance-chip"
       className={`inline-flex shrink-0 items-center rounded-lg bg-sky-50 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-600 ${className}`}
     >
-      {distanceShortLabel(distanceKm)}
+      {distanceShortLabel(distanceKm, locale)}
     </span>
   );
 }

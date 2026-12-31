@@ -7,6 +7,8 @@ import { getSession } from "@/lib/auth";
 import { formatKoreanDate } from "@/lib/kst";
 import { distanceShortLabel, roomStatusLabel } from "@/lib/live-tracking";
 import { canManageLiveRoom, liveNowMs, loadLiveRoomBundle } from "@/lib/live-tracking-data";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import { loadOfficialRecords } from "@/lib/official-records-data";
 import { officialFinishRecordsForRoom } from "@/lib/race-certificate";
 import {
@@ -29,22 +31,28 @@ type PageProps = { params: Promise<{ key: string }> };
 /** 공유 링크(share_code)·id 모두 이 경로로 열린다 — 카톡·문자 미리보기용 OpenGraph 메타 포함 */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { key } = await params;
+  const locale = await getRequestLocale();
+  const ld = getMessages(locale).liveDetail;
   const bundle = await getBundle(key);
   if (!bundle) {
     return {
-      title: "대회 라이브 트래킹",
-      description: "크루원 대회 라이브 트래킹 응원방을 찾을 수 없습니다.",
+      title: ld.metaTitle,
+      description: ld.notFound,
       alternates: { canonical: "/live" },
     };
   }
   const { room, runners } = bundle;
-  const dist = distanceShortLabel(room.distance_km);
-  const dateLabel = formatKoreanDate(room.race_date);
-  const status = roomStatusLabel(room.status);
-  const ogTitle = `${room.title} · ${dist} 라이브 트래킹`;
-  const description = `${dateLabel} ${room.start_time} 출발 · ${dist} · ${status} — 실측 통과 기록과 페이스 기반 예상 위치로 ${
-    runners.length > 0 ? `러너 ${runners.length}명을` : "러너를"
-  } 함께 응원해요.`;
+  const dist = distanceShortLabel(room.distance_km, locale);
+  const dateLabel = formatKoreanDate(room.race_date, locale);
+  const status = roomStatusLabel(room.status, locale);
+  const ogTitle = formatMessage(ld.ogTitle, { title: room.title, dist });
+  const description = formatMessage(ld.ogDesc, {
+    date: dateLabel,
+    time: room.start_time,
+    dist,
+    status,
+    who: runners.length > 0 ? formatMessage(ld.whoRunners, { count: runners.length }) : ld.whoGeneric,
+  });
   const url = `${SITE_URL}/live/${room.share_code}`;
   return {
     title: ogTitle,

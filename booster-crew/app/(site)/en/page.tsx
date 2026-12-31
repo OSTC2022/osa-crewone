@@ -167,7 +167,7 @@ export default function EnglishLandingPage() {
 
       <p className="text-center text-[11.5px] text-slate-400">
         <Link href="/" className="font-bold text-blue-600 hover:underline">
-          ← 한국어 크루원 홈으로
+          ← CrewOne home
         </Link>
       </p>
     </div>

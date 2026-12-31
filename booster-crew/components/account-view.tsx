@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountLocalePanel } from "@/components/account-locale-panel";
 import { AvatarCropModal } from "@/components/avatar-crop-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { CrewCompetitionPanel, type CompetitionCrewItem } from "@/components/crew-competition-panel";
 import { CrewModal } from "@/components/crew-modal";
 import { HChipStrip } from "@/components/h-scroll-chips";
@@ -184,7 +185,9 @@ export function AccountView({
   blockedPanel,
 }: Props) {
   const router = useRouter();
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
+  const ad = m.accountDetail;
+  const hm = m.home;
   const tabLabels: Record<AccountTabKey, string> = {
     profile: m.account.tabProfile,
     info: m.account.tabInfo,
@@ -282,7 +285,7 @@ export function AccountView({
   const [accMsg, setAccMsg] = useState<string | null>(null);
   const [accErr, setAccErr] = useState<string | null>(null);
 
-  // 🔗 소셜 계정 연결(카카오·구글) — 연결됨/연결하기/해제
+  // 🔗 소셜 계정 연결(카카오·구글) — {ad.linked}/연결하기/해제
   const [oauthLinks, setOauthLinks] = useState(oauth.links);
   const [oauthBusy, setOauthBusy] = useState<"kakao" | "google" | null>(null);
   const [oauthMsg, setOauthMsg] = useState<string | null>(oauthInitialNotice || null);
@@ -295,13 +298,13 @@ export function AccountView({
     setOauthLinks(oauth.links);
   }
   function oauthLabel(provider: "kakao" | "google"): string {
-    return provider === "kakao" ? "카카오" : "구글";
+    return provider === "kakao" ? ad.oauthKakao : ad.oauthGoogle;
   }
   function onConnectOAuth(provider: "kakao" | "google") {
     setOauthErr(null);
     setOauthNotice(null);
     if (!oauth.providers[provider]) {
-      setOauthNotice(`${oauthLabel(provider)} 키 연결 준비 중이에요. 키가 연결되면 여기서 바로 소셜 계정을 연결할 수 있어요.`);
+      setOauthNotice(formatMessage(ad.oauthPreparing, { provider: oauthLabel(provider) }));
       return;
     }
     window.location.assign(`/api/auth/oauth/${provider}/start?mode=link&next=${encodeURIComponent("/account?tab=account")}`);
@@ -316,13 +319,13 @@ export function AccountView({
       const res = await fetch(`/api/auth/oauth/${provider}`, { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "소셜 계정 연결을 해제하지 못했어요.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.oauthUnlinkErr);
       }
       setOauthLinks((prev) => prev.filter((link) => link.provider !== provider));
-      setOauthMsg(`${oauthLabel(provider)} 계정 연결을 해제했어요.`);
+      setOauthMsg(formatMessage(ad.oauthUnlinked, { provider: oauthLabel(provider) }));
       router.refresh();
     } catch (err) {
-      setOauthErr(err instanceof Error ? err.message : "소셜 계정 연결을 해제하지 못했어요.");
+      setOauthErr(err instanceof Error ? err.message : ad.oauthUnlinkErr);
     } finally {
       setOauthBusy(null);
     }
@@ -402,18 +405,18 @@ export function AccountView({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true || typeof data.recordsPublic !== "boolean") {
-        throw new Error(typeof data.error === "string" ? data.error : "공개 설정을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSavePublic);
       }
       setRecordsPublic(data.recordsPublic);
       setRecordsVisMsg(
         data.recordsPublic
-          ? "러닝 기록을 공개로 설정했습니다. 다른 크루원의 프로필 카드에 최근 러닝 기록이 표시됩니다."
-          : "러닝 기록을 비공개로 설정했습니다. 다른 크루원의 프로필 카드에서 최근 러닝 기록이 숨겨집니다.",
+          ? ad.recordsPublicOn
+          : ad.recordsPublicOff,
       );
       router.refresh();
     } catch (err) {
       setRecordsPublic(prev);
-      setRecordsVisErr(err instanceof Error ? err.message : "공개 설정을 저장하지 못했습니다.");
+      setRecordsVisErr(err instanceof Error ? err.message : ad.errSavePublic);
     } finally {
       setRecordsVisBusy(false);
     }
@@ -436,17 +439,17 @@ export function AccountView({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "프로필 사진을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSavePhoto);
       }
       setAvatarUrl(nextAvatarUrl);
       setProfileMsg(
         nextAvatarUrl
-          ? "프로필 사진을 저장했습니다. 홈 마이 카드·공개 프로필·멤버 목록에 바로 반영됩니다."
-          : "프로필 사진을 삭제했습니다.",
+          ? ad.photoSaved
+          : ad.photoDeleted,
       );
       router.refresh();
     } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setProfileErr(err instanceof Error ? err.message : ad.errGeneric);
     } finally {
       setAvatarBusy(false);
     }
@@ -456,7 +459,7 @@ export function AccountView({
     setCoverErr(null);
     setCoverMsg(null);
     if (!file.type.startsWith("image/")) {
-      setCoverErr("이미지 파일(jpg·png·webp)만 올릴 수 있어요.");
+      setCoverErr(ad.errImageType);
       return;
     }
     setCoverBusy("upload");
@@ -468,15 +471,15 @@ export function AccountView({
       const res = await fetch("/api/me/cover-photo", { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true || typeof data.url !== "string") {
-        throw new Error(typeof data.error === "string" ? data.error : "카드 배경 사진을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSaveCover);
       }
       setCoverPhotoUrl(data.url);
       setCoverMsg(
-        `카드 배경 사진을 저장했습니다. (${formatBytesLabel(size)} 자동 압축) 홈 MY CARD 앞면 배경과 뒤집었을 때 뒷면에 바로 반영됩니다.`,
+        formatMessage(ad.coverSaved, { size: formatBytesLabel(size) }),
       );
       router.refresh();
     } catch (err) {
-      setCoverErr(err instanceof Error ? err.message : "카드 배경 사진을 저장하지 못했습니다.");
+      setCoverErr(err instanceof Error ? err.message : ad.errSaveCover);
     } finally {
       setCoverBusy(null);
     }
@@ -490,13 +493,13 @@ export function AccountView({
       const res = await fetch("/api/me/cover-photo", { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "카드 배경 사진을 삭제하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errDeleteCover);
       }
       setCoverPhotoUrl(null);
-      setCoverMsg("카드 배경 사진을 삭제했습니다. 홈 MY CARD는 깔끔한 기본 배경으로 돌아갑니다.");
+      setCoverMsg(ad.coverDeleted);
       router.refresh();
     } catch (err) {
-      setCoverErr(err instanceof Error ? err.message : "카드 배경 사진을 삭제하지 못했습니다.");
+      setCoverErr(err instanceof Error ? err.message : ad.errDeleteCover);
     } finally {
       setCoverBusy(null);
     }
@@ -522,14 +525,14 @@ export function AccountView({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "프로필을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSaveProfile);
       }
       setInstagramHandle(normalizeInstagramHandle(instagramHandle));
       setPbDetails((prev) => normalizePbDetails(prev));
-      setProfileMsg("프로필과 대표 PB를 저장했습니다. 내 카드·공개 프로필에 바로 반영됩니다.");
+      setProfileMsg(ad.profileSaved);
       router.refresh();
     } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setProfileErr(err instanceof Error ? err.message : ad.errGeneric);
     } finally {
       setProfileBusy(false);
     }
@@ -540,11 +543,11 @@ export function AccountView({
     setAccErr(null);
     setAccMsg(null);
     if (accPassword.length < 6) {
-      setAccErr("비밀번호는 6자 이상 입력해 주세요.");
+      setAccErr(ad.errPwShort);
       return;
     }
     if (accPassword !== accPassword2) {
-      setAccErr("비밀번호와 비밀번호 확인이 서로 달라요.");
+      setAccErr(ad.errPwMismatch);
       return;
     }
     setAccBusy(true);
@@ -560,12 +563,12 @@ export function AccountView({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "로그인 계정을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSaveAccount);
       }
       setAccMsg(
         accHasPassword
-          ? "로그인 계정을 변경했습니다."
-          : "아이디·비밀번호를 등록했습니다. 이제 아이디로 로그인할 수 있어요.",
+          ? ad.accountChanged
+          : ad.accountRegistered,
       );
       setAccHasPassword(true);
       setAccPassword("");
@@ -573,7 +576,7 @@ export function AccountView({
       setAccCurrent("");
       router.refresh();
     } catch (err) {
-      setAccErr(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setAccErr(err instanceof Error ? err.message : ad.errGeneric);
     } finally {
       setAccBusy(false);
     }
@@ -584,15 +587,15 @@ export function AccountView({
     setInfoErr(null);
     setInfoMsg(null);
     if (!isValidBirthDate6(infoBirth6)) {
-      setInfoErr("생년월일 앞 6자리(예: 900101)를 정확히 입력해 주세요.");
+      setInfoErr(ad.errBirth6);
       return;
     }
     if (!isValidGenderDigit(infoGender)) {
-      setInfoErr("생년월일 뒷자리 1자리(성별, 1~4)를 입력해 주세요.");
+      setInfoErr(ad.errGenderDigit);
       return;
     }
     if (infoEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(infoEmail.trim())) {
-      setInfoErr("이메일 형식을 확인해 주세요.");
+      setInfoErr(ad.errEmailFormat);
       return;
     }
     setInfoBusy(true);
@@ -609,12 +612,12 @@ export function AccountView({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "내 정보를 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errSaveInfo);
       }
-      setInfoMsg("내 정보를 저장했습니다.");
+      setInfoMsg(ad.infoSaved);
       router.refresh();
     } catch (err) {
-      setInfoErr(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setInfoErr(err instanceof Error ? err.message : ad.errGeneric);
     } finally {
       setInfoBusy(false);
     }
@@ -627,19 +630,19 @@ export function AccountView({
       const res = await fetch("/api/crew/leave", { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "크루를 나가지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ad.errLeave);
       }
       setLeaveOpen(false);
       router.push("/home");
       router.refresh();
     } catch (err) {
-      setLeaveErr(err instanceof Error ? err.message : "크루를 나가지 못했습니다.");
+      setLeaveErr(err instanceof Error ? err.message : ad.errLeave);
       setLeaveBusy(false);
     }
   }
 
   // ── 실시간 MY CARD 미리보기 값 (저장 전 입력·선택 상태 즉시 반영) ──
-  const roleLabel = member.crewRole === "owner" ? "크루장" : member.crewRole === "manager" ? "운영진" : null;
+  const roleLabel = member.crewRole === "owner" ? hm.roleOwner : member.crewRole === "manager" ? hm.roleManager : null;
   const liveFeaturedKey = normalizeFeaturedPb(featuredPb);
   const liveFeaturedValue = featuredPbValue(liveFeaturedKey, { pb5k, pb10k, pbHalf, pbFull });
   const liveFeaturedDetail = pbDetailFor(normalizePbDetails(pbDetails), liveFeaturedKey);
@@ -778,7 +781,7 @@ export function AccountView({
         />
       </div>
 
-      {/* 탭 1) 내 프로필 — 사진·카드 배경·한 줄 소개·인스타·PB·대표 PB */}
+      {/* 탭 1) 내 프로필 — 사진·카드 배경·{ad.bioLabel}·인스타·PB·대표 PB */}
       <div
         data-account-panel="profile"
         data-testid="account-panel-profile"
@@ -787,10 +790,8 @@ export function AccountView({
         <section id="profile" data-testid="account-section-profile" className="panel scroll-mt-20 p-4 sm:p-5">
           <section id="profile-inner" className="scroll-mt-20">
             <h2 className="text-[14px] font-extrabold text-slate-900">
-              🙋 내 프로필{" "}
-              <span className="text-[11px] font-semibold text-slate-500">
-                — 크루원이 내 이름을 누르면 이 카드가 보입니다
-              </span>
+              {m.account.tabProfile}{" "}
+              <span className="text-[11px] font-semibold text-slate-500">{ad.myProfileHint}</span>
             </h2>
             <form onSubmit={onSaveProfile} className="mt-3 space-y-3">
               <div
@@ -805,10 +806,9 @@ export function AccountView({
                   testId="account-avatar-preview"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] font-extrabold text-slate-900">📸 프로필 사진</div>
+                  <div className="text-[12.5px] font-extrabold text-slate-900">{ad.photoTitle}</div>
                   <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-                    홈 마이 카드 · 공개 프로필 카드 · 멤버 목록 · 게시판 작성자에 표시됩니다. 원형 틀에서 드래그·줌으로
-                    크롭하면 256×256 JPEG로 저장돼요.
+                    {ad.photoDesc}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <input
@@ -830,7 +830,7 @@ export function AccountView({
                       data-testid="account-avatar-upload"
                       onClick={() => avatarInputRef.current?.click()}
                     >
-                      {avatarBusy ? "저장 중…" : avatarUrl ? "📷 프로필 사진 변경" : "📷 프로필 사진 등록"}
+                      {avatarBusy ? ad.saving : avatarUrl ? ad.photoChange : ad.photoAdd}
                     </button>
                     {avatarUrl ? (
                       <button
@@ -840,7 +840,7 @@ export function AccountView({
                         data-testid="account-avatar-remove"
                         onClick={() => void onSaveAvatar(null)}
                       >
-                        🗑️ 사진 삭제
+                        {ad.photoDelete}
                       </button>
                     ) : null}
                   </div>
@@ -862,7 +862,7 @@ export function AccountView({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={coverPhotoUrl}
-                        alt="카드 배경 사진 미리보기"
+                        alt={ad.coverAlt}
                         data-testid="account-cover-photo-img"
                         className="h-full w-full object-cover object-center"
                       />
@@ -871,18 +871,17 @@ export function AccountView({
                         <span className="text-[20px] leading-none" aria-hidden="true">
                           🖼️
                         </span>
-                        미등록
+                        {ad.notSet}
                       </div>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[12.5px] font-extrabold text-slate-900">
-                      🖼️ 카드 배경 사진{" "}
-                      <span className="text-[11px] font-semibold text-slate-500">(MY CARD 배경 · 뒷면)</span>
+                      {ad.coverTitle}{" "}
+              <span className="text-[11px] font-semibold text-slate-500">{ad.coverTitleSub}</span>
                     </div>
                     <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-                      홈 MY CARD 앞면에 은은하게 깔리고, 카드를 뒤집으면 사진이 가득 크게 보여요. 프로필 원 사진과 별도로
-                      관리되며, 세로 사진을 권장합니다(최대 1600px 자동 압축 · JPG/PNG/WebP).
+                      {ad.coverDesc}
                     </p>
                     <input
                       ref={coverInputRef}
@@ -905,10 +904,10 @@ export function AccountView({
                         onClick={() => coverInputRef.current?.click()}
                       >
                         {coverBusy === "upload"
-                          ? "저장 중…"
+                          ? ad.saving
                           : coverPhotoUrl
-                            ? "📷 카드 배경 사진 변경"
-                            : "📷 카드 배경 사진 업로드"}
+                            ? ad.coverChange
+                            : ad.coverUpload}
                       </button>
                       {coverPhotoUrl ? (
                         <button
@@ -918,7 +917,7 @@ export function AccountView({
                           data-testid="account-cover-photo-remove"
                           onClick={() => void onDeleteCoverPhoto()}
                         >
-                          {coverBusy === "delete" ? "삭제 중…" : "🗑️ 카드 배경 사진 삭제"}
+                          {coverBusy === "delete" ? ad.deleting : ad.coverDelete}
                         </button>
                       ) : null}
                     </div>
@@ -935,22 +934,22 @@ export function AccountView({
               </div>
               <div>
                 <label htmlFor="prof-bio" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  한 줄 소개
+                  {ad.bioLabel}
                 </label>
                 <input
                   id="prof-bio"
                   data-testid="account-bio"
                   className="field"
                   maxLength={200}
-                  placeholder="예) 한강 10K 매일 뛰어요!"
+                  placeholder={ad.bioPh}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                 />
-                <p className="mt-1 text-[11px] text-slate-400">입력하는 즉시 위 MY CARD에 미리 보입니다.</p>
+                <p className="mt-1 text-[11px] text-slate-400">{ad.bioHint}</p>
               </div>
               <div>
                 <label htmlFor="prof-instagram" className="mb-1 block text-[12px] font-bold text-slate-700">
-                  인스타그램 (선택/공개)
+                  {ad.instaLabel}
                 </label>
                 <div className="flex items-center overflow-hidden rounded-xl border border-[#cfe2fb] bg-white transition-colors focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-500/15">
                   <span className="flex shrink-0 items-center justify-center self-stretch border-r border-sky-100 bg-sky-50 px-3.5 text-[15px] font-extrabold text-blue-600">
@@ -960,15 +959,14 @@ export function AccountView({
                     id="prof-instagram"
                     className="w-full bg-transparent px-3 py-2.5 text-[0.925rem] text-slate-900 outline-none placeholder:text-slate-400"
                     maxLength={80}
-                    placeholder="아이디만 입력 (예: running_id)"
+                    placeholder={ad.instaPh}
                     value={instagramHandle}
                     onChange={(e) => setInstagramHandle(e.target.value)}
                     data-testid="account-instagram"
                   />
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                  앞의 @는 자동으로 붙습니다. 아이디만 입력하면 홈 마이 카드·공개 프로필 카드에 @아이디로 표시됩니다. 비워
-                  두면 표시되지 않습니다.
+                  {ad.instaHint}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -976,33 +974,33 @@ export function AccountView({
                   <label htmlFor="prof-pb5k" className="mb-1 block text-[12px] font-bold text-slate-700">
                     PB 5K
                   </label>
-                  <input id="prof-pb5k" data-testid="account-pb5k" className="field" maxLength={20} placeholder="예) 19:30" value={pb5k} onChange={(e) => setPb5k(e.target.value)} />
+                  <input id="prof-pb5k" data-testid="account-pb5k" className="field" maxLength={20} placeholder="e.g. 19:30" value={pb5k} onChange={(e) => setPb5k(e.target.value)} />
                 </div>
                 <div>
                   <label htmlFor="prof-pb10k" className="mb-1 block text-[12px] font-bold text-slate-700">
                     PB 10K
                   </label>
-                  <input id="prof-pb10k" data-testid="account-pb10k" className="field" maxLength={20} placeholder="예) 41:20" value={pb10k} onChange={(e) => setPb10k(e.target.value)} />
+                  <input id="prof-pb10k" data-testid="account-pb10k" className="field" maxLength={20} placeholder="e.g. 41:20" value={pb10k} onChange={(e) => setPb10k(e.target.value)} />
                 </div>
                 <div>
                   <label htmlFor="prof-pbhalf" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    PB 하프
+                    {ad.pbHalf}
                   </label>
-                  <input id="prof-pbhalf" data-testid="account-pbhalf" className="field" maxLength={20} placeholder="예) 1:32:10" value={pbHalf} onChange={(e) => setPbHalf(e.target.value)} />
+                  <input id="prof-pbhalf" data-testid="account-pbhalf" className="field" maxLength={20} placeholder="e.g. 1:32:10" value={pbHalf} onChange={(e) => setPbHalf(e.target.value)} />
                 </div>
                 <div>
                   <label htmlFor="prof-pbfull" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    PB 풀코스
+                    {ad.pbFull}
                   </label>
-                  <input id="prof-pbfull" data-testid="account-pbfull" className="field" maxLength={20} placeholder="예) 3:15:00" value={pbFull} onChange={(e) => setPbFull(e.target.value)} />
+                  <input id="prof-pbfull" data-testid="account-pbfull" className="field" maxLength={20} placeholder="e.g. 3:15:00" value={pbFull} onChange={(e) => setPbFull(e.target.value)} />
                 </div>
               </div>
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-[12px] font-extrabold text-slate-800">🏅 대표 PB 선택</span>
-                  <span className="text-[10.5px] text-slate-500">내 홈 카드·공개 프로필 상단에 크게 표시됩니다</span>
+                  <span className="text-[12px] font-extrabold text-slate-800">{ad.featuredPbTitle}</span>
+                    <span className="text-[10.5px] text-slate-500">{ad.featuredPbSub}</span>
                 </div>
-                <div className="mt-2 grid grid-cols-4 gap-1.5" role="group" aria-label="대표 PB 선택">
+                <div className="mt-2 grid grid-cols-4 gap-1.5" role="group" aria-label={ad.featuredPbAria}>
                   {FEATURED_PB_OPTIONS.map((opt) => {
                     const active = featuredPb === opt.id;
                     return (
@@ -1026,8 +1024,8 @@ export function AccountView({
               </div>
               <div className="rounded-xl border border-sky-100 bg-sky-50/50 px-3.5 py-3" data-testid="pb-details-section">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-[12px] font-extrabold text-slate-800">🏁 PB 달성 대회 정보 <span className="font-normal text-slate-400">(선택)</span></span>
-                  <span className="text-[10.5px] text-slate-500">대표 PB 카드를 누르면 뒤집히며 대회명·날짜·신었던 신발이 표시됩니다</span>
+                  <span className="text-[12px] font-extrabold text-slate-800">{ad.pbRaceTitle} <span className="font-normal text-slate-400">{ad.pbRaceOptional}</span></span>
+                  <span className="text-[10.5px] text-slate-500">{ad.pbRaceSub}</span>
                 </div>
                 <div className="mt-2.5 space-y-2">
                   {FEATURED_PB_OPTIONS.map((opt) => (
@@ -1037,11 +1035,11 @@ export function AccountView({
                         <input
                           className="field min-w-0 w-full !py-2"
                           maxLength={80}
-                          placeholder="달성 대회명 (예: 2026 서울 국제마라톤)"
+                          placeholder={ad.pbRaceNamePh}
                           value={pbDetails[opt.id]?.race ?? ""}
                           onChange={(e) => updatePbDetail(opt.id, "race", e.target.value)}
                           data-testid={`pb-detail-race-${opt.id}`}
-                          aria-label={`PB ${opt.label} 달성 대회명`}
+                          aria-label={formatMessage(ad.pbRaceNameAria, { label: opt.label })}
                         />
                         <input
                           type="date"
@@ -1049,7 +1047,7 @@ export function AccountView({
                           value={pbDetails[opt.id]?.date ?? ""}
                           onChange={(e) => updatePbDetail(opt.id, "date", e.target.value)}
                           data-testid={`pb-detail-date-${opt.id}`}
-                          aria-label={`PB ${opt.label} 달성 일시`}
+                          aria-label={formatMessage(ad.pbRaceDateAria, { label: opt.label })}
                         />
                       </div>
                       <div className="mt-1.5 flex items-center gap-1.5 sm:pl-[80px]">
@@ -1057,18 +1055,18 @@ export function AccountView({
                           htmlFor={`pb-detail-shoe-${opt.id}`}
                           className="shrink-0 text-[10.5px] font-extrabold whitespace-nowrap text-slate-500"
                         >
-                          👟 신었던 신발
+                          {ad.shoesLabel}
                         </label>
                         <input
                           id={`pb-detail-shoe-${opt.id}`}
                           className="field min-w-0 flex-1 !py-1.5 !text-[12px]"
                           maxLength={60}
                           list="pb-shoe-suggestions"
-                          placeholder="예: Nike Vaporfly 3 (선택)"
+                          placeholder={ad.shoesPh}
                           value={pbDetails[opt.id]?.shoe ?? ""}
                           onChange={(e) => updatePbDetail(opt.id, "shoe", e.target.value)}
                           data-testid={`pb-detail-shoe-${opt.id}`}
-                          aria-label={`PB ${opt.label} 신었던 신발`}
+                          aria-label={formatMessage(ad.shoesAria, { label: opt.label })}
                         />
                       </div>
                     </div>
@@ -1082,7 +1080,7 @@ export function AccountView({
                   </datalist>
                 ) : null}
                 <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                  대회명·날짜·신발을 모두 비워 두면 “달성 대회 정보 미입력”으로 표시됩니다. 공식기록 랭킹에 해당 종목 기록을 등록해 두었다면 자동으로 참고해 채워집니다. 신었던 신발은 내 신발장 이름이 입력 제안으로 뜨고, 자유롭게 직접 써도 됩니다.
+                  {ad.pbHint}
                 </p>
               </div>
               {profileErr && (
@@ -1092,7 +1090,7 @@ export function AccountView({
               )}
               <div className="flex justify-end">
                 <button type="submit" data-testid="account-profile-save" className="btn-primary !py-2 !text-[13px]" disabled={profileBusy}>
-                  {profileBusy ? "저장 중…" : "프로필 저장"}
+                  {profileBusy ? ad.saving : ad.profileSave}
                 </button>
               </div>
             </form>
@@ -1109,20 +1107,19 @@ export function AccountView({
         <section id="info" data-testid="account-section-info" className="panel scroll-mt-20 p-4 sm:p-5">
           <section id="my-info" className="scroll-mt-20">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-extrabold text-slate-900">🪪 내 기본 정보</h2>
+              <h2 className="text-[14px] font-extrabold text-slate-900">{ad.infoTitle}</h2>
               <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-slate-600">
-                🔒 본인에게만 보여요
+                {ad.infoPrivate}
               </span>
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
-              생년월일·성별·주소·이메일은 본인만 확인할 수 있고, 다른 크루원의 프로필 카드에는 공개되지 않습니다. 주소는 경품
-              이벤트·대회 안내에, 이메일은 비밀번호 찾기 안내에 활용됩니다.
+              {ad.infoDesc}
             </p>
             <form onSubmit={onSaveInfo} className="mt-3 space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="info-birth6" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    생년월일 <span className="font-normal text-slate-400">(앞 6자리 - 뒷자리 1자리 성별)</span>
+                    {ad.birthLabel} <span className="font-normal text-slate-400">{ad.birthHint}</span>
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -1150,23 +1147,23 @@ export function AccountView({
                       maxLength={1}
                       value={infoGender}
                       onChange={(e) => setInfoGender(e.target.value.replace(/[^0-9]/g, "").slice(0, 1))}
-                      aria-label="주민등록번호 뒷자리 1자리 (성별)"
+                      aria-label={ad.genderDigitAria}
                       required
                     />
                     <span className="text-[11.5px] text-slate-400">
-                      {genderDigitLabel(infoGender)} (1·3 남성 · 2·4 여성)
+                      {genderDigitLabel(infoGender)} {ad.genderDigitHint}
                     </span>
                   </div>
                 </div>
                 <div>
                   <label htmlFor="info-email" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    이메일 <span className="font-normal text-slate-400">(선택 · 비밀번호 찾기용)</span>
+                    {ad.emailLabel} <span className="font-normal text-slate-400">{ad.emailOptional}</span>
                   </label>
                   <input
                     id="info-email"
                     type="email"
                     className="field"
-                    placeholder="예) runner@example.com"
+                    placeholder={ad.emailPh}
                     value={infoEmail}
                     onChange={(e) => setInfoEmail(e.target.value)}
                     autoComplete="email"
@@ -1176,12 +1173,12 @@ export function AccountView({
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="info-address" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    주소 <span className="font-normal text-slate-400">(선택)</span>
+                    {ad.addressLabel} <span className="font-normal text-slate-400">{ad.optional}</span>
                   </label>
                   <input
                     id="info-address"
                     className="field"
-                    placeholder="예) 서울특별시 송파구 올림픽로 123"
+                    placeholder={ad.addressPh}
                     value={infoAddress}
                     onChange={(e) => setInfoAddress(e.target.value)}
                     autoComplete="street-address"
@@ -1189,7 +1186,7 @@ export function AccountView({
                   />
                 </div>
                 <div>
-                  <span className="mb-1 block text-[12px] font-bold text-slate-700">연락처</span>
+                  <span className="mb-1 block text-[12px] font-bold text-slate-700">{ad.phoneLabel}</span>
                   <div className="field cursor-default bg-slate-50 font-mono text-slate-700">{formatPhone(member.phone) || "-"}</div>
                 </div>
               </div>
@@ -1198,7 +1195,7 @@ export function AccountView({
               )}
               <div className="flex justify-end">
                 <button type="submit" className="btn-primary !py-2 !text-[13px]" disabled={infoBusy}>
-                  {infoBusy ? "저장 중…" : "내 정보 저장"}
+                  {infoBusy ? ad.saving : ad.infoSave}
                 </button>
               </div>
             </form>
@@ -1211,16 +1208,18 @@ export function AccountView({
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[14px] font-extrabold text-slate-900">🔒 내 러닝 기록 공개 설정</h2>
+                  <h2 className="text-[14px] font-extrabold text-slate-900">{ad.visTitle}</h2>
                   <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
-                    비공개로 바꾸면 다른 크루원이 내 프로필 카드를 열었을 때{" "}
-                    <b className="text-slate-700">최근 러닝 기록</b>이 보이지 않아요. 내 <b className="text-slate-700">/me</b>{" "}
-                    화면·마일리지 합계·PB는 그대로 보입니다.
+                    {ad.visDescBefore}
+                  <b className="text-slate-700">{ad.visDescStrong1}</b>
+                  {ad.visDescMid}
+                  <b className="text-slate-700">/me</b>
+                  {ad.visDescAfter}
                   </p>
                 </div>
                 <div
                   role="group"
-                  aria-label="내 러닝 기록 공개 설정"
+                  aria-label={ad.visAria}
                   data-testid="account-records-visibility-toggle"
                   className="inline-flex shrink-0 items-center self-start rounded-full border border-sky-200 bg-white p-0.5 sm:self-auto"
                 >
@@ -1234,7 +1233,7 @@ export function AccountView({
                       recordsPublic ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-blue-700"
                     }`}
                   >
-                    🌐 공개
+                    {ad.visPublic}
                   </button>
                   <button
                     type="button"
@@ -1246,7 +1245,7 @@ export function AccountView({
                       !recordsPublic ? "bg-slate-700 text-white shadow-sm" : "text-slate-500 hover:text-blue-700"
                     }`}
                   >
-                    🔒 비공개
+                    {ad.visPrivate}
                   </button>
                 </div>
               </div>
@@ -1255,8 +1254,8 @@ export function AccountView({
                 className={`mt-2 text-[11.5px] font-semibold ${recordsPublic ? "text-slate-400" : "text-slate-600"}`}
               >
                 {recordsPublic
-                  ? "🌐 공개 중 — 다른 크루원의 프로필 카드에 최근 러닝 기록이 보입니다."
-                  : "🔒 비공개 — 다른 크루원의 프로필 카드에서 최근 러닝 기록이 숨겨집니다."}
+                  ? ad.visPublicNote
+                : ad.visPrivateNote}
               </p>
               {recordsVisErr && (
                 <div className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600">
@@ -1277,32 +1276,32 @@ export function AccountView({
         <section id="account" data-testid="account-section-account" className="panel scroll-mt-20 p-4 sm:p-5">
           <section id="account-inner" className="scroll-mt-20">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-extrabold text-slate-900">🔐 로그인 계정</h2>
+              <h2 className="text-[14px] font-extrabold text-slate-900">{ad.accTitle}</h2>
               {accHasPassword ? (
                 <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700">
-                  아이디 로그인 사용 중
+                  {ad.accUsing}
                 </span>
               ) : (
                 <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">
-                  아이디·비밀번호 미등록
+                  {ad.accNotSet}
                 </span>
               )}
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
               {accHasPassword
-                ? "아이디와 비밀번호를 바꾸려면 현재 비밀번호를 확인한 뒤 새 비밀번호를 입력해 주세요."
-                : "아직 아이디·비밀번호가 등록되지 않았어요. 아이디와 비밀번호를 한 번 등록해 두면 다음부터 아이디로 간편하게 로그인할 수 있습니다."}
+                ? ad.accDescChange
+                : ad.accDescNew}
             </p>
             <form onSubmit={onSaveAccount} className="mt-3 space-y-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label htmlFor="acc-username" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    아이디 (이메일 가능)
+                    {ad.accUsername}
                   </label>
                   <input
                     id="acc-username"
                     className="field"
-                    placeholder="영문·숫자 4자 이상"
+                    placeholder={ad.accUsernamePh}
                     value={accUsername}
                     onChange={(e) => setAccUsername(e.target.value)}
                     autoComplete="username"
@@ -1313,13 +1312,13 @@ export function AccountView({
                 </div>
                 <div>
                   <label htmlFor="acc-password" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    {accHasPassword ? "새 비밀번호" : "비밀번호"}
+                    {accHasPassword ? ad.accNewPw : ad.accPw}
                   </label>
                   <input
                     id="acc-password"
                     type="password"
                     className="field"
-                    placeholder="6자 이상"
+                    placeholder={ad.accPwPh}
                     value={accPassword}
                     onChange={(e) => setAccPassword(e.target.value)}
                     autoComplete="new-password"
@@ -1328,13 +1327,13 @@ export function AccountView({
                 </div>
                 <div>
                   <label htmlFor="acc-password2" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    비밀번호 확인
+                    {ad.accPw2}
                   </label>
                   <input
                     id="acc-password2"
                     type="password"
                     className="field"
-                    placeholder="다시 입력"
+                    placeholder={ad.accPw2Ph}
                     value={accPassword2}
                     onChange={(e) => setAccPassword2(e.target.value)}
                     autoComplete="new-password"
@@ -1345,13 +1344,13 @@ export function AccountView({
               {accHasPassword && (
                 <div className="sm:max-w-xs">
                   <label htmlFor="acc-current" className="mb-1 block text-[12px] font-bold text-slate-700">
-                    현재 비밀번호
+                    {ad.accCurrentPw}
                   </label>
                   <input
                     id="acc-current"
                     type="password"
                     className="field"
-                    placeholder="현재 비밀번호"
+                    placeholder={ad.accCurrentPw}
                     value={accCurrent}
                     onChange={(e) => setAccCurrent(e.target.value)}
                     autoComplete="current-password"
@@ -1364,7 +1363,7 @@ export function AccountView({
               )}
               <div className="flex justify-end">
                 <button type="submit" className="btn-primary !py-2 !text-[13px]" disabled={accBusy}>
-                  {accBusy ? "저장 중…" : accHasPassword ? "계정 변경" : "아이디·비밀번호 등록"}
+                  {accBusy ? ad.saving : accHasPassword ? ad.accChange : ad.accRegister}
                 </button>
               </div>
             </form>
@@ -1373,11 +1372,11 @@ export function AccountView({
           {/* 🔗 소셜 계정 연결(카카오 · 구글) — 연결됨/연결하기/해제 */}
           <div className="mt-4 border-t border-sky-100 pt-4" data-testid="account-oauth-section">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[14px] font-extrabold text-slate-900">🔗 소셜 계정 연결</h3>
-              <span className="text-[11px] font-semibold text-slate-400">카카오 · 구글로 바로 로그인</span>
+              <h3 className="text-[14px] font-extrabold text-slate-900">{ad.socialTitle}</h3>
+            <span className="text-[11px] font-semibold text-slate-400">{ad.socialSub}</span>
             </div>
             <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-              연결해 두면 다음부터 로그인 화면에서 카카오·구글 버튼 한 번으로 바로 들어올 수 있어요.
+              {ad.socialDesc}
             </p>
             <div className="mt-2.5 space-y-2">
               {(["kakao", "google"] as const).map((provider) => {
@@ -1410,20 +1409,20 @@ export function AccountView({
                           {linked ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
                               <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                              연결됨
+                              {ad.linked}
                             </span>
                           ) : (
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-extrabold text-slate-500">
-                              {configured ? "연결 안 됨" : "준비 중"}
+                              {configured ? ad.notLinked : ad.comingSoon}
                             </span>
                           )}
                         </div>
                         <div className="mt-0.5 truncate text-[11px] text-slate-500">
                           {linked
-                            ? `${linked.email ? `${linked.email} · ` : ""}연결 ${formatKoreanDate(isoToKstDateKey(linked.createdAt))}`
+                            ? `${linked.email ? `${linked.email} · ` : ""}${formatMessage(ad.linkedAt, { date: formatKoreanDate(isoToKstDateKey(linked.createdAt), locale) })}`
                             : configured
-                              ? `${label} 계정을 연결할 수 있어요.`
-                              : `${label} 키 연결 준비 중이에요.`}
+                              ? formatMessage(ad.canLink, { label })
+                              : formatMessage(ad.preparing, { label })}
                         </div>
                       </div>
                     </div>
@@ -1435,7 +1434,7 @@ export function AccountView({
                         disabled={oauthBusy !== null}
                         className="btn-danger shrink-0 !px-3 !py-1.5 !text-[12px]"
                       >
-                        {oauthBusy === provider ? "해제 중…" : "연결 해제"}
+                        {oauthBusy === provider ? ad.unlinking : ad.unlink}
                       </button>
                     ) : (
                       <button
@@ -1444,7 +1443,7 @@ export function AccountView({
                         onClick={() => onConnectOAuth(provider)}
                         className="btn-ghost shrink-0 !px-3 !py-1.5 !text-[12px]"
                       >
-                        연결하기
+                        {ad.link}
                       </button>
                     )}
                   </div>
@@ -1470,7 +1469,7 @@ export function AccountView({
               </p>
             ) : null}
             <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-              마지막 로그인 수단인 소셜 계정은 해제할 수 없어요. 먼저 아이디·비밀번호를 등록하거나 다른 소셜 계정을 연결해 주세요.
+              {ad.socialLastNote}
             </p>
           </div>
         </section>
@@ -1490,9 +1489,9 @@ export function AccountView({
             data-testid="leave-crew-section"
           >
             <div>
-              <h2 className="text-[14px] font-extrabold text-slate-900">🚪 크루 나가기</h2>
+              <h2 className="text-[14px] font-extrabold text-slate-900">{ad.leaveTitle}</h2>
               <p className="mt-0.5 text-[12px] text-slate-500">
-                크루를 나가면 무소속 회원이 되어 광장·홈에서 다른 크루를 찾아 가입 신청할 수 있어요.
+                {ad.leaveDesc}
               </p>
             </div>
             <button
@@ -1504,8 +1503,8 @@ export function AccountView({
               }}
               className="shrink-0 rounded-xl border border-rose-200 bg-white px-4 py-2 text-[12.5px] font-bold text-rose-600 transition hover:bg-rose-50"
             >
-              크루 나가기
-            </button>
+              {ad.leaveBtn}
+        </button>
           </section>
         )}
       </div>
@@ -1532,8 +1531,8 @@ export function AccountView({
         file={avatarFile}
         open={avatarFile != null}
         pending={avatarBusy}
-        title="🙋 내 프로필 사진 편집"
-        description="원형 틀 안에서 사진을 드래그해 위치를 맞추고, 슬라이더로 크기를 조절하세요. 아래 [적용 및 저장]을 누르면 256×256 JPEG로 저장됩니다."
+        title={ad.photoModalTitle}
+        description={ad.photoModalDesc}
         onClose={() => setAvatarFile(null)}
         onApply={(dataUrl) => {
           setAvatarFile(null);
@@ -1547,15 +1546,15 @@ export function AccountView({
           if (!leaveBusy) setLeaveOpen(open);
         }}
         maxWidthClass="max-w-md"
-        title="🚪 정말 크루를 나가시겠어요?"
-        description={`${crew.name}에서 나가면 크루방·훈련표·대회 일정을 볼 수 없게 됩니다.`}
+        title={ad.leaveModalTitle}
+        description={formatMessage(ad.leaveModalDesc, { crew: crew.name })}
       >
         <div className="space-y-3" data-testid="leave-crew-modal">
           {member.crewRole === "owner" ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] font-semibold text-amber-800">
               {otherMemberCount > 0
-                ? "먼저 다른 크루원에게 크루장을 위임한 뒤 나갈 수 있습니다."
-                : "혼자 남은 크루장입니다. 나가면 이 크루의 데이터가 정리됩니다."}
+                ? ad.leaveModalOwner
+                : ad.leaveModalSolo}
             </p>
           ) : null}
           {leaveErr ? (
@@ -1574,7 +1573,7 @@ export function AccountView({
               onClick={() => setLeaveOpen(false)}
               className="btn-ghost !py-2 !text-[12.5px]"
             >
-              취소
+              {ad.cancel}
             </button>
             <button
               type="button"
@@ -1583,7 +1582,7 @@ export function AccountView({
               onClick={() => void confirmLeaveCrew()}
               className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white transition hover:bg-rose-600 disabled:opacity-50"
             >
-              {leaveBusy ? "나가는 중…" : "크루 나가기"}
+              {leaveBusy ? ad.leaving : ad.leaveBtn}
             </button>
           </div>
         </div>

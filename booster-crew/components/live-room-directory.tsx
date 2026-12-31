@@ -39,7 +39,7 @@ export function LiveRoomDirectory({
   items: LiveRoomListItem[];
   todayKey: string;
 }) {
-  const { m } = useI18n();
+  const { m, locale } = useI18n();
   const lv = m.live;
   const [query, setQuery] = useState("");
   const [regionGroup, setRegionGroup] = useState<LiveRegionGroupId | "all">("all");
@@ -55,11 +55,11 @@ export function LiveRoomDirectory({
           region,
           location,
           groupId,
-          groupLabel: liveRegionGroupLabel(groupId),
-          regionBadge: liveRegionBadge(region, item.room.title, location),
+          groupLabel: liveRegionGroupLabel(groupId, locale),
+          regionBadge: liveRegionBadge(region, item.room.title, location, locale),
         };
       }),
-    [items],
+    [items, locale],
   );
 
   const groupCounts = useMemo(() => {
@@ -82,13 +82,13 @@ export function LiveRoomDirectory({
       if (count === 0) continue;
       list.push({
         key: g.id,
-        label: `${g.label} ${count}`,
+        label: `${liveRegionGroupLabel(g.id, locale)} ${count}`,
         active: regionGroup === g.id,
         testId: `live-region-chip-${g.id}`,
       });
     }
     return list;
-  }, [groupCounts, regionGroup, rooms.length]);
+  }, [groupCounts, regionGroup, rooms.length, locale, lv.dirTotal]);
 
   const trimmedQuery = query.trim();
   const isFiltering = trimmedQuery.length > 0 || regionGroup !== "all";
@@ -216,7 +216,7 @@ export function LiveRoomDirectory({
                   </h3>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] font-semibold text-slate-500">
                     <span>
-                      {formatMessage(lv.startTime, { date: formatKoreanDate(room.race_date), time: room.start_time })}
+                      {formatMessage(lv.startTime, { date: formatKoreanDate(room.race_date, locale), time: room.start_time })}
                     </span>
                     {room.course_gpx_json ? <span className="text-blue-600">{lv.courseMap}</span> : <span>{lv.rail}</span>}
                     <span

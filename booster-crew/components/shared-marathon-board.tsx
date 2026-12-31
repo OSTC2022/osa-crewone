@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { localizeProvince, localizeRegionFilter } from "@/lib/i18n/labels";
+import { formatMessage } from "@/lib/i18n/messages";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { buildMarathonShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
@@ -66,8 +69,9 @@ function DistanceBadges({
 }
 
 function CrewBadge({ signup }: { signup: SharedMarathonSignupView }) {
+  const { m } = useI18n();
   if (!signup.crew_id) {
-    return <span className="text-[9.5px] font-bold text-slate-400">무소속</span>;
+    return <span className="text-[9.5px] font-bold text-slate-400">{m.marathon.noCrew}</span>;
   }
   const color = signup.crew_color ?? "#2563eb";
   return (
@@ -75,7 +79,7 @@ function CrewBadge({ signup }: { signup: SharedMarathonSignupView }) {
       className="rounded-full px-1.5 py-0 text-[9.5px] font-extrabold"
       style={{ background: `${color}1f`, color }}
     >
-      {signup.crew_name ?? "크루"}
+      {signup.crew_name ?? m.marathon.crewFallback}
     </span>
   );
 }
@@ -108,6 +112,8 @@ function DistancePickerModal({
   onClose: () => void;
   onConfirm: (distances: string[], scopeValue: string) => void;
 }) {
+  const { m, locale } = useI18n();
+  const ms = m.marathon;
   const options = event ? resolveSharedDistanceOptions(event.distances) : [];
   const [selected, setSelected] = useState<string[]>(() => {
     if (!event) return [];
@@ -127,7 +133,7 @@ function DistancePickerModal({
   const targetLabel = scope.fixedCrew
     ? scope.fixedCrew.name
     : scope.options.length === 0
-      ? "개인(광장)"
+      ? ms.personalScope
       : pickedCrew?.name ?? scope.options[0].name;
 
   return (
@@ -136,23 +142,19 @@ function DistancePickerModal({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={mode === "edit" ? "종목 변경" : "참가 종목 선택"}
+      title={mode === "edit" ? ms.titleEdit : ms.titlePick}
       description={
         event ? (
           <>
             <span className="block font-bold text-slate-800">{event.title}</span>
-            <span className="mt-0.5 block">
-              {mode === "edit"
-                ? "참가할 종목을 다시 선택하세요. 하나 이상 필요합니다."
-                : "참가할 종목을 하나 이상 선택하세요."}
-            </span>
+            <span className="mt-0.5 block">{mode === "edit" ? ms.descEdit : ms.descPick}</span>
           </>
         ) : undefined
       }
       footer={
         <>
           <button type="button" className="btn-ghost !px-3.5 !py-2 !text-[12px]" disabled={pending} onClick={onClose}>
-            취소
+            {ms.cancel}
           </button>
           <button
             type="button"
@@ -161,7 +163,7 @@ function DistancePickerModal({
             disabled={pending || selected.length === 0}
             onClick={() => onConfirm(normalizeSharedDistances(selected), scope.selected)}
           >
-            {pending ? "처리 중…" : mode === "edit" ? "변경" : "참여"}
+            {pending ? ms.processing : mode === "edit" ? ms.change : ms.join}
           </button>
         </>
       }
@@ -178,25 +180,29 @@ function DistancePickerModal({
                 className="inline-block h-2 w-2 shrink-0 rounded-full"
                 style={{ background: scope.fixedCrew.color ?? "#2563eb" }}
               />
-              <span className="truncate">{withRoParticle(scope.fixedCrew.name)} 참여</span>
+              <span className="truncate">
+                {locale === "en" ? formatMessage(ms.joinAs, { crew: scope.fixedCrew.name }) : `${withRoParticle(scope.fixedCrew.name)} 참여`}
+              </span>
               <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-blue-700">
-                현재 크루방
+                {ms.currentCrewRoom}
               </span>
             </p>
           ) : scope.options.length === 0 ? (
-            <p className="text-[12.5px] font-extrabold text-slate-800">🌊 개인(광장) 참여</p>
+            <p className="text-[12.5px] font-extrabold text-slate-800">{ms.personalJoin}</p>
           ) : scope.options.length === 1 ? (
             <p className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-slate-800">
               <span
                 className="inline-block h-2 w-2 shrink-0 rounded-full"
                 style={{ background: scope.options[0].color ?? "#2563eb" }}
               />
-              <span className="truncate">{withRoParticle(scope.options[0].name)} 참여</span>
+              <span className="truncate">
+                {locale === "en" ? formatMessage(ms.joinAs, { crew: scope.options[0].name }) : `${withRoParticle(scope.options[0].name)} 참여`}
+              </span>
             </p>
           ) : (
             <>
-              <p className="text-[12.5px] font-extrabold text-slate-800">어느 크루로 참여할까요?</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="참여 크루 선택">
+              <p className="text-[12.5px] font-extrabold text-slate-800">{ms.whichCrew}</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label={ms.chooseCrewAria}>
                 {scope.options.map((crew) => {
                   const active = scope.selected === crew.id;
                   return (
@@ -219,24 +225,24 @@ function DistancePickerModal({
                       />
                       <span className="truncate">{crew.name}</span>
                       {crew.isPrimary ? (
-                        <span className="shrink-0 text-[9px] font-extrabold text-blue-500">대표</span>
+                        <span className="shrink-0 text-[9px] font-extrabold text-blue-500">{ms.primaryTag}</span>
                       ) : null}
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-1 text-[10.5px] font-semibold text-slate-400">대표 크루가 기본으로 선택돼 있어요.</p>
+              <p className="mt-1 text-[10.5px] font-semibold text-slate-400">{ms.primaryHint}</p>
             </>
           )}
           {scope.otherScopeName ? (
             <p className="mt-1.5 text-[11px] font-bold leading-snug text-amber-600">
-              이미 {scope.otherScopeName} 참여 중이에요 · 확인하면 {targetLabel} 참여로 변경됩니다.
+              {formatMessage(ms.otherScope, { other: scope.otherScopeName, target: targetLabel })}
             </p>
           ) : null}
         </div>
       ) : scope.currentScopeName ? (
         <div className="mb-2.5 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
-          <p className="text-[12px] font-extrabold text-slate-700">현재 참여: {scope.currentScopeName}</p>
+          <p className="text-[12px] font-extrabold text-slate-700">{formatMessage(ms.currentJoin, { scope: scope.currentScopeName })}</p>
         </div>
       ) : null}
 
@@ -278,6 +284,7 @@ function ParticipantsModal({
   showCrewBadge: boolean;
   onClose: () => void;
 }) {
+  const { m, locale } = useI18n();
   return (
     <CrewModal
       open={event != null}
@@ -293,10 +300,15 @@ function ParticipantsModal({
             </span>
           </>
         ) : (
-          "참여자 명단"
+          m.marathon.rosterTitle
         )
       }
-      description={event ? [event.region, event.location_label].filter(Boolean).join(" · ") || "참여자 명단" : undefined}
+      description={
+        event
+          ? [event.region ? localizeProvince(event.region, locale) : "", event.location_label].filter(Boolean).join(" · ") ||
+            m.marathon.rosterTitle
+          : undefined
+      }
       maxWidthClass="max-w-lg"
     >
       {event ? (
@@ -308,7 +320,7 @@ function ParticipantsModal({
             >
               {scopeTitle}
             </span>
-            <span className="text-[12px] font-bold text-slate-600">👥 총 {event.signup_count}명 참여</span>
+            <span className="text-[12px] font-bold text-slate-600">{formatMessage(m.marathon.rosterTotal, { count: event.signup_count })}</span>
           </div>
           {event.signups.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 py-5 text-center text-[12.5px] text-slate-500">
@@ -332,7 +344,7 @@ function ParticipantsModal({
           )}
           <div className="flex justify-end pt-1">
             <button type="button" className="btn-ghost !px-3 !py-1.5 !text-[12px]" onClick={onClose}>
-              닫기
+              {m.marathon.close}
             </button>
           </div>
         </div>
@@ -349,6 +361,8 @@ export function SharedMarathonBoard({
   /** 딥링크 — ?event={대회 id} 그 대회 카드로 스크롤·강조 */
   focusEventId?: string | null;
 }) {
+  const { m, locale } = useI18n();
+  const ms = m.marathon;
   const bundle = initialBundle;
   const [events, setEvents] = useState<SharedMarathonEventView[]>(initialBundle.events);
   const [busy, setBusy] = useState<string | null>(null);
@@ -376,21 +390,17 @@ export function SharedMarathonBoard({
     isCrewMode && bundle.crewId
       ? {
           id: bundle.crewId,
-          name: bundle.crewName ?? "우리 크루",
+          name: bundle.crewName ?? ms.ourCrew,
           color: bundle.crewColor ?? null,
           isPrimary: true,
         }
       : null;
   const scopeTitle = isCrewMode
-    ? `${bundle.crewName ?? "크루"} 참여자`
+    ? formatMessage(ms.participantsOf, { name: bundle.crewName ?? ms.crewFallback })
     : viewerCrews.length > 0
-      ? `${viewerCrews.map((c) => c.name).join(" · ")} 참여자`
-      : "광장(무소속) 참여자";
-  const emptyText = isCrewMode
-    ? "아직 이 크루에서 참여 신청한 크루원이 없어요."
-    : viewerCrews.length > 0
-      ? "아직 우리 크루에서 참여 신청한 크루원이 없어요."
-      : "아직 광장(무소속) 참여자가 없어요.";
+      ? formatMessage(ms.participantsOf, { name: viewerCrews.map((c) => c.name).join(" · ") })
+      : ms.participantsOpen;
+  const emptyText = isCrewMode ? ms.emptyCrew : viewerCrews.length > 0 ? ms.emptyMyCrew : ms.emptyOpen;
 
   const participantEvent = participantEventId ? events.find((e) => e.id === participantEventId) ?? null : null;
   const distanceEvent = distancePicker ? events.find((e) => e.id === distancePicker.eventId) ?? null : null;
@@ -436,11 +446,11 @@ export function SharedMarathonBoard({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        return { ok: false, error: typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다." };
+        return { ok: false, error: typeof data.error === "string" ? data.error : ms.errReq };
       }
       return data as { ok: true } & T;
     } catch {
-      return { ok: false, error: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+      return { ok: false, error: ms.errNet };
     }
   }
 
@@ -463,9 +473,7 @@ export function SharedMarathonBoard({
     patchEvent(event.id, { is_crew_pinned: result.pinned });
     setMessage({
       type: "ok",
-      text: result.pinned
-        ? `[${event.title}] 대회를 우리 크루 상단에 고정했습니다.`
-        : `[${event.title}] 대회 상단 고정을 해제했습니다.`,
+      text: result.pinned ? formatMessage(ms.pinnedOn, { title: event.title }) : formatMessage(ms.pinnedOff, { title: event.title }),
     });
   }
 
@@ -483,9 +491,7 @@ export function SharedMarathonBoard({
     patchEvent(event.id, { is_alert_subscribed: result.subscribed });
     setMessage({
       type: "ok",
-      text: result.subscribed
-        ? `[${event.title}] 접수 시작 D-1·당일에 알림으로 알려 드려요.`
-        : `[${event.title}] 접수 알림을 해제했습니다.`,
+      text: result.subscribed ? formatMessage(ms.alertOn, { title: event.title }) : formatMessage(ms.alertOff, { title: event.title }),
     });
   }
 
@@ -515,7 +521,7 @@ export function SharedMarathonBoard({
       const myId = bundle.viewerMemberId ?? "me";
       const optimisticSignup: SharedMarathonSignupView = {
         member_id: myId,
-        member_name: bundle.viewerName ?? "나",
+        member_name: bundle.viewerName ?? ms.meFallback,
         crew_id: targetCrew?.id ?? null,
         crew_name: targetCrew?.name ?? null,
         crew_color: targetCrew?.color ?? null,
@@ -526,7 +532,7 @@ export function SharedMarathonBoard({
         is_signed_up: true,
         my_distances: distances,
         my_signup_scope_crew_id: targetCrew?.id ?? null,
-        my_signup_scope_crew_name: targetCrew?.name ?? "광장(무소속)",
+        my_signup_scope_crew_name: targetCrew?.name ?? ms.openScope,
         my_other_scope_crew_name: null,
         signup_count: event.signup_count + 1,
         signups: [...event.signups.filter((s) => s.member_id !== myId), optimisticSignup],
@@ -551,7 +557,7 @@ export function SharedMarathonBoard({
     }
     const myId = bundle.viewerMemberId ?? "me";
     const mine = result.signedUp ? result.signups.find((s) => s.member_id === myId) : undefined;
-    const myScopeName = result.signedUp ? mine?.crew_name ?? "광장(무소속)" : null;
+    const myScopeName = result.signedUp ? mine?.crew_name ?? ms.openScope : null;
     patchEvent(event.id, {
       is_signed_up: result.signedUp,
       signup_count: result.signupCount,
@@ -565,9 +571,18 @@ export function SharedMarathonBoard({
       type: "ok",
       text: result.signedUp
         ? result.movedFromCrewName
-          ? `${event.title} 참여를 ${result.movedFromCrewName} → ${withRoParticle(myScopeName ?? "광장(무소속)")} 변경했습니다. (${formatSharedDistancesLabel(result.distances)})`
-          : `${event.title} 참여 신청 완료 · ${myScopeName ?? "광장(무소속)"} (${formatSharedDistancesLabel(result.distances)})`
-        : `${event.title} 참여를 취소했습니다.`,
+          ? formatMessage(ms.joinMoved, {
+              title: event.title,
+              from: result.movedFromCrewName,
+              to: myScopeName ?? ms.openScope,
+              dist: formatSharedDistancesLabel(result.distances),
+            })
+          : formatMessage(ms.joinDone, {
+              title: event.title,
+              scope: myScopeName ?? ms.openScope,
+              dist: formatSharedDistancesLabel(result.distances),
+            })
+        : formatMessage(ms.joinCanceled, { title: event.title }),
     });
   }
 
@@ -597,7 +612,7 @@ export function SharedMarathonBoard({
     });
     setMessage({
       type: "ok",
-      text: `참가 종목을 변경했습니다. (${formatSharedDistancesLabel(result.distances)})`,
+      text: formatMessage(ms.distChanged, { dist: formatSharedDistancesLabel(result.distances) }),
     });
   }
 
@@ -651,7 +666,7 @@ export function SharedMarathonBoard({
     selected: pickerScope,
     onSelect: setPickerScope,
     otherScopeName: distanceEvent && distancePicker?.mode === "join" ? distanceEvent.my_other_scope_crew_name : null,
-    currentScopeName: distanceEvent ? distanceEvent.my_signup_scope_crew_name ?? "광장(무소속)" : null,
+    currentScopeName: distanceEvent ? distanceEvent.my_signup_scope_crew_name ?? ms.openScope : null,
   };
 
   return (
@@ -663,51 +678,53 @@ export function SharedMarathonBoard({
               {isCrewMode && bundle.crewName ? (
                 <span className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-700">{bundle.crewName}</span>
               ) : null}
-              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-600">🏆 전국 공용 대회 일정</span>
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">🔄 자동 업데이트</span>
+              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-600">{ms.badgeNational}</span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">{ms.badgeAuto}</span>
               {!isCrewMode && canViewSignups ? (
                 <span
                   data-testid="shared-marathon-viewer-scope"
                   className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700"
                 >
                   {viewerCrews.length > 0
-                    ? `👥 ${viewerCrews.map((c) => c.name).join(" · ")} 참여 현황`
-                    : "🌊 광장(무소속) 참여 현황"}
+                    ? formatMessage(ms.statusCrew, { names: viewerCrews.map((c) => c.name).join(" · ") })
+                    : ms.statusOpen}
                 </span>
               ) : null}
             </div>
             <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              {isCrewMode ? "🏆 대회 일정" : "🏆 전국 마라톤 대회 일정"}
+              {isCrewMode ? ms.headingCrew : ms.headingNational}
             </h1>
             <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500">
-              {isCrewMode
-                ? "전국 공용 마라톤 대회 일정입니다. 이 크루방에서 참여 신청한 크루원만 표시돼요. 함께 나갈 주요 대회를 골라 종목을 선택해 참여 신청하고, 크루장·운영진은 우리 크루 주요 대회를 ⭐ 상단 고정할 수 있어요."
-                : canViewSignups
-                  ? "전국의 마라톤 대회가 자동으로 업데이트됩니다. 참여 명단과 카운트는 내 크루 참여자끼리만 표시돼요. [참여 신청]을 누르면 어느 크루로 참여할지 고를 수 있어요."
-                  : "전국의 마라톤 대회 일정과 공식 신청 링크를 누구나 볼 수 있어요. 로그인하면 우리 크루 참여 현황도 확인할 수 있습니다."}
+              {isCrewMode ? ms.introCrew : canViewSignups ? ms.introSignedIn : ms.introGuest}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11.5px] font-bold text-slate-500">
             <span className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-1.5">
-              다가오는 대회 <b className="text-slate-800">{upcomingCount}</b>개
+              {ms.statUpcoming.split("{count}")[0]}
+              <b className="text-slate-800">{upcomingCount}</b>
+              {ms.statUpcoming.split("{count}")[1]}
             </span>
             {bundle.isLoggedIn ? (
               <span className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5">
-                내 참여 <b className="text-blue-700">{myCount}</b>개
+                {ms.statMine.split("{count}")[0]}
+                <b className="text-blue-700">{myCount}</b>
+                {ms.statMine.split("{count}")[1]}
               </span>
             ) : null}
             {isCrewMode && canPinCrew ? (
               <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5">
-                ⭐ 우리 크루 고정 <b className="text-amber-700">{crewPinnedCount}</b>개
+                {ms.statPinned.split("{count}")[0]}
+                <b className="text-amber-700">{crewPinnedCount}</b>
+                {ms.statPinned.split("{count}")[1]}
               </span>
             ) : null}
             <ShareLinkButton
               testId="marathon-share-copy"
               url={marathonShareUrl(focusEventId)}
-              label="🔗 링크 복사"
-              title="대회 일정 카톡용 링크 복사"
-              shareTitle={isCrewMode ? `${bundle.crewName ?? "크루"} 대회 일정` : "전국 마라톤 대회 일정"}
-              shareText="눌러서 대회 일정 확인하고 참여하기"
+              label={ms.copyLink}
+              title={ms.copyTitle}
+              shareTitle={isCrewMode ? formatMessage(ms.shareCrew, { crew: bundle.crewName ?? ms.crewFallback }) : ms.shareNational}
+              shareText={ms.shareText}
               className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
             />
             <Link
@@ -715,7 +732,7 @@ export function SharedMarathonBoard({
               data-testid="shared-marathon-live-link"
               className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
             >
-              📡 라이브 트래킹 <span className="text-blue-400">→</span>
+              {ms.liveLink} <span className="text-blue-400">→</span>
             </Link>
           </div>
         </div>
@@ -737,21 +754,21 @@ export function SharedMarathonBoard({
           <input
             data-testid="shared-marathon-search"
             className="field !py-2 !text-[13px]"
-            placeholder="대회명 · 지역 · 장소 검색"
-            aria-label="대회 검색"
+            placeholder={ms.searchPh}
+            aria-label={ms.searchAria}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <select
             data-testid="shared-marathon-region"
-            aria-label="지역 선택"
+            aria-label={ms.regionAria}
             className="field !w-full !py-2 !text-[12.5px] sm:!w-32"
             value={regionFilter}
             onChange={(e) => setRegionFilter(e.target.value)}
           >
             {SHARED_MARATHON_REGIONS.map((r) => (
               <option key={r} value={r}>
-                {r === "전체" ? "전체 지역" : r}
+                {r === "전체" ? ms.allRegions : localizeRegionFilter(r, locale)}
               </option>
             ))}
           </select>
@@ -769,7 +786,7 @@ export function SharedMarathonBoard({
                 : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            전체
+            {ms.all}
           </button>
           {SHARED_DISTANCE_FILTERS.map((f) => {
             const active = distanceFilter === f.id;
@@ -802,7 +819,8 @@ export function SharedMarathonBoard({
                   : "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300"
               }`}
             >
-              ⭐ 내 참여 대회{myCount > 0 ? ` ${myCount}` : ""}
+              {ms.myRaces}
+              {myCount > 0 ? ` ${myCount}` : ""}
             </button>
           ) : null}
           <button
@@ -816,7 +834,7 @@ export function SharedMarathonBoard({
                 : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            지난 대회 포함
+            {ms.includePast}
           </button>
         </div>
       </section>
@@ -825,18 +843,10 @@ export function SharedMarathonBoard({
         {filteredEvents.length === 0 ? (
           <div className="panel p-8 text-center">
             <p className="text-[14px] font-bold text-slate-900">
-              {events.length === 0
-                ? "아직 등록된 대회 일정이 없어요."
-                : query.trim()
-                  ? "검색 결과가 없습니다."
-                  : myOnly
-                    ? "참여 신청한 대회가 없습니다."
-                    : "조건에 맞는 대회가 없습니다."}
+              {events.length === 0 ? ms.emptyNoEvents : query.trim() ? ms.emptySearch : myOnly ? ms.emptyMine : ms.emptyFilter}
             </p>
             <p className="mt-1 text-[12.5px] text-slate-500">
-              {events.length === 0
-                ? "전국 공용 대회 일정이 동기화되면 여기에 자동으로 보여요."
-                : "검색어나 필터를 바꿔 보세요."}
+              {events.length === 0 ? ms.emptySync : ms.emptyHint}
             </p>
           </div>
         ) : (
@@ -869,7 +879,7 @@ export function SharedMarathonBoard({
                             data-testid={`shared-marathon-pinned-badge-${event.id}`}
                             className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
                           >
-                            ⭐ 우리 크루 고정
+                            {ms.pinnedBadge}
                           </span>
                         ) : null}
                         <span className="text-[14.5px] font-extrabold leading-snug text-slate-900">{event.title}</span>
@@ -887,22 +897,22 @@ export function SharedMarathonBoard({
                         <span
                           className={`rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${sharedMarathonStatusClass(event.status)}`}
                         >
-                          {sharedMarathonStatusLabel(event.status)}
+                          {sharedMarathonStatusLabel(event.status, locale)}
                         </span>
                       </div>
                       {event.location_label || event.region ? (
                         <p className="mt-1 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-600">
-                          📍 {[event.region, event.location_label].filter(Boolean).join(" · ")}
+                          📍 {[event.region ? localizeProvince(event.region, locale) : "", event.location_label].filter(Boolean).join(" · ")}
                         </p>
                       ) : null}
                       {event.organizer ? (
-                        <p className="mt-0.5 text-[11px] text-slate-400">주최 {event.organizer}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">{formatMessage(ms.organizer, { name: event.organizer })}</p>
                       ) : null}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <DistanceBadges distances={event.distances} highlight={event.my_distances} />
                         {event.registration_end_date ? (
                           <span className="text-[10.5px] font-semibold text-slate-400">
-                            접수 마감 {event.registration_end_date.slice(5).replace("-", ".")}
+                            {formatMessage(ms.regEnd, { date: event.registration_end_date.slice(5).replace("-", ".") })}
                           </span>
                         ) : null}
                         {event.registration_period ? (
@@ -917,7 +927,7 @@ export function SharedMarathonBoard({
                             rel="noopener noreferrer"
                             className="inline-flex items-center rounded-full border border-blue-200 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 hover:bg-blue-50"
                           >
-                            공식 신청 ↗
+                            {ms.officialApply}
                           </a>
                         ) : null}
                         {event.registration_info_href ? (
@@ -927,7 +937,7 @@ export function SharedMarathonBoard({
                             rel="noopener noreferrer"
                             className="inline-flex items-center rounded-full border border-sky-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600 hover:bg-sky-50"
                           >
-                            대회 정보 ↗
+                            {ms.raceInfo}
                           </a>
                         ) : null}
                         {event.is_signed_up && event.my_distances.length > 0 ? (
@@ -935,7 +945,7 @@ export function SharedMarathonBoard({
                             data-testid={`shared-marathon-my-scope-${event.id}`}
                             className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
                           >
-                            내 종목 {formatSharedDistancesLabel(event.my_distances)}
+                            {formatMessage(ms.myDistances, { dist: formatSharedDistancesLabel(event.my_distances) })}
                             {!isCrewMode && event.my_signup_scope_crew_name
                               ? ` · ${event.my_signup_scope_crew_name}`
                               : ""}
@@ -961,9 +971,9 @@ export function SharedMarathonBoard({
                                   : "border-sky-100 bg-white text-slate-400"
                               }`}
                             >
-                              👥 {event.signup_count}명 참여
+                              {formatMessage(ms.joinedCount, { count: event.signup_count })}
                             </span>
-                            {event.signup_count > 0 ? <span className="text-[10.5px]">명단 보기 →</span> : null}
+                            {event.signup_count > 0 ? <span className="text-[10.5px]">{ms.rosterLink}</span> : null}
                           </button>
                           {event.signups.length > 0 ? (
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -992,7 +1002,7 @@ export function SharedMarathonBoard({
                             href={`/login?next=${encodeURIComponent("/lounge?tab=marathon")}`}
                             className="text-[11px] font-bold text-slate-500 hover:text-blue-700"
                           >
-                            🔒 로그인하면 우리 크루 참여 현황을 볼 수 있어요
+                            {ms.loginRoster}
                           </Link>
                         </div>
                       )}
@@ -1003,8 +1013,8 @@ export function SharedMarathonBoard({
                     <ShareLinkButton
                       testId={`shared-marathon-share-${event.id}`}
                       url={marathonShareUrl(event.id)}
-                      label="🔗 링크"
-                      title="이 대회 링크 복사 — 카톡에 붙여 넣으면 바로 이 대회로 열려요"
+                      label={ms.linkLabel}
+                      title={ms.linkTitle}
                       shareTitle={event.title}
                       className="rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
                     />
@@ -1015,14 +1025,14 @@ export function SharedMarathonBoard({
                         aria-pressed={event.is_alert_subscribed}
                         disabled={busy === `alert-${event.id}`}
                         onClick={() => void toggleAlert(event)}
-                        title="대회 접수 시작 D-1·당일과 내 참여 대회 D-7·D-1에 알려 드려요"
+                        title={ms.alertTitle}
                         className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${
                           event.is_alert_subscribed
                             ? "border-blue-300 bg-blue-50 text-blue-700"
                             : "border-sky-100 bg-white text-slate-500 hover:border-blue-300 hover:text-blue-700"
                         }`}
                       >
-                        {event.is_alert_subscribed ? "🔔 접수 알림 중" : "🔔 접수 알림"}
+                        {event.is_alert_subscribed ? ms.alertOnBtn : ms.alertBtn}
                       </button>
                     ) : null}
                     {isCrewMode && canPinCrew ? (
@@ -1037,7 +1047,7 @@ export function SharedMarathonBoard({
                             : "border-sky-100 bg-white text-slate-500 hover:border-amber-300 hover:text-amber-700"
                         }`}
                       >
-                        {event.is_crew_pinned ? "⭐ 상단 고정됨" : "⭐ 상단 고정"}
+                        {event.is_crew_pinned ? ms.pinnedOnBtn : ms.pinnedBtn}
                       </button>
                     ) : null}
 
@@ -1047,7 +1057,7 @@ export function SharedMarathonBoard({
                         data-testid={`shared-marathon-login-${event.id}`}
                         className="btn-ghost !px-3 !py-1.5 !text-[11.5px]"
                       >
-                        로그인하고 참여
+                        {ms.loginAndJoin}
                       </Link>
                     ) : event.is_signed_up ? (
                       <>
@@ -1058,7 +1068,7 @@ export function SharedMarathonBoard({
                           onClick={() => setCancelEventId(event.id)}
                           className="btn-danger !px-3 !py-1.5 !text-[11.5px]"
                         >
-                          {pending ? "처리 중…" : "참여 취소"}
+                          {pending ? ms.processing : ms.cancelJoin}
                         </button>
                         <button
                           type="button"
@@ -1072,7 +1082,7 @@ export function SharedMarathonBoard({
                           }}
                           className="text-[10.5px] font-bold text-blue-600 hover:underline"
                         >
-                          종목 변경
+                          {ms.titleEdit}
                         </button>
                       </>
                     ) : (
@@ -1083,7 +1093,7 @@ export function SharedMarathonBoard({
                         onClick={() => openJoinPicker(event)}
                         className="btn-primary !px-3.5 !py-1.5 !text-[12px]"
                       >
-                        {pending ? "처리 중…" : "🙋 참여 신청"}
+                        {pending ? ms.processing : ms.joinCta}
                       </button>
                     )}
                   </div>
@@ -1121,12 +1131,12 @@ export function SharedMarathonBoard({
         onOpenChange={(next) => {
           if (!next) setCancelEventId(null);
         }}
-        title="참여를 취소할까요?"
+        title={ms.cancelTitle}
         description={
           cancelEvent
             ? cancelEvent.my_signup_scope_crew_name && !isCrewMode
-              ? `${cancelEvent.title} · ${cancelEvent.my_signup_scope_crew_name} 참여 신청을 취소합니다.`
-              : `${cancelEvent.title} 참여 신청을 취소합니다.`
+              ? formatMessage(ms.cancelDesc, { title: cancelEvent.title, scope: cancelEvent.my_signup_scope_crew_name })
+              : formatMessage(ms.cancelDescNoScope, { title: cancelEvent.title })
             : undefined
         }
         footer={
@@ -1137,7 +1147,7 @@ export function SharedMarathonBoard({
               disabled={cancelEvent ? busy === `signup-${cancelEvent.id}` : false}
               onClick={() => setCancelEventId(null)}
             >
-              유지
+              {ms.keep}
             </button>
             <button
               type="button"
@@ -1156,12 +1166,12 @@ export function SharedMarathonBoard({
                 }
               }}
             >
-              참여 취소
+              {ms.cancelJoin}
             </button>
           </>
         }
       >
-        <p className="text-[12.5px] text-slate-500">언제든 다시 참여 신청할 수 있어요.</p>
+        <p className="text-[12.5px] text-slate-500">{ms.cancelNote}</p>
       </CrewModal>
     </div>
   );

@@ -9,8 +9,9 @@ import { ProofImageLink } from "@/components/proof-image-link";
 import { RankingFilterBar, type RankingCounts } from "@/components/ranking-filter-bar";
 import { getSession, isApprovedMember, isPlatformAdmin, isPendingCrewMember } from "@/lib/auth";
 import { isoToKstDateKey } from "@/lib/kst";
-import { formatMessage, type Messages } from "@/lib/i18n/messages";
-import { getRequestMessages } from "@/lib/i18n/server";
+import { formatMessage, getMessages, type Messages } from "@/lib/i18n/messages";
+import { localizeAgeGroupLabel } from "@/lib/i18n/labels";
+import { getRequestLocale, getRequestMessages } from "@/lib/i18n/server";
 import {
   AGE_GROUP_TABS,
   OFFICIAL_DISTANCES,
@@ -88,8 +89,10 @@ export default async function RankingPage({
   }>;
 }) {
   const sp = await searchParams;
-  const m = await getRequestMessages();
+  const locale = await getRequestLocale();
+  const m = getMessages(locale);
   const rk = m.ranking;
+  const or = m.officialRecord;
   const distance: OfficialDistanceId = normalizeOfficialDistance(sp.event);
   const ageTab = normalizeAgeTab(sp.age);
   const genderTab: GenderTabId = normalizeGenderTab(sp.gender);
@@ -190,9 +193,9 @@ export default async function RankingPage({
   );
   let blockReason: string | null = null;
   if (member && !canRegister) {
-    if (pending) blockReason = "현재 크루 가입 승인을 기다리는 중입니다. 승인 후 등록할 수 있습니다.";
-    else if (!crew) blockReason = "현재 무소속 회원입니다. 크루에 가입(승인)되면 등록할 수 있습니다.";
-    else blockReason = "소속 크루가 아직 정식 승인되지 않았습니다.";
+    if (pending) blockReason = or.blockPending;
+    else if (!crew) blockReason = or.blockNoCrew;
+    else blockReason = or.blockCrewNotApproved;
   }
 
   const activeEvent = OFFICIAL_DISTANCES.find((d) => d.id === distance) ?? OFFICIAL_DISTANCES[0];
@@ -341,7 +344,7 @@ export default async function RankingPage({
                   {row.raceName}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5 text-[10px] text-slate-400">
-                  <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">{row.ageGroup}</span>
+                  <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">{localizeAgeGroupLabel(row.ageGroup, locale)}</span>
                   {genderText(row.gender, rk) ? (
                     <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-bold text-slate-500">
                       {genderText(row.gender, rk)}
@@ -461,7 +464,7 @@ export default async function RankingPage({
                       </td>
                       <td className="px-2 py-2.5 text-center">
                         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                          {r.ageGroup}
+                          {localizeAgeGroupLabel(r.ageGroup, locale)}
                         </span>
                         {genderText(r.gender, rk) ? (
                           <span className="ml-1 text-[11px] font-bold text-slate-500">{genderText(r.gender, rk)}</span>

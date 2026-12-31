@@ -41,11 +41,18 @@ export function diffDateKeys(startKey: string, endKey: string): number {
   );
 }
 
-export function formatKoreanDate(dateKey: string | null | undefined): string {
+const WEEKDAY_KO_SHORT = ["일", "월", "화", "수", "목", "금", "토"];
+const WEEKDAY_EN_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * yyyy-MM-dd → "2026.12.25 (금)" (기본 ko)
+ *  · locale 이 "en" 이면 요일만 영문 약어로: "2026.12.25 (Fri)" — 숫자 형식은 그대로 둔다.
+ */
+export function formatKoreanDate(dateKey: string | null | undefined, locale: string = "ko"): string {
   if (!isDateKey(dateKey ?? "")) return "-";
   const key = dateKey as string;
   const [y, m, d] = key.split("-").map(Number);
-  const wd = ["일", "월", "화", "수", "목", "금", "토"][weekdayOfDateKey(key)];
+  const wd = (locale === "en" ? WEEKDAY_EN_SHORT : WEEKDAY_KO_SHORT)[weekdayOfDateKey(key)];
   return `${y}.${String(m).padStart(2, "0")}.${String(d).padStart(2, "0")} (${wd})`;
 }
 

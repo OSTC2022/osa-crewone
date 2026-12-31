@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewModal } from "@/components/crew-modal";
+import { formatMessage } from "@/lib/i18n/messages";
 import { ImageUploader } from "@/components/image-uploader";
 import { OFFICIAL_DISTANCES, type OfficialDistanceId } from "@/lib/official-records";
 
@@ -41,6 +43,8 @@ export function OfficialRecordForm({
   loginNext,
 }: Props) {
   const router = useRouter();
+  const { m } = useI18n();
+  const or = m.officialRecord;
   const [distance, setDistance] = useState<OfficialDistanceId>(defaultDistance);
   // 기본은 항상 닫힘 — 상단 제목 옆 [+ 기록 등록] 버튼(crewone:open-official-record 이벤트)을 눌렀을 때만 팝업으로 열린다
   // ?submit=1 로 넘어오면(완주 기록증 → 공식랭킹 인증) 처음부터 열린 상태
@@ -62,8 +66,7 @@ export function OfficialRecordForm({
     return () => window.removeEventListener("crewone:open-official-record", open);
   }, []);
 
-  const timePlaceholder =
-    distance === "full" || distance === "half" ? "예: 2:34:56" : "예: 38:12";
+  const timePlaceholder = distance === "full" || distance === "half" ? or.timePlaceholderLong : or.timePlaceholderShort;
   const distanceMeta = OFFICIAL_DISTANCES.find((d) => d.id === distance) ?? OFFICIAL_DISTANCES[0];
 
   function loadFromMyCard() {
@@ -71,14 +74,14 @@ export function OfficialRecordForm({
     if (!pb) {
       setMessage({
         type: "err",
-        text: "마이 카드에 등록된 해당 종목 기록이 없습니다. 마이 카드(/account)에서 PB를 먼저 입력해 주세요.",
+        text: or.errNoPb,
       });
       return;
     }
     setTime(pb);
     setMessage({
       type: "ok",
-      text: `마이 카드의 ${distanceMeta.label} PB 기록(${pb})을 불러왔습니다.`,
+      text: formatMessage(or.pbLoaded, { event: distanceMeta.label, pb }),
     });
   }
 
@@ -86,7 +89,7 @@ export function OfficialRecordForm({
     e.preventDefault();
     if (busy) return;
     if (!proofUrl.trim() && proofImages.length === 0) {
-      setMessage({ type: "err", text: "증빙 링크 또는 대회 기록증 사진 중 하나 이상 첨부해 주세요." });
+      setMessage({ type: "err", text: or.errProof });
       return;
     }
     setBusy(true);
@@ -106,9 +109,9 @@ export function OfficialRecordForm({
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || json.ok !== true) {
-        throw new Error(json.error ?? "공식 기록을 등록하지 못했습니다.");
+        throw new Error(json.error ?? or.errSubmit);
       }
-      setMessage({ type: "ok", text: "공식 기록을 등록했습니다. 랭킹에 반영됩니다." });
+      setMessage({ type: "ok", text: or.okSubmit });
       setTime("");
       setRaceName("");
       setRaceDate("");
@@ -116,7 +119,7 @@ export function OfficialRecordForm({
       setProofImages([]);
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "오류가 발생했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : or.errGeneric });
     } finally {
       setBusy(false);
     }
@@ -129,8 +132,8 @@ export function OfficialRecordForm({
         if (!open && busy) return;
         setFormOpen(open);
       }}
-      title="🏅 공식 기록 등록"
-      description="공식 마라톤 대회 기록을 공식기록 랭킹에 등록합니다."
+      title={or.modalTitle}
+      description={or.modalDesc}
       maxWidthClass="max-w-lg"
       footer={
         <button
@@ -140,7 +143,7 @@ export function OfficialRecordForm({
           disabled={busy}
           onClick={() => setFormOpen(false)}
         >
-          닫기
+          {or.close}
         </button>
       }
     >
@@ -150,38 +153,39 @@ export function OfficialRecordForm({
           className="rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5 text-[11.5px] leading-relaxed text-blue-900"
           data-testid="official-record-guide"
         >
-          <p className="font-extrabold">📋 등록 전 확인해 주세요</p>
+          <p className="font-extrabold">{or.guideTitle}</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 font-semibold">
-            <li>공식 마라톤 대회 기록만 인정 · 크루 소속 회원만 등록 가능</li>
-            <li>허위 기록 적발 시 운영자에 의해 삭제될 수 있어요</li>
-            <li>증빙 링크(URL) 또는 대회 기록증 사진 1장 이상 필수</li>
-            <li>1~3위는 포디움, 4위부터는 100명 단위 랭킹 리스트로 표시</li>
-            <li>나이대·성별은 회원 정보, 지역은 소속 크루 활동 지역 기준</li>
+            <li>{or.guide1}</li>
+            <li>{or.guide2}</li>
+            <li>{or.guide3}</li>
+            <li>{or.guide4}</li>
+            <li>{or.guide5}</li>
           </ul>
         </div>
 
         {!loggedIn ? (
           <div data-testid="official-record-blocked" className="space-y-2">
             <p className="text-[12.5px] leading-relaxed text-slate-600">
-              공식 기록을 등록하려면 먼저 로그인해 주세요.{" "}
-              <b className="text-slate-800">승인된 크루에 소속된 회원</b>만 등록할 수 있습니다.
+              {or.loginBefore}
+              <b className="text-slate-800">{or.loginStrong}</b>
+              {or.loginAfter}
             </p>
             <Link href={loginNext ?? "/login?next=/ranking"} className="btn-primary inline-flex !px-4 !py-2 !text-[12.5px]">
-              로그인하고 기록 등록하기
+              {or.loginCta}
             </Link>
           </div>
         ) : !canRegister ? (
           <div data-testid="official-record-blocked" className="space-y-2">
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-amber-800">
-              승인된 크루에 소속된 회원만 공식 기록을 등록할 수 있습니다.
+              {or.crewOnly}
               {blockReason ? <span className="mt-0.5 block font-normal text-amber-700">{blockReason}</span> : null}
             </p>
             <div className="flex flex-wrap gap-2">
               <Link href="/lounge?tab=crews" className="btn-ghost !px-3.5 !py-2 !text-[12px]">
-                크루 둘러보기
+                {or.browseCrews}
               </Link>
               <Link href="/home" className="btn-ghost !px-3.5 !py-2 !text-[12px]">
-                홈으로
+                {or.goHome}
               </Link>
             </div>
           </div>
@@ -190,18 +194,18 @@ export function OfficialRecordForm({
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               {crewName ? (
                 <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700">
-                  {crewName} 크루원으로 등록
+                  {formatMessage(or.asMember, { crew: crewName })}
                 </span>
               ) : (
                 <span />
               )}
               {recordCount > 0 ? (
-                <span className="text-[11px] font-bold text-slate-500">내 공식기록 {recordCount}건 등록됨</span>
+                <span className="text-[11px] font-bold text-slate-500">{formatMessage(or.myCount, { count: recordCount })}</span>
               ) : null}
             </div>
             <form onSubmit={submit} className="grid gap-2.5 sm:grid-cols-2" data-testid="official-record-form">
               <label className="block text-[11.5px] font-bold text-slate-600">
-                종목
+                {or.fieldEvent}
                 <select
                   value={distance}
                   onChange={(e) => setDistance(e.target.value as OfficialDistanceId)}
@@ -218,7 +222,7 @@ export function OfficialRecordForm({
               <div className="block text-[11.5px] font-bold text-slate-600">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="official-record-time" className="block">
-                    공식 기록 시간
+                    {or.fieldTime}
                   </label>
                   <button
                     type="button"
@@ -226,7 +230,7 @@ export function OfficialRecordForm({
                     onClick={loadFromMyCard}
                     className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10.5px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
                   >
-                    🪪 마이 카드 불러오기
+                    {or.loadPb}
                   </button>
                 </div>
                 <input
@@ -240,17 +244,17 @@ export function OfficialRecordForm({
                 />
               </div>
               <label className="block text-[11.5px] font-bold text-slate-600 sm:col-span-2">
-                대회명
+                {or.fieldRaceName}
                 <input
                   value={raceName}
                   onChange={(e) => setRaceName(e.target.value)}
-                  placeholder="예: 2026 서울 국제마라톤"
+                  placeholder={or.racePlaceholder}
                   data-testid="official-record-race"
                   className="field mt-1 !py-2"
                 />
               </label>
               <label className="block text-[11.5px] font-bold text-slate-600">
-                대회 날짜 (선택)
+                {or.fieldRaceDate}
                 <input
                   type="date"
                   value={raceDate}
@@ -260,22 +264,24 @@ export function OfficialRecordForm({
                 />
               </label>
               <label className="block text-[11.5px] font-bold text-slate-600">
-                기록 증빙 링크 (선택 · URL)
+                {or.fieldProofUrl}
                 <input
                   value={proofUrl}
                   onChange={(e) => setProofUrl(e.target.value)}
-                  placeholder="대회 기록 페이지 URL"
+                  placeholder={or.proofUrlPh}
                   data-testid="official-record-proof"
                   className="field mt-1 !py-2"
                 />
               </label>
               <div className="sm:col-span-2" data-testid="official-record-proof-image">
                 <div className="mb-1 text-[11.5px] font-bold text-slate-600">
-                  대회 기록증 사진 첨부 (선택 · 1장)
+                  {or.proofImageLabel}
                 </div>
                 <ImageUploader value={proofImages} onChange={setProofImages} max={1} />
                 <p className="mt-1 text-[11px] text-slate-400">
-                  증빙 링크(URL) 또는 대회 기록증 사진 중 <b className="text-slate-600">하나 이상</b> 첨부해 주세요.
+                  {or.proofImageHintPrefix}
+                  <b className="text-slate-600">{or.proofImageHintStrong}</b>
+                  {or.proofImageHintSuffix}
                 </p>
               </div>
               <div className="sm:col-span-2">
@@ -297,9 +303,9 @@ export function OfficialRecordForm({
                   data-testid="official-record-submit"
                   className="btn-primary w-full !py-2.5 disabled:opacity-60 sm:w-auto sm:!px-6"
                 >
-                  {busy ? "등록 중…" : "공식 기록 등록"}
+                  {busy ? or.submitBusy : or.submit}
                 </button>
-                <span className="ml-2 text-[11px] text-slate-400">공식 마라톤 대회 기록만 등록해 주세요.</span>
+                <span className="ml-2 text-[11px] text-slate-400">{or.submitHint}</span>
               </div>
             </form>
           </>

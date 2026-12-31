@@ -4,6 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
+import {
+  localizeFulfillmentStatus,
+  localizeOrderStatus,
+  localizePaymentMethod,
+  localizePaymentStatus,
+} from "@/lib/i18n/labels";
+import { formatMessage } from "@/lib/i18n/messages";
 import { formatPhoneKr, formatWon, type StoreOrderView } from "@/lib/shop-store";
 import { formatKstDateTime } from "@/lib/kst";
 
@@ -31,6 +39,8 @@ function fulfillmentBadgeClass(status: string): string {
 }
 
 export function ShopOrderCard({ order }: { order: StoreOrderView }) {
+  const { m, locale } = useI18n();
+  const t = m.shop;
   return (
     <article
       data-testid={`shop-order-card-${order.orderNo}`}
@@ -46,19 +56,19 @@ export function ShopOrderCard({ order }: { order: StoreOrderView }) {
               {order.orderNo}
             </span>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${paymentBadgeClass(order)}`} data-testid="shop-order-payment-badge">
-              {order.paymentStatusLabel}
+              {localizePaymentStatus(order.paymentStatus, order.paymentMethod, locale, order.paymentStatusLabel)}
             </span>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${orderBadgeClass(order)}`} data-testid="shop-order-status-badge">
-              {order.orderStatusLabel}
+              {localizeOrderStatus(order.orderStatus, locale, order.orderStatusLabel)}
             </span>
           </div>
           <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-            {formatKstDateTime(order.createdAt)} · {order.paymentMethodLabel}
+            {formatKstDateTime(order.createdAt)} · {localizePaymentMethod(order.paymentMethod, locale, order.paymentMethodLabel)}
           </p>
         </div>
         <div className="text-right">
-          <div className="text-[10px] font-bold text-slate-500">총 결제 금액</div>
-          <div className="text-[15px] font-extrabold text-slate-900 tabular-nums">{formatWon(order.totalKrw)}</div>
+          <div className="text-[10px] font-bold text-slate-500">{t.totalPaid}</div>
+          <div className="text-[15px] font-extrabold text-slate-900 tabular-nums">{formatWon(order.totalKrw, locale)}</div>
         </div>
       </div>
 
@@ -69,19 +79,19 @@ export function ShopOrderCard({ order }: { order: StoreOrderView }) {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[10.5px] font-bold text-blue-600">
-                    {it.sellerId ? `🏪 ${it.sellerName}` : "크루원 공식 스토어"}
+                    {it.sellerId ? `🏪 ${it.sellerName}` : t.officialStore}
                   </p>
                   <p className="mt-0.5 text-[13px] font-extrabold leading-snug text-slate-900">{it.title}</p>
                   <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
                     {it.optionLabel ? `${it.optionLabel} · ` : ""}
-                    {formatWon(it.unitPriceKrw)} × {it.qty}개
+                    {formatMessage(t.qtyShort, { price: formatWon(it.unitPriceKrw, locale), qty: it.qty })}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
                   <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-extrabold ${fulfillmentBadgeClass(it.fulfillmentStatus)}`} data-testid="shop-order-fulfillment-badge">
-                    {it.fulfillmentLabel}
+                    {localizeFulfillmentStatus(it.fulfillmentStatus, locale, it.fulfillmentLabel)}
                   </span>
-                  <div className="mt-1 text-[12.5px] font-extrabold text-slate-900 tabular-nums">{formatWon(it.lineTotalKrw)}</div>
+                  <div className="mt-1 text-[12.5px] font-extrabold text-slate-900 tabular-nums">{formatWon(it.lineTotalKrw, locale)}</div>
                 </div>
               </div>
               {it.trackingNo ? (
@@ -89,7 +99,7 @@ export function ShopOrderCard({ order }: { order: StoreOrderView }) {
                   data-testid="shop-order-tracking"
                   className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1.5 text-[11.5px] font-bold text-blue-800"
                 >
-                  🚚 {it.carrier || "택배"} <span className="font-mono tracking-wide">{it.trackingNo}</span>
+                  🚚 {it.carrier || t.courier} <span className="font-mono tracking-wide">{it.trackingNo}</span>
                 </div>
               ) : null}
             </li>
@@ -98,16 +108,16 @@ export function ShopOrderCard({ order }: { order: StoreOrderView }) {
 
         {order.paymentMethod === "bank_transfer" && order.paymentStatus === "pending" && order.bankInstructions.length > 0 ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] text-amber-800" data-testid="shop-order-bank-hint">
-            <p className="font-extrabold">🏦 입금 대기 중 — 아래 계좌로 입금해 주세요.</p>
+            <p className="font-extrabold">{t.depositPending}</p>
             {order.bankInstructions.map((b, i) => (
               <p key={i} className="mt-1 font-semibold">
                 {b.bankAccount ? (
                   <>
-                    {b.isOfficial ? "크루원 공식 계좌" : `${b.sellerName} 계좌`}: <b>{b.bankName} {b.bankAccount}</b>
-                    {b.bankHolder ? ` (${b.bankHolder})` : ""} · {formatWon(b.amount)}
+                    {b.isOfficial ? t.officialAccount : formatMessage(t.sellerAccount, { name: b.sellerName })}: <b>{b.bankName} {b.bankAccount}</b>
+                    {b.bankHolder ? ` (${b.bankHolder})` : ""} · {formatWon(b.amount, locale)}
                   </>
                 ) : (
-                  <span>계좌 정보는 판매자 CS로 안내받을 수 있어요. (주문번호 {order.orderNo})</span>
+                  <span>{formatMessage(t.accountNote, { orderNo: order.orderNo })}</span>
                 )}
               </p>
             ))}
@@ -115,13 +125,16 @@ export function ShopOrderCard({ order }: { order: StoreOrderView }) {
         ) : null}
 
         <div className="rounded-xl bg-[#f7fbff] px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-slate-600">
-          <span className="font-extrabold text-slate-800">🚚 배송지</span> · {order.receiverName} ({formatPhoneKr(order.receiverPhone)})
+          <span className="font-extrabold text-slate-800">{t.shippingTo}</span> · {order.receiverName} ({formatPhoneKr(order.receiverPhone)})
           <br />
           {order.zipCode ? `(${order.zipCode}) ` : ""}
           {order.address1} {order.address2 ?? ""}
-          {order.deliveryMemo ? ` · 메모: ${order.deliveryMemo}` : ""}
+          {order.deliveryMemo ? formatMessage(t.memoLine, { memo: order.deliveryMemo }) : ""}
           <br />
-          상품 {formatWon(order.subtotalKrw)} + 배송비 {order.shippingFeeKrw === 0 ? "무료" : formatWon(order.shippingFeeKrw)}
+          {formatMessage(t.itemSubtotalLine, {
+            subtotal: formatWon(order.subtotalKrw, locale),
+            shipping: order.shippingFeeKrw === 0 ? t.free : formatWon(order.shippingFeeKrw, locale),
+          })}
         </div>
       </div>
     </article>
@@ -140,6 +153,8 @@ export function ShopOrdersView({
   prefillOrderNo: string;
 }) {
   const router = useRouter();
+  const { m, locale } = useI18n();
+  const t = m.shop;
   const [orders, setOrders] = useState<StoreOrderView[]>(initialOrders);
   const [scope, setScope] = useState<"member" | "guest">(isLoggedIn ? "member" : "guest");
   const [orderNo, setOrderNo] = useState(prefillOrderNo);
@@ -154,11 +169,11 @@ export function ShopOrdersView({
     setError(null);
     const no = orderNo.trim().toUpperCase();
     if (!no) {
-      setError("주문번호를 입력해 주세요.");
+      setError(t.errOrderNo);
       return;
     }
     if (phone.replace(/[^0-9]/g, "").length < 9) {
-      setError("주문 시 입력한 연락처를 확인해 주세요.");
+      setError(t.errPhone);
       return;
     }
     setLoading(true);
@@ -169,14 +184,14 @@ export function ShopOrdersView({
       );
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; orders?: StoreOrderView[] };
       if (!res.ok || data.ok !== true) {
-        throw new Error(data.error ?? "주문을 찾지 못했습니다.");
+        throw new Error(data.error ?? t.errNotFound);
       }
       setOrders(data.orders ?? []);
       setScope("guest");
       setSearched(true);
     } catch (err) {
       setOrders([]);
-      setError(err instanceof Error ? err.message : "주문을 찾지 못했습니다.");
+      setError(err instanceof Error ? err.message : t.errNotFound);
       setSearched(true);
     } finally {
       setLoading(false);
@@ -204,9 +219,9 @@ export function ShopOrdersView({
             href="/shop"
             className="inline-flex h-9 items-center gap-1 rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-slate-700 hover:bg-sky-50 hover:text-blue-700"
           >
-            ← 스토어
+            {t.backStore}
           </Link>
-          <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900">주문 조회</h1>
+          <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900">{t.ordersTitle}</h1>
         </div>
         {isLoggedIn ? (
           <button
@@ -216,24 +231,26 @@ export function ShopOrdersView({
             data-testid="shop-orders-refresh"
             className="inline-flex h-9 items-center rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-extrabold text-slate-600 hover:bg-sky-50"
           >
-            ↻ 새로고침
+            {t.refresh}
           </button>
         ) : null}
       </div>
 
       {isLoggedIn ? (
         <p className="text-[12px] font-semibold text-slate-500" data-testid="shop-orders-summary">
-          {memberName} 님의 주문 <b className="text-blue-600">{orders.length}건</b> · 결제·배송 상태와 운송장 번호를 확인할 수 있어요.
+          {formatMessage(t.ordersFor, { name: memberName })}
+          <b className="text-blue-600">{formatMessage(t.ordersCount, { count: orders.length })}</b>
+          {t.ordersIntroAfter}
         </p>
       ) : (
         <>
           <p className="text-[12px] font-semibold text-slate-500">
-            비회원 주문은 <b className="text-slate-800">주문번호</b>와 <b className="text-slate-800">주문 시 입력한 연락처</b>로 조회할 수 있어요.
+            {t.guestNote}
           </p>
           <form onSubmit={(e) => void lookup(e)} className="panel space-y-2.5 p-4" data-testid="shop-orders-lookup-form">
             <div className="grid gap-2.5 sm:grid-cols-2">
               <label className="block">
-                <span className="text-[11px] font-bold text-slate-500">주문번호 *</span>
+                <span className="text-[11px] font-bold text-slate-500">{t.orderNoLabel}</span>
                 <input
                   value={orderNo}
                   onChange={(e) => setOrderNo(e.target.value.toUpperCase())}
@@ -243,7 +260,7 @@ export function ShopOrdersView({
                 />
               </label>
               <label className="block">
-                <span className="text-[11px] font-bold text-slate-500">연락처 (주문자 휴대폰) *</span>
+                <span className="text-[11px] font-bold text-slate-500">{t.phoneOrderLabel}</span>
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -255,10 +272,21 @@ export function ShopOrdersView({
               </label>
             </div>
             <button type="submit" disabled={loading} data-testid="shop-orders-lookup-submit" className="btn-primary w-full !py-2.5 !text-[13px]">
-              {loading ? "조회 중…" : "주문 조회하기"}
+              {loading ? t.searching : t.searchOrder}
             </button>
             <p className="text-center text-[11px] text-slate-400">
-              회원이라면 <Link href="/login?next=/shop/orders" className="font-bold text-blue-600 underline">로그인</Link>하면 주문 목록을 바로 볼 수 있어요.
+              {locale === "en" ? (
+                <>
+                  <Link href="/login?next=/shop/orders" className="font-bold text-blue-600 underline">
+                    Log in
+                  </Link>{" "}
+                  to see your orders right away.
+                </>
+              ) : (
+                <>
+                  회원이라면 <Link href="/login?next=/shop/orders" className="font-bold text-blue-600 underline">로그인</Link>하면 주문 목록을 바로 볼 수 있어요.
+                </>
+              )}
             </p>
           </form>
         </>
@@ -276,13 +304,13 @@ export function ShopOrdersView({
             📦
           </span>
           <p className="mt-2 text-[13.5px] font-extrabold text-slate-700">
-            {scope === "guest" && searched ? "일치하는 주문이 없어요." : "아직 주문 내역이 없어요."}
+            {scope === "guest" && searched ? t.noMatchOrder : t.noOrders}
           </p>
           <p className="mt-1 text-[12px] text-slate-500">
-            {isLoggedIn ? "스토어에서 첫 주문을 시작해 보세요." : "주문번호와 연락처를 다시 확인해 주세요."}
+            {isLoggedIn ? t.noOrdersBodyLogged : t.noOrdersBodyGuest}
           </p>
           <Link href="/shop" className="btn-primary mt-4 !px-5 !py-2.5 !text-[13px]">
-            러닝 스토어 가기
+            {t.goStore}
           </Link>
         </div>
       ) : (

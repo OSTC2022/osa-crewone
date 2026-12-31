@@ -68,7 +68,9 @@ export function SiteNav({
   // 🌐 공개 헤더(비로그인) 국가 스위처 — 선택하면 한국어/English 로그인·가입 버튼과 가입 폼이 바로 바뀐다
   const { country: liveCountry, setCountry: setLiveCountry } = useCountryPreference(country);
   // 🌍 화면 문구 — KR 은 한국어, SG·MY·PH 는 English (국가를 바꾸면 즉시 리렌더)
-  const m = getMessages(getLocaleFromCountry(liveCountry));
+  //  · /en 랜딩은 쿠키가 없어도 항상 English (EN 헤더 로그인 버튼 등 남은 한글 제거)
+  const forceEn = pathname === "/en" || pathname.startsWith("/en/");
+  const m = getMessages(forceEn ? "en" : getLocaleFromCountry(liveCountry));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);

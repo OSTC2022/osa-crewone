@@ -40,10 +40,14 @@ import { getDb } from "@/lib/supabase";
 import { getSuuntoConfig } from "@/lib/suunto";
 import { getCorosConfig } from "@/lib/coros";
 import { computeVdotTrainingSummary } from "@/lib/training-vdot";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import type { CrewGarminConnectionRow, CrewMemberRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "홈" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: getMessages(await getRequestLocale()).home.metaTitle };
+}
 
 type OfficialRecordRowLite = {
   id: string;
@@ -63,6 +67,8 @@ export default async function HomePage({
   searchParams: Promise<{ welcome?: string; approved?: string }>;
 }) {
   const sp = await searchParams;
+  const locale = await getRequestLocale();
+  const hm = getMessages(locale).home;
   const session = await getSession();
   if (!session) redirect("/login?next=/home");
   const { member, crew } = session;
@@ -290,24 +296,24 @@ export default async function HomePage({
   let rankLabel = "";
   if (season) {
     if (phase === "scheduled") {
-      ddayLabel = `시작 D-${Math.max(0, diffDateKeys(today, season.start_date))}`;
-      rankLabel = entry ? "우리 크루 참전 예정" : "이번 시즌 미참전";
+      ddayLabel = formatMessage(hm.ddayStarts, { days: Math.max(0, diffDateKeys(today, season.start_date)) });
+      rankLabel = entry ? hm.seasonScheduled : hm.seasonNotJoined;
     } else if (phase === "active") {
       const left = diffDateKeys(today, season.end_date);
       ddayLabel = left <= 0 ? "D-DAY" : `D-${left}`;
       if (mySeasonRank) {
-        rankLabel = `우리 크루 ${mySeasonRank}위 / ${directory.seasonCrewCount}개 크루`;
+        rankLabel = formatMessage(hm.seasonRank, { rank: mySeasonRank, total: directory.seasonCrewCount });
       } else {
-        rankLabel = entry ? "우리 크루 참전 중" : "이번 시즌 미참전";
+        rankLabel = entry ? hm.seasonActive : hm.seasonNotJoined;
       }
     } else {
-      ddayLabel = "종료";
-      rankLabel = mySeasonRank ? `최종 ${mySeasonRank}위` : entry ? "참전 완료" : "이번 시즌 미참전";
+      ddayLabel = hm.seasonEnded;
+      rankLabel = mySeasonRank ? formatMessage(hm.seasonFinal, { rank: mySeasonRank }) : entry ? hm.seasonCompleted : hm.seasonNotJoined;
     }
   }
 
   const hasAccount = Boolean(member.username && member.password_hash);
-  const roleLabel = member.crew_role === "owner" ? "크루장" : member.crew_role === "manager" ? "운영진" : null;
+  const roleLabel = member.crew_role === "owner" ? hm.roleOwner : member.crew_role === "manager" ? hm.roleManager : null;
 
   // 최근 참가 대회 · 시즌 목록 바 (크루대항전 / 메이저 / 일반 색상 구분 + 상세 모달)
   type RawSignupRow = {
@@ -338,6 +344,7 @@ export default async function HomePage({
     signups: signupSources,
     officialRecords: myOfficialRows,
     maxItems: 5,
+    locale,
   });
   const mySocial = socialRes ?? { likeCount: 0, likedByMe: false, subscriberCount: 0, subscribedByMe: false, isSelf: true };
   // MY CARD D-Day 빠른 선택용 — 내가 참여 신청한 다가오는 대회 (제목·날짜, 오늘 이후 가까운 순)
@@ -359,13 +366,16 @@ export default async function HomePage({
     <div className="space-y-5">
       {sp.welcome === "1" && !pending && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] leading-relaxed text-emerald-800">
-          🎉 환영합니다! <b>{crew.name}</b> 크루가 개설되었습니다. 크루 코드는 아래 내 크루 카드와 크루방에서 확인할 수
-          있어요.
+          {hm.welcomeBefore}
+          <b>{crew.name}</b>
+          {hm.welcomeAfter}
         </div>
       )}
       {sp.approved === "1" && !pending && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] leading-relaxed font-semibold text-emerald-800">
-          🎉 <b>{crew.name}</b> 크루가 정식 승인되었습니다! 이제 광장·대항전·다른 크루 둘러보기에 노출됩니다.
+          {hm.approvedBefore}
+          <b>{crew.name}</b>
+          {hm.approvedAfter}
         </div>
       )}
 
@@ -376,14 +386,13 @@ export default async function HomePage({
           className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-sky-50 p-5 shadow-soft sm:p-6"
         >
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">⏳ 개설 승인 대기 중</span>
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">{hm.pendingBadge}</span>
             <span className="rounded-full bg-white px-2.5 py-1 text-slate-700">
-              현재 {approvalCount} / {CREW_APPROVAL_THRESHOLD}명
+              {formatMessage(hm.pendingCount, { count: approvalCount, threshold: CREW_APPROVAL_THRESHOLD })}
             </span>
           </div>
           <h2 className="mt-3 text-lg leading-snug font-extrabold tracking-tight text-slate-900 sm:text-xl">
-            크루 개설 승인 대기 중 (현재 {approvalCount} / {CREW_APPROVAL_THRESHOLD}명) — 크루 코드로{" "}
-            {CREW_APPROVAL_THRESHOLD}명이 모이면 자동으로 정식 승인됩니다!
+            {formatMessage(hm.pendingTitle, { count: approvalCount, threshold: CREW_APPROVAL_THRESHOLD })}
           </h2>
           <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-amber-100">
             <div
@@ -393,7 +402,7 @@ export default async function HomePage({
           </div>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-              <div className="text-[10px] font-bold text-blue-600">크루 초대 (크루 코드·링크는 버튼을 눌러 복사)</div>
+              <div className="text-[10px] font-bold text-blue-600">{hm.inviteLabel}</div>
               <div className="mt-1.5">
                 <CrewCodeReveal
                   code={crew.invite_code}
@@ -405,7 +414,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="mt-4 rounded-xl border border-sky-100 bg-white p-3.5">
-            <div className="text-[11px] font-bold text-slate-500">현재 합류 대기자 명단 ({approvalCount}명)</div>
+            <div className="text-[11px] font-bold text-slate-500">{formatMessage(hm.pendingList, { count: approvalCount })}</div>
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {members.map((m) => (
                 <li
@@ -414,15 +423,14 @@ export default async function HomePage({
                 >
                   {m.name}
                   {m.crew_role === "owner" && (
-                    <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">크루장</span>
+                    <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">{hm.ownerBadge}</span>
                   )}
                 </li>
               ))}
             </ul>
           </div>
           <p className="mt-3 text-[11.5px] leading-relaxed text-slate-500">
-            승인 전까지는 다른 크루 둘러보기 · 광장 크루 탐색 · 대항전 랭킹 · 대항전 참전에 노출되지 않습니다. 크루
-            코드로 {CREW_APPROVAL_THRESHOLD}명이 모이면 자동으로 정식 승인됩니다.
+            {formatMessage(hm.pendingNote, { threshold: CREW_APPROVAL_THRESHOLD })}
           </p>
         </section>
       )}
@@ -447,6 +455,7 @@ export default async function HomePage({
               view={{ membership: v.ms, crew: v.crew, entry: v.entry, teams: v.teams, hero: v.hero, crewBadges: v.crewBadges, crewBadgeStats: v.crewBadgeStats }}
               index={idx}
               total={crewViews.length}
+              locale={locale}
             />
           ),
         }))}
@@ -514,22 +523,22 @@ export default async function HomePage({
 
       {canCreateCrew && !pending ? (
         <div className="flex items-center justify-end gap-2 px-1" data-testid="home-create-crew-row">
-          <span className="text-[11.5px] font-semibold text-slate-500">새 크루를 직접 만들고 싶다면</span>
+          <span className="text-[11.5px] font-semibold text-slate-500">{hm.createRowHint}</span>
           <Link
             href="/crew?create=1"
             data-testid="home-create-crew-link"
             className="text-[12.5px] font-semibold text-blue-600 hover:text-blue-700 hover:underline"
           >
-            + 크루 생성
+            {hm.createRowLink}
           </Link>
         </div>
       ) : null}
 
       {!hasAccount && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[12px] text-slate-700">
-          아직 아이디·비밀번호를 등록하지 않았어요.{" "}
+          {hm.accountSetup}{" "}
           <Link href="/account#account" className="font-bold text-blue-700 hover:underline">
-            계정 설정에서 등록하기 →
+            {hm.accountSetupLink}
           </Link>
         </div>
       )}
@@ -537,8 +546,8 @@ export default async function HomePage({
       {/* 중단 — 크루대항전 · 최근 참가 대회 · 시즌 목록 바 (색상 3분류 + 탭하면 상세 모달) */}
       {pending ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-4 py-3.5 text-[13px] font-bold text-slate-700">
-          크루 개설 승인이 완료되면 대항전에 참전할 수 있어요
-          <span className="shrink-0 text-[12px] font-semibold text-slate-400">승인 후 참전 가능</span>
+          {hm.pendingRaceBar}
+          <span className="shrink-0 text-[12px] font-semibold text-slate-400">{hm.pendingRaceBarHint}</span>
         </div>
       ) : (
         <HomeRaceList items={homeRaces} />

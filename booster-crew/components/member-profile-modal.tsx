@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from "react-dom";
 
 import { CrewCardFace, resolveCrewCardFace, type CrewCardFaceExtras } from "@/components/crew-card-face";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { MemberCard, type MemberCardVdot } from "@/components/member-card";
 import { FlipPhotoBack } from "@/components/flip-photo-back";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -96,7 +98,7 @@ type Profile = {
   recordsPublic?: boolean;
 };
 
-const ROLE_LABEL: Record<string, string> = { owner: "크루장", manager: "운영진", member: "크루원" };
+const ROLE_LABEL_KO: Record<string, string> = { owner: "크루장", manager: "운영진", member: "크루원" };
 
 type MemberProfileModalProps = {
   memberId: string;
@@ -115,6 +117,8 @@ type MemberProfileModalProps = {
  */
 export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlayClassName = "z-[75]" }: MemberProfileModalProps) {
   const router = useRouter();
+  const { m } = useI18n();
+  const pm = m.profileModal;
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
   // ❤️ 좋아요 · 🔔 팔로우 — 낙관적 UI(클릭 즉시 반영, 실패 시 롤백)
@@ -189,14 +193,14 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       const res = await fetch(`/api/members/${profile.id}/like`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "좋아요를 처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : pm.likeErr);
       }
       setLiked(Boolean(data.liked));
       setLikeCount(Number(data.likeCount ?? 0));
     } catch (err) {
       setLiked(!next);
       setLikeCount(prevCount);
-      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : "좋아요를 처리하지 못했습니다." });
+      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : pm.likeErr });
     } finally {
       setLikeBusy(false);
     }
@@ -214,7 +218,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       const res = await fetch(`/api/members/${profile.id}/subscribe`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "팔로우를 처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : pm.followErr);
       }
       const nowSubscribed = Boolean(data.subscribed);
       setSubscribed(nowSubscribed);
@@ -222,13 +226,13 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       setSocialMsg({
         type: "ok",
         text: nowSubscribed
-          ? `팔로우 시작! ${profile.name} 님의 새 글이 헤더 🔔에 표시됩니다.`
-          : `${profile.name} 님 팔로우를 해제했습니다.`,
+          ? formatMessage(pm.followOn, { name: profile.name })
+          : formatMessage(pm.followOff, { name: profile.name }),
       });
     } catch (err) {
       setSubscribed(!next);
       setSubscriberCount(prevCount);
-      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : "팔로우를 처리하지 못했습니다." });
+      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : pm.followErr });
     } finally {
       setSubBusy(false);
     }
@@ -240,7 +244,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
     if (
       next &&
       !window.confirm(
-        "차단하면 이 회원의 글과 댓글이 내 화면에서 보이지 않아요. 상대방에게는 알려지지 않습니다.",
+        pm.blockConfirm,
       )
     ) {
       return;
@@ -257,20 +261,20 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "차단을 처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : pm.blockErr);
       }
       const nowBlocked = Boolean(data.blocked);
       setBlocked(nowBlocked);
       setSocialMsg({
         type: "ok",
         text: nowBlocked
-          ? "차단했습니다. 이 회원의 글과 댓글이 내 화면에서 보이지 않아요."
-          : "차단을 해제했습니다.",
+          ? pm.blockOn
+          : pm.blockOff,
       });
       router.refresh();
     } catch (err) {
       setBlocked(prev);
-      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : "차단을 처리하지 못했습니다." });
+      setSocialMsg({ type: "err", text: err instanceof Error ? err.message : pm.blockErr });
     } finally {
       setBlockBusy(false);
     }
@@ -282,7 +286,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (!res.ok || data.ok !== true) {
-          throw new Error(typeof data.error === "string" ? data.error : "프로필을 불러오지 못했습니다.");
+          throw new Error(typeof data.error === "string" ? data.error : pm.profileLoadErr);
         }
         if (!cancelled) {
           const p = data.profile as Profile;
@@ -304,7 +308,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "프로필을 불러오지 못했습니다.");
+        if (!cancelled) setError(err instanceof Error ? err.message : pm.profileLoadErr);
       });
     // ESC — 캪처 단계에서 먼저 닫고 전파를 막아 뒤의 드로어·다이얼로그까지 함께 닫히지 않게 한다
     const onKey = (e: KeyboardEvent) => {
@@ -336,7 +340,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
         const cardData = (await cardRes.json().catch(() => ({}))) as Record<string, unknown>;
         if (!cardRes.ok || cardData.ok !== true || !cardData.entry) {
           throw new Error(
-            typeof cardData.error === "string" ? cardData.error : "크루 카드를 불러오지 못했습니다.",
+            typeof cardData.error === "string" ? cardData.error : pm.crewCardLoadErr,
           );
         }
         let extras: CrewCardFaceExtras | null = null;
@@ -355,7 +359,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       } catch (err) {
         if (!cancelled) {
           setCrewCard(null);
-          setCrewCardError(err instanceof Error ? err.message : "크루 카드를 불러오지 못했습니다.");
+          setCrewCardError(err instanceof Error ? err.message : pm.crewCardLoadErr);
         }
       } finally {
         if (!cancelled) setCrewCardLoading(false);
@@ -375,9 +379,9 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   const profileRoleLabel = !profile
     ? null
     : profile.crewRole === "owner"
-      ? "크루장"
+      ? pm.roleOwner
       : profile.crewRole === "manager"
-        ? "운영진"
+        ? pm.roleManager
         : null;
 
   // 개인 카드 ↔ 크루 카드 슬라이드 — 소속 크루가 없으면 개인 카드 1장 단독 (빈 크루 슬라이드 없음)
@@ -394,7 +398,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
   };
   const crewSlideInfoRows = (() => {
     if (!profile?.crew) return [];
-    const crewRoleLabel = ROLE_LABEL[profile.crewRole] ?? "크루원";
+    const crewRoleLabel = { owner: pm.roleOwner, manager: pm.roleManager, member: pm.roleMember }[profile.crewRole] ?? pm.roleMember;
     if (crewCard && crewFace) {
       const source = crewCard.entry;
       const allRegions = [
@@ -525,7 +529,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`${name} 프로필`}
+        aria-label={formatMessage(pm.profileAria, { name })}
         data-testid="member-profile-modal"
         className="relative max-h-[90dvh] w-full max-w-lg [perspective:1600px]"
         onClick={(e) => e.stopPropagation()}
@@ -552,11 +556,11 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
               <div className="p-5 py-6 text-center">
                 <p className="text-[13px] text-red-600">{error}</p>
                 <button type="button" className="btn-ghost mt-3" onClick={close}>
-                  닫기
+                  {pm.close}
                 </button>
               </div>
             ) : !profile ? (
-              <p className="p-5 py-10 text-center text-[13px] text-slate-500">프로필 불러오는 중…</p>
+              <p className="p-5 py-10 text-center text-[13px] text-slate-500">{pm.loadingProfile}</p>
             ) : (
               <>
                 {/* 상단 고정 헤더 — 소속 크루가 있으면 [개인 카드 | 크루 카드] 슬라이드 탭 + 인디케이터 dot, 없으면 MY CARD 라벨 단독 */}
@@ -565,7 +569,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                     {crewAvailable ? (
                       <div
                         role="tablist"
-                        aria-label="개인 카드와 크루 카드 전환"
+                        aria-label={pm.switchAria}
                         data-testid="member-profile-tabs"
                         onKeyDown={(e) => {
                           if (e.key === "ArrowRight") {
@@ -614,7 +618,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                       data-testid="member-profile-close"
                       className="shrink-0 rounded-lg px-2 py-1 text-[18px] leading-none text-slate-500 hover:bg-sky-50 hover:text-blue-700"
                       onClick={close}
-                      aria-label="닫기"
+                      aria-label={pm.close}
                     >
                       ×
                     </button>
@@ -628,7 +632,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                           <button
                             key={dotId}
                             type="button"
-                            aria-label={`${label} 보기`}
+                            aria-label={formatMessage(pm.viewTab, { label })}
                             aria-pressed={selected}
                             data-testid={`member-profile-dot-${dotId}`}
                             onClick={() => goSlide(index)}
@@ -753,13 +757,13 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                 }`}
                               >
                                 <span aria-hidden="true">{liked ? "❤️" : "🤍"}</span>
-                                좋아요
+                                {pm.like}
                                 <span data-testid="member-profile-like-count" className="tabular-nums">
                                   {likeCount}
                                 </span>
                               </button>
                               {profile.social?.isSelf ? (
-                                <span className="text-[11px] font-semibold text-slate-400">내 카드 · 받은 좋아요 {likeCount}</span>
+                                <span className="text-[11px] font-semibold text-slate-400">{formatMessage(pm.myCardLikes, { count: likeCount })}</span>
                               ) : (
                                 <button
                                   type="button"
@@ -774,7 +778,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                   }`}
                                 >
                                   <span aria-hidden="true">{subscribed ? "🔔" : "🔕"}</span>
-                                  {subscribed ? "팔로잉" : "팔로우"}
+                                  {subscribed ? pm.following : pm.follow}
                                   <span className="tabular-nums text-[11px] font-bold opacity-70">
                                     {subscriberCount}
                                   </span>
@@ -785,8 +789,8 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                   type="button"
                                   data-testid="member-profile-block"
                                   aria-pressed={blocked}
-                                  aria-label={blocked ? "차단 해제" : "차단하기"}
-                                  title={blocked ? "차단 해제" : "차단하기"}
+                                  aria-label={blocked ? pm.unblock : pm.block}
+                                  title={blocked ? pm.unblock : pm.block}
                                   disabled={blockBusy}
                                   onClick={() => void toggleBlock()}
                                   className={`ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95 disabled:opacity-60 ${
@@ -852,7 +856,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                     className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
                                     aria-hidden="true"
                                   />
-                                  크루 카드 불러오는 중…
+                                  {pm.loadingCrewCard}
                                 </div>
                               ) : (
                                 <>
@@ -861,7 +865,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                     className="mx-4 rounded-2xl border border-sky-100 bg-sky-50/60 px-4 py-5 text-center sm:mx-auto sm:max-w-md"
                                   >
                                     <p className="text-[12.5px] font-bold text-slate-600">
-                                      {crewCardError ?? "크루 카드를 불러오지 못했습니다."}
+                                      {crewCardError ?? pm.crewCardLoadErr}
                                     </p>
                                     <button
                                       type="button"
@@ -869,7 +873,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                       onClick={() => setCrewCardReloadKey((k) => k + 1)}
                                       className="btn-ghost mt-2.5 !py-1.5 !text-[12px]"
                                     >
-                                      다시 시도
+                                      {pm.retry}
                                     </button>
                                   </div>
                                   {crewInfoList("mx-4 divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white px-3.5 sm:mx-auto sm:max-w-md")}
@@ -884,7 +888,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                   data-testid="member-profile-crew-room-link"
                                   className="btn-primary flex-1 !py-2.5 !text-[13px]"
                                 >
-                                  크루방 가기 →
+                                  {pm.goCrewRoom}
                                 </Link>
                                 <Link
                                   href={`/crews/${profile.crew.id}`}
@@ -893,7 +897,7 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                                   data-testid="member-profile-crew-page-link"
                                   className="btn-ghost flex-1 !py-2.5 !text-[13px]"
                                 >
-                                  크루 페이지 보기 →
+                                  {pm.viewCrewPage}
                                 </Link>
                               </div>
                             </>
@@ -923,16 +927,16 @@ export function MemberProfileModal({ memberId, name, avatarUrl, onClose, overlay
                   src={photoFlipSrc}
                   alt={
                     photoFlipTarget === "crew"
-                      ? `${profile?.crew?.name ?? "크루"} 커버 사진`
-                      : `${profile?.name ?? name} 카드 배경 사진`
+                      ? formatMessage(pm.crewCoverAlt, { crew: profile?.crew?.name ?? pm.crewFallback })
+                      : formatMessage(pm.cardBgAlt, { name: profile?.name ?? name })
                   }
                   testId="member-profile-photo-back"
                 />
                 <button
                   type="button"
                   data-testid="member-profile-flip-back-button"
-                  aria-label="앞면으로 돌아가기"
-                  title="앞면으로 돌아가기"
+                  aria-label={pm.backToFront}
+                  title={pm.backToFront}
                   onClick={(e) => {
                     e.stopPropagation();
                     closePhotoFlip();
@@ -986,6 +990,8 @@ export function MemberNameButton({
   /** 커스텀 트리거 (예: 랭킹 행 전체) — 넘기면 기본 아바타·이름·ⓘ 대신 이 내용을 버튼 안에 그린다 */
   children?: React.ReactNode;
 }) {
+  const { m } = useI18n();
+  const pm = m.profileModal;
   const [open, setOpen] = useState(false);
 
   return (
@@ -1002,7 +1008,7 @@ export function MemberNameButton({
             ? `text-left underline-offset-2 hover:underline ${className}`
             : `inline-flex items-center gap-1.5 rounded-md text-left underline-offset-2 hover:underline ${className}`
         }
-        title={`${name} 프로필 보기`}
+        title={formatMessage(pm.viewProfileTitle, { name })}
       >
         {children !== undefined ? (
           children

@@ -169,9 +169,13 @@ export function distancePresetId(distanceKm: number): (typeof LIVE_DISTANCE_PRES
 }
 
 /** 거리 짧은 표기 — 5K / 10K / 하프 / 풀 / 그 외 12.5K·100K */
-export function distanceShortLabel(distanceKm: number): string {
+export function distanceShortLabel(distanceKm: number, locale: string = "ko"): string {
   const preset = distancePresetId(distanceKm);
-  if (preset !== "custom") return LIVE_DISTANCE_PRESETS.find((p) => p.id === preset)!.label;
+  if (preset !== "custom") {
+    const label = LIVE_DISTANCE_PRESETS.find((p) => p.id === preset)!.label;
+    if (locale === "en") return label === "하프" ? "Half" : label === "풀" ? "Full" : label;
+    return label;
+  }
   return `${trimNumber(distanceKm, distanceKm % 1 === 0 ? 0 : 1)}K`;
 }
 
@@ -190,14 +194,14 @@ export type CheckpointOption = { km: number; label: string; isFinish: boolean };
 const STANDARD_CHECKPOINTS = [5, 10, 15, 21.1, 30, 35];
 
 /** 구간 통과 기록 빠른 입력·상세 스플릿에 쓰는 체크포인트 목록 (대회 거리 기준, 항상 골인 포함) */
-export function checkpointOptions(distanceKm: number): CheckpointOption[] {
+export function checkpointOptions(distanceKm: number, locale: string = "ko"): CheckpointOption[] {
   const distance = Math.round(distanceKm * 100) / 100;
   const options: CheckpointOption[] = STANDARD_CHECKPOINTS.filter((km) => km < distance - 0.05).map((km) => ({
     km,
     label: checkpointKmLabel(km),
     isFinish: false,
   }));
-  options.push({ km: distance, label: "골인", isFinish: true });
+  options.push({ km: distance, label: locale === "en" ? "Finish" : "골인", isFinish: true });
   return options;
 }
 
@@ -205,8 +209,8 @@ export function isFinishCheckpoint(checkpointKm: number, distanceKm: number): bo
   return Math.abs(checkpointKm - distanceKm) <= 0.05 || checkpointKm >= distanceKm - 0.05;
 }
 
-export function checkpointLabelFor(checkpointKm: number, distanceKm: number): string {
-  if (isFinishCheckpoint(checkpointKm, distanceKm)) return "골인";
+export function checkpointLabelFor(checkpointKm: number, distanceKm: number, locale: string = "ko"): string {
+  if (isFinishCheckpoint(checkpointKm, distanceKm)) return locale === "en" ? "Finish" : "골인";
   return checkpointKmLabel(checkpointKm);
 }
 
@@ -280,25 +284,36 @@ export function formatKstClockWithDate(ms: number | null | undefined, baseMs?: n
 }
 
 /** 경과 시간 사람이 읽는 형식 — 1시간 23분 / 45분 12초 */
-export function formatElapsedKorean(seconds: number | null | undefined): string {
+export function formatElapsedKorean(seconds: number | null | undefined, locale: string = "ko"): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "-";
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  if (locale === "en") {
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
   if (h > 0) return `${h}시간 ${m}분`;
   if (m > 0) return `${m}분 ${s}초`;
   return `${s}초`;
 }
 
-export function formatRelativeTime(iso: string, nowMs: number): string {
+export function formatRelativeTime(iso: string, nowMs: number, locale: string = "ko"): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
   const diffSec = Math.max(0, Math.round((nowMs - ms) / 1000));
-  if (diffSec < 45) return "방금 전";
   const min = Math.floor(diffSec / 60);
-  if (min < 60) return `${Math.max(1, min)}분 전`;
   const hour = Math.floor(min / 60);
+  if (locale === "en") {
+    if (diffSec < 45) return "just now";
+    if (min < 60) return `${Math.max(1, min)}m ago`;
+    if (hour < 24) return `${hour}h ago`;
+    return formatKstClockWithDate(ms, nowMs);
+  }
+  if (diffSec < 45) return "방금 전";
+  if (min < 60) return `${Math.max(1, min)}분 전`;
   if (hour < 24) return `${hour}시간 전`;
   return formatKstClockWithDate(ms, nowMs);
 }
@@ -309,16 +324,21 @@ export type LiveRoomBadge = {
 };
 
 /** 목록 카드·방 상단의 D-Day / LIVE / 종료 알약 배지 */
-export function getRoomBadge(room: Pick<LiveRoom, "status" | "race_date">, todayKey = todayKstDateKey()): LiveRoomBadge {
+export function getRoomBadge(
+  room: Pick<LiveRoom, "status" | "race_date">,
+  todayKey = todayKstDateKey(),
+  locale: string = "ko",
+): LiveRoomBadge {
   if (room.status === "live") return { kind: "live", label: "LIVE" };
-  if (room.status === "ended") return { kind: "ended", label: "종료" };
+  if (room.status === "ended") return { kind: "ended", label: locale === "en" ? "Ended" : "종료" };
   const diff = diffDateKeys(todayKey, room.race_date);
   if (diff === 0) return { kind: "dday", label: "D-Day" };
   if (diff > 0) return { kind: diff <= 7 ? "ddaySoon" : "upcoming", label: `D-${diff}` };
   return { kind: "past", label: `D+${-diff}` };
 }
 
-export function roomStatusLabel(status: LiveRoomStatus): string {
+export function roomStatusLabel(status: LiveRoomStatus, locale: string = "ko"): string {
+  if (locale === "en") return status === "live" ? "Live" : status === "ended" ? "Ended" : "Upcoming";
   return status === "live" ? "진행 중" : status === "ended" ? "종료" : "준비중";
 }
 
