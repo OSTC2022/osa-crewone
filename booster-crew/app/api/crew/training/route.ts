@@ -1,7 +1,7 @@
 import { after } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
-import { getSession, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, resolveManagedCrew } from "@/lib/auth";
 import { assessTrainingActionAccess } from "@/lib/crew-attendance-sync";
 import {
   deleteTrainingPlace,
@@ -33,11 +33,12 @@ async function requireCrewSession(crewId: string) {
   const session = await getSession();
   if (!session) return { error: jsonError("로그인이 필요합니다.", 401) } as const;
   // 다중 크루 — 활성 크루와 무관하게 '이 크루의 승인 소속'이면 이용 가능 (그 크루 기준 역할·팀으로 덮어쓴 회원 행)
-  const scoped = crewId ? sessionMemberForCrew(session, crewId) : null;
-  if (!crewId || !scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") {
+  //  · 플랫폼 총관리자는 소속이 아닌 크루도 resolveManagedCrew 로 열어 본다
+  const managed = crewId ? await resolveManagedCrew(session, crewId) : null;
+  if (!crewId || !managed) {
     return { error: jsonError("이 크루의 크루원만 이용할 수 있습니다.", 403) } as const;
   }
-  return { session, crew: scoped.membership.crew, member: scoped.member } as const;
+  return { session, crew: managed.crew, member: managed.member } as const;
 }
 
 /**
@@ -47,16 +48,16 @@ async function requireCrewSession(crewId: string) {
  */
 async function authorizeCrewAction(crewId: string, action: string) {
   const session = await getSession();
-  const scoped = session && crewId ? sessionMemberForCrew(session, crewId) : null;
-  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  // 이 크루의 승인 크루원이면 그 크루 기준 역할·팀이 담긴 회원 행 · 플랫폼 총관리자는 소속이 아닌 크루도 열린다
+  const managed = session && crewId ? await resolveManagedCrew(session, crewId) : null;
   const access = assessTrainingActionAccess({
     hasSession: Boolean(session),
-    member: approvedScoped?.member ?? null,
+    member: managed?.member ?? null,
     crewId,
     action,
   });
   if (!access.ok) return { error: jsonError(access.error, access.status) } as const;
-  return { session, crew: approvedScoped?.membership.crew, member: approvedScoped!.member, manager: access.manager } as const;
+  return { session, crew: managed!.crew, member: managed!.member, manager: access.manager } as const;
 }
 
 async function resolveCrew(crewId: string): Promise<CrewRow | null> {

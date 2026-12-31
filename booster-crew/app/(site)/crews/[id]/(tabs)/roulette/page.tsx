@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { CrewRouletteBoard } from "@/components/crew-roulette-board";
-import { getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isPendingCrewMember, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
 import { resolveRouletteRole } from "@/lib/crew-roulette";
 import { loadCrewRouletteBoard } from "@/lib/crew-roulette-server";
 import { getDb } from "@/lib/supabase";
@@ -38,7 +38,10 @@ export default async function CrewRoulettePage({
   if (!session) redirect(`/login?next=${encodeURIComponent(`/crews/${crew.id}/roulette`)}`);
   if (isPendingCrewMember(session) && session.crew?.id === crew.id) redirect("/home");
   const scoped = sessionMemberForCrew(session, crew.id);
-  if (!scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") {
+  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  // 플랫폼 총관리자는 소속이 아닌 크루의 룰렛 추첨판도 관리·열람할 수 있다
+  const adminViewer = approvedScoped ? null : platformAdminViewerForCrew(session, crew.id);
+  if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
         <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
@@ -69,11 +72,11 @@ export default async function CrewRoulettePage({
     );
   }
 
-  const viewer = scoped.member;
+  const viewer = approvedScoped?.member ?? adminViewer!;
   const role = resolveRouletteRole({
     crewRole: viewer.crew_role,
     platformRole: viewer.platform_role,
-    joinStatus: scoped.membership.joinStatus ?? "approved",
+    joinStatus: approvedScoped?.membership.joinStatus ?? "approved",
   });
   if (role === "none") {
     return (

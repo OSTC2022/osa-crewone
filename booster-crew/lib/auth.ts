@@ -460,6 +460,28 @@ export function isPlatformAdmin(member: CrewMemberRow | null | undefined): boole
   return Boolean(member && member.platform_role === "admin");
 }
 
+/**
+ * 크루 운영 권한 — 크루장·운영진 또는 플랫폼 총관리자.
+ *  · 플랫폼 총관리자는 크루 역할과 무관하게 모든 크루를 관리할 수 있다("나는 총관리자잖아")
+ *  · 화면의 관리 버튼·API 권한 판정이 모두 이 기준을 쓴다
+ */
+export function isCrewManagerOrAdmin(member: CrewMemberRow | null | undefined): boolean {
+  return isCrewAdmin(member) || isPlatformAdmin(member);
+}
+
+/**
+ * 페이지용 — 그 크루의 승인 크루원이 아니어도 플랫폼 총관리자면 그 크루 기준 뷰어로 들어올 수 있다.
+ *  · resolveManagedCrew(API)와 같은 기준: crew_id = 그 크루 · crew_role "member" · platform_role "admin" 유지
+ *  · 승인 크루원이 아니면 null (일반 회원은 기존처럼 차단)
+ */
+export function platformAdminViewerForCrew(
+  session: SessionContext | null | undefined,
+  crewId: string,
+): CrewMemberRow | null {
+  if (!session || !crewId || !isPlatformAdmin(session.member)) return null;
+  return { ...session.member, crew_id: crewId, crew_role: "member", team_id: null, join_status: "approved" };
+}
+
 /** 가입 승인까지 끝난 정식 크루원인가 (pending/rejected 는 크루 내부 접근 불가) */
 export function isApprovedMember(member: CrewMemberRow | null | undefined): boolean {
   return Boolean(member && (member.join_status ?? "approved") === "approved");

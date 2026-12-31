@@ -2,7 +2,7 @@ import { after } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember, str } from "@/lib/api";
 import { checkPostRateLimit } from "@/lib/anti-spam";
-import { isCrewAdmin } from "@/lib/auth";
+import { isCrewManagerOrAdmin } from "@/lib/auth";
 import { nextPinOrder } from "@/lib/pin-order";
 import { parseRoomPostBody } from "@/lib/room-validate";
 import { getCrewApprovedMemberIds, notifyMembers, notifySubscribers } from "@/lib/social";
@@ -26,10 +26,10 @@ export async function POST(request: Request) {
   if (!parsed.ok) return jsonError(parsed.error);
   const value = parsed.value;
 
-  if ((value.category === "notice" || value.pinned) && !isCrewAdmin(member)) {
+  if ((value.category === "notice" || value.pinned) && !isCrewManagerOrAdmin(member)) {
     return jsonError("공지 작성과 상단 고정은 크루장·운영진만 할 수 있습니다.", 403);
   }
-  if (value.category !== "notice") value.pinned = value.pinned && isCrewAdmin(member);
+  if (value.category !== "notice") value.pinned = value.pinned && isCrewManagerOrAdmin(member);
 
   // 도배 방지·글쓰기 제한 (실제 DB 작성 이력 기준)
   const guard = await checkPostRateLimit(member, { title: value.title, content: value.content });

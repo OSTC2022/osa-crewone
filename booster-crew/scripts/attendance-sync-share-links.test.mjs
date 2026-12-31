@@ -435,6 +435,22 @@ test("비로그인 401 · 다른 크루/일반 크루원의 운영진 전용 액
   });
   assert.deepEqual(managerOk, { ok: true, manager: true });
 
+  // 플랫폼 총관리자(platform_role 'admin')는 크루 역할이 'member' 여도 운영진 전용 액션을 쓸 수 있다
+  const PLATFORM_ADMIN = { id: "admin-1", crew_id: CREW_A, crew_role: "member", platform_role: "admin" };
+  for (const action of ["save-regular-run", "toggle-attendance", "toggle-date-attendance", "save-week"]) {
+    const adminOk = assessTrainingActionAccess({ hasSession: true, member: PLATFORM_ADMIN, crewId: CREW_A, action });
+    assert.deepEqual(adminOk, { ok: true, manager: true }, action);
+  }
+  // 다른 크루 권한(crew_id 불일치)은 총관리자라도 이 판정에서는 막힌다 — 서버가 resolveManagedCrew 로 crew_id 를 맞춰 준다
+  const adminWrongCrew = assessTrainingActionAccess({
+    hasSession: true,
+    member: { ...PLATFORM_ADMIN, crew_id: CREW_B },
+    crewId: CREW_A,
+    action: "toggle-attendance",
+  });
+  assert.equal(adminWrongCrew.ok, false);
+  assert.equal(adminWrongCrew.status, 403);
+
   const unknown = assessTrainingActionAccess({
     hasSession: true,
     member: OWNER,

@@ -53,6 +53,8 @@ export type TrainingAccessMember = {
   id?: string | null;
   crew_id?: string | null;
   crew_role?: string | null;
+  /** 플랫폼 총관리자면 'admin' — 크루 역할과 무관하게 운영진 전용 액션 허용 */
+  platform_role?: string | null;
   join_status?: string | null;
 };
 
@@ -62,6 +64,13 @@ export type TrainingActionAccess =
 
 export function isManagerRole(role: string | null | undefined): boolean {
   return role === "owner" || role === "manager";
+}
+
+/** 크루장·운영진·플랫폼 총관리자 — 운영진 전용 액션 허용 기준 (플랫폼 총관리자는 모든 크루에서 허용) */
+export function canManageCrewRole(
+  member: { crew_role?: string | null; platform_role?: string | null } | null | undefined,
+): boolean {
+  return isManagerRole(member?.crew_role) || member?.platform_role === "admin";
 }
 
 /**
@@ -90,7 +99,7 @@ export function assessTrainingActionAccess(input: {
   if (!crewId || !approved) {
     return { ok: false, status: 403, error: "이 크루의 크루원만 이용할 수 있습니다." };
   }
-  const manager = isManagerRole(member?.crew_role);
+  const manager = canManageCrewRole(member);
   const action = String(input.action ?? "").trim();
   if ((TRAINING_MANAGER_ACTIONS as readonly string[]).includes(action)) {
     if (!manager) return { ok: false, status: 403, error: "크루장·운영진만 훈련표를 수정할 수 있습니다." };
@@ -234,7 +243,7 @@ export type ManagerAttendancePlan =
  */
 export function planManagerAttendanceToggle(input: {
   crewId: string;
-  actor: { id?: string | null; crew_id?: string | null; crew_role?: string | null } | null;
+  actor: { id?: string | null; crew_id?: string | null; crew_role?: string | null; platform_role?: string | null } | null;
   day: {
     id?: string | null;
     crew_id?: string | null;
@@ -248,7 +257,7 @@ export function planManagerAttendanceToggle(input: {
 }): ManagerAttendancePlan {
   const crewId = String(input.crewId ?? "").trim();
   const actor = input.actor;
-  if (!isManagerRole(actor?.crew_role) || !actor?.id || String(actor.crew_id ?? "") !== crewId) {
+  if (!canManageCrewRole(actor) || !actor?.id || String(actor.crew_id ?? "") !== crewId) {
     return { kind: "error", status: 403, error: "크루장·운영진만 출석을 인정할 수 있습니다." };
   }
   const day = input.day;

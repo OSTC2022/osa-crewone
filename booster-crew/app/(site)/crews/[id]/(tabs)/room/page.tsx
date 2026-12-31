@@ -7,6 +7,7 @@ import {
   isCrewAdmin,
   isPendingCrewMember,
   isPlatformAdmin,
+  platformAdminViewerForCrew,
   sessionMemberForCrew,
 } from "@/lib/auth";
 import { CrewMileagePanel, type CrewMileageMemberItem } from "@/components/crew-mileage-panel";
@@ -114,9 +115,14 @@ export default async function CrewRoomPage({
   // 다중 크루 — 이 크루에서의 소속(crew_memberships) 기준으로 판정·역할을 적용한다
   const viewerScoped = sessionMemberForCrew(session, crew.id);
   const crewMembership = viewerScoped?.membership ?? null;
-  const viewerMember = viewerScoped?.member ?? session.member;
-  const isMember = Boolean(crewMembership && (crewMembership.joinStatus ?? "approved") === "approved");
-  const isPendingApplicant = Boolean(crewMembership && (crewMembership.joinStatus ?? "approved") !== "approved");
+  const approvedScoped = viewerScoped && (viewerScoped.membership.joinStatus ?? "approved") === "approved" ? viewerScoped : null;
+  // 플랫폼 총관리자는 소속이 아닌 크루방도 연다 (crew_role 'member' + platform_role 'admin' 유지)
+  const adminViewer = approvedScoped ? null : platformAdminViewerForCrew(session, crew.id);
+  const viewerMember = approvedScoped?.member ?? adminViewer ?? session.member;
+  const isMember = Boolean(approvedScoped || adminViewer);
+  const isPendingApplicant = Boolean(
+    !approvedScoped && !adminViewer && crewMembership && (crewMembership.joinStatus ?? "approved") !== "approved",
+  );
 
   if (isPendingApplicant && session) {
     const pendingStatus = crewMembership?.joinStatus === "rejected" ? "거절" : "승인 대기";
@@ -168,7 +174,7 @@ export default async function CrewRoomPage({
     );
   }
 
-  const canManage = isMember && isCrewAdmin(viewerMember);
+  const canManage = isMember && (isCrewAdmin(viewerMember) || isPlatformAdmin(viewerMember));
   const tabOrder = normalizeRoomTabOrder(crew.room_tab_order);
   // 쿼리스트링 tab 이 없으면 운영진이 저장한 순서의 맨 앞 탭이 기본 진입 화면
   const activeTab: RoomTabKey = isRoomTabKey(sp.tab) ? sp.tab : tabOrder[0];
