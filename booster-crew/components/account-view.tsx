@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AccountLocalePanel } from "@/components/account-locale-panel";
 import { AvatarCropModal } from "@/components/avatar-crop-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewCompetitionPanel, type CompetitionCrewItem } from "@/components/crew-competition-panel";
 import { CrewModal } from "@/components/crew-modal";
 import { HChipStrip } from "@/components/h-scroll-chips";
@@ -13,7 +15,6 @@ import { MemberCard, type MemberCardCrew, type MemberCardVdot } from "@/componen
 import { MemberAvatar } from "@/components/member-avatar";
 import {
   ACCOUNT_TAB_KEYS,
-  ACCOUNT_TAB_LABELS,
   genderDigitLabel,
   isAccountTabKey,
   isValidBirthDate6,
@@ -183,6 +184,15 @@ export function AccountView({
   blockedPanel,
 }: Props) {
   const router = useRouter();
+  const { m } = useI18n();
+  const tabLabels: Record<AccountTabKey, string> = {
+    profile: m.account.tabProfile,
+    info: m.account.tabInfo,
+    account: m.account.tabAccount,
+    crew: m.account.tabCrew,
+    join: m.account.tabJoin,
+    blocked: m.account.tabBlocked,
+  };
 
   // 내 프로필
   const [bio, setBio] = useState(profile.bio ?? "");
@@ -697,16 +707,18 @@ export function AccountView({
           </div>
         </div>
       )}
+      {/* 🌐 언어 · 국가 설정 — 한국(KR)=한국어 · 글로벌(SG·MY·PH)=English (모든 탭에서 항상 노출) */}
+      <AccountLocalePanel />
       {/* 1) 최상단 — /home 과 동일한 실시간 MY CARD 미리보기 (기본 접힘 · 1줄 토글 바 클릭 시 펼침/접힘) */}
       <section data-testid="account-card-section" className="space-y-1.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">⚙️ 프로필 수정</h1>
+          <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">{m.account.heading}</h1>
           <Link
             href="/me"
             data-testid="account-me-link"
             className="shrink-0 text-[11.5px] font-extrabold text-blue-600 hover:underline"
           >
-            🏃 내 기록 · 훈련 페이스 보기 →
+            {m.account.meLink}
           </Link>
         </div>
         <button
@@ -714,18 +726,18 @@ export function AccountView({
           data-testid="account-my-card-toggle"
           aria-expanded={cardOpen}
           aria-controls="account-my-card-panel"
-          aria-label={cardOpen ? "MY CARD 미리보기 접기" : "MY CARD 미리보기 펼치기"}
+          aria-label={cardOpen ? m.account.cardToggleAriaCollapse : m.account.cardToggleAriaExpand}
           onClick={() => setCardOpen((v) => !v)}
           className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-sky-200 bg-white px-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:border-blue-300 hover:bg-sky-50/70"
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="shrink-0 text-[12.5px] font-extrabold tracking-tight text-slate-900">🪪 MY CARD 미리보기</span>
+            <span className="shrink-0 text-[12.5px] font-extrabold tracking-tight text-slate-900">{m.account.cardPreview}</span>
             <span className="hidden truncate text-[11px] font-semibold text-slate-400 sm:inline">
-              프로필을 바꾸면 카드에 바로 반영돼요
+              {m.account.cardHint}
             </span>
           </span>
           <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-sky-100 bg-sky-50/80 px-2.5 text-[11px] font-extrabold text-blue-700">
-            {cardOpen ? "접기" : "펼치기"}
+            {cardOpen ? m.account.collapse : m.account.expand}
             <svg
               viewBox="0 0 24 24"
               className={`h-3 w-3 transition-transform duration-200 ${cardOpen ? "rotate-180" : ""}`}
@@ -753,11 +765,11 @@ export function AccountView({
         <HChipStrip
           items={ACCOUNT_TAB_KEYS.map((key) => ({
             key,
-            label: ACCOUNT_TAB_LABELS[key],
+            label: tabLabels[key],
             active: tab === key,
             testId: `account-tab-${key}`,
           }))}
-          ariaLabel="계정 설정 메뉴"
+          ariaLabel={m.account.tabsAria}
           testId="account-tabs"
           compact
           rememberScrollKey="account-tabs"

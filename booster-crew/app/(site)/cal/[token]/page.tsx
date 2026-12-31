@@ -12,7 +12,9 @@ import { resolveCrewCalendarShareByToken } from "@/lib/crew-calendar-share";
 import { loadPublicRsvpWeek } from "@/lib/crew-rsvp-server";
 import { isCalendarMonthKey } from "@/lib/crew-events";
 import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
-import { COUNTRY_COOKIE, normalizeCountryCode, todayDateKeyForCountry } from "@/lib/i18n/countries";
+import { COUNTRY_COOKIE, getLocaleFromCountry, normalizeCountryCode, todayDateKeyForCountry } from "@/lib/i18n/countries";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { isDateKey } from "@/lib/kst";
 import {
   SITE_LOCALE,
@@ -38,17 +40,18 @@ type PageProps = {
 /** 카톡·문자 미리보기 — `[크루명] 크루 캘린더` */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { token } = await params;
-  const found = await getShared(token);
+  const [found, locale] = await Promise.all([getShared(token), getRequestLocale()]);
+  const mt = getMessages(locale).cal;
   if (!found) {
     return {
-      title: "크루 캘린더",
-      description: "공유 크루 캘린더 링크를 찾을 수 없습니다.",
+      title: mt.metaTitle,
+      description: mt.metaMissing,
       alternates: { canonical: "/" },
     };
   }
   const { crew, share } = found;
-  const title = `${crew.name} 캘린더`;
-  const description = "크루 일정과 정기런을 한 눈에 — 로그인 없이 보는 크루원 공유 캘린더";
+  const title = formatMessage(mt.metaCrewTitle, { crew: crew.name });
+  const description = mt.metaDescription;
   const url = `${SITE_URL}/cal/${share.token}`;
   return {
     title: `${title} · ${SITE_NAME}`,
@@ -106,6 +109,8 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
   //  · 쿠키가 없거나 KR 이면 Asia/Seoul 그대로(기존과 완전히 같음) · SG/MY/PH 는 Asia/Singapore · Kuala_Lumpur · Manila
   const visitorCountry = normalizeCountryCode((await cookies()).get(COUNTRY_COOKIE)?.value);
   const todayKey = todayDateKeyForCountry(visitorCountry);
+  const locale = getLocaleFromCountry(visitorCountry);
+  const ct = getMessages(locale).cal;
 
   const [initialMonth, rsvpWeek] = await Promise.all([
     loadCrewCalendarMonth(crewLite, monthParam, { canManage: false, publicView: true, todayKey }),
@@ -134,11 +139,10 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
       >
         <div className="min-w-0">
           <p className="text-[13.5px] font-extrabold text-slate-900">
-            {crew.name} · 크루 캘린더
+            {formatMessage(ct.bannerTitle, { crew: crew.name })}
           </p>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-            로그인 없이 볼 수 있는 공유 캘린더예요. 크루 일정과 정기런 일정이 표시되며, 이번 주 일정에는 이름만으로 참여
-            체크를 남길 수 있어요. 크루원 이름·연락처는 공개되지 않습니다.
+            {ct.bannerDescription}
           </p>
         </div>
         {session ? (
@@ -147,7 +151,7 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
             data-testid="shared-calendar-room-link"
             className="btn-primary !h-9 !px-3.5 !py-0 !text-[12.5px]"
           >
-            크루방 캘린더로 가기 →
+            {ct.goRoom}
           </Link>
         ) : (
           <Link
@@ -155,7 +159,7 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
             data-testid="shared-calendar-login-button"
             className="btn-primary !h-9 !px-3.5 !py-0 !text-[12.5px]"
           >
-            🔑 로그인하고 크루방 가기
+            {ct.loginAndGo}
           </Link>
         )}
       </div>

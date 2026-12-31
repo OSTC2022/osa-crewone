@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { readNavStack } from "@/components/app-nav-tracker";
+import { useI18n } from "@/components/i18n/locale-provider";
 
 /**
  * 원형 아이콘 전용 `←` 뒤로가기 버튼 (36×36 · aspect-square shrink-0)
@@ -25,6 +26,7 @@ export function BackButton({
   className?: string;
 }) {
   const router = useRouter();
+  const { m } = useI18n();
   const cls = `inline-flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-white p-0 text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 active:scale-95 ${className}`;
   const icon = (
     <svg
@@ -44,7 +46,7 @@ export function BackButton({
 
   if (href) {
     return (
-      <Link href={href} data-testid={testId} aria-label="뒤로가기" title="뒤로가기" className={cls}>
+      <Link href={href} data-testid={testId} aria-label={m.common.backAria} title={m.common.backAria} className={cls}>
         {icon}
       </Link>
     );

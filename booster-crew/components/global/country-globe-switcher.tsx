@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -33,6 +34,7 @@ export function persistCountryPreference(code: CountryCode) {
  *  · initial 은 서버(쿠키 crewone_country)에서 내려주는 초기 국가 — 없으면 KR.
  */
 export function useCountryPreference(initial?: CountryCode) {
+  const router = useRouter();
   const [country, setCountryState] = useState<CountryCode>(initial ?? DEFAULT_COUNTRY);
 
   useEffect(() => {
@@ -60,11 +62,16 @@ export function useCountryPreference(initial?: CountryCode) {
     };
   }, [initial]);
 
-  const setCountry = useCallback((next: CountryCode) => {
-    persistCountryPreference(next);
-    window.dispatchEvent(new CustomEvent<CountryCode>(COUNTRY_CHANGE_EVENT, { detail: next }));
-    setCountryState(next);
-  }, []);
+  const setCountry = useCallback(
+    (next: CountryCode) => {
+      persistCountryPreference(next);
+      window.dispatchEvent(new CustomEvent<CountryCode>(COUNTRY_CHANGE_EVENT, { detail: next }));
+      setCountryState(next);
+      // 서버 컴포넌트(헤더·홈·광장 등)도 새 언어·국가로 즉시 다시 그린다
+      router.refresh();
+    },
+    [router],
+  );
 
   return { country, setCountry };
 }

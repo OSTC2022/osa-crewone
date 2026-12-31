@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { HChipStrip, type HChipItem } from "@/components/h-scroll-chips";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { LiveDistanceChip, LiveStatusPill } from "@/components/live-badges";
 import { formatKoreanDate } from "@/lib/kst";
 import {
@@ -37,6 +39,8 @@ export function LiveRoomDirectory({
   items: LiveRoomListItem[];
   todayKey: string;
 }) {
+  const { m } = useI18n();
+  const lv = m.live;
   const [query, setQuery] = useState("");
   const [regionGroup, setRegionGroup] = useState<LiveRegionGroupId | "all">("all");
 
@@ -68,7 +72,7 @@ export function LiveRoomDirectory({
     const list: HChipItem[] = [
       {
         key: "all",
-        label: `전체 ${rooms.length}`,
+        label: formatMessage(lv.dirTotal, { count: rooms.length }),
         active: regionGroup === "all",
         testId: "live-region-chip-all",
       },
@@ -112,10 +116,10 @@ export function LiveRoomDirectory({
     <section className="space-y-2.5" data-testid="live-room-list-section">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h2 className="text-[14px] font-extrabold text-slate-800" data-testid="live-room-count-heading">
-          응원방 <span className="text-blue-600">{rooms.length}</span>
+          {lv.roomsTitle} <span className="text-blue-600">{rooms.length}</span>
         </h2>
         <span className="text-[11px] font-bold text-slate-400" data-testid="live-room-filtered-count">
-          {isFiltering ? `${filtered.length}개 표시` : "D-Day · LIVE · 종료"}
+          {isFiltering ? formatMessage(lv.dirShown, { count: filtered.length }) : lv.roomsMeta}
         </span>
       </div>
 
@@ -132,17 +136,17 @@ export function LiveRoomDirectory({
           autoComplete="off"
           spellCheck={false}
           data-testid="live-search-input"
-          aria-label="응원방 검색 — 대회명·지역"
+          aria-label={lv.searchAria}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="대회명·지역 검색..."
+          placeholder={lv.searchPlaceholder}
           className="field !h-11 w-full !rounded-2xl !pr-10 !pl-9 !text-[13px] font-semibold"
         />
         {query ? (
           <button
             type="button"
             data-testid="live-search-clear"
-            aria-label="검색어 지우기"
+            aria-label={lv.clearSearch}
             onClick={() => setQuery("")}
             className="absolute top-1/2 right-2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-sky-100 bg-white text-[12px] font-bold text-slate-500 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
           >
@@ -154,7 +158,7 @@ export function LiveRoomDirectory({
       {/* 지역별 가로 슬라이드 필터 칩 — 실제 응원방이 있는 지역만 건수와 함께 */}
       <HChipStrip
         items={chipItems}
-        ariaLabel="응원방 지역 필터"
+        ariaLabel={lv.regionAria}
         testId="live-region-chips"
         onItemSelect={(key) => setRegionGroup(key === "all" ? "all" : (key as LiveRegionGroupId))}
       />
@@ -168,16 +172,16 @@ export function LiveRoomDirectory({
             🔍
           </div>
           <div className="text-[13.5px] font-extrabold text-slate-800">
-            {trimmedQuery ? `“${trimmedQuery}” 에 해당하는 응원방이 없어요` : "이 지역에는 아직 응원방이 없어요"}
+            {trimmedQuery ? formatMessage(lv.noMatch, { query: trimmedQuery }) : lv.noRegion}
           </div>
-          <p className="text-[11.5px] text-slate-500">다른 지역을 고르거나 검색어를 지워 보세요.</p>
+          <p className="text-[11.5px] text-slate-500">{lv.emptyHint}</p>
           <button
             type="button"
             data-testid="live-search-reset"
             onClick={resetFilters}
             className="mt-1 inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-3 text-[11.5px] font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
           >
-            전체 응원방 보기
+            {lv.viewAll}
           </button>
         </div>
       ) : (
@@ -204,7 +208,7 @@ export function LiveRoomDirectory({
                     <LiveStatusPill room={room} todayKey={todayKey} />
                     <LiveDistanceChip distanceKm={room.distance_km} />
                     <span className="text-[11px] font-bold text-slate-400">
-                      러너 {runnerCount}명 · 응원 {cheerCount}
+                      {formatMessage(lv.runners, { count: runnerCount, cheer: cheerCount })}
                     </span>
                   </div>
                   <h3 className="mt-1.5 truncate text-[15px] font-extrabold tracking-tight text-slate-900 group-hover:text-blue-700 sm:text-[16.5px]">
@@ -212,14 +216,14 @@ export function LiveRoomDirectory({
                   </h3>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] font-semibold text-slate-500">
                     <span>
-                      {formatKoreanDate(room.race_date)} {room.start_time} 출발
+                      {formatMessage(lv.startTime, { date: formatKoreanDate(room.race_date), time: room.start_time })}
                     </span>
-                    {room.course_gpx_json ? <span className="text-blue-600">🗺 코스 지도</span> : <span>📏 진행 레일</span>}
+                    {room.course_gpx_json ? <span className="text-blue-600">{lv.courseMap}</span> : <span>{lv.rail}</span>}
                     <span
                       data-testid={`live-room-cert-badge-${room.share_code}`}
                       className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700"
                     >
-                      🏅 완주 기록증
+                      {lv.cert}
                     </span>
                   </div>
                 </div>

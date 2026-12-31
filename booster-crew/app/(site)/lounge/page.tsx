@@ -13,13 +13,19 @@ import { getCrewDirectory } from "@/lib/crew-directory";
 import { LOUNGE_CATEGORIES, isLoungeCategory } from "@/lib/lounge";
 import { getLoungeBoardPosts } from "@/lib/lounge-data";
 import { loadSharedMarathonBundle } from "@/lib/shared-marathon-data";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: `${SITE_NAME} 광장`,
-  description: `${SITE_NAME} 광장 — 전국 러닝 크루 탐색, 대회 일정, 크루원들의 러닝 소식을 한곳에서 만나 보세요.`,
-  alternates: { canonical: "/lounge" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lg = getMessages(await getRequestLocale()).lounge;
+  const site = (await getRequestLocale()) === "en" ? "CrewOne" : SITE_NAME;
+  return {
+    title: formatMessage(lg.metaTitle, { site }),
+    description: formatMessage(lg.metaDescription, { site }),
+    alternates: { canonical: "/lounge" },
+  };
+}
 
 type LoungeTab = "crews" | "marathon" | "feed";
 
@@ -29,6 +35,7 @@ export default async function LoungePage({
   searchParams: Promise<{ category?: string; q?: string; tab?: string; page?: string; crew?: string; event?: string }>;
 }) {
   const sp = await searchParams;
+  const lg = getMessages(await getRequestLocale()).lounge;
   const tab: LoungeTab = sp.tab === "marathon" ? "marathon" : sp.tab === "feed" ? "feed" : "crews";
   // 대회 일정 딥링크 — ?event={대회 id} 그 대회 카드로 바로 스크롤·강조
   const focusMarathonEventId =
@@ -59,9 +66,9 @@ export default async function LoungePage({
     tab === "marathon" ? loadSharedMarathonBundle(session?.member ?? null, null, viewerCrews) : Promise.resolve(null),
   ]);
   const tabItems: { id: LoungeTab; href: string; label: string; testId: string }[] = [
-    { id: "crews", href: "/lounge?tab=crews", label: "🏟️ 크루 탐색", testId: "lounge-tab-crews" },
-    { id: "marathon", href: "/lounge?tab=marathon", label: "🏆 대회 일정", testId: "lounge-tab-marathon" },
-    { id: "feed", href: "/lounge?tab=feed", label: "💬 소통 피드", testId: "lounge-tab-feed" },
+    { id: "crews", href: "/lounge?tab=crews", label: lg.tabCrews, testId: "lounge-tab-crews" },
+    { id: "marathon", href: "/lounge?tab=marathon", label: lg.tabMarathon, testId: "lounge-tab-marathon" },
+    { id: "feed", href: "/lounge?tab=feed", label: lg.tabFeed, testId: "lounge-tab-feed" },
   ];
 
   // 광장 크루 상세 모달 ⚙ 크루 설정 — 해당 크루의 크루장·운영진(또는 플랫폼 총관리자)에게만 노출된다.
@@ -87,7 +94,7 @@ export default async function LoungePage({
     <div className="space-y-4">
       {/* 상단 메뉴 — 크루방 상단 탭과 같은 톤·높이의 한 줄 가로 슬라이드 탭 바 (제목·설명 박스 없이) */}
       <div className="relative" data-testid="lounge-tabs-wrap">
-        <h1 className="sr-only">🏟️ 크루원 광장</h1>
+        <h1 className="sr-only">{lg.pageTitle}</h1>
         <HChipStrip
           items={tabItems.map((item) => ({
             key: item.id,
@@ -96,7 +103,7 @@ export default async function LoungePage({
             active: tab === item.id,
             testId: item.testId,
           }))}
-          ariaLabel="광장 메뉴"
+          ariaLabel={lg.tabsAria}
           testId="lounge-tabs"
           compact
         />
@@ -123,7 +130,7 @@ export default async function LoungePage({
       {tab === "feed" ? (
         <>
           <section className="space-y-3">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="게시판 말머리">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label={lg.categoryAria}>
               {LOUNGE_CATEGORIES.map((c) => {
                 const active = category === c.id;
                 // 선택된 말머리 칩을 한 번 더 누르면 토글 해제되어 전체 글 목록으로 돌아간다
@@ -147,7 +154,7 @@ export default async function LoungePage({
                           : "border-sky-100 bg-sky-50 text-slate-700 hover:border-sky-300"
                     }`}
                   >
-                    {c.icon} {c.label}
+                    {c.icon} {lg.categories[c.id] ?? c.label}
                   </Link>
                 );
               })}
@@ -161,15 +168,15 @@ export default async function LoungePage({
                 defaultValue={q}
                 data-testid="lounge-search-input"
                 className="field min-w-0 flex-1"
-                placeholder="제목·내용·작성자·크루명으로 검색"
-                aria-label="광장 검색"
+                placeholder={lg.searchPlaceholder}
+                aria-label={lg.searchAria}
               />
               <button
                 type="submit"
                 data-testid="lounge-search-btn"
                 className="btn-ghost shrink-0 !px-3 whitespace-nowrap"
               >
-                검색
+                {lg.search}
               </button>
               {session ? (
                 <Link
@@ -177,7 +184,7 @@ export default async function LoungePage({
                   data-testid="lounge-write-button"
                   className="btn-primary shrink-0 !px-3 !py-2 !text-[12.5px] whitespace-nowrap"
                 >
-                  ✏️ 글쓰기
+                  {lg.write}
                 </Link>
               ) : null}
             </form>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { CALENDAR_WEEKDAY_LABELS, crewEventTypeMeta } from "@/lib/crew-events";
 import {
   GUEST_KEY_HEADER,
@@ -12,6 +13,9 @@ import {
   type PublicRsvpItem,
 } from "@/lib/crew-rsvp";
 import { diffDateKeys, formatShortDate, weekdayOfDateKey } from "@/lib/kst";
+import { formatMessage } from "@/lib/i18n/messages";
+
+const EN_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 type WeekResponse = {
   ok?: boolean;
@@ -58,10 +62,15 @@ function getGuestKey(): string {
   }
 }
 
-function dateLabel(dateKey: string, todayKey: string): { main: string; weekday: string; isToday: boolean; isTomorrow: boolean } {
+function dateLabel(
+  dateKey: string,
+  todayKey: string,
+  weekdayLabels: readonly string[] = CALENDAR_WEEKDAY_LABELS,
+): { main: string; weekday: string; isToday: boolean; isTomorrow: boolean; isSun: boolean; isSat: boolean } {
   const diff = diffDateKeys(todayKey, dateKey);
-  const weekday = CALENDAR_WEEKDAY_LABELS[weekdayOfDateKey(dateKey)] ?? "";
-  return { main: formatShortDate(dateKey), weekday, isToday: diff === 0, isTomorrow: diff === 1 };
+  const wd = weekdayOfDateKey(dateKey);
+  const weekday = weekdayLabels[wd] ?? "";
+  return { main: formatShortDate(dateKey), weekday, isToday: diff === 0, isTomorrow: diff === 1, isSun: wd === 0, isSat: wd === 6 };
 }
 
 /**
@@ -92,6 +101,9 @@ export function PublicCalendarRsvp({
   /** 로그인한 해당 크루 크루장·운영진·플랫폼 관리자 — 참여 체크 삭제(운영진 관리) 가능 */
   canManage: boolean;
 }) {
+  const { locale, m } = useI18n();
+  const t = m.rsvp;
+  const weekdayLabels = locale === "en" ? EN_WEEKDAY_LABELS : CALENDAR_WEEKDAY_LABELS;
   const [enabled, setEnabled] = useState(initialEnabled);
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
@@ -188,15 +200,15 @@ export function PublicCalendarRsvp({
       });
       const data = (await res.json().catch(() => null)) as WeekResponse | null;
       if (!res.ok || !data || data.ok !== true) {
-        throw new Error(data?.error || "참여 체크를 남기지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error((locale === "en" ? null : data?.error) || t.errorJoin);
       }
       applyWeek(data);
       setDrafts((prev) => ({ ...prev, [item.key]: "" }));
-      showToast(`🙋 ${check.value} 님, ${formatShortDate(item.occurrenceDate)} 참여 체크 완료!`);
+      showToast(formatMessage(t.toastJoined, { name: check.value, date: formatShortDate(item.occurrenceDate) }));
     } catch (err) {
       setErrors((prev) => ({
         ...prev,
-        [item.key]: err instanceof Error ? err.message : "참여 체크를 남기지 못했어요.",
+        [item.key]: err instanceof Error ? err.message : t.errorJoinShort,
       }));
     } finally {
       setBusyKey(null);
@@ -218,10 +230,10 @@ export function PublicCalendarRsvp({
         });
         const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
         if (!res.ok || !data || data.ok !== true) {
-          throw new Error(data?.error || "참여 체크를 삭제하지 못했어요.");
+          throw new Error((locale === "en" ? null : data?.error) || t.errorAdminDelete);
         }
         await refresh();
-        showToast(`운영진 권한으로 ${entry.nickname} 님의 참여 체크를 삭제했어요.`);
+        showToast(formatMessage(t.toastAdminDeleted, { name: entry.nickname }));
       } else {
         const res = await fetch(`/api/public/calendar/${encodeURIComponent(token)}/rsvps`, {
           method: "DELETE",
@@ -231,15 +243,15 @@ export function PublicCalendarRsvp({
         });
         const data = (await res.json().catch(() => null)) as WeekResponse | null;
         if (!res.ok || !data || data.ok !== true) {
-          throw new Error(data?.error || "참여 체크를 취소하지 못했어요.");
+          throw new Error((locale === "en" ? null : data?.error) || t.errorCancel);
         }
         applyWeek(data);
-        showToast("참여 체크를 취소했어요.");
+        showToast(t.toastCanceled);
       }
     } catch (err) {
       setErrors((prev) => ({
         ...prev,
-        [item.key]: err instanceof Error ? err.message : "참여 체크를 취소하지 못했어요.",
+        [item.key]: err instanceof Error ? err.message : t.errorCancel,
       }));
     } finally {
       setBusyKey(null);
@@ -258,19 +270,32 @@ export function PublicCalendarRsvp({
       <div className="relative flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900 sm:text-[17px]">
-            🙋 이번 주 참여 체크
+            {t.heading}
           </h2>
           <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
-            {formatShortDate(from)} ~ {formatShortDate(to)} · {crewName} 정기런·일정에{" "}
-            <b className="font-extrabold text-slate-700">이름(닉네임)만</b> 남기면 참여 체크 완료!
-            <br className="hidden sm:block" /> 로그인 없이 볼 수 있고, 전화번호 같은 개인정보는 받지 않아요.
+            {locale === "ko" ? (
+              <>
+                {formatShortDate(from)} ~ {formatShortDate(to)} · {crewName} 정기런·일정에{" "}
+                <b className="font-extrabold text-slate-700">이름(닉네임)만</b> 남기면 참여 체크 완료!
+                <br className="hidden sm:block" /> 로그인 없이 볼 수 있고, 전화번호 같은 개인정보는 받지 않아요.
+              </>
+            ) : (
+              <>
+                {formatMessage(t.intro, {
+                  from: formatShortDate(from),
+                  to: formatShortDate(to),
+                  crew: crewName,
+                })}
+                <br className="hidden sm:block" /> {t.introSub}
+              </>
+            )}
           </p>
           {canManage ? (
             <p
               data-testid="public-rsvp-admin-hint"
               className="mt-1 text-[11px] font-bold text-blue-600"
             >
-              🛠 운영진으로 로그인 중이에요 · 닉네임 옆 ✕ 를 누르면 참여 체크를 삭제할 수 있어요.
+              {t.adminHint}
             </p>
           ) : null}
         </div>
@@ -279,7 +304,13 @@ export function PublicCalendarRsvp({
             data-testid="public-rsvp-total"
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-extrabold text-emerald-700"
           >
-            이번 주 참여 <b className="tabular-nums">{totalCount}</b>명
+            {locale === "ko" ? (
+              <>
+                이번 주 참여 <b className="tabular-nums">{totalCount}</b>명
+              </>
+            ) : (
+              formatMessage(t.total, { count: totalCount })
+            )}
           </span>
         ) : null}
       </div>
@@ -289,20 +320,20 @@ export function PublicCalendarRsvp({
           data-testid="public-rsvp-disabled"
           className="relative mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3.5 py-4 text-center text-[12px] font-semibold text-slate-500"
         >
-          지금은 이 크루가 참여 체크를 받지 않고 있어요. 캘린더 일정은 그대로 볼 수 있어요.
+          {t.disabled}
         </p>
       ) : items.length === 0 ? (
         <p
           data-testid="public-rsvp-empty"
           className="relative mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3.5 py-4 text-center text-[12px] font-semibold text-slate-500"
         >
-          이번 주에는 예정된 정기런·일정이 없어요. 아래 달력에서 다음 일정을 확인해 보세요.
+          {t.empty}
         </p>
       ) : (
         <ul className="relative mt-3 space-y-2.5" data-testid="public-rsvp-list">
           {items.map((item) => {
             const meta = item.eventType ? crewEventTypeMeta(item.eventType) : null;
-            const date = dateLabel(item.occurrenceDate, todayKey);
+            const date = dateLabel(item.occurrenceDate, todayKey, weekdayLabels);
             const busy = busyKey === item.key;
             const error = errors[item.key];
             const draft = drafts[item.key] ?? "";
@@ -328,7 +359,7 @@ export function PublicCalendarRsvp({
                     <span className="text-[12px] leading-none font-extrabold tabular-nums">{date.main}</span>
                     <span
                       className={`mt-0.5 text-[10px] leading-none font-bold ${
-                        date.isToday ? "text-blue-100" : date.weekday === "일" ? "text-rose-400" : date.weekday === "토" ? "text-blue-400" : "text-slate-400"
+                        date.isToday ? "text-blue-100" : date.isSun ? "text-rose-400" : date.isSat ? "text-blue-400" : "text-slate-400"
                       }`}
                     >
                       {date.weekday}
@@ -338,7 +369,7 @@ export function PublicCalendarRsvp({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {item.isRegularRun ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                          🏃 정기런
+                          {t.regularRunBadge}
                         </span>
                       ) : null}
                       {meta ? (
@@ -347,9 +378,9 @@ export function PublicCalendarRsvp({
                         </span>
                       ) : null}
                       {date.isToday ? (
-                        <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">오늘</span>
+                        <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">{t.today}</span>
                       ) : date.isTomorrow ? (
-                        <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-700">내일</span>
+                        <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-700">{t.tomorrow}</span>
                       ) : null}
                     </div>
                     <div className="mt-0.5 text-[13.5px] leading-snug font-extrabold break-keep text-slate-900">
@@ -366,14 +397,20 @@ export function PublicCalendarRsvp({
                     data-testid={`public-rsvp-count-${item.key}`}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700"
                   >
-                    🙋 <b className="tabular-nums">{item.count}</b>명
+                    {locale === "ko" ? (
+                      <>
+                        🙋 <b className="tabular-nums">{item.count}</b>명
+                      </>
+                    ) : (
+                      <>🙋 {formatMessage(t.count, { count: item.count })}</>
+                    )}
                   </span>
                 </div>
 
                 {/* 참여자 닉네임 목록 */}
                 <div className="mt-2.5" data-testid={`public-rsvp-roster-${item.key}`}>
                   {item.rsvps.length === 0 ? (
-                    <p className="text-[11px] font-semibold text-slate-400">아직 참여 체크한 러너가 없어요. 첫 번째로 남겨 보세요!</p>
+                    <p className="text-[11px] font-semibold text-slate-400">{t.noRsvps}</p>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {item.rsvps.map((entry) => (
@@ -388,7 +425,7 @@ export function PublicCalendarRsvp({
                           }`}
                         >
                           {entry.nickname}
-                          {entry.owned ? <span className="text-[9.5px] font-extrabold text-blue-500">나</span> : null}
+                          {entry.owned ? <span className="text-[9.5px] font-extrabold text-blue-500">{t.me}</span> : null}
                           {entry.owned || canManage ? (
                             <button
                               type="button"
@@ -396,8 +433,8 @@ export function PublicCalendarRsvp({
                               onClick={() => void removeEntry(item, entry)}
                               aria-label={
                                 entry.owned
-                                  ? `${entry.nickname} 참여 체크 취소`
-                                  : `운영진: ${entry.nickname} 참여 체크 삭제`
+                                  ? formatMessage(t.cancelAria, { name: entry.nickname })
+                                  : formatMessage(t.adminDeleteAria, { name: entry.nickname })
                               }
                               data-testid={entry.owned ? "public-rsvp-cancel" : "public-rsvp-admin-delete"}
                               className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
@@ -426,8 +463,8 @@ export function PublicCalendarRsvp({
                       clearError(item.key);
                     }}
                     maxLength={RSVP_NICKNAME_MAX}
-                    placeholder="이름(닉네임)만 입력"
-                    aria-label={`${item.title} 참여 체크 이름(닉네임)`}
+                    placeholder={t.namePlaceholder}
+                    aria-label={formatMessage(t.nameAria, { title: item.title })}
                     autoComplete="off"
                     inputMode="text"
                     data-testid={`public-rsvp-name-input-${item.key}`}
@@ -439,7 +476,7 @@ export function PublicCalendarRsvp({
                     data-testid={`public-rsvp-submit-${item.key}`}
                     className="btn-primary shrink-0 !h-9 !px-3 !py-0 !text-[12px] whitespace-nowrap disabled:opacity-55"
                   >
-                    {busy ? "남기는 중…" : item.count > 0 ? "참여 체크" : "🙋 참여 체크"}
+                    {busy ? t.submitBusy : item.count > 0 ? t.submit : t.submitFirst}
                   </button>
                 </form>
                 {error ? (

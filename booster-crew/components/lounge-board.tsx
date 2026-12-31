@@ -6,7 +6,9 @@ import { useState } from "react";
 import { BoardViewSwitch, useBoardViewMode } from "@/components/board-view-mode";
 import { LoungeCardFeed } from "@/components/lounge-card-feed";
 import { MemberNameButton } from "@/components/member-profile-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { loungeBadgeClass, loungeCategoryMeta } from "@/lib/lounge";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import type { LoungeBoardData, LoungePostSummary } from "@/lib/lounge-data";
 
 type Viewer = { memberId: string | null; isPlatformAdmin: boolean };
@@ -74,10 +76,11 @@ function AuthorCell({ post }: { post: LoungePostSummary }) {
 }
 
 function TitleExtras({ post }: { post: LoungePostSummary }) {
+  const lg = useI18n().m.lounge;
   return (
     <>
       {post.images && post.images.length > 0 ? (
-        <span className="ml-1 inline-flex items-center text-[11px]" title={`사진 ${post.images.length}장`}>
+        <span className="ml-1 inline-flex items-center text-[11px]" title={formatMessage(lg.photoCountTitle, { count: post.images.length })}>
           🖼️
           {post.images.length > 1 ? <span className="ml-0.5 text-[10px] font-bold text-slate-400">{post.images.length}</span> : null}
         </span>
@@ -100,6 +103,9 @@ export function LoungeBoard({
   category: string | null;
   q: string;
 }) {
+  const { m } = useI18n();
+  const lg = m.lounge;
+  const catLabel = (meta: { id: string; label: string }) => lg.categories[meta.id] ?? meta.label;
   const [posts, setPosts] = useState<LoungePostSummary[]>(initialData.posts);
   const [pinBusy, setPinBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +128,7 @@ export function LoungeBoard({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "고정 순서를 바꾸지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : lg.reorderError);
       }
       const order = Array.isArray(data.order) ? (data.order as string[]) : [];
       setPosts((cur) => {
@@ -133,7 +139,7 @@ export function LoungeBoard({
         return [...orderedPins, ...missingPins, ...rest];
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "고정 순서를 바꾸지 못했습니다.");
+      setError(err instanceof Error ? err.message : lg.reorderError);
     } finally {
       setPinBusy(null);
     }
@@ -143,15 +149,15 @@ export function LoungeBoard({
     <section className="panel overflow-hidden" data-testid="lounge-board">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-extrabold text-slate-900">📋 소통 피드</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{lg.feedTitle}</h2>
           <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-slate-500">
-            전체 {total}개
+            {formatMessage(lg.feedTotal, { total })}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <BoardViewSwitch testIdPrefix="lounge" />
           <span className="text-[11px] text-slate-400">
-            공지 {pinnedPosts.length} · 페이지당 {pageSize}개 · {page}/{totalPages} 페이지
+            {formatMessage(lg.feedMeta, { pinned: pinnedPosts.length, size: pageSize, page, totalPages })}
           </span>
         </div>
       </div>
@@ -165,14 +171,14 @@ export function LoungeBoard({
       {posts.length === 0 ? (
         <div className="p-10 text-center">
           <p className="text-[15px] font-bold text-slate-900">
-            {q ? "검색 결과가 없습니다." : category ? "이 게시판에 아직 글이 없습니다." : "아직 광장에 글이 없습니다."}
+            {q ? lg.emptySearch : category ? lg.emptyCategory : lg.emptyAll}
           </p>
           <p className="mt-1 text-[12.5px] text-slate-500">
-            {q ? "다른 검색어로 찾아보거나 전체 게시판을 확인해 보세요." : "첫 글을 남겨 다른 크루 러너들과 교류를 시작해 보세요."}
+            {q ? lg.emptySearchHint : lg.emptyAllHint}
           </p>
           {viewer.memberId && (
             <Link href={`/lounge/new${category ? `?category=${category}` : ""}`} className="btn-primary mt-4">
-              ✏️ 첫 글 쓰기
+              {lg.firstPost}
             </Link>
           )}
         </div>
@@ -183,13 +189,13 @@ export function LoungeBoard({
             <table className="w-full min-w-[780px] text-left text-[12.5px]">
               <thead className="bg-sky-50/70 text-[11px] text-slate-500">
                 <tr className="border-b border-sky-100">
-                  <th className="w-16 px-3 py-2 text-center font-bold">번호</th>
-                  <th className="w-24 px-2 py-2 text-center font-bold">말머리</th>
-                  <th className="px-3 py-2 font-bold">제목</th>
-                  <th className="w-40 px-3 py-2 font-bold">작성자 · 소속크루</th>
-                  <th className="w-14 px-2 py-2 text-center font-bold">조회</th>
-                  <th className="w-14 px-2 py-2 text-center font-bold">추천</th>
-                  <th className="w-24 px-3 py-2 text-center font-bold">작성일</th>
+                  <th className="w-16 px-3 py-2 text-center font-bold">{lg.colNo}</th>
+                  <th className="w-24 px-2 py-2 text-center font-bold">{lg.colCategory}</th>
+                  <th className="px-3 py-2 font-bold">{lg.colTitle}</th>
+                  <th className="w-40 px-3 py-2 font-bold">{lg.colAuthor}</th>
+                  <th className="w-14 px-2 py-2 text-center font-bold">{lg.colViews}</th>
+                  <th className="w-14 px-2 py-2 text-center font-bold">{lg.colLikes}</th>
+                  <th className="w-24 px-3 py-2 text-center font-bold">{lg.colDate}</th>
                 </tr>
               </thead>
               <tbody>
@@ -208,14 +214,14 @@ export function LoungeBoard({
                           data-testid={`lounge-notice-badge-${post.id}`}
                           className="inline-flex items-center rounded-md bg-red-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
                         >
-                          [공지]
+                          {lg.noticeTag}
                         </span>
                         {canReorderPins ? (
                           <div className="mt-1 flex items-center justify-center gap-1">
                             <button
                               type="button"
                               data-testid={`lounge-pin-up-${post.id}`}
-                              aria-label={`${post.title} 공지 순서 위로`}
+                              aria-label={formatMessage(lg.noticeUpAria, { title: post.title })}
                               disabled={pinIndex === 0 || pinBusy != null}
                               onClick={() => void movePinned(post, "up")}
                               className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-amber-300 bg-white text-[10px] font-extrabold text-amber-700 hover:bg-amber-50 disabled:opacity-30"
@@ -225,7 +231,7 @@ export function LoungeBoard({
                             <button
                               type="button"
                               data-testid={`lounge-pin-down-${post.id}`}
-                              aria-label={`${post.title} 공지 순서 아래로`}
+                              aria-label={formatMessage(lg.noticeDownAria, { title: post.title })}
                               disabled={pinIndex === pinnedPosts.length - 1 || pinBusy != null}
                               onClick={() => void movePinned(post, "down")}
                               className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-amber-300 bg-white text-[10px] font-extrabold text-amber-700 hover:bg-amber-50 disabled:opacity-30"
@@ -241,7 +247,7 @@ export function LoungeBoard({
                             isNotice ? "border-red-200 bg-red-50 text-red-600" : loungeBadgeClass(post.category)
                           }`}
                         >
-                          {meta.icon} {meta.label}
+                          {meta.icon} {catLabel(meta)}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 align-top">
@@ -250,7 +256,7 @@ export function LoungeBoard({
                           data-testid={`lounge-title-${post.id}`}
                           className="block max-w-full truncate text-[13.5px] font-extrabold text-slate-900 hover:text-red-600 hover:underline"
                         >
-                          <span className="mr-1 text-red-600">[공지]</span>
+                          <span className="mr-1 text-red-600">{lg.noticeTag}</span>
                           {post.title}
                           <TitleExtras post={post} />
                         </Link>
@@ -287,7 +293,7 @@ export function LoungeBoard({
                         <span
                           className={`inline-block rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${loungeBadgeClass(post.category)}`}
                         >
-                          {meta.icon} {meta.label}
+                          {meta.icon} {catLabel(meta)}
                         </span>
                       </td>
                       <td className="px-3 py-2.5">
@@ -337,7 +343,7 @@ export function LoungeBoard({
                         data-testid={`lounge-notice-mbadge-${post.id}`}
                         className="inline-flex items-center rounded-md bg-red-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white"
                       >
-                        [공지]
+                        {lg.noticeTag}
                       </span>
                     </div>
                     <div className="min-w-0 flex-1">
@@ -351,7 +357,7 @@ export function LoungeBoard({
                       </Link>
                       <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                         <span className={`inline-block rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${isNotice ? "border-red-200 bg-red-50 text-red-600" : loungeBadgeClass(post.category)}`}>
-                          {meta.icon} {meta.label}
+                          {meta.icon} {catLabel(meta)}
                         </span>
                         {post.author.id ? (
                           <MemberNameButton
@@ -375,7 +381,7 @@ export function LoungeBoard({
                         <button
                           type="button"
                           data-testid={`lounge-mpin-up-${post.id}`}
-                          aria-label={`${post.title} 공지 순서 위로`}
+                          aria-label={formatMessage(lg.noticeUpAria, { title: post.title })}
                           disabled={pinIndex === 0 || pinBusy != null}
                           onClick={() => void movePinned(post, "up")}
                           className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-amber-300 bg-white text-[10px] font-extrabold text-amber-700 disabled:opacity-30"
@@ -385,7 +391,7 @@ export function LoungeBoard({
                         <button
                           type="button"
                           data-testid={`lounge-mpin-down-${post.id}`}
-                          aria-label={`${post.title} 공지 순서 아래로`}
+                          aria-label={formatMessage(lg.noticeDownAria, { title: post.title })}
                           disabled={pinIndex === pinnedPosts.length - 1 || pinBusy != null}
                           onClick={() => void movePinned(post, "down")}
                           className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-amber-300 bg-white text-[10px] font-extrabold text-amber-700 disabled:opacity-30"
@@ -407,11 +413,11 @@ export function LoungeBoard({
                     href={`/lounge/${post.id}`}
                     data-testid={`lounge-mtitle-${post.id}`}
                     className="block w-full text-left"
-                    aria-label={`${post.title} 상세 보기`}
+                    aria-label={formatMessage(lg.detailAria, { title: post.title })}
                   >
                     <span className="flex items-center gap-1.5">
                       <span className={`inline-block rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${loungeBadgeClass(post.category)}`}>
-                        {meta.icon} {meta.label}
+                        {meta.icon} {catLabel(meta)}
                       </span>
                       <span className="text-[10.5px] tabular-nums text-slate-400">
                         No. {post.number > 0 ? post.number : "-"}
@@ -457,17 +463,17 @@ export function LoungeBoard({
       )}
 
       {posts.length > 0 && totalPages > 1 ? (
-        <nav className="flex flex-wrap items-center justify-center gap-1.5 border-t border-sky-100 px-4 py-4" aria-label="게시판 페이지">
+        <nav className="flex flex-wrap items-center justify-center gap-1.5 border-t border-sky-100 px-4 py-4" aria-label={lg.paginationAria}>
           {page > 1 ? (
             <Link
               href={pageHref(category, q, page - 1)}
               data-testid="page-prev"
               className="rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-[12px] font-bold text-slate-600 hover:border-sky-300 hover:text-blue-700"
             >
-              ‹ 이전
+              {lg.prev}
             </Link>
           ) : (
-            <span className="rounded-lg border border-sky-50 bg-slate-50 px-2.5 py-1.5 text-[12px] font-bold text-slate-300">‹ 이전</span>
+            <span className="rounded-lg border border-sky-50 bg-slate-50 px-2.5 py-1.5 text-[12px] font-bold text-slate-300">{lg.prev}</span>
           )}
           {pageNumbers(page, totalPages).map((n, i) =>
             n === "..." ? (
@@ -496,10 +502,10 @@ export function LoungeBoard({
               data-testid="page-next"
               className="rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-[12px] font-bold text-slate-600 hover:border-sky-300 hover:text-blue-700"
             >
-              다음 ›
+              {lg.next}
             </Link>
           ) : (
-            <span className="rounded-lg border border-sky-50 bg-slate-50 px-2.5 py-1.5 text-[12px] font-bold text-slate-300">다음 ›</span>
+            <span className="rounded-lg border border-sky-50 bg-slate-50 px-2.5 py-1.5 text-[12px] font-bold text-slate-300">{lg.next}</span>
           )}
         </nav>
       ) : null}

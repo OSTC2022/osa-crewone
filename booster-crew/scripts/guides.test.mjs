@@ -9,6 +9,7 @@
  *  · 라우트·SEO — (site) 레이아웃 아래 공개(비로그인 200) · generateStaticParams · sitemap · robots · 푸터 링크
  *  · JSON-LD — 허브 CollectionPage/ItemList/BreadcrumbList, 상세 Article/BreadcrumbList/FAQPage
  */
+import * as i18nMod from "../lib/i18n/messages.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -363,7 +364,9 @@ test("sitemap.xml — /guides 허브 + 6편 상세 자동 포함 · robots 허�
 
 test("공개 푸터·홈에 러닝 가이드(/guides) 링크 — 자연스럽게 1곳씩", () => {
   const footer = readSrc("components/site-footer.tsx");
-  assert.match(footer, /<Link href="\/guides" data-testid="footer-guides"[^>]*>\s*러닝 가이드\s*<\/Link>/);
+  // (i18n Batch 1) 푸터 문구는 lib/i18n/messages.ts 로 분기한다 — 링크 자체와 한국어 문구가 그대로 있는지 확인
+  assert.match(footer, /<Link href="\/guides" data-testid="footer-guides"[^>]*>\s*\{t\.guides\}\s*<\/Link>/);
+  assert.equal(i18nMod.KO.footer.guides, "러닝 가이드");
   const home = readSrc("app/page.tsx");
   assert.match(home, /<Link href="\/guides" data-testid="footer-guides"[^>]*>\s*러닝 가이드\s*<\/Link>/);
   // 보호 영역(헤더 내비)은 건드리지 않는다

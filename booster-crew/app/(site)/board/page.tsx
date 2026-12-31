@@ -29,14 +29,19 @@ import {
 import { seasonPhase, seasonWindow, type SeasonPhase } from "@/lib/season";
 import { buildCrewStats, buildMemberStats, type CrewSeasonStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
+import { getRequestMessages } from "@/lib/i18n/server";
 import type { CrewMemberRow, CrewMileageLogRow, CrewRow, CrewSeasonRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "크루대항전 보드",
-  description: "전국 러닝 크루 월간 마일리지 대항전 — 시즌 순위, 크루별 기록, 이번 달 참전 현황을 보드에서 확인하세요.",
-  alternates: { canonical: "/board" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const bd = (await getRequestMessages()).board;
+  return {
+    title: bd.metaTitle,
+    description: bd.metaDescription,
+    alternates: { canonical: "/board" },
+  };
+}
 
 function seasonPeriodLabel(season: CrewSeasonRow): string {
   const { startsAt, endsAt } = seasonWindow(season);
@@ -100,12 +105,14 @@ function CrewRankingRow({
   value,
   maxValue,
   valueLabel,
+  bd,
 }: {
   rank: number;
   stat: CrewSeasonStats;
   value: number;
   maxValue: number;
   valueLabel: string;
+  bd: Messages["board"];
 }) {
   const pct = maxValue > 0 ? (value / maxValue) * 100 : 0;
   return (
@@ -127,18 +134,18 @@ function CrewRankingRow({
           <CrewBar pct={pct} color={stat.crew.color} />
         </div>
         <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-          <span>크루원 {stat.memberCount}명</span>
+          <span>{formatMessage(bd.statMembers, { count: stat.memberCount })}</span>
           <span>·</span>
-          <span>총 {formatKm(stat.totalKm)}km</span>
+          <span>{formatMessage(bd.statTotalKm, { km: formatKm(stat.totalKm) })}</span>
           <span>·</span>
-          <span>1인 평균 {formatKm(stat.avgPerMemberKm)}km</span>
+          <span>{formatMessage(bd.statAvgKm, { km: formatKm(stat.avgPerMemberKm) })}</span>
         </div>
       </div>
     </Link>
   );
 }
 
-function CrewCard({ stat, rank }: { stat: CrewSeasonStats; rank: number | null }) {
+function CrewCard({ stat, rank, bd }: { stat: CrewSeasonStats; rank: number | null; bd: Messages["board"] }) {
   return (
     <Link
       href={`/crews/${stat.crew.id}`}
@@ -146,7 +153,7 @@ function CrewCard({ stat, rank }: { stat: CrewSeasonStats; rank: number | null }
     >
       <div className="absolute inset-x-0 top-0 h-1" style={{ background: stat.crew.color }} />
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold text-slate-500">{rank ? `#${rank}` : "참전 예정"}</span>
+        <span className="text-[11px] font-bold text-slate-500">{rank ? `#${rank}` : bd.upcoming}</span>
         <span
           className="inline-flex h-6 items-center rounded-full px-2 text-[10px] font-bold"
           style={{ background: `${stat.crew.color}22`, color: stat.crew.color }}
@@ -158,18 +165,18 @@ function CrewCard({ stat, rank }: { stat: CrewSeasonStats; rank: number | null }
         {stat.crew.name}
       </div>
       <div className="mt-0.5 line-clamp-1 text-[12px] text-slate-500">
-        {stat.crew.tagline ?? "러닝 크루"}
+        {stat.crew.tagline ?? bd.defaultTagline}
       </div>
       <div className="mt-4 flex items-end justify-between">
         <div>
-          <div className="text-[10px] font-semibold text-slate-500">총 누적 거리</div>
+          <div className="text-[10px] font-semibold text-slate-500">{bd.totalDistanceLabel}</div>
           <div className="text-2xl font-extrabold text-blue-600">
             {formatKm(stat.totalKm)}
             <span className="ml-0.5 text-[12px] font-bold text-slate-500">km</span>
           </div>
         </div>
         <div className="text-right">
-          <div className="text-[10px] font-semibold text-slate-500">1인 평균</div>
+          <div className="text-[10px] font-semibold text-slate-500">{bd.avgLabel}</div>
           <div className="text-[15px] font-bold text-slate-900">
             {formatKm(stat.avgPerMemberKm)}km
           </div>
@@ -178,7 +185,7 @@ function CrewCard({ stat, rank }: { stat: CrewSeasonStats; rank: number | null }
       {stat.targetKm ? (
         <div className="mt-3">
           <div className="mb-1 flex items-center justify-between text-[10px] text-slate-500">
-            <span>팀 목표 {formatKm(stat.targetKm)}km</span>
+            <span>{formatMessage(bd.statTeamGoal, { km: formatKm(stat.targetKm) })}</span>
             <span className="font-bold text-blue-600">
               {Math.round(stat.achievementPct ?? 0)}%
             </span>
@@ -187,17 +194,19 @@ function CrewCard({ stat, rank }: { stat: CrewSeasonStats; rank: number | null }
         </div>
       ) : null}
       <div className="mt-3 flex items-center gap-3 text-[11px] text-slate-500">
-        <span>크루원 {stat.memberCount}명</span>
+        <span>{formatMessage(bd.statMembers, { count: stat.memberCount })}</span>
         <span>·</span>
-        <span>달린 기록 {stat.runCount}개</span>
+        <span>{formatMessage(bd.statRuns, { count: stat.runCount })}</span>
         <span>·</span>
-        <span>뛴 사람 {stat.activeMemberCount}명</span>
+        <span>{formatMessage(bd.statActive, { count: stat.activeMemberCount })}</span>
       </div>
     </Link>
   );
 }
 
 export default async function BoardPage() {
+  const m = await getRequestMessages();
+  const bd = m.board;
   const db = getDb();
   const today = todayKstDateKey();
   const session = await getSession();
@@ -356,7 +365,7 @@ export default async function BoardPage() {
             </span>
             <div className="min-w-0">
               <span className="inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-700">
-                {prize.badge || "시즌 경품·보상"}
+                {prize.badge || bd.prizeBadge}
               </span>
               {prize.title ? (
                 <h2 className="mt-1.5 text-[16px] font-extrabold tracking-tight text-slate-900 sm:text-[18px]">
@@ -402,23 +411,23 @@ export default async function BoardPage() {
           data-testid="board-no-active-notice"
         >
           <p className="min-w-0 text-[13px] font-bold text-slate-700">
-            🏁 지금은 진행 중인 시즌이 없어요
-            <span className="ml-1 font-semibold text-slate-500">· 최근 종료 시즌 결과는 아래에서 확인할 수 있어요</span>
+            {bd.noActive}
+            <span className="ml-1 font-semibold text-slate-500">{bd.noActiveHint}</span>
           </p>
           <Link href="/hall" className="whitespace-nowrap text-[11.5px] font-extrabold text-blue-600 hover:underline">
-            🏆 명예의 전당 →
+            {bd.hall}
           </Link>
         </section>
       ) : null}
 
       {!season || !phase ? (
         <section className="panel p-8 text-center">
-          <p className="text-[15px] font-bold text-slate-900">진행 중이거나 예정된 시즌이 없습니다.</p>
+          <p className="text-[15px] font-bold text-slate-900">{bd.noSeasonTitle}</p>
           <p className="mt-1 text-[13px] text-slate-500">
-            운영자가 시즌을 열면 여기에 크루 랭킹이 표시됩니다.
+            {bd.noSeasonBody}
           </p>
           <Link href="/login" className="btn-primary mt-4">
-            로그인 · 회원가입
+            {bd.loginSignup}
           </Link>
         </section>
       ) : phase === "scheduled" ? (
@@ -428,37 +437,36 @@ export default async function BoardPage() {
             <div className="pointer-events-none absolute -top-20 left-1/2 h-48 w-[420px] -translate-x-1/2 rounded-full bg-amber-50 blur-3xl" />
             <div className="relative">
               <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-extrabold text-amber-600">
-                ⏳ 아직 시작 전인 시즌입니다
+                {bd.scheduledBadge}
               </span>
-              <div className="mt-4 text-[13px] font-semibold text-slate-700">시즌 시작까지</div>
+              <div className="mt-4 text-[13px] font-semibold text-slate-700">{bd.untilStart}</div>
               <SeasonCountdown
                 targetIso={startsAt.toISOString()}
                 className="mt-1 block text-[30px] font-extrabold tracking-tight text-slate-900 sm:text-[44px]"
-                doneLabel="지금 시작!"
+                doneLabel={bd.startNow}
               />
               <p className="mx-auto mt-3 max-w-xl text-[13px] leading-relaxed text-slate-500">
-                <b className="text-slate-800">{formatKstDateTime(startsAt.toISOString())}</b>에 자동으로
-                시작됩니다. 시작 시각이 되기 전까지는 가민·직접 입력 기록 모두 이 시즌 랭킹에 합산되지 않습니다.
+                {formatMessage(bd.scheduledNote, { date: formatKstDateTime(startsAt.toISOString()) })}
               </p>
             </div>
           </section>
 
           <section>
             <div className="mb-3 flex items-end justify-between">
-              <h2 className="text-[15px] font-extrabold text-slate-900">참전 예정 크루</h2>
-              <span className="text-[11px] text-slate-500">시작 시각과 동시에 집계가 열립니다</span>
+              <h2 className="text-[15px] font-extrabold text-slate-900">{bd.upcomingCrews}</h2>
+              <span className="text-[11px] text-slate-500">{bd.upcomingCrewsHint}</span>
             </div>
             {participating.length === 0 ? (
               <div className="panel p-8 text-center">
-                <p className="text-[14px] font-bold text-slate-900">아직 참전 신청한 크루가 없습니다.</p>
+                <p className="text-[14px] font-bold text-slate-900">{bd.noUpcomingCrews}</p>
                 <p className="mt-1 text-[12px] text-slate-500">
-                  크루장은 [크루 관리]에서 이번 시즌에 참전할 수 있어요.
+                  {bd.noUpcomingCrewsBody}
                 </p>
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {participating.map((stat) => (
-                  <CrewCard key={stat.crew.id} stat={stat} rank={null} />
+                  <CrewCard key={stat.crew.id} stat={stat} rank={null} bd={bd} />
                 ))}
               </div>
             )}
@@ -479,7 +487,7 @@ export default async function BoardPage() {
           {endedSeasons.length > 1 && (
             <div className="flex justify-center">
               <Link href="/hall" className="btn-ghost !text-[12.5px]">
-                🏆 지난 시즌 명예의 전당 모두 보기 →
+                {bd.hallAll}
               </Link>
             </div>
           )}
@@ -488,16 +496,16 @@ export default async function BoardPage() {
             <section className="grid gap-4 lg:grid-cols-5">
               <div className="panel p-5 lg:col-span-3">
                 <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-[15px] font-extrabold text-slate-900">🔥 이번 시즌 최근 러닝 피드</h2>
-                  <span className="text-[11px] text-slate-500">가민 자동 인증 · 직접 입력</span>
+                  <h2 className="text-[15px] font-extrabold text-slate-900">{bd.recentFeedSeason}</h2>
+                  <span className="text-[11px] text-slate-500">{bd.feedHint}</span>
                 </div>
-                <FeedList logs={recentLogs} memberById={memberById} crewById={crewById} />
+                <FeedList logs={recentLogs} memberById={memberById} crewById={crewById} bd={bd} />
               </div>
               <div className="panel p-5 lg:col-span-2">
                 <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-[15px] font-extrabold text-slate-900">🥇 개인 마일리지 TOP 5</h2>
+                  <h2 className="text-[15px] font-extrabold text-slate-900">{bd.top5}</h2>
                 </div>
-                <TopRunners topRunners={topRunners} crewById={crewById} />
+                <TopRunners topRunners={topRunners} crewById={crewById} bd={bd} />
               </div>
             </section>
           )}
@@ -506,12 +514,12 @@ export default async function BoardPage() {
         <>
           {participating.length === 0 ? (
             <section className="panel p-8 text-center">
-              <p className="text-[15px] font-bold text-slate-900">이번 시즌에 참전한 크루가 아직 없습니다.</p>
+              <p className="text-[15px] font-bold text-slate-900">{bd.noCrewsTitle}</p>
               <p className="mt-1 text-[13px] text-slate-500">
-                크루 관리 화면에서 시즌에 참전하면 여기에 랭킹이 올라갑니다.
+                {bd.noCrewsBody}
               </p>
               <Link href="/login" className="btn-primary mt-4">
-                로그인 · 회원가입
+                {bd.loginSignup}
               </Link>
             </section>
           ) : (
@@ -520,8 +528,8 @@ export default async function BoardPage() {
               <section className="grid gap-4 lg:grid-cols-2">
                 <div className="panel p-5">
                   <div className="mb-2 flex items-center justify-between">
-                    <h2 className="text-[15px] font-extrabold text-slate-900">🏆 총 누적 거리 랭킹</h2>
-                    <span className="text-[11px] text-slate-500">참전 크루 총 인정 거리</span>
+                    <h2 className="text-[15px] font-extrabold text-slate-900">{bd.totalRanking}</h2>
+                    <span className="text-[11px] text-slate-500">{bd.totalRankingHint}</span>
                   </div>
                   <div className="space-y-0.5">
                     {participating.map((stat, i) => (
@@ -532,6 +540,7 @@ export default async function BoardPage() {
                         value={stat.totalKm}
                         maxValue={maxTotal}
                         valueLabel={`${formatKm(stat.totalKm)} km`}
+                        bd={bd}
                       />
                     ))}
                   </div>
@@ -539,8 +548,8 @@ export default async function BoardPage() {
 
                 <div className="panel p-5">
                   <div className="mb-2 flex items-center justify-between">
-                    <h2 className="text-[15px] font-extrabold text-slate-900">⚖️ 1인당 평균 거리 랭킹</h2>
-                    <span className="text-[11px] text-slate-500">총 거리 ÷ 크루원 수</span>
+                    <h2 className="text-[15px] font-extrabold text-slate-900">{bd.avgRanking}</h2>
+                    <span className="text-[11px] text-slate-500">{bd.avgRankingHint}</span>
                   </div>
                   <div className="space-y-0.5">
                     {byAvg.map((stat, i) => (
@@ -551,6 +560,7 @@ export default async function BoardPage() {
                         value={stat.avgPerMemberKm}
                         maxValue={maxAvg}
                         valueLabel={`${formatKm(stat.avgPerMemberKm)} km`}
+                        bd={bd}
                       />
                     ))}
                   </div>
@@ -560,19 +570,19 @@ export default async function BoardPage() {
               {/* 크루 카드 */}
               <section>
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-                  <h2 className="text-[15px] font-extrabold text-slate-900">참전 크루</h2>
+                  <h2 className="text-[15px] font-extrabold text-slate-900">{bd.crewsTitle}</h2>
                   <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                    <span>크루를 누르면 팀전·크루원 랭킹이 보입니다</span>
+                    <span>{bd.crewsHint}</span>
                     {endedSeasons.length > 0 && (
                       <Link href="/hall" className="font-bold text-blue-600 hover:underline">
-                        🏆 명예의 전당 →
+                        {bd.hall}
                       </Link>
                     )}
                   </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {participating.map((stat, i) => (
-                    <CrewCard key={stat.crew.id} stat={stat} rank={i + 1} />
+                    <CrewCard key={stat.crew.id} stat={stat} rank={i + 1} bd={bd} />
                   ))}
                 </div>
               </section>
@@ -581,28 +591,27 @@ export default async function BoardPage() {
               <section className="grid gap-4 lg:grid-cols-5">
                 <div className="panel p-5 lg:col-span-3">
                   <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-[15px] font-extrabold text-slate-900">🔥 최근 러닝 피드</h2>
-                    <span className="text-[11px] text-slate-500">가민 자동 인증 · 직접 입력</span>
+                    <h2 className="text-[15px] font-extrabold text-slate-900">{bd.recentFeed}</h2>
+                    <span className="text-[11px] text-slate-500">{bd.feedHint}</span>
                   </div>
-                  <FeedList logs={recentLogs} memberById={memberById} crewById={crewById} />
+                  <FeedList logs={recentLogs} memberById={memberById} crewById={crewById} bd={bd} />
                 </div>
 
                 <div className="panel p-5 lg:col-span-2">
                   <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-[15px] font-extrabold text-slate-900">🥇 개인 마일리지 TOP 5</h2>
+                    <h2 className="text-[15px] font-extrabold text-slate-900">{bd.top5}</h2>
                   </div>
-                  <TopRunners topRunners={topRunners} crewById={crewById} />
+                  <TopRunners topRunners={topRunners} crewById={crewById} bd={bd} />
 
                   <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4">
                     <div className="text-[13px] font-extrabold text-blue-700">
-                      {"\uD83D\uDC63"} 가민 시계만 차면 자동으로 올라갑니다
+                      {bd.garminTitle}
                     </div>
                     <p className="mt-1 text-[12px] leading-relaxed text-slate-700">
-                      가민 시계에 저장한 러닝이 크루대항전 룰에 맞춰 자동 인증됩니다. 가민이 없어도 직접
-                      입력으로 참여할 수 있어요.
+                      {bd.garminBody}
                     </p>
                     <Link href="/login" className="btn-primary mt-3 w-full !py-2.5 !text-[13px]">
-                      참여하기
+                      {bd.join}
                     </Link>
                   </div>
                 </div>
@@ -622,15 +631,17 @@ function FeedList({
   logs,
   memberById,
   crewById,
+  bd,
 }: {
   logs: CrewMileageLogRow[];
   memberById: Map<string, Pick<CrewMemberRow, "id" | "crew_id" | "name" | "team_id">>;
   crewById: Map<string, CrewRow>;
+  bd: Messages["board"];
 }) {
   if (logs.length === 0) {
     return (
       <p className="py-8 text-center text-[13px] text-slate-500">
-        아직 기록이 없습니다. 첫 러닝을 올려 보세요!
+        {bd.noRecords}
       </p>
     );
   }
@@ -656,7 +667,7 @@ function FeedList({
                 {member ? (
                   <MemberNameButton memberId={member.id} name={member.name} className="font-bold text-slate-900" />
                 ) : (
-                  <span className="font-bold text-slate-900">크루원</span>
+                  <span className="font-bold text-slate-900">{bd.memberFallback}</span>
                 )}
                 {crew && (
                   <span className="text-[11px]" style={{ color: crew.color }}>
@@ -676,7 +687,7 @@ function FeedList({
                             : "bg-amber-50 text-amber-600"
                   }`}
                 >
-                  {garmin ? "⌚ 가민 자동 인증" : suunto ? "⌚ 순토 자동 인증" : coros ? "⌚ 코로스 자동 인증" : fileUpload ? "📁 파일 업로드" : "✍️ 직접 입력"}
+                  {garmin ? bd.sourceGarmin : suunto ? bd.sourceSuunto : coros ? bd.sourceCoros : fileUpload ? bd.sourceFile : bd.sourceManual}
                 </span>
               </div>
               <div className="mt-0.5 truncate text-[11px] text-slate-500">
@@ -694,7 +705,7 @@ function FeedList({
               </div>
               {log.season_counted_km != null && Number(log.distance_km) !== Number(log.season_counted_km) && (
                 <div className="text-[10px] text-slate-500">
-                  실제 {formatKm2(log.distance_km)}km
+                  {formatMessage(bd.actualKm, { km: formatKm2(log.distance_km) })}
                 </div>
               )}
             </div>
@@ -708,12 +719,14 @@ function FeedList({
 function TopRunners({
   topRunners,
   crewById,
+  bd,
 }: {
   topRunners: ReturnType<typeof buildMemberStats>;
   crewById: Map<string, CrewRow>;
+  bd: Messages["board"];
 }) {
   if (topRunners.length === 0) {
-    return <p className="py-8 text-center text-[13px] text-slate-500">기록이 없습니다.</p>;
+    return <p className="py-8 text-center text-[13px] text-slate-500">{bd.noLogs}</p>;
   }
   return (
     <ol className="space-y-2">
@@ -731,7 +744,7 @@ function TopRunners({
                 />
               </div>
               <div className="text-[11px]" style={{ color: crew?.color ?? "#94a3b8" }}>
-                {crew?.name ?? "크루"} · {stat.runCount}회
+                {crew?.name ?? bd.crewFallback} · {formatMessage(bd.runsCount, { count: stat.runCount })}
               </div>
             </div>
             <span className="font-mono text-[13px] font-bold text-blue-600">

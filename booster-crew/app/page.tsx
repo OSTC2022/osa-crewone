@@ -24,6 +24,7 @@ import { rankCrewStats, type PodiumEntry } from "@/lib/season-ranking";
 import { getSession } from "@/lib/auth";
 import { getCurrentSeason, getEndedSeasons, getSeasonEntries, getSeasonLogs } from "@/lib/data";
 import { formatKm } from "@/lib/format";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { diffDateKeys, formatKoreanDate, todayKstDateKey } from "@/lib/kst";
 import { seasonWindow, type SeasonPhase } from "@/lib/season";
 import { CREW_PLANS } from "@/lib/plans";
@@ -145,6 +146,8 @@ async function loadLiveSummary(): Promise<LiveSummary> {
 export default async function LandingPage() {
   const session = await getSession();
   if (session) redirect("/home");
+  // 🌍 글로벌 모드(SG·MY·PH)는 영문 랜딩(/en)으로 — 한국(KR·쿠키 없음)은 기존 한국어 랜딩 100% 그대로
+  if ((await getRequestLocale()) === "en") redirect("/en");
 
   const live = await loadLiveSummary();
 
@@ -1186,6 +1189,9 @@ function LandingFooter() {
           </Link>
           <Link href="/login?tab=signup" className="font-bold text-brand-700 transition hover:text-brand-800">
             회원가입
+          </Link>
+          <Link href="/en" data-testid="landing-en-link" className="font-bold text-blue-600 transition hover:text-blue-800">
+            🌐 English
           </Link>
         </nav>
       </div>
