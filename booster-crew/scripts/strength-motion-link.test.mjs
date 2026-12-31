@@ -290,6 +290,231 @@ test("기존 좌우 대칭 복사(mirrorPoseSide)와 충돌 없음 — 복사 �
   assert.deepEqual(edited.joints.rightHip, [10, 5, -15], "다리 쌍은 복사된 대칭 그대로");
 });
 
+test("linkReferenceSide — 선택 관절이 그 그룹의 오른쪽 관절이면 오른쪽 기준, 그 외(왼쪽·몸통·다른 그룹)는 왼쪽 기준", () => {
+  for (const id of ["rightShoulder", "rightElbow", "rightWrist"]) {
+    assert.equal(engine.linkReferenceSide("arms", id), "right");
+    assert.equal(engine.linkReferenceSide("legs", id), "left", "오른팔 선택 중 양다리 기준은 왼다리");
+  }
+  for (const id of ["rightHip", "rightKnee", "rightAnkle"]) {
+    assert.equal(engine.linkReferenceSide("legs", id), "right");
+    assert.equal(engine.linkReferenceSide("arms", id), "left", "오른다리 선택 중 양팔 기준은 왼팔");
+  }
+  for (const id of ["leftShoulder", "leftElbow", "leftWrist", "leftHip", "leftKnee", "leftAnkle", "pelvis", "spine", "chest", "neck", "head"]) {
+    assert.equal(engine.linkReferenceSide("arms", id), "left");
+    assert.equal(engine.linkReferenceSide("legs", id), "left");
+  }
+  assert.equal(engine.linkReferenceSide("arms", null), "left");
+  assert.equal(engine.linkReferenceSide("legs", undefined), "left");
+});
+
+test("양팔 묶기 ON(왼팔·몸통·다리 선택) — 서로 다른 자세여도 왼팔 전체(어깨·팔꿈치·손목) 기준으로 오른팔 전체가 즉시 대칭 정렬", () => {
+  const poseA = poseWith({
+    leftShoulder: [30, 20, 45],
+    rightShoulder: [-15, 10, -25],
+    leftElbow: [12, 0, -30],
+    rightElbow: [55, 40, 20],
+    leftWrist: [5, 10, 0],
+    rightWrist: [-70, -15, 35],
+    leftHip: [10, 5, -15],
+    rightHip: [20, 10, 30],
+    pelvis: [3, 4, 5],
+  });
+  const links = engine.toggleJointLink(engine.EMPTY_JOINT_LINK_STATE, "arms");
+  assert.deepEqual(links, { arms: true, legs: false });
+
+  for (const selected of ["leftShoulder", "leftElbow", "leftWrist", "pelvis", "leftHip", "rightHip"]) {
+    const aligned = engine.alignLinkedLimbsOnEnable(poseA, links, selected);
+    for (const pair of engine.JOINT_LINK_GROUP_PAIRS.arms) {
+      assert.deepEqual(
+        aligned.joints[pair.right],
+        engine.mirrorJointEuler(poseA.joints[pair.left]),
+        `${selected} 선택 → ${pair.right} 가 ${pair.left} 의 거울 대칭`,
+      );
+      assert.deepEqual(aligned.joints[pair.left], poseA.joints[pair.left], `${selected} 선택 → ${pair.left} 기준 유지`);
+    }
+    // 다리·몸통은 그대로
+    assert.deepEqual(aligned.joints.leftHip, [10, 5, -15]);
+    assert.deepEqual(aligned.joints.rightHip, [20, 10, 30]);
+    assert.deepEqual(aligned.joints.pelvis, [3, 4, 5]);
+    assert.deepEqual(aligned.joints.leftKnee, [0, 0, 0]);
+  }
+
+  // 값 확인 — 왼팔 전체 [어깨 30,20,45 · 팔꿈치 12,0,-30 · 손목 5,10,0] 이 오른팔로 거울 복사
+  const aligned = engine.alignLinkedLimbsOnEnable(poseA, links, "leftWrist");
+  assert.deepEqual(aligned.joints.rightShoulder, [30, -20, -45]);
+  assert.deepEqual(aligned.joints.rightElbow, [12, 0, 30]);
+  assert.deepEqual(aligned.joints.rightWrist, [5, -10, 0]);
+  // 원본 pose 불변
+  assert.deepEqual(poseA.joints.rightShoulder, [-15, 10, -25]);
+  assert.deepEqual(poseA.joints.rightElbow, [55, 40, 20]);
+  assert.deepEqual(poseA.joints.rightWrist, [-70, -15, 35]);
+});
+
+test("양팔 묶기 ON(오른팔 선택) — 오른팔 전체(어깨·팔꿈치·손목) 기준으로 왼팔 전체가 즉시 대칭 정렬", () => {
+  const poseB = poseWith({
+    leftShoulder: [10, 20, 30],
+    rightShoulder: [-40, 25, 15],
+    leftElbow: [0, 5, -10],
+    rightElbow: [35, -15, 50],
+    leftWrist: [1, 2, 3],
+    rightWrist: [20, 30, -40],
+    leftHip: [8, 4, 12],
+    rightHip: [-6, 3, 9],
+  });
+  const links = engine.toggleJointLink(engine.EMPTY_JOINT_LINK_STATE, "arms");
+
+  for (const selected of ["rightShoulder", "rightElbow", "rightWrist"]) {
+    const aligned = engine.alignLinkedLimbsOnEnable(poseB, links, selected);
+    for (const pair of engine.JOINT_LINK_GROUP_PAIRS.arms) {
+      assert.deepEqual(
+        aligned.joints[pair.left],
+        engine.mirrorJointEuler(poseB.joints[pair.right]),
+        `${selected} 선택 → ${pair.left} 가 ${pair.right} 의 거울 대칭`,
+      );
+      assert.deepEqual(aligned.joints[pair.right], poseB.joints[pair.right], `${selected} 선택 → ${pair.right} 기준 유지`);
+    }
+    // 다리는 그대로 · 왼팔·오른팔 서로 거울 대칭 불변식
+    assert.deepEqual(aligned.joints.leftHip, [8, 4, 12]);
+    assert.deepEqual(aligned.joints.rightHip, [-6, 3, 9]);
+    for (const pair of engine.JOINT_LINK_GROUP_PAIRS.arms) {
+      assert.deepEqual(aligned.joints[pair.left], engine.mirrorJointEuler(aligned.joints[pair.right]));
+    }
+  }
+
+  const aligned = engine.alignLinkedLimbsOnEnable(poseB, links, "rightElbow");
+  assert.deepEqual(aligned.joints.leftShoulder, [-40, -25, -15]);
+  assert.deepEqual(aligned.joints.leftElbow, [35, 15, -50]);
+  assert.deepEqual(aligned.joints.leftWrist, [20, -30, 40]);
+  assert.deepEqual(aligned.joints.rightShoulder, [-40, 25, 15], "기준인 오른팔은 유지");
+});
+
+test("양다리 묶기 ON — 오른다리 선택은 오른다리 기준→왼다리, 그 외는 왼다리 기준→오른다리로 고관절·무릎·발목 전체 즉시 정렬", () => {
+  const pose = poseWith({
+    leftShoulder: [30, 20, 40],
+    rightShoulder: [-10, -20, 5],
+    leftHip: [10, 5, -15],
+    rightHip: [-25, 12, 35],
+    leftKnee: [20, 0, 0],
+    rightKnee: [-55, 8, 10],
+    leftAnkle: [5, 10, -20],
+    rightAnkle: [-15, -5, 30],
+  });
+  const links = engine.toggleJointLink(engine.EMPTY_JOINT_LINK_STATE, "legs");
+  assert.deepEqual(links, { arms: false, legs: true });
+
+  // 왼다리 기준 — 왼다리 관절 · 몸통 · 팔(왼/오른) 선택 모두 왼다리가 기준
+  for (const selected of ["leftHip", "leftKnee", "leftAnkle", "pelvis", "leftShoulder", "rightShoulder"]) {
+    const aligned = engine.alignLinkedLimbsOnEnable(pose, links, selected);
+    for (const pair of engine.JOINT_LINK_GROUP_PAIRS.legs) {
+      assert.deepEqual(
+        aligned.joints[pair.right],
+        engine.mirrorJointEuler(pose.joints[pair.left]),
+        `${selected} 선택 → ${pair.right} 가 ${pair.left} 의 거울 대칭`,
+      );
+      assert.deepEqual(aligned.joints[pair.left], pose.joints[pair.left]);
+    }
+    assert.deepEqual(aligned.joints.leftShoulder, [30, 20, 40], "팔은 그대로");
+    assert.deepEqual(aligned.joints.rightShoulder, [-10, -20, 5], "팔은 그대로");
+  }
+
+  // 오른다리 기준
+  for (const selected of ["rightHip", "rightKnee", "rightAnkle"]) {
+    const aligned = engine.alignLinkedLimbsOnEnable(pose, links, selected);
+    for (const pair of engine.JOINT_LINK_GROUP_PAIRS.legs) {
+      assert.deepEqual(
+        aligned.joints[pair.left],
+        engine.mirrorJointEuler(pose.joints[pair.right]),
+        `${selected} 선택 → ${pair.left} 가 ${pair.right} 의 거울 대칭`,
+      );
+      assert.deepEqual(aligned.joints[pair.right], pose.joints[pair.right]);
+    }
+    assert.deepEqual(aligned.joints.leftShoulder, [30, 20, 40], "팔은 그대로");
+  }
+
+  const rightRef = engine.alignLinkedLimbsOnEnable(pose, links, "rightHip");
+  assert.deepEqual(rightRef.joints.leftHip, [-25, -12, -35]);
+  assert.deepEqual(rightRef.joints.leftKnee, [-55, -8, -10]);
+  assert.deepEqual(rightRef.joints.leftAnkle, [-15, 5, -30]);
+  // 원본 pose 불변
+  assert.deepEqual(pose.joints.leftHip, [10, 5, -15]);
+  assert.deepEqual(pose.joints.leftAnkle, [5, 10, -20]);
+});
+
+test("양쪽 다 묶기 ON — 팔·다리 모두 즉시 정렬 · 선택 관절이 속한 사지가 기준, 다른 사지는 왼쪽 기준", () => {
+  const pose = poseWith({
+    leftShoulder: [30, 20, 40],
+    rightShoulder: [-10, 0, 5],
+    leftElbow: [10, 0, -20],
+    rightElbow: [-60, 15, 25],
+    leftWrist: [0, 5, 0],
+    rightWrist: [45, -30, 10],
+    leftHip: [10, 5, -15],
+    rightHip: [-25, 12, 35],
+    leftKnee: [20, 0, 0],
+    rightKnee: [-55, 8, 10],
+    leftAnkle: [5, 10, -20],
+    rightAnkle: [-15, -5, 30],
+  });
+  const links = engine.toggleAllJointLinks(engine.EMPTY_JOINT_LINK_STATE);
+  assert.deepEqual(links, { arms: true, legs: true });
+
+  // 1) 오른어깨 선택 → 양팔은 오른팔 기준, 양다리는 (오른다리가 아니므로) 왼다리 기준
+  const rightArmSel = engine.alignLinkedLimbsOnEnable(pose, links, "rightShoulder");
+  for (const pair of engine.JOINT_LINK_GROUP_PAIRS.arms) {
+    assert.deepEqual(rightArmSel.joints[pair.left], engine.mirrorJointEuler(pose.joints[pair.right]));
+    assert.deepEqual(rightArmSel.joints[pair.right], pose.joints[pair.right]);
+  }
+  for (const pair of engine.JOINT_LINK_GROUP_PAIRS.legs) {
+    assert.deepEqual(rightArmSel.joints[pair.right], engine.mirrorJointEuler(pose.joints[pair.left]));
+    assert.deepEqual(rightArmSel.joints[pair.left], pose.joints[pair.left]);
+  }
+
+  // 2) 오른무릎 선택 → 양다리는 오른다리 기준, 양팔은 왼팔 기준
+  const rightLegSel = engine.alignLinkedLimbsOnEnable(pose, links, "rightKnee");
+  for (const pair of engine.JOINT_LINK_GROUP_PAIRS.arms) {
+    assert.deepEqual(rightLegSel.joints[pair.right], engine.mirrorJointEuler(pose.joints[pair.left]));
+    assert.deepEqual(rightLegSel.joints[pair.left], pose.joints[pair.left]);
+  }
+  for (const pair of engine.JOINT_LINK_GROUP_PAIRS.legs) {
+    assert.deepEqual(rightLegSel.joints[pair.left], engine.mirrorJointEuler(pose.joints[pair.right]));
+    assert.deepEqual(rightLegSel.joints[pair.right], pose.joints[pair.right]);
+  }
+
+  // 3) 골반 선택 → 팔·다리 모두 왼쪽 기준으로 정렬
+  const coreSel = engine.alignLinkedLimbsOnEnable(pose, links, "pelvis");
+  for (const pair of [...engine.JOINT_LINK_GROUP_PAIRS.arms, ...engine.JOINT_LINK_GROUP_PAIRS.legs]) {
+    assert.deepEqual(coreSel.joints[pair.right], engine.mirrorJointEuler(pose.joints[pair.left]));
+    assert.deepEqual(coreSel.joints[pair.left], pose.joints[pair.left]);
+  }
+  assert.deepEqual(coreSel.joints.pelvis, [0, 0, 0], "몸통 관절은 그대로");
+});
+
+test("묶기 OFF 에서는 alignLinkedLimbsOnEnable 이 자세를 바꾸지 않는다 · 정렬은 멱등 · 켠 뒤 편집도 대칭 유지", () => {
+  const pose = poseWith({
+    leftShoulder: [30, 20, 40],
+    rightShoulder: [-10, 0, 5],
+    leftElbow: [12, 0, -30],
+    rightElbow: [55, 40, 20],
+    leftHip: [10, 5, -15],
+    rightHip: [-25, 12, 35],
+  });
+
+  // OFF — 아무것도 바꾸지 않는다
+  const off = engine.alignLinkedLimbsOnEnable(pose, { arms: false, legs: false }, "rightShoulder");
+  assert.deepEqual(off, pose);
+
+  // 켜기 → 정렬 → 다시 정렬해도 같다(멱등)
+  const links = engine.toggleJointLink(engine.EMPTY_JOINT_LINK_STATE, "arms");
+  const aligned = engine.alignLinkedLimbsOnEnable(pose, links, "leftShoulder");
+  assert.deepEqual(engine.alignLinkedLimbsOnEnable(aligned, links, "leftShoulder"), aligned);
+
+  // 켠 뒤에는 반대쪽(오른팔)을 편집해도 왼팔이 즉시 대칭으로 따라온다
+  const edited = engine.setJointAxisWithLink(aligned, "rightElbow", 2, 33, links);
+  assert.deepEqual(edited.joints.rightElbow, [12, 0, 33]);
+  assert.deepEqual(edited.joints.leftElbow, engine.mirrorJointEuler(edited.joints.rightElbow));
+  assert.deepEqual(edited.joints.leftElbow, [12, 0, -33]);
+});
+
 test("묶기 상태는 편집기 UI 상태 — 클립 직렬화·저장 스키마에 들어가지 않는다", () => {
   const typesKeys = Object.keys(types.createDefaultMotionPose());
   assert.deepEqual(typesKeys.sort(), ["joints", "pelvisOffset"]);

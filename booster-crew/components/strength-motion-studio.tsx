@@ -19,6 +19,7 @@ import { StrengthMotionViewer, type StrengthMotionViewerHandle } from "@/compone
 import { buildStrengthLibraryEntries } from "@/lib/strength-video-library";
 import {
   addKeyframe,
+  alignLinkedLimbsOnEnable,
   clamp,
   createDefaultMotionClip,
   duplicateKeyframe,
@@ -26,6 +27,7 @@ import {
   findNearestKeyframeIndex,
   isJointLinked,
   linkGroupForJoint,
+  linkReferenceSide,
   mirrorJointPartner,
   mirrorPoseSide,
   motionExportFileName,
@@ -44,6 +46,7 @@ import {
   toggleAllJointLinks,
   toggleJointLink,
   updateKeyframePose,
+  type JointLinkGroup,
   type JointLinkState,
   type MirrorDirection,
 } from "@/lib/strength-motion-engine";
@@ -54,6 +57,7 @@ import {
   MOTION_CAMERA_PRESET_IDS,
   MOTION_CAMERA_PRESET_LABELS,
   MOTION_JOINTS,
+  MOTION_JOINT_IDS,
   MOTION_LIMITS,
   MOTION_PROP_IDS,
   MOTION_PROP_LABELS,
@@ -64,6 +68,7 @@ import {
   type MotionCameraPresetId,
   type MotionClip,
   type MotionInterpolation,
+  type MotionPose,
   type MotionPropId,
 } from "@/lib/strength-motion-types";
 
@@ -130,6 +135,29 @@ function withObjectParticle(label: string): string {
   const code = label.charCodeAt(label.length - 1);
   const hasFinalConsonant = code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
   return label + (hasFinalConsonant ? "을" : "를");
+}
+
+/** 두 자세(관절 각도 + 골반 위치)가 완전히 같은지 — 묶기 ON 정렬로 실제로 바뀐 경우에만 dirty 표시하려고 */
+function isSameMotionPose(a: MotionPose, b: MotionPose): boolean {
+  if ((a.pelvisOffset?.height ?? 0) !== (b.pelvisOffset?.height ?? 0)) return false;
+  if ((a.pelvisOffset?.foreAft ?? 0) !== (b.pelvisOffset?.foreAft ?? 0)) return false;
+  for (const id of MOTION_JOINT_IDS) {
+    const ja = a.joints[id] ?? [0, 0, 0];
+    const jb = b.joints[id] ?? [0, 0, 0];
+    if (ja[0] !== jb[0] || ja[1] !== jb[1] || ja[2] !== jb[2]) return false;
+  }
+  return true;
+}
+
+/** 묶기 ON 직후 알림 — 어느 쪽 사지를 기준으로 반대쪽 사지를 맞췄는지 */
+function describeLinkOnStatus(links: JointLinkState, selectedJoint: JointId): string {
+  const armText = linkReferenceSide("arms", selectedJoint) === "right" ? "오른팔 기준으로 왼팔" : "왼팔 기준으로 오른팔";
+  const legText = linkReferenceSide("legs", selectedJoint) === "right" ? "오른다리 기준으로 왼다리" : "왼다리 기준으로 오른다리";
+  if (links.arms && links.legs) {
+    return `양팔·양다리 묶기 ON — ${armText}, ${legText}를 같은 대칭 위치로 맞췄어요.`;
+  }
+  if (links.arms) return `양팔 묶기 ON — ${armText} 전체(어깨·팔꿈치·손목)를 같은 대칭 위치로 맞췄어요.`;
+  return `양다리 묶기 ON — ${legText} 전체(고관절·무릎·발목)를 같은 대칭 위치로 맞췄어요.`;
 }
 
 function formatClock(iso: string | null): string {
@@ -272,6 +300,30 @@ export function StrengthMotionStudio({
     const v = roundTo(clamp(value, MOTION_LIMITS.rotationMin, MOTION_LIMITS.rotationMax), 1);
     // 묶기 ON 이면 반대쪽 짝꿍도 mirrorJointEuler(X 유지 · Y·Z 반전) 규칙으로 즉시 같이 바뀐다
     mutateSelectedPose((p) => setJointAxisWithLink(p, selectedJoint, axis, v, linkState));
+  }
+
+  /**
+   * 좌우 묶기 토글 — 켜는 순간 선택한 관절 쪽 사지(팔=어깨+팔꿈치+손목, 다리=고관절+무릎+발목)를 기준으로
+   * 반대쪽 사지 전체를 즉시 대칭 정렬한다. 끌 때는 자세를 건드리지 않는다.
+   */
+  function applyLinkToggle(next: JointLinkState) {
+    const turnedOn = (next.arms && !linkState.arms) || (next.legs && !linkState.legs);
+    setLinkState(next);
+    if (!turnedOn) return;
+    if (activeKf) {
+      const aligned = alignLinkedLimbsOnEnable(activeKf.pose, next, selectedJoint);
+      // 켜기 전에 이미 대칭이었으면 자세·dirty 상태를 건드리지 않는다
+      if (!isSameMotionPose(aligned, activeKf.pose)) mutateSelectedPose(() => aligned);
+    }
+    setStatus(describeLinkOnStatus(next, selectedJoint));
+  }
+
+  function handleToggleLinkGroup(group: JointLinkGroup) {
+    applyLinkToggle(toggleJointLink(linkState, group));
+  }
+
+  function handleToggleAllLinks() {
+    applyLinkToggle(toggleAllJointLinks(linkState));
   }
 
   function updatePelvisOffset(key: "height" | "foreAft", value: number) {
@@ -731,7 +783,7 @@ export function StrengthMotionStudio({
             type="button"
             data-testid="motion-link-arms"
             aria-pressed={linkState.arms}
-            onClick={() => setLinkState((prev) => toggleJointLink(prev, "arms"))}
+            onClick={() => handleToggleLinkGroup("arms")}
             className={
               "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
               (linkState.arms
@@ -745,7 +797,7 @@ export function StrengthMotionStudio({
             type="button"
             data-testid="motion-link-legs"
             aria-pressed={linkState.legs}
-            onClick={() => setLinkState((prev) => toggleJointLink(prev, "legs"))}
+            onClick={() => handleToggleLinkGroup("legs")}
             className={
               "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
               (linkState.legs
@@ -759,7 +811,7 @@ export function StrengthMotionStudio({
             type="button"
             data-testid="motion-link-both"
             aria-pressed={bothLinked}
-            onClick={() => setLinkState((prev) => toggleAllJointLinks(prev))}
+            onClick={() => handleToggleAllLinks()}
             className={
               "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
               (bothLinked
@@ -775,8 +827,11 @@ export function StrengthMotionStudio({
             data-testid="motion-link-hint"
             className="mt-1.5 rounded-xl bg-blue-50 px-2.5 py-1.5 text-[10px] leading-relaxed font-bold text-blue-700"
           >
-            {bothLinked ? "양팔·양다리를 묶는 중 — " : linkState.arms ? "양팔을 묶는 중 — " : "양다리를 묶는 중 — "}
-            좌우 관절이 거울 대칭(X 유지 · Y·Z 반전)으로 즉시 같이 움직여요.
+            {bothLinked
+              ? "양팔·양다리를 묶는 중 — 왼팔·오른팔, 왼다리·오른다리가 같은 대칭 위치로 함께 움직여요."
+              : linkState.arms
+                ? "양팔 묶는 중 — 왼팔·오른팔(어깨·팔꿈치·손목)이 같은 대칭 위치로 함께 움직여요."
+                : "양다리 묶는 중 — 왼다리·오른다리(고관절·무릎·발목)가 같은 대칭 위치로 함께 움직여요."}
           </p>
         ) : null}
       </div>
@@ -1385,8 +1440,9 @@ export function StrengthMotionStudio({
           </Link>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label htmlFor="motion-exercise-select" className="text-[10.5px] leading-none font-extrabold text-slate-500">
+        {/* 운동 선택 드롭다운 — 390px 에서도 상태 문구에 밀려 찌그러지지 않게 한 줄을 다 쓴다 */}
+        <div className="mt-3 flex items-center gap-2">
+          <label htmlFor="motion-exercise-select" className="shrink-0 text-[10.5px] leading-none font-extrabold text-slate-500">
             운동 선택
           </label>
           <select
@@ -1402,15 +1458,16 @@ export function StrengthMotionStudio({
               </option>
             ))}
           </select>
-          <span
-            data-testid="motion-status"
-            role="status"
-            aria-live="polite"
-            className="min-w-0 text-[10.5px] leading-snug font-bold break-keep text-blue-700"
-          >
-            {status ?? ""}
-          </span>
         </div>
+        {/* 상태 알림은 운동 선택 줄 아래 별도 줄에 표시 */}
+        <p
+          data-testid="motion-status"
+          role="status"
+          aria-live="polite"
+          className="mt-1.5 text-[10.5px] leading-snug font-bold break-keep text-blue-700 empty:hidden"
+        >
+          {status ?? ""}
+        </p>
       </header>
 
       <div className="flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_430px]">

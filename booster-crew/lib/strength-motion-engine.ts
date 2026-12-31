@@ -340,6 +340,47 @@ export function toggleAllJointLinks(links: JointLinkState): JointLinkState {
 }
 
 /**
+ * 묶기를 켤 때 기준이 되는 쪽 — 선택한 관절이 그 그룹(양팔/양다리)의 오른쪽 관절이면 "right",
+ * 그 외(왼쪽 관절 · 몸통 · 다른 그룹 관절 선택 중)면 "left".
+ */
+export function linkReferenceSide(
+  group: JointLinkGroup,
+  selectedJoint: JointId | null | undefined,
+): "left" | "right" {
+  if (!selectedJoint) return "left";
+  return JOINT_LINK_GROUP_PAIRS[group].some((p) => p.right === selectedJoint) ? "right" : "left";
+}
+
+/**
+ * 묶기 ON 순간 — 켜진 그룹의 전체 사지(팔=어깨+팔꿈치+손목, 다리=고관절+무릎+발목)를 즉시 대칭 정렬한다.
+ *  · 「양팔 묶기」를 켤 때 선택 관절이 오른팔(rightShoulder/rightElbow/rightWrist)이면 오른팔 전체가 기준
+ *    → 왼팔 전체를 mirrorJointEuler 로 복사. 그 외(왼팔 · 몸통 · 다리 선택)면 왼팔 전체가 기준 → 오른팔 전체 복사.
+ *  · 「양다리 묶기」는 rightHip/rightKnee/rightAnkle 이면 오른다리 기준, 그 외는 왼다리 기준.
+ *  · 「양쪽 다 묶기」는 팔·다리 모두 위 규칙대로 정렬한다.
+ *  · 대칭 규칙은 기존 mirrorPoseSide 와 같은 mirrorJointEuler(X 유지 · Y·Z 부호 반전, 소수 2자리).
+ *  · 원본 pose 는 변경하지 않고 새 pose 를 반환한다.
+ */
+export function alignLinkedLimbsOnEnable(
+  pose: MotionPose,
+  links: JointLinkState,
+  selectedJoint: JointId | null | undefined,
+): MotionPose {
+  const next = cloneMotionPose(pose);
+  for (const group of ["arms", "legs"] as const) {
+    if (!links[group]) continue;
+    const useRightRef = linkReferenceSide(group, selectedJoint) === "right";
+    for (const pair of JOINT_LINK_GROUP_PAIRS[group]) {
+      if (useRightRef) {
+        next.joints[pair.left] = mirrorJointEuler(pose.joints[pair.right] ?? [0, 0, 0]);
+      } else {
+        next.joints[pair.right] = mirrorJointEuler(pose.joints[pair.left] ?? [0, 0, 0]);
+      }
+    }
+  }
+  return next;
+}
+
+/**
  * 관절 한 축(X/Y/Z)을 바꾸면서, 묶여 있으면 반대쪽 짝꿍도 mirrorJointEuler 대칭 규칙으로 즉시 맞춘다.
  *  · 대칭 규칙은 기존 mirrorPoseSide 와 완전히 같은 함수(mirrorJointEuler)를 재사용한다 — X 유지 · Y·Z 부호 반전.
  *  · 원본 pose 는 변경하지 않고 새 pose 를 반환한다.
