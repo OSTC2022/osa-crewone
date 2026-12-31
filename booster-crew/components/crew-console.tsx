@@ -19,6 +19,8 @@ import { compressCoverImage } from "@/components/image-uploader";
 import { CreateCrewForm } from "@/components/create-crew-form";
 import { CrewCodeReveal } from "@/components/crew-code-reveal";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   CARD_BORDER_STYLES,
   CARD_FONT_STYLES,
@@ -170,26 +172,24 @@ type Props = {
 
 export type ConsoleTab = "info" | "members" | "teams" | "approvals" | "badges" | "settings";
 /** 크루 관리 2번 칸(메인 탭) 기본 순서 — ⇄ 편집으로 바꾼 순서는 localStorage 에 저장된다 */
-const CONSOLE_TABS: readonly { key: ConsoleTab; label: string }[] = [
-  { key: "info", label: "기본정보" },
-  { key: "members", label: "멤버·역할" },
-  { key: "teams", label: "팀·챌린지" },
-  { key: "approvals", label: "가입 승인" },
-  { key: "badges", label: "뱃지" },
-  { key: "settings", label: "멤버십" },
+const CONSOLE_TABS: readonly { key: ConsoleTab }[] = [
+  { key: "info" },
+  { key: "members" },
+  { key: "teams" },
+  { key: "approvals" },
+  { key: "badges" },
+  { key: "settings" },
 ];
 const CONSOLE_TAB_KEYS: readonly ConsoleTab[] = CONSOLE_TABS.map((t) => t.key);
-const CONSOLE_TAB_LABELS = Object.fromEntries(CONSOLE_TABS.map((t) => [t.key, t.label])) as Record<ConsoleTab, string>;
 
 /** 기본정보 탭 안쪽 3번 칸(서브탭) 기본 순서 — 사진·커버·꾸미기 안에 '크루 소개 카드 꾸미기' 포함 */
 type InfoSubTab = "basic" | "photo" | "code";
-const INFO_SUBTABS: readonly { key: InfoSubTab; label: string }[] = [
-  { key: "basic", label: "기본 정보" },
-  { key: "photo", label: "사진·커버·꾸미기" },
-  { key: "code", label: "코드·링크" },
+const INFO_SUBTABS: readonly { key: InfoSubTab }[] = [
+  { key: "basic" },
+  { key: "photo" },
+  { key: "code" },
 ];
 const INFO_SUBTAB_KEYS: readonly InfoSubTab[] = INFO_SUBTABS.map((s) => s.key);
-const INFO_SUBTAB_LABELS = Object.fromEntries(INFO_SUBTABS.map((s) => [s.key, s.label])) as Record<InfoSubTab, string>;
 
 /** ⇄ 순서 편집 저장 키 — 기기(브라우저)별로 기억한다 */
 const CONSOLE_TAB_ORDER_KEY = "crewone.crewConsole.tabOrder.v1";
@@ -232,6 +232,19 @@ export function CrewConsole({
   dday = null,
   ddayCandidates = [],
 }: Props) {
+  const { m } = useI18n();
+  const cc = m.crewConsole;
+  const consoleTabLabel = (key: ConsoleTab): string =>
+    ({
+      info: cc.tabInfo,
+      members: cc.tabMembers,
+      teams: cc.tabTeams,
+      approvals: cc.tabApprovals,
+      badges: cc.tabBadges,
+      settings: cc.tabSettings,
+    })[key];
+  const infoSubTabLabel = (key: InfoSubTab): string =>
+    ({ basic: cc.subBasic, photo: cc.subPhoto, code: cc.subCode })[key];
   const router = useRouter();
   const isOwner = viewerRole === "owner";
   /** 직급 변경(운영진 선임/해임·크루장 양도) 가능 여부 — 크루장 또는 플랫폼 총괄 관리자 */
@@ -390,7 +403,7 @@ export function CrewConsole({
       } catch {
         /* 저장 실패해도 이번 화면에서는 적용 */
       }
-      setMessage({ type: "ok", text: "탭 순서를 저장했습니다." });
+      setMessage({ type: "ok", text: cc.toastTabOrderSaved });
     } else if (orderEdit === "sub") {
       const next = normalizeTabOrder<InfoSubTab>(orderDraft, INFO_SUBTAB_KEYS);
       setSubOrder(next);
@@ -399,7 +412,7 @@ export function CrewConsole({
       } catch {
         /* 저장 실패해도 이번 화면에서는 적용 */
       }
-      setMessage({ type: "ok", text: "서브탭 순서를 저장했습니다." });
+      setMessage({ type: "ok", text: cc.toastSubTabOrderSaved });
     }
     setOrderEdit(null);
     setOrderDraft([]);
@@ -408,8 +421,8 @@ export function CrewConsole({
     const prefix = kind === "tabs" ? "crew-console-tab-order" : "crew-info-subtab-order";
     const labelOf = (key: string) =>
       kind === "tabs"
-        ? (CONSOLE_TAB_LABELS[key as ConsoleTab] ?? key)
-        : (INFO_SUBTAB_LABELS[key as InfoSubTab] ?? key);
+        ? consoleTabLabel(key as ConsoleTab)
+        : infoSubTabLabel(key as InfoSubTab);
     return (
       <div
         data-testid={`${prefix}-editor`}
@@ -420,7 +433,7 @@ export function CrewConsole({
       >
         <div
           role="list"
-          aria-label={kind === "tabs" ? "크루 관리 탭 순서 편집" : "기본정보 서브탭 순서 편집"}
+          aria-label={kind === "tabs" ? cc.orderEditorAriaTabs : cc.orderEditorAriaSub}
           className="flex flex-wrap items-center gap-1.5"
         >
           {orderDraft.map((key, index) => (
@@ -437,7 +450,7 @@ export function CrewConsole({
               <button
                 type="button"
                 data-testid={`${prefix}-left-${key}`}
-                aria-label={`${labelOf(key)} 왼쪽으로 이동`}
+                aria-label={formatMessage(cc.moveLeftAria, { label: labelOf(key) })}
                 disabled={index === 0}
                 onClick={() => moveOrderDraft(index, index - 1)}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-slate-600 transition hover:border-blue-300 hover:bg-sky-100 hover:text-blue-700 disabled:opacity-30"
@@ -449,7 +462,7 @@ export function CrewConsole({
               <button
                 type="button"
                 data-testid={`${prefix}-right-${key}`}
-                aria-label={`${labelOf(key)} 오른쪽으로 이동`}
+                aria-label={formatMessage(cc.moveRightAria, { label: labelOf(key) })}
                 disabled={index === orderDraft.length - 1}
                 onClick={() => moveOrderDraft(index, index + 1)}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-slate-600 transition hover:border-blue-300 hover:bg-sky-100 hover:text-blue-700 disabled:opacity-30"
@@ -463,7 +476,7 @@ export function CrewConsole({
         </div>
         <div className="mt-2 flex items-center justify-between gap-2">
           <p className="px-1 text-[10.5px] leading-relaxed text-slate-500">
-            <b className="text-slate-700">‹ ›</b> 로 순서를 바꾸고 저장하세요.
+            <b className="text-slate-700">‹ ›</b>{cc.orderEditorHint}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
@@ -472,7 +485,7 @@ export function CrewConsole({
               onClick={cancelOrderEdit}
               className="inline-flex h-8 items-center justify-center rounded-xl border border-sky-200 bg-white px-3 text-[11.5px] font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -480,7 +493,7 @@ export function CrewConsole({
               onClick={saveOrderEdit}
               className="btn-primary !h-8 !px-3.5 !py-0 !text-[11.5px]"
             >
-              저장
+              {m.common.save}
             </button>
           </div>
         </div>
@@ -561,18 +574,18 @@ export function CrewConsole({
     const body: Record<string, unknown> = { enabled: ddayEnabled, sourceType: ddaySource };
     if (ddaySource === "event") {
       if (!ddayPickKey.startsWith("event:")) {
-        setMessage({ type: "err", text: "D-Day로 고정할 크루 일정을 선택해 주세요." });
+        setMessage({ type: "err", text: cc.errDdayEventPick });
         return;
       }
       body.eventId = ddayPickKey.slice("event:".length);
     } else if (ddaySource === "race") {
       if (!ddayPickKey.startsWith("race:")) {
-        setMessage({ type: "err", text: "D-Day로 고정할 대회를 선택해 주세요." });
+        setMessage({ type: "err", text: cc.errDdayRacePick });
         return;
       }
       body.raceId = ddayPickKey.slice("race:".length);
     }
-    void run("dday", "/api/crew/dday", body, "크루 카드 D-Day 배지 설정을 저장했습니다.");
+    void run("dday", "/api/crew/dday", body, cc.toastDdaySaved);
   }
   const ddayEventCandidates = ddayCandidates.filter((c) => c.sourceType === "event");
   const ddayRaceCandidates = ddayCandidates.filter((c) => c.sourceType === "race");
@@ -619,7 +632,7 @@ export function CrewConsole({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : cc.errRequest);
       }
       return data;
     } finally {
@@ -633,7 +646,7 @@ export function CrewConsole({
       setMessage({ type: "ok", text: okText });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "오류가 발생했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errGeneric });
     }
   }
 
@@ -646,13 +659,13 @@ export function CrewConsole({
       setAccepting(next);
       setMessage({
         type: "ok",
-        text: next ? "신규 가입 신청을 다시 받습니다." : "신규 가입 신청을 중단했습니다.",
+        text: next ? cc.toastRecruitingResumed : cc.toastRecruitingStopped,
       });
       router.refresh();
     } catch (err) {
       setMessage({
         type: "err",
-        text: err instanceof Error ? err.message : "모집 상태를 바꾸지 못했습니다.",
+        text: err instanceof Error ? err.message : cc.errRecruiting,
       });
     }
   }
@@ -663,11 +676,11 @@ export function CrewConsole({
     e.target.value = "";
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setMessage({ type: "err", text: "이미지 파일(png·jpg·webp)만 올릴 수 있어요." });
+      setMessage({ type: "err", text: cc.errImagePng });
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      setMessage({ type: "err", text: "8MB 이하 이미지를 올려 주세요." });
+      setMessage({ type: "err", text: cc.errImageSize });
       return;
     }
     setAvatarFile(file);
@@ -679,10 +692,10 @@ export function CrewConsole({
       await post("/api/crew/settings", { avatarUrl: dataUrl }, "avatar");
       setAvatarUrl(dataUrl);
       setAvatarFile(null);
-      setMessage({ type: "ok", text: "크루 대표 사진을 저장했습니다." });
+      setMessage({ type: "ok", text: cc.toastAvatarSaved });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "사진을 저장하지 못했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errAvatarSave });
     }
   }
 
@@ -690,7 +703,7 @@ export function CrewConsole({
   async function handleCoverFile(file: File) {
     setMessage(null);
     if (!file.type.startsWith("image/")) {
-      setMessage({ type: "err", text: "이미지 파일(jpg·png·webp)만 올릴 수 있습니다." });
+      setMessage({ type: "err", text: cc.errImageJpg });
       return;
     }
     setBusyKey("cover");
@@ -702,13 +715,13 @@ export function CrewConsole({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crew.id)}`, { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true || typeof data.url !== "string") {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : cc.errCoverSave);
       }
       setCoverUrl(data.url);
-      setMessage({ type: "ok", text: "크루방 커버 사진을 저장했습니다." });
+      setMessage({ type: "ok", text: cc.toastCoverSaved });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "커버 사진을 저장하지 못했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errCoverSave });
     } finally {
       setBusyKey(null);
     }
@@ -721,13 +734,13 @@ export function CrewConsole({
       const res = await fetch(`/api/crew/cover?crewId=${encodeURIComponent(crew.id)}`, { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "커버 사진을 삭제하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : cc.errCoverDelete);
       }
       setCoverUrl("");
-      setMessage({ type: "ok", text: "크루방 커버 사진을 삭제했습니다." });
+      setMessage({ type: "ok", text: cc.toastCoverDeleted });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "커버 사진을 삭제하지 못했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errCoverDelete });
     } finally {
       setBusyKey(null);
     }
@@ -740,11 +753,11 @@ export function CrewConsole({
       return;
     }
     if (!result.code) {
-      setMessage({ type: "err", text: "크루 코드는 영문·숫자 6~8자로 입력해 주세요." });
+      setMessage({ type: "err", text: cc.errCodeFormat });
       return;
     }
     if (result.code === crew.inviteCode) {
-      setMessage({ type: "ok", text: "현재 크루 코드와 같습니다. 바꾸려면 새 코드를 입력해 주세요." });
+      setMessage({ type: "ok", text: cc.toastCodeSame });
       return;
     }
     try {
@@ -752,11 +765,14 @@ export function CrewConsole({
       setInviteCodeInput(result.code);
       setMessage({
         type: "ok",
-        text: `크루 코드를 ${result.code}(으)로 변경했습니다. 새 입장 링크 ${siteUrl}/login?code=${result.code} 가 바로 적용됩니다.`,
+        text: formatMessage(cc.toastCodeChanged, {
+          code: result.code,
+          url: `${siteUrl}/login?code=${result.code}`,
+        }),
       });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "크루 코드를 저장하지 못했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errCodeSave });
     }
   }
 
@@ -767,12 +783,12 @@ export function CrewConsole({
         type: "ok",
         text:
           role === "manager"
-            ? `${m.name} 님을 운영진으로 임명했습니다.`
-            : `${m.name} 님의 운영진을 해제했습니다.`,
+            ? formatMessage(cc.toastManagerAppointed, { name: m.name })
+            : formatMessage(cc.toastManagerRemoved, { name: m.name }),
       });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "오류가 발생했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errGeneric });
     }
   }
 
@@ -788,11 +804,11 @@ export function CrewConsole({
       setTransferTarget(null);
       setMessage({
         type: "ok",
-        text: `${target.name} 님에게 크루장을 넘겼습니다. 이제 ${target.name} 님이 크루장입니다.`,
+        text: formatMessage(cc.toastOwnerTransferred, { name: target.name }),
       });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "오류가 발생했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errGeneric });
     }
   }
 
@@ -802,10 +818,10 @@ export function CrewConsole({
     try {
       await post("/api/crew/members/remove", { memberId: target.id }, "remove-member");
       setRemoveTarget(null);
-      setMessage({ type: "ok", text: `${target.name} 님을 크루에서 내보냈습니다.` });
+      setMessage({ type: "ok", text: formatMessage(cc.toastMemberRemoved, { name: target.name }) });
       router.refresh();
     } catch (err) {
-      setMessage({ type: "err", text: err instanceof Error ? err.message : "오류가 발생했습니다." });
+      setMessage({ type: "err", text: err instanceof Error ? err.message : cc.errGeneric });
     }
   }
 
@@ -813,18 +829,18 @@ export function CrewConsole({
     if (role === "owner") {
       return (
         <span className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-white">
-          👑 크루장
+          {cc.roleOwner}
         </span>
       );
     }
     if (role === "manager") {
       return (
         <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700">
-          운영진
+          {cc.roleManager}
         </span>
       );
     }
-    return <span className="text-[11.5px] font-semibold whitespace-nowrap text-slate-500">크루원</span>;
+    return <span className="text-[11.5px] font-semibold whitespace-nowrap text-slate-500">{cc.roleMember}</span>;
   }
 
   return (
@@ -837,7 +853,7 @@ export function CrewConsole({
           ) : (
             <BackButton fallbackHref="/home" testId="crew-console-back" />
           )}
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900">크루 관리</h1>
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900">{cc.headerTitle}</h1>
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
             <span
               className="max-w-[120px] truncate rounded-full px-2.5 py-1 text-[11px] font-extrabold"
@@ -850,7 +866,7 @@ export function CrewConsole({
             </span>
             {pending && (
               <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">
-                승인 대기
+                {cc.pendingBadge}
               </span>
             )}
           </div>
@@ -861,7 +877,7 @@ export function CrewConsole({
             data-testid="crew-admin-view-banner"
             className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11.5px] font-bold text-blue-800"
           >
-            <span data-testid="crew-admin-back-label">총관리자 보기: {adminViewingCrew}</span>
+            <span data-testid="crew-admin-back-label">{formatMessage(cc.adminViewing, { crew: adminViewingCrew })}</span>
           </div>
         ) : null}
       </div>
@@ -870,15 +886,14 @@ export function CrewConsole({
         <section className="panel p-4 sm:p-5" data-testid="create-crew-box">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-[14.5px] font-extrabold text-slate-900">✨ 새 크루 개설</h2>
+              <h2 className="text-[14.5px] font-extrabold text-slate-900">{cc.createTitle}</h2>
               <p className="mt-1 text-[12px] text-slate-500">
-                크루는 최대 2개까지 가입할 수 있어요. 새 크루를 만들면 내가 그 크루의 크루장이 되고, 원하는 영문·숫자
-                6~8자 크루 코드를 직접 정할 수도 있어요(비우면 자동 발급).
+                {cc.createDesc}
               </p>
             </div>
             <button
               type="button"
-              aria-label="새 크루 개설 폼 닫기"
+              aria-label={cc.closeCreateAria}
               data-testid="console-create-crew-close"
               onClick={() => setShowCreateCrew(false)}
               className="shrink-0 rounded-full px-2 py-1 text-[12px] font-bold text-slate-400 transition hover:bg-sky-50 hover:text-slate-600"
@@ -897,21 +912,23 @@ export function CrewConsole({
           <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-sky-100 blur-3xl" />
           <div className="relative">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">개설 신청 완료</span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">{cc.createdBadge}</span>
               <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-700">
-                {plan.name} 플랜 · 무료 · 자동 발급
+                {formatMessage(cc.createdPlanLine, { plan: plan.name })}
               </span>
             </div>
             <h2 className="mt-3 text-xl font-extrabold text-slate-900 sm:text-2xl">
-              🎉 크루가 개설되었습니다! 고유 크루 코드가 자동으로 발급됐어요
+              {cc.createdTitle}
             </h2>
             <p className="mt-1.5 text-[13px] leading-relaxed text-slate-700">
-              아래 크루 코드를 크루원에게 공유하세요. 크루원이 회원가입하면서 크루 코드를 입력하면{" "}
-              <b className="text-slate-900">{crew.name}</b> 크루방으로 바로 들어옵니다. 첫 신청자 포함{" "}
-              {CREW_APPROVAL_THRESHOLD}명이 모이면 자동으로 정식 승인됩니다.
+              {cc.createdDescBefore}{" "}
+              <b className="text-slate-900">{crew.name}</b>
+              {cc.createdDescMiddle}
+              {CREW_APPROVAL_THRESHOLD}
+              {cc.createdDescAfter}
             </p>
             <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-              <div className="text-[10px] font-bold text-blue-600">내 크루 초대 (크루 코드·링크는 버튼을 눌러 복사)</div>
+              <div className="text-[10px] font-bold text-blue-600">{cc.createdInviteHeading}</div>
               <div className="mt-1.5">
                 <CrewCodeReveal
                   code={liveInviteCode}
@@ -923,7 +940,7 @@ export function CrewConsole({
             </div>
             <div className="mt-3">
               <Link href={`/crews/${crew.id}/room`} className="btn-ghost !px-3 !py-1.5 !text-[12px]">
-                우리 크루방 입장 →
+                {cc.createdEnterRoom}
               </Link>
             </div>
           </div>
@@ -937,11 +954,11 @@ export function CrewConsole({
             type="button"
             data-testid="crew-live-preview-toggle"
             aria-expanded={showLivePreview}
-            aria-label={showLivePreview ? "카드 미리보기 접기" : "카드 미리보기 펼치기"}
+            aria-label={showLivePreview ? cc.previewCollapseAria : cc.previewExpandAria}
             onClick={() => setShowLivePreview((v) => !v)}
             className="inline-flex h-8 items-center gap-1 rounded-full border border-sky-200 bg-white px-3 text-[11.5px] font-bold text-slate-700 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
           >
-            <span>카드 미리보기</span>
+            <span>{cc.previewToggle}</span>
             <svg
               viewBox="0 0 24 24"
               className={`h-3.5 w-3.5 text-blue-600 transition-transform ${showLivePreview ? "" : "rotate-180"}`}
@@ -963,7 +980,7 @@ export function CrewConsole({
               onClick={() => setShowCreateCrew((v) => !v)}
               className="inline-flex h-8 shrink-0 items-center rounded-full border border-blue-200 bg-white px-3 text-[11.5px] font-extrabold text-blue-600 transition hover:bg-blue-50 hover:text-blue-700"
             >
-              + 크루 생성
+              {cc.createBtn}
             </button>
           ) : null}
         </div>
@@ -1038,7 +1055,7 @@ export function CrewConsole({
               ref={tabScrollerRef}
               data-testid="crew-console-tabs"
               role="tablist"
-              aria-label="크루 관리 메뉴"
+              aria-label={cc.tabsAria}
               className="no-scrollbar -ml-0.5 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto scroll-smooth px-0.5 py-0.5 pb-1 snap-x snap-proximity"
             >
               {tabOrder.map((key) => {
@@ -1056,13 +1073,13 @@ export function CrewConsole({
                     onClick={() => setTab(t.key)}
                     className={`${H_CHIP_CLASS_COMPACT} ${active ? H_CHIP_ACTIVE : H_CHIP_IDLE}`}
                   >
-                    {t.label}
+                    {consoleTabLabel(t.key)}
                     {t.key === "approvals" && pendingJoinRequests.length > 0 ? (
                       <span
                         data-testid="crew-console-tab-approvals-badge"
                         className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-800"
                       >
-                        대기 {pendingJoinRequests.length}
+                        {formatMessage(cc.pendingTabBadge, { n: pendingJoinRequests.length })}
                       </span>
                     ) : null}
                     {t.key === "badges" ? (
@@ -1078,8 +1095,8 @@ export function CrewConsole({
             <button
               type="button"
               data-testid="crew-console-tab-order-edit"
-              aria-label="탭 순서 편집"
-              title="순서 편집"
+              aria-label={cc.tabOrderEditAria}
+              title={cc.orderEditTitle}
               onClick={() => startOrderEdit("tabs")}
               className="inline-flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-sky-50 p-0 text-blue-700 transition-colors hover:border-blue-300 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
             >
@@ -1109,9 +1126,9 @@ export function CrewConsole({
             className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-left text-[12px] font-bold text-amber-800 transition hover:bg-amber-100"
           >
             <span>
-              ⏳ 크루 개설 승인 대기 중 (현재 {approvalCount} / {CREW_APPROVAL_THRESHOLD}명) — 멤버·역할 탭에서 확인
+              {formatMessage(cc.pendingBanner, { n: approvalCount, threshold: CREW_APPROVAL_THRESHOLD })}
             </span>
-            <span className="shrink-0 text-blue-700">확인 →</span>
+            <span className="shrink-0 text-blue-700">{cc.pendingBannerCheck}</span>
           </button>
         ) : null}
       </div>
@@ -1129,7 +1146,7 @@ export function CrewConsole({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h2 className="text-[15px] font-extrabold text-slate-900">📣 크루원 모집</h2>
+                  <h2 className="text-[15px] font-extrabold text-slate-900">{cc.recruitingTitle}</h2>
                   <span
                     data-testid="crew-recruiting-status-badge"
                     className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
@@ -1138,13 +1155,11 @@ export function CrewConsole({
                         : "bg-slate-200 text-slate-700 ring-1 ring-slate-300"
                     }`}
                   >
-                    {accepting ? "모집 중" : "모집 마감"}
+                    {accepting ? cc.recruitingOpen : cc.recruitingClosed}
                   </span>
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
-                  {accepting
-                    ? "새 크루원의 가입 신청을 받고 있어요. 모집을 마감하면 크루 코드·광장·초대 링크의 가입 신청이 막힙니다."
-                    : "지금은 신규 크루원을 받지 않아요. 기존 크루원 활동·기록에는 영향이 없습니다."}
+                  {accepting ? cc.recruitingOpenDesc : cc.recruitingClosedDesc}
                 </p>
               </div>
               <button
@@ -1158,7 +1173,7 @@ export function CrewConsole({
                     : "btn-primary !px-3.5 !py-2 !text-[12px]"
                 }`}
               >
-                {busyKey === "recruiting" ? "변경 중…" : accepting ? "크루원 더 이상 받지 않기" : "크루원 다시 받기"}
+                {busyKey === "recruiting" ? cc.recruitingChanging : accepting ? cc.recruitingStop : cc.recruitingResume}
               </button>
             </section>
             <JoinRequestsPanel requests={pendingJoinRequests} crewId={crew.id} />
@@ -1176,7 +1191,7 @@ export function CrewConsole({
               <div
                 data-testid="crew-info-subtabs"
                 role="tablist"
-                aria-label="기본정보 메뉴"
+                aria-label={cc.infoMenuAria}
                 className="no-scrollbar -ml-0.5 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 snap-x snap-proximity overflow-x-auto px-0.5 py-0.5"
               >
                 {subOrder.map((key) => {
@@ -1198,7 +1213,7 @@ export function CrewConsole({
                           : "border-sky-100 bg-white font-bold text-slate-700 [@media(hover:hover)]:hover:border-sky-300 [@media(hover:hover)]:hover:bg-sky-50"
                       }`}
                     >
-                      {s.label}
+                      {infoSubTabLabel(s.key)}
                     </button>
                   );
                 })}
@@ -1207,8 +1222,8 @@ export function CrewConsole({
               <button
                 type="button"
                 data-testid="crew-info-subtab-order-edit"
-                aria-label="서브탭 순서 편집"
-                title="순서 편집"
+                aria-label={cc.subOrderEditAria}
+                title={cc.orderEditTitle}
                 onClick={() => startOrderEdit("sub")}
                 className="inline-flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-sky-50 p-0 text-blue-700 transition-colors hover:border-blue-300 hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
               >
@@ -1234,11 +1249,11 @@ export function CrewConsole({
           {infoSub === "code" ? (
             <section className="panel space-y-2.5 p-4" data-testid="crew-info-code-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[14px] font-extrabold text-slate-900">크루 코드</h2>
+                <h2 className="text-[14px] font-extrabold text-slate-900">{cc.codeHeading}</h2>
                 <CrewCodeReveal
                   code={liveInviteCode}
                   testIdPrefix="console-crew-code"
-                  label="코드 보기 · 복사"
+                  label={cc.codeRevealLabel}
                   buttonClassName="btn-ghost !px-3 !py-1.5 !text-[11.5px]"
                 />
               </div>
@@ -1248,9 +1263,9 @@ export function CrewConsole({
               >
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="crew-edit-invite-code" className="text-[11.5px] font-extrabold text-slate-800">
-                    크루 코드 변경
+                    {cc.codeChangeLabel}
                   </label>
-                  <span className="text-[10.5px] text-slate-500">영문·숫자 6~8자 · 대문자 자동 변환</span>
+                  <span className="text-[10.5px] text-slate-500">{cc.codeChangeHint}</span>
                 </div>
                 <div className="mt-1.5 flex flex-nowrap items-center gap-1.5">
                   <input
@@ -1259,11 +1274,11 @@ export function CrewConsole({
                     className="field min-w-0 flex-1 !py-1.5 font-mono tracking-[0.16em] uppercase"
                     value={inviteCodeInput}
                     onChange={(e) => setInviteCodeInput(normalizeCrewCodeInput(e.target.value))}
-                    placeholder="예) RUNNING"
+                    placeholder={cc.codePh}
                     autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
-                    aria-label="크루 코드 (영문·숫자 6~8자)"
+                    aria-label={cc.codeInputAria}
                   />
                   <button
                     type="button"
@@ -1272,26 +1287,26 @@ export function CrewConsole({
                     disabled={busyKey === "invite-code"}
                     onClick={() => void saveInviteCode()}
                   >
-                    {busyKey === "invite-code" ? "저장 중…" : "코드 저장"}
+                    {busyKey === "invite-code" ? m.common.saving : cc.codeSave}
                   </button>
                 </div>
                 <p className="mt-1 text-[10.5px] text-slate-500">
-                  바꾸면 입장 링크가 바로{" "}
-                  <b className="font-mono text-slate-700">/login?code={liveInviteCode}</b> 로 적용됩니다.
+                  {cc.codeAppliedBefore}{" "}
+                  <b className="font-mono text-slate-700">/login?code={liveInviteCode}</b>{cc.codeAppliedAfter}
                 </p>
               </div>
               <div
                 data-testid="crew-invite-link-bar"
                 className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-2.5"
               >
-                <div className="text-[10.5px] font-bold text-slate-500">크루 입장 링크</div>
+                <div className="text-[10.5px] font-bold text-slate-500">{cc.entryLinkLabel}</div>
                 <div className="mt-1 flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-slate-800">
                     {inviteLink}
                   </span>
                   <CopyButton
                     value={inviteLink}
-                    label="링크 복사"
+                    label={cc.copyLinkLabel}
                     className="btn-ghost shrink-0 !px-2.5 !py-1.5 !text-[11.5px]"
                   />
                 </div>
@@ -1316,11 +1331,11 @@ export function CrewConsole({
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-[12px] font-extrabold text-slate-800">크루 대표 사진</div>
-                    <div className="mt-0.5 text-[10.5px] text-slate-500">카드 상단 원형 프로필</div>
+                    <div className="text-[12px] font-extrabold text-slate-800">{cc.avatarHeading}</div>
+                    <div className="mt-0.5 text-[10.5px] text-slate-500">{cc.avatarSub}</div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <label className="btn-ghost cursor-pointer !py-1.5 !text-[11.5px]">
-                        📷 사진 업로드
+                        {cc.photoUpload}
                         <input
                           type="file"
                           accept="image/*"
@@ -1338,11 +1353,11 @@ export function CrewConsole({
                           disabled={busyKey === "avatar"}
                           onClick={() => {
                             setAvatarUrl("");
-                            void run("avatar", "/api/crew/settings", { avatarUrl: "" }, "크루 대표 사진을 삭제했습니다.");
+                            void run("avatar", "/api/crew/settings", { avatarUrl: "" }, cc.toastAvatarDeleted);
                           }}
                           className="btn-ghost !px-2.5 !py-1.5 !text-[11.5px]"
                         >
-                          삭제
+                          {cc.deleteBtn}
                         </button>
                       ) : null}
                     </div>
@@ -1354,8 +1369,8 @@ export function CrewConsole({
                     className="field min-w-0 flex-1 !py-1.5 !text-[11.5px]"
                     placeholder={
                       avatarUrl.startsWith("data:")
-                        ? "사진 업로드됨 · 바꿀 이미지 주소(https://…)"
-                        : "또는 이미지 주소(https://…)"
+                        ? cc.avatarUrlPhUploaded
+                        : cc.avatarUrlPh
                     }
                     value={avatarUrl.startsWith("data:") ? "" : avatarUrl}
                     onChange={(e) => setAvatarUrl(e.target.value)}
@@ -1365,11 +1380,11 @@ export function CrewConsole({
                     data-testid="crew-avatar-save"
                     disabled={busyKey === "avatar"}
                     onClick={() =>
-                      run("avatar", "/api/crew/settings", { avatarUrl }, "크루 대표 사진을 저장했습니다.")
+                      run("avatar", "/api/crew/settings", { avatarUrl }, cc.toastAvatarSaved)
                     }
                     className="btn-primary shrink-0 !px-3 !py-1.5 !text-[11.5px]"
                   >
-                    {busyKey === "avatar" ? "저장 중…" : "적용"}
+                    {busyKey === "avatar" ? m.common.saving : cc.applyBtn}
                   </button>
                 </div>
               </div>
@@ -1382,25 +1397,25 @@ export function CrewConsole({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={coverUrl}
-                        alt="크루방 커버 사진 미리보기"
+                        alt={cc.coverAlt}
                         className="h-full w-full object-cover object-center"
                       />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-slate-400">
-                        커버 없음
+                        {cc.coverNone}
                       </span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[12px] font-extrabold text-slate-800">
-                      크루방 커버 사진 <span className="font-bold text-slate-400">(단체사진)</span>
+                      {cc.coverHeading} <span className="font-bold text-slate-400">{cc.coverHeadingHint}</span>
                     </div>
                     <div className="mt-0.5 text-[10.5px] text-slate-500">
-                      크루방 상단 히어로 카드 배경에 은은하게 깔려요
+                      {cc.coverDesc}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <label className="btn-ghost cursor-pointer !py-1.5 !text-[11.5px]">
-                        📷 {coverUrl ? "커버 교체" : "커버 업로드"}
+                        📷 {coverUrl ? cc.coverReplace : cc.coverUpload}
                         <input
                           type="file"
                           accept="image/*"
@@ -1422,7 +1437,7 @@ export function CrewConsole({
                           onClick={() => void removeCover()}
                           className="btn-ghost !px-2.5 !py-1.5 !text-[11.5px]"
                         >
-                          {busyKey === "cover" ? "저장 중…" : "삭제"}
+                          {busyKey === "cover" ? m.common.saving : cc.deleteBtn}
                         </button>
                       ) : null}
                     </div>
@@ -1433,7 +1448,7 @@ export function CrewConsole({
             {/* 크루 소개 카드 꾸미기 — 멤버십(구 설정) 탭에서 사진·커버·꾸미기 서브탭으로 이동 */}
             <section className="panel p-4" data-testid="crew-card-style-section">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-extrabold text-slate-900">🎨 크루 소개 카드 꾸미기</h2>
+            <h2 className="text-[15px] font-extrabold text-slate-900">{cc.styleHeading}</h2>
             <span
               className={`rounded-full px-2.5 py-1 text-[10.5px] font-bold ${
                 subscribedForStyle
@@ -1441,40 +1456,38 @@ export function CrewConsole({
                   : "bg-sky-50 text-slate-500"
               }`}
             >
-              {subscribedForStyle ? "이용 중인 크루 사용 가능" : "🔒 현재 이용 불가"}
+              {subscribedForStyle ? cc.styleAvailable : cc.styleUnavailable}
             </span>
           </div>
           <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-            광장의 크루 탐색 카드와 크루 소개 카드에 적용됩니다.{" "}
-            {subscribedForStyle
-              ? "테두리와 글씨체를 골라 우리 크루만의 분위기를 만들어 보세요."
-              : "이용 중인 크루만 적용할 수 있어요."}
+            {cc.styleDescBefore}{" "}
+            {subscribedForStyle ? cc.styleDescAvailable : cc.styleDescUnavailable}
           </p>
   
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <div>
-              <div className="mb-1.5 text-[10.5px] font-bold tracking-wide text-slate-500">미리보기</div>
+              <div className="mb-1.5 text-[10.5px] font-bold tracking-wide text-slate-500">{cc.stylePreview}</div>
               <div className={`crew-card ${cardBorderClass(cardBorder)} p-4`}>
                 <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
                   <span>
                     📍 {regionLabel(region, regionCity)}
-                    {extraRegions.length > 0 ? ` 외 ${extraRegions.length}곳` : ""}
+                    {extraRegions.length > 0 ? formatMessage(cc.styleExtraRegions, { n: extraRegions.length }) : ""}
                   </span>
-                  <span className="text-blue-700">⚡ 활성 점수</span>
+                  <span className="text-blue-700">{cc.styleActiveScore}</span>
                 </div>
                 <div className={`mt-2 truncate text-[18px] font-extrabold text-slate-900 ${cardFontClass(cardFont)}`}>
                   {name || crew.name}
                 </div>
-                <div className="mt-0.5 truncate text-[12px] text-slate-500">{tagline || "한 줄 소개"}</div>
+                <div className="mt-0.5 truncate text-[12px] text-slate-500">{tagline || cc.styleTaglineFallback}</div>
                 <div className="mt-3 border-t border-sky-100 pt-2.5 text-[11px] text-slate-500">
-                  크루원 {members.length}명 · 정기런 {regularRunInfo || "미등록"}
+                  {formatMessage(cc.styleMembersLine, { n: members.length, run: regularRunInfo || cc.styleRunNone })}
                 </div>
               </div>
             </div>
   
             <div className="space-y-3">
               <div>
-                <div className="mb-1.5 text-[11.5px] font-bold text-slate-700">테두리 테마</div>
+                <div className="mb-1.5 text-[11.5px] font-bold text-slate-700">{cc.styleBorderLabel}</div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {CARD_BORDER_STYLES.map((st) => (
                     <button
@@ -1495,7 +1508,7 @@ export function CrewConsole({
                 </div>
               </div>
               <div>
-                <div className="mb-1.5 text-[11.5px] font-bold text-slate-700">글씨체 스타일</div>
+                <div className="mb-1.5 text-[11.5px] font-bold text-slate-700">{cc.styleFontLabel}</div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {CARD_FONT_STYLES.map((st) => (
                     <button
@@ -1521,7 +1534,7 @@ export function CrewConsole({
               </div>
               <div className="flex items-center justify-end gap-2">
                 {!subscribedForStyle && (
-                  <span className="text-[11px] font-semibold text-amber-600">🔒 적용 불가</span>
+                  <span className="text-[11px] font-semibold text-amber-600">{cc.styleCannotApply}</span>
                 )}
                 <button
                   type="button"
@@ -1532,11 +1545,11 @@ export function CrewConsole({
                       "card-style",
                       "/api/crew/settings",
                       { cardBorderStyle: cardBorder, cardFontStyle: cardFont },
-                      "크루 소개 카드 스타일을 저장했습니다.",
+                      cc.toastCardStyleSaved,
                     )
                   }
                 >
-                  {busyKey === "card-style" ? "저장 중…" : "꾸미기 저장"}
+                  {busyKey === "card-style" ? m.common.saving : cc.saveStyle}
                 </button>
               </div>
             </div>
@@ -1545,8 +1558,7 @@ export function CrewConsole({
             {/* 원형 크루 엠블럼 테두리 — 광장 원형 그리드·상세 모달·홈·크루방 미리보기에 같이 적용 */}
             <section className="panel p-4" data-testid="crew-emblem-frame-section">
               <p className="text-[12px] leading-relaxed text-slate-500">
-                광장 크루 탐색의 원형 심볼·상세 모달·홈 MY CREW 카드·크루방 히어로에 둘러지는 테두리예요. 기본 2종은 언제나 무료,
-                나머지 10종은 크루 업적(인원·누적 거리·정기런·크루 뱃지·활성 점수 TOP 3)을 달성하면 자동으로 열립니다.
+                {cc.emblemDesc}
               </p>
               <div className="mt-3">
                 <CrewEmblemFramePicker
@@ -1566,18 +1578,17 @@ export function CrewConsole({
             {/* 크루 카드 D-Day 배지 설정 — 자동/일정/대회 고르기 · ON/OFF */}
             <section className="panel p-4" data-testid="crew-dday-settings">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[15px] font-extrabold text-slate-900">📌 크루 카드 D-Day 배지</h2>
+                <h2 className="text-[15px] font-extrabold text-slate-900">{cc.ddayHeading}</h2>
                 {dday ? (
                   <CrewDdayPill dday={dday} testId="crew-dday-preview" />
                 ) : (
                   <span data-testid="crew-dday-preview-empty" className="text-[11px] font-bold text-slate-400">
-                    지금은 표시할 다가오는 일정이 없어요
+                    {cc.ddayNoUpcoming}
                   </span>
                 )}
               </div>
               <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-                크루방·홈·광장의 크루 카드에 <b className="text-slate-700">D-12 · 창단 정모</b> 처럼 다가오는 일정·대회를
-                보여 줍니다. 과거 날짜는 자동으로 숨겨지고, 크루방 캘린더에서 일정을 추가하면 여기에 바로 반영됩니다.
+                {cc.ddayDescBefore} <b className="text-slate-700">{cc.ddayExample}</b>{cc.ddayDescAfter}
               </p>
 
               <label
@@ -1585,8 +1596,8 @@ export function CrewConsole({
                 className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2.5"
               >
                 <span>
-                  <span className="block text-[12px] font-extrabold text-slate-800">크루 카드에 D-Day 배지 표시</span>
-                  <span className="mt-0.5 block text-[10.5px] text-slate-500">끄면 모든 크루 카드에서 D-Day 배지가 숨겨집니다.</span>
+                  <span className="block text-[12px] font-extrabold text-slate-800">{cc.ddayToggleTitle}</span>
+                  <span className="mt-0.5 block text-[10.5px] text-slate-500">{cc.ddayToggleDesc}</span>
                 </span>
                 <span className="relative inline-flex shrink-0">
                   <input
@@ -1602,12 +1613,12 @@ export function CrewConsole({
                 </span>
               </label>
 
-              <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="D-Day 기준">
+              <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={cc.ddayModeAria}>
                 {(
                   [
-                    { id: "auto", label: "자동 · 가장 가까운 일정" },
-                    { id: "event", label: "크루 일정 고르기" },
-                    { id: "race", label: "대회 고르기" },
+                    { id: "auto", label: cc.ddayModeAuto },
+                    { id: "event", label: cc.ddayModeEvent },
+                    { id: "race", label: cc.ddayModeRace },
                   ] as const
                 ).map((opt) => {
                   const active = ddaySource === opt.id;
@@ -1632,8 +1643,7 @@ export function CrewConsole({
 
               {ddaySource === "auto" ? (
                 <p className="mt-2 rounded-xl border border-sky-100 bg-white px-3 py-2 text-[11.5px] leading-relaxed text-slate-500">
-                  고정한 일정이 있으면 그 일정을, 없으면 가장 가까운 <b className="text-slate-700">크루 일정 · 크루원 참가 대회 · 정기런</b>
-                  을 자동으로 보여 줍니다.
+                  {cc.ddayAutoBefore} <b className="text-slate-700">{cc.ddayAutoBold}</b>{cc.ddayAutoAfter}
                 </p>
               ) : null}
 
@@ -1668,7 +1678,7 @@ export function CrewConsole({
                   </div>
                 ) : (
                   <p className="mt-2 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-3 text-center text-[11.5px] text-slate-500" data-testid="crew-dday-event-empty">
-                    다가오는 크루 일정이 없어요. 크루방 📅 캘린더에서 일정을 먼저 추가해 주세요.
+                    {cc.ddayEventEmpty}
                   </p>
                 )
               ) : null}
@@ -1704,7 +1714,7 @@ export function CrewConsole({
                   </div>
                 ) : (
                   <p className="mt-2 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-3 text-center text-[11.5px] text-slate-500" data-testid="crew-dday-race-empty">
-                    다가오는 대회가 없어요. 크루원이 🏆 대회 일정에서 참가 신청하면 여기에 나타납니다.
+                    {cc.ddayRaceEmpty}
                   </p>
                 )
               ) : null}
@@ -1717,7 +1727,7 @@ export function CrewConsole({
                   onClick={() => saveDdaySettings()}
                   className="btn-primary !px-4 !py-2 !text-[12.5px]"
                 >
-                  {busyKey === "dday" ? "저장 중…" : "D-Day 설정 저장"}
+                  {busyKey === "dday" ? m.common.saving : cc.ddaySave}
                 </button>
               </div>
             </section>
@@ -1727,7 +1737,7 @@ export function CrewConsole({
           {infoSub === "basic" ? (
             <section className="panel space-y-2 p-4" data-testid="crew-info-basic-panel">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[14px] font-extrabold text-slate-900">기본 정보</h2>
+                <h2 className="text-[14px] font-extrabold text-slate-900">{cc.basicHeading}</h2>
                 <button
                   type="button"
                   data-testid="crew-settings-save"
@@ -1753,18 +1763,18 @@ export function CrewConsole({
                         regularRunInfo,
                         instagramHandle,
                       },
-                      "크루 정보를 저장했습니다.",
+                      cc.toastSettingsSaved,
                     ).then(() => setInstagramHandle(normalizeInstagramHandle(instagramHandle)));
                   }}
                 >
-                  {busyKey === "settings" ? "저장 중…" : "정보 저장"}
+                  {busyKey === "settings" ? m.common.saving : cc.saveInfo}
                 </button>
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-name">
-                    크루 이름
+                    {cc.nameLabel}
                   </label>
                   <input
                     id="crew-edit-name"
@@ -1775,7 +1785,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-tagline">
-                    한 줄 소개
+                    {cc.taglineLabel}
                   </label>
                   <input
                     id="crew-edit-tagline"
@@ -1786,7 +1796,7 @@ export function CrewConsole({
                 </div>
                 <div className="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-1">
                   <label className="text-[11.5px] font-bold text-slate-700 sm:mb-1" htmlFor="crew-edit-color">
-                    대표 색상
+                    {cc.colorLabel}
                   </label>
                   <input
                     id="crew-edit-color"
@@ -1801,7 +1811,7 @@ export function CrewConsole({
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-region">
-                    활동 지역 · 시/도
+                    {cc.regionLabel}
                   </label>
                   <select
                     id="crew-edit-region"
@@ -1821,7 +1831,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-region-city">
-                    시/군/구
+                    {cc.cityLabel}
                   </label>
                   <select
                     id="crew-edit-region-city"
@@ -1829,7 +1839,7 @@ export function CrewConsole({
                     value={regionCity}
                     onChange={(e) => setRegionCity(e.target.value)}
                   >
-                    <option value="">선택해 주세요</option>
+                    <option value="">{cc.cityPlaceholder}</option>
                     {cityOptions.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -1839,12 +1849,12 @@ export function CrewConsole({
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-main-spot">
-                    메인 활동 장소 <span className="font-normal text-slate-400">(선택)</span>
+                    {cc.mainSpotLabel} <span className="font-normal text-slate-400">{cc.optional}</span>
                   </label>
                   <input
                     id="crew-edit-main-spot"
                     className="field !py-1.5"
-                    placeholder="예) 종합운동장"
+                    placeholder={cc.mainSpotPh}
                     value={mainSpot}
                     onChange={(e) => setMainSpot(e.target.value)}
                     maxLength={60}
@@ -1857,7 +1867,7 @@ export function CrewConsole({
                 data-testid="crew-extra-regions"
               >
                 <span className="text-[11.5px] font-extrabold text-slate-800">
-                  추가 활동 지역 <span className="font-semibold text-slate-400">(선택 · 최대 {MAX_EXTRA_REGIONS}곳)</span>
+                  {cc.extraRegionsLabel} <span className="font-semibold text-slate-400">{formatMessage(cc.extraRegionsHint, { n: MAX_EXTRA_REGIONS })}</span>
                 </span>
                 <button
                   type="button"
@@ -1872,7 +1882,7 @@ export function CrewConsole({
                     )
                   }
                 >
-                  ＋ 지역 추가 ({extraRegions.length}/{MAX_EXTRA_REGIONS})
+                  {formatMessage(cc.addRegionBtn, { n: extraRegions.length, max: MAX_EXTRA_REGIONS })}
                 </button>
                 {extraRegions.length > 0 ? (
                   <div className="w-full space-y-1.5">
@@ -1886,7 +1896,7 @@ export function CrewConsole({
                         >
                           <select
                             data-testid={`crew-extra-region-province-${i}`}
-                            aria-label={`추가 활동 지역 ${i + 1} 시/도`}
+                            aria-label={formatMessage(cc.extraProvinceAria, { n: i + 1 })}
                             className="field !py-1.5 !text-[12px]"
                             value={r.region}
                             onChange={(e) => {
@@ -1906,7 +1916,7 @@ export function CrewConsole({
                           </select>
                           <select
                             data-testid={`crew-extra-region-city-${i}`}
-                            aria-label={`추가 활동 지역 ${i + 1} 시/군/구`}
+                            aria-label={formatMessage(cc.extraCityAria, { n: i + 1 })}
                             className="field !py-1.5 !text-[12px]"
                             value={r.regionCity ?? ""}
                             onChange={(e) =>
@@ -1915,7 +1925,7 @@ export function CrewConsole({
                               )
                             }
                           >
-                            <option value="">시/군/구 선택</option>
+                            <option value="">{cc.extraCityPlaceholder}</option>
                             {cities.map((c) => (
                               <option key={c} value={c}>
                                 {c}
@@ -1924,9 +1934,9 @@ export function CrewConsole({
                           </select>
                           <input
                             data-testid={`crew-extra-region-spot-${i}`}
-                            aria-label={`추가 활동 지역 ${i + 1} 메인 활동 장소`}
+                            aria-label={formatMessage(cc.extraSpotAria, { n: i + 1 })}
                             className="field !py-1.5 !text-[12px]"
-                            placeholder="메인 활동 장소 (선택 · 예: 동탄 호수공원)"
+                            placeholder={cc.extraSpotPh}
                             value={r.mainSpot ?? ""}
                             maxLength={60}
                             onChange={(e) =>
@@ -1941,7 +1951,7 @@ export function CrewConsole({
                             className="rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
                             onClick={() => setExtraRegions((cur) => cur.filter((_, xi) => xi !== i))}
                           >
-                            삭제
+                            {cc.deleteBtn}
                           </button>
                         </div>
                       );
@@ -1953,12 +1963,12 @@ export function CrewConsole({
               <div className="grid gap-1.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-run">
-                    정기런 안내
+                    {cc.runLabel}
                   </label>
                   <input
                     id="crew-edit-run"
                     className="field !py-1.5"
-                    placeholder="예) 매주 토요일 07:00 · 한강공원"
+                    placeholder={cc.runPh}
                     value={regularRunInfo}
                     onChange={(e) => setRegularRunInfo(e.target.value)}
                     maxLength={120}
@@ -1966,7 +1976,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-instagram">
-                    인스타그램 <span className="font-normal text-slate-400">(선택/공개)</span>
+                    {cc.instaLabel} <span className="font-normal text-slate-400">{cc.instaHint}</span>
                   </label>
                   <div className="flex items-center overflow-hidden rounded-xl border border-[#cfe2fb] bg-white transition-colors focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-500/15">
                     <span className="flex shrink-0 items-center justify-center self-stretch border-r border-sky-100 bg-sky-50 px-3 text-[13px] font-extrabold text-blue-600">
@@ -1976,7 +1986,7 @@ export function CrewConsole({
                       id="crew-edit-instagram"
                       className="w-full bg-transparent px-2.5 py-2 text-[0.875rem] text-slate-900 outline-none placeholder:text-slate-400"
                       maxLength={80}
-                      placeholder="아이디만 입력 (예: runningcrew)"
+                      placeholder={cc.instaPh}
                       value={instagramHandle}
                       onChange={(e) => setInstagramHandle(e.target.value)}
                       data-testid="crew-instagram"
@@ -1987,19 +1997,19 @@ export function CrewConsole({
 
               <div>
                 <label className="mb-0.5 block text-[11.5px] font-bold text-slate-700" htmlFor="crew-edit-desc">
-                  크루 소개 <span className="font-normal text-slate-400">(선택 · {CREW_DESCRIPTION_MAX}자 이내)</span>
+                  {cc.descLabel} <span className="font-normal text-slate-400">{formatMessage(cc.descHint, { n: CREW_DESCRIPTION_MAX })}</span>
                 </label>
                 <textarea
                   id="crew-edit-desc"
                   rows={2}
                   className="field resize-none !py-1.5"
-                  placeholder="어떤 크루인지, 어떤 러닝을 함께하는지 소개해 주세요."
+                  placeholder={cc.descPh}
                   value={description}
                   onChange={(e) => setDescription(e.target.value.slice(0, CREW_DESCRIPTION_MAX))}
                   maxLength={CREW_DESCRIPTION_MAX}
                 />
                 <div className="mt-0.5 text-right text-[10.5px] font-semibold text-slate-500">
-                  {description.length}/{CREW_DESCRIPTION_MAX}자
+                  {formatMessage(cc.descCount, { n: description.length, max: CREW_DESCRIPTION_MAX })}
                 </div>
               </div>
             </section>
@@ -2014,14 +2024,13 @@ export function CrewConsole({
           <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-amber-100 blur-3xl" />
           <div className="relative">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">⏳ 개설 승인 대기</span>
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">{cc.approvalPendingBadge}</span>
               <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-700">
-                현재 {approvalCount} / {CREW_APPROVAL_THRESHOLD}명
+                {formatMessage(cc.approvalCount, { n: approvalCount, threshold: CREW_APPROVAL_THRESHOLD })}
               </span>
             </div>
             <h2 className="mt-3 text-lg font-extrabold text-slate-900 sm:text-xl">
-              크루 개설 승인 대기 중 (현재 {approvalCount} / {CREW_APPROVAL_THRESHOLD}명) — 크루 코드로{" "}
-              {CREW_APPROVAL_THRESHOLD}명이 모이면 자동으로 정식 승인됩니다!
+              {formatMessage(cc.approvalTitle, { n: approvalCount, threshold: CREW_APPROVAL_THRESHOLD })}
             </h2>
             <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-amber-100">
               <div
@@ -2030,7 +2039,7 @@ export function CrewConsole({
               />
             </div>
             <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-              <div className="text-[10px] font-bold text-blue-600">크루 초대 (크루 코드·링크는 버튼을 눌러 복사)</div>
+              <div className="text-[10px] font-bold text-blue-600">{cc.approvalInviteHeading}</div>
               <div className="mt-1.5">
                 <CrewCodeReveal
                   code={liveInviteCode}
@@ -2042,7 +2051,7 @@ export function CrewConsole({
             </div>
             <div className="mt-4 rounded-xl border border-sky-100 bg-white p-3.5">
               <div className="text-[11px] font-bold text-slate-500">
-                현재 합류 대기자 명단 ({approvalCount}명)
+                {formatMessage(cc.approvalWaitlist, { n: approvalCount })}
               </div>
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {members.map((m) => (
@@ -2054,7 +2063,7 @@ export function CrewConsole({
                     {m.name}
                     {m.crewRole === "owner" && (
                       <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
-                        크루장
+                        {cc.approvalOwnerBadge}
                       </span>
                     )}
                   </li>
@@ -2062,21 +2071,18 @@ export function CrewConsole({
               </ul>
             </div>
             <p className="mt-3 text-[11.5px] leading-relaxed text-slate-500">
-              승인 전까지는 메인 홈의 다른 크루 둘러보기 · 광장 크루 탐색 · 대항전 랭킹 · 대항전 참전에 노출되지 않습니다.
-              {CREW_APPROVAL_THRESHOLD}명이 모이면 자동으로 정식 승인되어 바로 노출이 시작됩니다.
+              {formatMessage(cc.approvalNote, { threshold: CREW_APPROVAL_THRESHOLD })}
             </p>
           </div>
         </section>
       )}
       <section className="panel p-4" data-testid="crew-members-management">
-        <h2 className="text-[15px] font-extrabold text-slate-900">👥 크루원 · 역할 관리</h2>
-        <p className="mt-1 text-[11.5px] text-slate-500">크루원 팀 배정 · 운영진 선임/해임 · 크루장 양도 · 내보내기를 관리합니다.</p>
+        <h2 className="text-[15px] font-extrabold text-slate-900">{cc.membersHeading}</h2>
+        <p className="mt-1 text-[11.5px] text-slate-500">{cc.membersDesc}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-2.5 text-[12px]">
-          <span className="font-bold text-slate-700">👑 역할 관리</span>
+          <span className="font-bold text-slate-700">{cc.roleMgmtHeading}</span>
           <span className="text-[11.5px] text-slate-500">
-            {canAssignRole
-              ? "크루원을 운영진으로 선임·해임하고, 다른 크루원에게 크루장을 양도할 수 있어요."
-              : "운영진은 일반 크루원 내보내기가 가능하며, 선임·해임·크루장 양도는 크루장만 할 수 있어요."}
+            {canAssignRole ? cc.roleMgmtCanAssign : cc.roleMgmtCannotAssign}
           </span>
         </div>
 
@@ -2084,21 +2090,21 @@ export function CrewConsole({
           <table className="w-full min-w-[1040px] text-left text-[12px] whitespace-nowrap" data-testid="crew-members-table">
             <thead className="text-[11px] text-slate-500">
               <tr className="border-b border-sky-100">
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">크루원</th>
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">역할</th>
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">연락처</th>
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">팀</th>
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">가민</th>
-                <th className="py-2 pr-3 text-right font-bold whitespace-nowrap">이번 시즌</th>
-                <th className="py-2 pr-3 font-bold whitespace-nowrap">가입</th>
-                {canRemoveMembers ? <th className="py-2 font-bold whitespace-nowrap">역할 · 관리</th> : null}
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colMember}</th>
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colRole}</th>
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colContact}</th>
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colTeam}</th>
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colGarmin}</th>
+                <th className="py-2 pr-3 text-right font-bold whitespace-nowrap">{cc.colSeason}</th>
+                <th className="py-2 pr-3 font-bold whitespace-nowrap">{cc.colJoined}</th>
+                {canRemoveMembers ? <th className="py-2 font-bold whitespace-nowrap">{cc.colManage}</th> : null}
               </tr>
             </thead>
             <tbody>
               {members.length === 0 ? (
                 <tr>
                   <td colSpan={canRemoveMembers ? 8 : 7} className="py-6 text-center text-slate-500">
-                    아직 크루원이 없습니다. 크루 코드를 공유해 보세요.
+                    {cc.membersEmpty}
                   </td>
                 </tr>
               ) : (
@@ -2112,7 +2118,7 @@ export function CrewConsole({
                         </span>
                         {m.id === viewerId && (
                           <span className="shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-slate-500">
-                            나
+                            {cc.meBadge}
                           </span>
                         )}
                       </span>
@@ -2123,7 +2129,7 @@ export function CrewConsole({
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap">
                       <select
-                        aria-label={`${m.name} 팀 배정`}
+                        aria-label={formatMessage(cc.teamAssignAria, { name: m.name })}
                         className="field !w-28 !px-2 !py-1.5 !text-[12px]"
                         value={m.teamId ?? ""}
                         onChange={async (e) => {
@@ -2133,17 +2139,17 @@ export function CrewConsole({
                               { memberId: m.id, teamId: e.target.value || null },
                               `member-${m.id}`,
                             );
-                            setMessage({ type: "ok", text: `${m.name} 팀을 바꿨습니다.` });
+                            setMessage({ type: "ok", text: formatMessage(cc.toastTeamChanged, { name: m.name }) });
                             router.refresh();
                           } catch (err) {
                             setMessage({
                               type: "err",
-                              text: err instanceof Error ? err.message : "오류가 발생했습니다.",
+                              text: err instanceof Error ? err.message : cc.errGeneric,
                             });
                           }
                         }}
                       >
-                        <option value="">미배정</option>
+                        <option value="">{cc.unassigned}</option>
                         {teams.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
@@ -2154,7 +2160,7 @@ export function CrewConsole({
                     <td className="py-2.5 pr-3 whitespace-nowrap">
                       {m.garminConnected ? (
                         <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-emerald-700">
-                          ⌚ 연동됨
+                          {cc.garminLinked}
                         </span>
                       ) : (
                         <span className="text-slate-500">-</span>
@@ -2163,7 +2169,7 @@ export function CrewConsole({
                     <td className="py-2.5 pr-3 text-right font-mono font-bold whitespace-nowrap text-blue-600" data-testid={`member-season-${m.id}`}>
                       <span className="whitespace-nowrap">
                         {formatKm(m.totalKm)}km
-                        <span className="ml-1 text-[10px] font-normal text-slate-500">{m.runCount}회</span>
+                        <span className="ml-1 text-[10px] font-normal text-slate-500">{formatMessage(cc.runCount, { n: m.runCount })}</span>
                       </span>
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap text-slate-500" data-testid={`member-joined-${m.id}`}>
@@ -2172,7 +2178,7 @@ export function CrewConsole({
                     {canRemoveMembers ? (
                       <td className="py-2.5 whitespace-nowrap">
                         {m.crewRole === "owner" ? (
-                          <span className="text-[11px] font-semibold whitespace-nowrap text-slate-400">현재 크루장</span>
+                          <span className="text-[11px] font-semibold whitespace-nowrap text-slate-400">{cc.currentOwner}</span>
                         ) : (
                           <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
                             {canAssignRole && m.crewRole === "manager" ? (
@@ -2183,7 +2189,7 @@ export function CrewConsole({
                                 disabled={busyKey === `role-${m.id}`}
                                 onClick={() => setMemberRole(m, "member")}
                               >
-                                {busyKey === `role-${m.id}` ? "처리 중…" : "운영진 해임"}
+                                {busyKey === `role-${m.id}` ? cc.processing : cc.demoteManager}
                               </button>
                             ) : null}
                             {canAssignRole && m.crewRole !== "manager" ? (
@@ -2194,7 +2200,7 @@ export function CrewConsole({
                                 disabled={busyKey === `role-${m.id}`}
                                 onClick={() => setMemberRole(m, "manager")}
                               >
-                                {busyKey === `role-${m.id}` ? "처리 중…" : "운영진 선임"}
+                                {busyKey === `role-${m.id}` ? cc.processing : cc.promoteManager}
                               </button>
                             ) : null}
                             {canAssignRole ? (
@@ -2208,7 +2214,7 @@ export function CrewConsole({
                                   setTransferTarget({ id: m.id, name: m.name });
                                 }}
                               >
-                                👑 크루장 양도
+                                {cc.transferOwnerBtn}
                               </button>
                             ) : null}
                             {m.id !== viewerId && (m.crewRole !== "manager" || canAssignRole) ? (
@@ -2219,7 +2225,7 @@ export function CrewConsole({
                                 disabled={busyKey === `remove-${m.id}`}
                                 onClick={() => setRemoveTarget({ id: m.id, name: m.name })}
                               >
-                                내보내기
+                                {cc.removeBtn}
                               </button>
                             ) : null}
                           </div>
@@ -2239,11 +2245,11 @@ export function CrewConsole({
           onOpenChange={(open) => {
             if (!open) setTransferTarget(null);
           }}
-          title="👑 크루장 넘기기"
+          title={cc.transferTitle}
           description={
             transferTarget ? (
               <>
-                <b className="text-slate-800">{transferTarget.name}</b> 님에게 {crew.name} 크루장을 넘깁니다.
+                <b className="text-slate-800">{transferTarget.name}</b>{formatMessage(cc.transferDescAfter, { crew: crew.name })}
               </>
             ) : undefined
           }
@@ -2255,7 +2261,7 @@ export function CrewConsole({
                 disabled={busyKey === "transfer-owner"}
                 onClick={() => setTransferTarget(null)}
               >
-                취소
+                {m.common.cancel}
               </button>
               <button
                 type="button"
@@ -2264,18 +2270,17 @@ export function CrewConsole({
                 disabled={busyKey === "transfer-owner"}
                 onClick={confirmTransferOwner}
               >
-                {busyKey === "transfer-owner" ? "넘기는 중…" : "크루장 넘기기 확인"}
+                {busyKey === "transfer-owner" ? cc.transferring : cc.transferConfirm}
               </button>
             </>
           }
         >
           <div className="space-y-3">
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] leading-relaxed text-amber-800">
-              크루장을 넘기면 크루 정보·시즌·크루원·운영진 관리 권한이 {transferTarget?.name ?? "대상 크루원"} 님에게
-              이동합니다. 되돌리려면 새 크루장이 다시 넘겨주어야 해요.
+              {formatMessage(cc.transferWarning, { name: transferTarget?.name ?? cc.transferWarningFallback })}
             </div>
             <div>
-              <p className="mb-1.5 text-[12px] font-bold text-slate-700">{isOwner ? "위임 후 내 역할" : "현재 크루장 전환 역할"}</p>
+              <p className="mb-1.5 text-[12px] font-bold text-slate-700">{isOwner ? cc.transferDemoteLabelOwner : cc.transferDemoteLabelOther}</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
@@ -2288,9 +2293,9 @@ export function CrewConsole({
                   }`}
                   onClick={() => setTransferDemote("manager")}
                 >
-                  {isOwner ? "운영진으로 전환" : "현재 크루장 → 운영진"}
+                  {isOwner ? cc.transferToManagerOwner : cc.transferToManagerOther}
                   <span className="mt-0.5 block text-[10.5px] font-normal text-slate-500">
-                    크루 운영을 계속 도울 수 있어요
+                    {cc.transferToManagerDesc}
                   </span>
                 </button>
                 <button
@@ -2304,9 +2309,9 @@ export function CrewConsole({
                   }`}
                   onClick={() => setTransferDemote("member")}
                 >
-                  {isOwner ? "일반 크루원으로 전환" : "현재 크루장 → 일반 크루원"}
+                  {isOwner ? cc.transferToMemberOwner : cc.transferToMemberOther}
                   <span className="mt-0.5 block text-[10.5px] font-normal text-slate-500">
-                    일반 크루원으로 남아요
+                    {cc.transferToMemberDesc}
                   </span>
                 </button>
               </div>
@@ -2320,10 +2325,10 @@ export function CrewConsole({
           onOpenChange={(open) => {
             if (!open && busyKey !== "remove-member") setRemoveTarget(null);
           }}
-          title="👥 크루원 내보내기"
+          title={cc.removeTitle}
           description={
             removeTarget
-              ? `${removeTarget.name} 님을 이 크루에서 내보낼까요? 계정은 유지되고 무소속 회원이 됩니다.`
+              ? formatMessage(cc.removeDesc, { name: removeTarget.name })
               : undefined
           }
           footer={
@@ -2334,7 +2339,7 @@ export function CrewConsole({
                 disabled={busyKey === "remove-member"}
                 onClick={() => setRemoveTarget(null)}
               >
-                취소
+                {m.common.cancel}
               </button>
               <button
                 type="button"
@@ -2343,13 +2348,13 @@ export function CrewConsole({
                 disabled={busyKey === "remove-member"}
                 onClick={() => void confirmRemoveMember()}
               >
-                {busyKey === "remove-member" ? "내보내는 중…" : "내보내기"}
+                {busyKey === "remove-member" ? cc.removing : cc.removeBtn}
               </button>
             </>
           }
         >
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12px] leading-relaxed text-rose-700">
-            내보낸 크루원은 무소속 회원이 되며, 다시 크루 코드로 가입 신청할 수 있습니다.
+            {cc.removeNote}
           </p>
         </CrewModal>
       </section>
@@ -2360,7 +2365,7 @@ export function CrewConsole({
         <div className="space-y-5" data-testid="crew-console-panel-teams">
       {/* 팀 & 크루원 */}
       <section className="panel p-4">
-        <h2 className="text-[15px] font-extrabold text-slate-900">⚔️ 팀 &amp; 크루원</h2>
+        <h2 className="text-[15px] font-extrabold text-slate-900">{cc.teamsHeading}</h2>
 
         <div className="no-scrollbar mt-3 flex snap-x snap-proximity gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-3">
           {teams.map((t) => (
@@ -2370,7 +2375,7 @@ export function CrewConsole({
                   <span className="h-3 w-3 rounded-full" style={{ background: t.color }} />
                   {t.name}
                 </span>
-                <span className="text-[11px] text-slate-500">{t.memberCount}명</span>
+                <span className="text-[11px] text-slate-500">{formatMessage(cc.teamMemberCount, { n: t.memberCount })}</span>
               </div>
               <div className="mt-1 text-xl font-extrabold" style={{ color: t.color }}>
                 {formatKm(t.totalKm)}
@@ -2383,24 +2388,24 @@ export function CrewConsole({
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="flex-1">
             <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="new-team-name">
-              새 팀 이름 (예: A팀)
+              {cc.newTeamLabel}
             </label>
             <input
               id="new-team-name"
               className="field"
               value={newTeamName}
               onChange={(e) => setNewTeamName(e.target.value)}
-              placeholder="팀 이름"
+              placeholder={cc.teamNamePh}
             />
           </div>
           <div>
-            <span className="mb-1 block text-[12px] font-bold text-slate-700">색상</span>
+            <span className="mb-1 block text-[12px] font-bold text-slate-700">{cc.teamColorLabel}</span>
             <div className="flex gap-1.5">
               {TEAM_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  aria-label={`팀 색상 ${c}`}
+                  aria-label={formatMessage(cc.teamColorAria, { color: c })}
                   onClick={() => setNewTeamColor(c)}
                   className={`h-8 w-8 rounded-full ring-2 ring-offset-2 ring-offset-white ${
                     newTeamColor === c ? "ring-white" : "ring-transparent"
@@ -2422,24 +2427,24 @@ export function CrewConsole({
                   "team-add",
                 );
                 setNewTeamName("");
-                setMessage({ type: "ok", text: "팀을 만들었습니다." });
+                setMessage({ type: "ok", text: cc.toastTeamCreated });
                 router.refresh();
               } catch (err) {
                 setMessage({
                   type: "err",
-                  text: err instanceof Error ? err.message : "오류가 발생했습니다.",
+                  text: err instanceof Error ? err.message : cc.errGeneric,
                 });
               }
             }}
           >
-            {busyKey === "team-add" ? "추가 중…" : "팀 추가"}
+            {busyKey === "team-add" ? cc.adding : cc.addTeam}
           </button>
         </div>
       </section>
       {/* 시즌 참전 + 크루 룰 */}
       <section className="panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-extrabold text-slate-900">🏁 시즌 참전 &amp; 크루 룰</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{cc.seasonHeading}</h2>
           {season && (
             <span className="text-[11px] text-slate-500">
               {season.name} · {formatKoreanDate(season.startDate)} ~ {formatKoreanDate(season.endDate)} ·{" "}
@@ -2452,14 +2457,14 @@ export function CrewConsole({
                       : "font-bold text-slate-700"
                 }
               >
-                {season.phase === "active" ? "진행 중" : season.phase === "scheduled" ? "시작 전" : "종료"}
+                {season.phase === "active" ? cc.seasonPhaseActive : season.phase === "scheduled" ? cc.seasonPhaseScheduled : cc.seasonPhaseEnded}
               </span>
             </span>
           )}
         </div>
 
         {!season ? (
-          <p className="mt-3 text-[13px] text-slate-500">진행 중인 시즌이 없습니다.</p>
+          <p className="mt-3 text-[13px] text-slate-500">{cc.noSeason}</p>
         ) : (
           <>
             <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -2470,19 +2475,19 @@ export function CrewConsole({
               >
                 {season.phase === "ended"
                   ? entry
-                    ? "지난 시즌 참전 (종료)"
-                    : "지난 시즌 미참전 (종료)"
+                    ? cc.seasonPastJoined
+                    : cc.seasonPastNotJoined
                   : season.phase === "scheduled"
                     ? entry
-                      ? "참전 접수 완료 · 시작 전"
-                      : "참전 신청 가능 · 시작 전"
+                      ? cc.seasonScheduledJoined
+                      : cc.seasonScheduledNotJoined
                     : entry
-                      ? "이번 시즌 참전 중"
-                      : "이번 시즌 미참전"}
+                      ? cc.seasonActiveJoined
+                      : cc.seasonActiveNotJoined}
               </span>
               {season.phase === "ended" ? (
                 <Link href="/hall" className="btn-ghost !px-3 !py-1.5 !text-[12px]">
-                  🏆 명예의 전당에서 결과 보기 →
+                  {cc.seasonHallLink}
                 </Link>
               ) : entry ? (
                 <button
@@ -2494,15 +2499,15 @@ export function CrewConsole({
                       "season-leave",
                       "/api/crew/season",
                       { joined: false },
-                      "시즌 참전을 취소했습니다.",
+                      cc.toastSeasonLeft,
                     )
                   }
                 >
-                  참전 취소
+                  {cc.seasonLeaveBtn}
                 </button>
               ) : pending ? (
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-[12px] font-bold text-amber-700">
-                  🔒 크루 개설 승인 완료 후 참전할 수 있어요
+                  {cc.seasonLockedPending}
                 </span>
               ) : (
                 <button
@@ -2514,18 +2519,18 @@ export function CrewConsole({
                       "season-join",
                       "/api/crew/season",
                       { joined: true, teamTargetKm: Number(targetKm) || 200 },
-                      "이번 시즌에 참전했습니다!",
+                      cc.toastSeasonJoined,
                     )
                   }
                 >
-                  시즌 참전하기
+                  {cc.seasonJoinBtn}
                 </button>
               )}
             </div>
 
             <div className="mt-4 space-y-3 rounded-xl border border-sky-100 bg-sky-50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] font-extrabold text-slate-900">크루 전용 룰 (시즌 기본 룰 덮어쓰기)</span>
+                <span className="text-[13px] font-extrabold text-slate-900">{cc.crewRulesHeading}</span>
                 <label className="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-slate-700">
                   <input
                     type="checkbox"
@@ -2533,17 +2538,17 @@ export function CrewConsole({
                     checked={useDefaults}
                     onChange={(e) => setUseDefaults(e.target.checked)}
                   />
-                  시즌 기본 룰 사용 (끄면 크루 전용 룰)
+                  {cc.useDefaultsLabel}
                 </label>
               </div>
 
               <p className="text-[11px] leading-relaxed text-slate-500">
-                이 룰은 시즌·대항전 점수에만 적용됩니다. 개인 마일리지(오늘·이번 달·내 훈련 러닝 기록)에는 실제 거리가 그대로 반영되고, 비워 둔 항목은 제한 없음으로 동작합니다.
+                {cc.rulesNote}
               </p>
               <div className="grid gap-3 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-500" htmlFor="target-km">
-                    팀 목표 거리 (km)
+                    {cc.teamTargetKm}
                   </label>
                   <input
                     id="target-km"
@@ -2557,7 +2562,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-500" htmlFor="min-dist">
-                    최소 거리 (km)
+                    {cc.minDistanceLabel}
                   </label>
                   <input
                     id="min-dist"
@@ -2568,8 +2573,8 @@ export function CrewConsole({
                     disabled={useDefaults}
                     placeholder={
                       season.defaults.minDistanceKm === null
-                        ? "미설정(제한 없음)"
-                        : `기본 ${season.defaults.minDistanceKm}`
+                        ? cc.notSetNoLimit
+                        : formatMessage(cc.defaultPh, { value: season.defaults.minDistanceKm })
                     }
                     value={useDefaults ? "" : minDistance}
                     onChange={(e) => setMinDistance(e.target.value)}
@@ -2577,7 +2582,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-500" htmlFor="daily-max">
-                    일일 최대 인정 (km)
+                    {cc.dailyMaxLabel}
                   </label>
                   <input
                     id="daily-max"
@@ -2587,7 +2592,9 @@ export function CrewConsole({
                     className="field"
                     disabled={useDefaults}
                     placeholder={
-                      season.defaults.dailyMaxKm === null ? "미설정(무제한)" : `기본 ${season.defaults.dailyMaxKm}`
+                      season.defaults.dailyMaxKm === null
+                        ? cc.notSetUnlimited
+                        : formatMessage(cc.defaultPh, { value: season.defaults.dailyMaxKm })
                     }
                     value={useDefaults ? "" : dailyMax}
                     onChange={(e) => setDailyMax(e.target.value)}
@@ -2595,7 +2602,7 @@ export function CrewConsole({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-500" htmlFor="weekend-bonus">
-                    주말 보너스 배율
+                    {cc.weekendBonusLabel}
                   </label>
                   <input
                     id="weekend-bonus"
@@ -2607,8 +2614,8 @@ export function CrewConsole({
                     disabled={useDefaults}
                     placeholder={
                       season.defaults.weekendBonusMultiplier === null
-                        ? "미설정(1배)"
-                        : `기본 ${season.defaults.weekendBonusMultiplier}`
+                        ? cc.notSet1x
+                        : formatMessage(cc.defaultPh, { value: season.defaults.weekendBonusMultiplier })
                     }
                     value={useDefaults ? "" : weekendBonus}
                     onChange={(e) => setWeekendBonus(e.target.value)}
@@ -2617,7 +2624,7 @@ export function CrewConsole({
               </div>
 
               <div>
-                <span className="mb-1 block text-[11px] font-bold text-slate-500">인정 종목</span>
+                <span className="mb-1 block text-[11px] font-bold text-slate-500">{cc.allowedTypesLabel}</span>
                 <div className="flex flex-wrap gap-2">
                   {ACTIVITY_CATEGORIES.map((c) => {
                     const checked = useDefaults
@@ -2668,11 +2675,11 @@ export function CrewConsole({
                         weekendBonusMultiplier:
                           useDefaults || weekendBonus.trim() === "" ? null : Number(weekendBonus),
                       },
-                      "시즌 참전·크루 룰을 저장했습니다.",
+                      cc.toastSeasonSaved,
                     )
                   }
                 >
-                  {busyKey === "season-save" ? "저장 중…" : "참전 & 룰 저장"}
+                  {busyKey === "season-save" ? m.common.saving : cc.seasonSaveBtn}
                 </button>
               </div>
             </div>
@@ -2686,29 +2693,29 @@ export function CrewConsole({
         <div className="space-y-5" data-testid="crew-console-panel-badges">
           <CrewBadgeBoard badges={crewBadges} />
           <section className="panel p-4 sm:p-5" data-testid="crew-badge-stats-summary">
-            <h2 className="text-[14px] font-extrabold text-slate-900">📊 크루 뱃지 판정 데이터</h2>
+            <h2 className="text-[14px] font-extrabold text-slate-900">{cc.badgeStatsHeading}</h2>
             <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
-              서버 실데이터로 자동 계산됩니다 — DB에 기록이 없는 항목은 0으로 정직하게 표시됩니다.
+              {cc.badgeStatsDesc}
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
-                { label: "승인 크루원", value: `${crewBadgeStats.memberCount}명`, testId: "crew-badge-stat-members" },
-                { label: "이번 달 마일리지", value: `${formatKm(crewBadgeStats.monthlyKm)}km`, testId: "crew-badge-stat-monthly" },
-                { label: "누적 마일리지", value: `${formatKm(crewBadgeStats.totalKm)}km`, testId: "crew-badge-stat-total" },
+                { label: cc.statMembers, value: formatMessage(cc.statCountPeople, { n: crewBadgeStats.memberCount }), testId: "crew-badge-stat-members" },
+                { label: cc.statMonthly, value: `${formatKm(crewBadgeStats.monthlyKm)}km`, testId: "crew-badge-stat-monthly" },
+                { label: cc.statTotal, value: `${formatKm(crewBadgeStats.totalKm)}km`, testId: "crew-badge-stat-total" },
                 {
-                  label: "같은 대회 최다 참가",
-                  value: `${crewBadgeStats.maxRaceTogether}명`,
+                  label: cc.statRaceTogether,
+                  value: formatMessage(cc.statCountPeople, { n: crewBadgeStats.maxRaceTogether }),
                   sub: crewBadgeStats.maxRaceTogetherLabel ?? undefined,
                   testId: "crew-badge-stat-race",
                 },
-                { label: "Sub-3 주자", value: `${crewBadgeStats.sub3Count}명`, testId: "crew-badge-stat-sub3" },
-                { label: "정기런 개최", value: `${crewBadgeStats.regularRunCount}회`, testId: "crew-badge-stat-regular" },
-                { label: "누적 출석", value: `${crewBadgeStats.attendanceCount}회`, testId: "crew-badge-stat-attendance" },
-                { label: "게시판 글", value: `${crewBadgeStats.postCount}건`, testId: "crew-badge-stat-posts" },
+                { label: cc.statSub3, value: formatMessage(cc.statCountPeople, { n: crewBadgeStats.sub3Count }), testId: "crew-badge-stat-sub3" },
+                { label: cc.statRegular, value: formatMessage(cc.statCountTimes, { n: crewBadgeStats.regularRunCount }), testId: "crew-badge-stat-regular" },
+                { label: cc.statAttendance, value: formatMessage(cc.statCountTimes, { n: crewBadgeStats.attendanceCount }), testId: "crew-badge-stat-attendance" },
+                { label: cc.statPosts, value: formatMessage(cc.statCountPosts, { n: crewBadgeStats.postCount }), testId: "crew-badge-stat-posts" },
                 {
-                  label: "크루대항전 참전",
-                  value: `${crewBadgeStats.seasonCount}회`,
-                  sub: crewBadgeStats.bestSeasonRank ? `최고 ${crewBadgeStats.bestSeasonRank}위` : "순위 없음",
+                  label: cc.statSeasons,
+                  value: formatMessage(cc.statCountTimes, { n: crewBadgeStats.seasonCount }),
+                  sub: crewBadgeStats.bestSeasonRank ? formatMessage(cc.statBestRank, { n: crewBadgeStats.bestSeasonRank }) : cc.statNoRank,
                   testId: "crew-badge-stat-seasons",
                 },
               ].map((s) => (
@@ -2732,14 +2739,13 @@ export function CrewConsole({
       {/* 요금제 */}
       <section className="panel p-4" id="plans">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[15px] font-extrabold text-slate-900">💳 멤버십 · 요금제</h2>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{cc.planHeading}</h2>
           <span className="chip text-slate-700">
-            {plan.name} 플랜 · {plan.free ? "무료" : "오픈 예정"}
+            {formatMessage(cc.planLine, { plan: plan.name, status: plan.free ? cc.planFree : cc.planSoon })}
           </span>
         </div>
         <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-          지금은 모든 크루가 <b className="text-slate-800">베이직(무료)</b> 플랜을 인원 제한 없이 자유롭게 이용할 수
-          있어요. 추가 플랜은 오픈 예정입니다.
+          {cc.planDescBefore} <b className="text-slate-800">{cc.planDescBold}</b>{cc.planDescAfter}
         </p>
         <div className="no-scrollbar mt-3 flex snap-x snap-proximity gap-2 overflow-x-auto pb-1 md:grid md:grid-cols-3 md:overflow-visible">
           {CREW_PLANS.map((p) => {
@@ -2763,11 +2769,11 @@ export function CrewConsole({
                   </span>
                   {current ? (
                     <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
-                      현재 플랜
+                      {cc.currentPlan}
                     </span>
                   ) : locked ? (
                     <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-500">
-                      오픈 예정
+                      {cc.planSoon}
                     </span>
                   ) : null}
                 </div>
@@ -2782,7 +2788,7 @@ export function CrewConsole({
                 </ul>
                 {current ? (
                   <span className="mt-3 block w-full rounded-xl bg-blue-600 px-3 py-2 text-center text-[12px] font-bold text-white">
-                    사용 중
+                    {cc.inUse}
                   </span>
                 ) : (
                   <button
@@ -2790,7 +2796,7 @@ export function CrewConsole({
                     disabled
                     className="mt-3 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-[12px] font-bold text-slate-400"
                   >
-                    오픈 예정
+                    {cc.planSoon}
                   </button>
                 )}
               </div>
@@ -2798,7 +2804,7 @@ export function CrewConsole({
           })}
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-          ※ 베이직(무료)은 인원 제한 없이 이용할 수 있습니다. 추가 플랜과 결제 연동은 추후 오픈됩니다.
+          {cc.planNote}
         </p>
       </section>
         </div>

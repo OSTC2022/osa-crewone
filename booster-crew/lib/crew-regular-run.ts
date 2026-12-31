@@ -14,6 +14,7 @@
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "./kst";
 import {
   TRAINING_WEEKDAY_LABELS,
+  TRAINING_WEEKDAY_LABELS_EN,
   addDays,
   normalizeTrainingTime,
   serializeTrainingTimes,
@@ -192,25 +193,45 @@ export function isRegularRunScheduledOn(schedule: CrewRegularRunSchedule | null 
   return !isRegularRunSkippedOn(s, dateKey);
 }
 
-export function regularRunDisplayTitle(schedule: CrewRegularRunSchedule): string {
-  return schedule.title.trim() || CREW_REGULAR_RUN_DEFAULT_TITLE;
+/** 영문 기본 정기런 이름 — 저장 값(title)이 비었을 때 en 화면에서만 쓴다 */
+export const CREW_REGULAR_RUN_DEFAULT_TITLE_EN = "Regular run";
+
+export function regularRunDisplayTitle(schedule: CrewRegularRunSchedule, locale: string | null | undefined = "ko"): string {
+  return schedule.title.trim() || (locale === "en" ? CREW_REGULAR_RUN_DEFAULT_TITLE_EN : CREW_REGULAR_RUN_DEFAULT_TITLE);
 }
 
-/** 예: "화·목" / "월·수·금" / "매일" */
-export function formatRegularRunWeekdaysLabel(weekdays: TrainingWeekday[]): string {
+/** 예: "화·목" / "월·수·금" / "매일" — locale 이 "en" 이면 "Tue·Thu" / "Every day" */
+export function formatRegularRunWeekdaysLabel(
+  weekdays: TrainingWeekday[],
+  locale: string | null | undefined = "ko",
+): string {
   if (weekdays.length === 0) return "";
-  if (weekdays.length === 7) return "매일";
+  if (weekdays.length === 7) return locale === "en" ? "Every day" : "매일";
+  const labels = locale === "en" ? TRAINING_WEEKDAY_LABELS_EN : TRAINING_WEEKDAY_LABELS;
   return weekdays
     .slice()
     .sort((a, b) => a - b)
-    .map((w) => TRAINING_WEEKDAY_LABELS[w] ?? "")
+    .map((w) => labels[w] ?? "")
     .join("·");
 }
 
-/** 설정 카드 요약 — "매주 화·목 · 19:00 · 올림픽공원" */
-export function describeRegularRunSchedule(schedule: CrewRegularRunSchedule): string {
+/** 설정 카드 요약 — "매주 화·목 · 19:00 · 올림픽공원" (en: "Every Tue·Thu · 19:00 · Olympic Park") */
+export function describeRegularRunSchedule(
+  schedule: CrewRegularRunSchedule,
+  locale: string | null | undefined = "ko",
+): string {
   const parts: string[] = [];
-  if (schedule.weekdays.length > 0) parts.push(`매주 ${formatRegularRunWeekdaysLabel(schedule.weekdays)}`);
+  if (schedule.weekdays.length > 0) {
+    if (locale === "en") {
+      parts.push(
+        schedule.weekdays.length === 7
+          ? "Every day"
+          : `Every ${formatRegularRunWeekdaysLabel(schedule.weekdays, locale)}`,
+      );
+    } else {
+      parts.push(`매주 ${formatRegularRunWeekdaysLabel(schedule.weekdays, locale)}`);
+    }
+  }
   if (schedule.time) parts.push(schedule.time);
   if (schedule.location) parts.push(schedule.location);
   return parts.join(" · ");

@@ -7,6 +7,8 @@ import { BadgeNameTooltip, useBadgeTooltip } from "@/components/badge-tooltip";
 import { BadgeEmblem } from "@/components/badge-emblem";
 import { CrewBadgeBoard } from "@/components/crew-badge-board";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   countEarnedCrewBadges,
   pickTopEarnedCrewBadges,
@@ -34,6 +36,8 @@ export function CrewBadgeSummary({
   /** MY CREW 카드 꾸미기에서 고른 대표 크루 뱃지 id (획득한 것만, 최대 3개) — 나머지는 자동 상위 등급으로 채움 */
   pickedIds?: string[];
 }) {
+  const { m } = useI18n();
+  const bs = m.crewBadgeSummary;
   const [open, setOpen] = useState(false);
   const { tip, showTip, hideHover, closeTip } = useBadgeTooltip();
   const total = countEarnedCrewBadges(badges);
@@ -87,14 +91,14 @@ export function CrewBadgeSummary({
             </button>
           ))
         ) : (
-          <span className="text-[10.5px] font-bold text-slate-400">아직 획득한 크루 뱃지가 없어요</span>
+          <span className="text-[10.5px] font-bold text-slate-400">{m.crewBadges.noEarnedYet}</span>
         )}
         {/* MY CARD 와 같은 기준 — 남는 크루 뱃지가 0개여도 `+0` 원형 버튼을 항상 보여주고 누르면 31종 전체 보드가 열린다 */}
         <button
           type="button"
           data-testid={`${testId}-more`}
           data-remaining={rest}
-          aria-label={rest > 0 ? `크루 뱃지 ${rest}개 더 보기` : "크루 뱃지 전체 보기"}
+          aria-label={rest > 0 ? formatMessage(bs.moreAria, { rest }) : bs.allAria}
           onClick={() => setOpen(true)}
           className={`flex h-7 w-7 shrink-0 aspect-square items-center justify-center rounded-full border border-slate-200 bg-slate-50 p-0 text-[10.5px] leading-none font-extrabold transition-colors hover:border-blue-300 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 ${
             rest > 0 ? "text-slate-500" : "text-slate-400"
@@ -111,8 +115,8 @@ export function CrewBadgeSummary({
             <CrewModal
               open={open}
               onOpenChange={setOpen}
-              title="크루 뱃지 컬렉션"
-              description="크루 실데이터로 자동 판정되는 단체 뱃지입니다. 뱃지를 누르면 조건과 진행 상황을 볼 수 있어요."
+              title={bs.title}
+              description={bs.desc}
               maxWidthClass="max-w-xl"
               footer={
                 <button
@@ -120,7 +124,7 @@ export function CrewBadgeSummary({
                   className="btn-ghost !px-3.5 !py-2 !text-[12px]"
                   onClick={() => setOpen(false)}
                 >
-                  닫기
+                  {m.common.close}
                 </button>
               }
             >

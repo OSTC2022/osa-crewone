@@ -524,19 +524,26 @@ test("일반 크루원은 상품을 바꿀 수 없고(GET canManage=false) 크�
 /* -------------------------------------------------------------------------- */
 
 const boardSource = readFileSync(path.join(root, "components/crew-roulette-board.tsx"), "utf8");
+const messagesSource = readFileSync(path.join(root, "lib/i18n/messages.ts"), "utf8");
 
 test("UI — canManage 에게만 「상품 입력(미등록) / 상품 수정(등록)」 버튼 · 옛 랭킹 카드 링크 제거", () => {
   assert.ok(!boardSource.includes("랭킹 카드에서 상품 입력"), "옛 「랭킹 카드에서 상품 입력 →」 문구가 남아 있으면 안 된다");
   assert.ok(!boardSource.includes("room?tab=ranking"), "룸 랭킹 탭 링크가 남아 있으면 안 된다");
   assert.ok(!boardSource.includes('from "next/link"'), "next/link import 는 더 이상 쓰지 않는다");
   assert.ok(boardSource.includes('data-testid="roulette-prize-edit"'));
-  assert.ok(boardSource.includes('{board.prize ? "상품 수정" : "상품 입력"}'));
+  // i18n Batch 4 — 문구는 messages.ts 의 KO 원문 그대로, 컴포넌트는 룰렛 보드 키를 쓴다
+  assert.ok(boardSource.includes("{board.prize ? rb.prizeEdit : rb.prizeAdd}"));
+  assert.ok(messagesSource.includes('prizeEdit: "상품 수정"'));
+  assert.ok(messagesSource.includes('prizeAdd: "상품 입력"'));
   // 버튼은 canManage 조건 안에서만 렌더 — 일반 크루원에겐 숨김
   const prizeIdx = boardSource.indexOf('data-testid="roulette-prize"');
   const editIdx = boardSource.indexOf('data-testid="roulette-prize-edit"');
   const guardIdx = boardSource.lastIndexOf("{canManage ? (", editIdx);
   assert.ok(prizeIdx > 0 && guardIdx > prizeIdx && guardIdx < editIdx, "상품 버튼은 상품 박스 안의 canManage 조건부 렌더에 있어야 한다");
-  assert.ok(boardSource.includes('aria-label={`${kindShort(kind)} 룰렛 ${board.prize ? "상품 수정" : "상품 입력"}`}'));
+  assert.ok(boardSource.includes("formatMessage(rb.prizeEditAria, { kind: kindShort(kind) })"));
+  assert.ok(boardSource.includes("formatMessage(rb.prizeAddAria, { kind: kindShort(kind) })"));
+  assert.ok(messagesSource.includes('prizeEditAria: "{kind} 룰렛 상품 수정"'));
+  assert.ok(messagesSource.includes('prizeAddAria: "{kind} 룰렛 상품 입력"'));
 });
 
 test("UI — CrewModal 재사용 모달 · 기존 상품 API(POST /api/crew/ranking-prize) · 현재 룰렛 종목(kind) 사용", () => {
@@ -552,11 +559,11 @@ test("UI — CrewModal 재사용 모달 · 기존 상품 API(POST /api/crew/rank
   assert.ok(boardSource.includes('import { RANKING_PRIZE_MAX_LEN } from "@/lib/crew-ranking";'));
   assert.ok(boardSource.includes("maxLength={RANKING_PRIZE_MAX_LEN}"));
   // 종목별 모달 문구 — 마일리지 탭이면 mileage, 출석 탭이면 attendance
-  assert.ok(boardSource.includes("mileage: {"));
-  assert.ok(boardSource.includes("attendance: {"));
-  assert.ok(boardSource.includes('modalTitle: "🎁 이달의 마일리지 룰렛 상품"'));
-  assert.ok(boardSource.includes('modalTitle: "🎁 이달의 출석 룰렛 상품"'));
-  assert.ok(boardSource.includes("title={ROULETTE_PRIZE_COPY[kind].modalTitle}"));
+  assert.ok(boardSource.includes("modalTitle: rb.prizeTitleMileage, placeholder: rb.prizePlaceholderMileage"));
+  assert.ok(boardSource.includes("modalTitle: rb.prizeTitleAttendance, placeholder: rb.prizePlaceholderAttendance"));
+  assert.ok(messagesSource.includes('prizeTitleMileage: "🎁 이달의 마일리지 룰렛 상품"'));
+  assert.ok(messagesSource.includes('prizeTitleAttendance: "🎁 이달의 출석 룰렛 상품"'));
+  assert.ok(boardSource.includes("title={prizeCopy(kind).modalTitle}"));
   // 저장 즉시 룰렛 화면 상품 문구(board.prize)를 서버 응답 값으로 갱신
   assert.ok(boardSource.includes("setBoard((prev) => (prev.kind === targetKind ? { ...prev, prize: savedText } : prev));"));
   assert.ok(boardSource.includes("const raw = data.prizes?.[targetKind];"));
@@ -567,8 +574,9 @@ test("UI — 일반 크루원 보호: 핸들러도 canManage 가드 · 상품 �
   assert.ok(boardSource.includes("function openPrizeModal() {\n    if (!canManage) return;"));
   assert.ok(boardSource.includes("async function handleSavePrize() {\n    if (!canManage || prizeBusy) return;"));
   assert.ok(boardSource.includes('data-has-prize={board.prize ? "true" : "false"}'));
-  assert.ok(boardSource.includes("상품 입력 버튼으로 이달의 상품을 등록하면 여기와 크루방 랭킹 카드에 함께 표시돼요"));
-  assert.ok(boardSource.includes("크루장·운영진이 이달의 상품을 등록하면 여기에 자동으로 연동돼요"));
+  assert.ok(boardSource.includes("{canManage ? rb.prizeEmptyManage : rb.prizeEmptyView}"));
+  assert.ok(messagesSource.includes("아직 등록된 상품이 없어요 · 상품 입력 버튼으로 이달의 상품을 등록하면 여기와 크루방 랭킹 카드에 함께 표시돼요"));
+  assert.ok(messagesSource.includes("아직 등록된 상품이 없어요 · 크루장·운영진이 이달의 상품을 등록하면 여기에 자동으로 연동돼요"));
   // 상품은 기존 랭킹 카드와 같은 검증 규칙(최대 100자)을 클라이언트에서도 확인
   assert.ok(boardSource.includes("if (prizeDraft.trim().length > RANKING_PRIZE_MAX_LEN)"));
 });

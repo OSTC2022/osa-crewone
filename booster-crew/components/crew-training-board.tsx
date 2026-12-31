@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
+import { localizeWeekday } from "@/lib/i18n/labels";
 import {
   RegularRunCard,
   RegularRunSettingsModal,
@@ -15,12 +18,10 @@ import {
   hasRecurringRegularRun,
   isRegularRunScheduledOn,
   isRegularRunWeekday,
-  type CrewRegularRunSchedule,
 } from "@/lib/crew-regular-run";
 import { formatKstDateTime } from "@/lib/kst";
 import { buildTrainingShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
-  TRAINING_WEEKDAY_LABELS,
   addDays,
   formatDateWithWeekdayLabel,
   formatTrainingTimesLabel,
@@ -29,6 +30,7 @@ import {
   mergeDaysIntoWeek,
   normalizeDateKey,
   trainingDayHasContent,
+  trainingWeekdayLabel,
   type TrainingDayInput,
   type TrainingDayView,
   type TrainingPlaceView,
@@ -40,9 +42,9 @@ import {
 
 type Message = { type: "ok" | "err"; text: string } | null;
 
-function roleBadgeLabel(role: string): string | null {
-  if (role === "owner") return "크루장";
-  if (role === "manager") return "운영진";
+function roleBadgeLabel(role: string, labels: { roleOwner: string; roleManager: string }): string | null {
+  if (role === "owner") return labels.roleOwner;
+  if (role === "manager") return labels.roleManager;
   return null;
 }
 
@@ -93,10 +95,10 @@ function draftDayFingerprint(day: {
   ]);
 }
 
-function restLabel(day: TrainingDayView): string {
-  if (day.is_hidden) return "휴식";
-  if (day.training_summary.trim() && !isTrainingDayVotable(day)) return "휴식";
-  return "일정 없음";
+function restLabel(day: TrainingDayView, labels: { restDay: string; noSchedule: string }): string {
+  if (day.is_hidden) return labels.restDay;
+  if (day.training_summary.trim() && !isTrainingDayVotable(day)) return labels.restDay;
+  return labels.noSchedule;
 }
 
 function ParticipationToggle({
@@ -112,12 +114,14 @@ function ParticipationToggle({
   onToggle: () => void;
   testId?: string;
 }) {
+  const { m } = useI18n();
+  const rb = m.trainingBoard;
   return (
     <button
       type="button"
       role="switch"
       aria-checked={active}
-      aria-label={active ? "참여 취소" : "참여하기"}
+      aria-label={active ? rb.toggleAriaActive : rb.toggleAriaInactive}
       data-testid={testId}
       disabled={disabled || pending}
       onClick={(event) => {
@@ -137,15 +141,15 @@ function ParticipationToggle({
       />
       <span className="relative z-10 grid h-full grid-cols-2 text-[10.5px] font-extrabold leading-none">
         <span className={`flex items-center justify-center transition-colors ${active ? "text-white" : "text-slate-400"}`}>
-          참여
+          {rb.toggleJoin}
         </span>
         <span className={`flex items-center justify-center transition-colors ${active ? "text-slate-400" : "text-blue-700"}`}>
-          취소
+          {rb.toggleCancel}
         </span>
       </span>
       {pending ? (
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-white/60 text-[10px] font-bold text-blue-700">
-          처리 중
+          {rb.processing}
         </span>
       ) : null}
     </button>
@@ -169,6 +173,9 @@ export function CrewTrainingBoard({
   /** 딥링크 — ?date=YYYY-MM-DD 그 날 카드로 바로 스크롤·강조 */
   focusDate?: string | null;
 }) {
+  const { locale, m } = useI18n();
+  const rb = m.trainingBoard;
+  const wdLabel = (w: TrainingWeekday) => trainingWeekdayLabel(w, locale);
   const crewId = initialBundle.crewId;
   const isGuest = Boolean(guestLoginHref);
   const [bundle, setBundle] = useState<TrainingWeekBundle>(initialBundle);
@@ -264,11 +271,11 @@ export function CrewTrainingBoard({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        return { ok: false, error: typeof data.error === "string" ? data.error : "요청을 처리하지 못했습니다." };
+        return { ok: false, error: typeof data.error === "string" ? data.error : rb.errRequest };
       }
       return data as { ok: true } & T;
     } catch {
-      return { ok: false, error: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+      return { ok: false, error: rb.errNetwork };
     }
   }
 
@@ -378,15 +385,15 @@ export function CrewTrainingBoard({
     applyRegularRunBundle(result.bundle);
     showToast(
       isFixed
-        ? `🔁 ${TRAINING_WEEKDAY_LABELS[day.weekday]}요일을 매주 정기런에서 뺐어요`
-        : `🔁 매주 ${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 정기런으로 고정했어요 · 이제 매주 자동으로 떠요`,
+        ? formatMessage(rb.toastWeeklyRemoved, { day: wdLabel(day.weekday) })
+        : formatMessage(rb.toastWeeklyFixed, { day: wdLabel(day.weekday) }),
     );
   }
 
   async function goWeek(targetWeekStart: string) {
     if (loadingWeek) return;
     if (dirty && canEdit) {
-      const ok = window.confirm("저장하지 않은 훈련표 수정 내용이 있어요. 다른 주로 이동할까요?");
+      const ok = window.confirm(rb.confirmUnsaved);
       if (!ok) return;
     }
     setLoadingWeek(true);
@@ -398,7 +405,7 @@ export function CrewTrainingBoard({
       );
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; bundle?: TrainingWeekBundle; error?: string };
       if (!res.ok || !data.bundle) {
-        setMessage({ type: "err", text: data.error ?? "주간 훈련표를 불러오지 못했습니다." });
+        setMessage({ type: "err", text: data.error ?? rb.errLoadWeek });
         return;
       }
       setBundle(data.bundle);
@@ -406,7 +413,7 @@ export function CrewTrainingBoard({
       setDirty(false);
       setParticipantDayId(null);
     } catch {
-      setMessage({ type: "err", text: "주간 훈련표를 불러오지 못했습니다." });
+      setMessage({ type: "err", text: rb.errLoadWeek });
     } finally {
       setLoadingWeek(false);
     }
@@ -432,13 +439,13 @@ export function CrewTrainingBoard({
           ?.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 80);
     }
-    showToast(`📍 ${TRAINING_WEEKDAY_LABELS[weekday]}요일에 장소만 불러왔어요 · [${place.location_label}]`);
+    showToast(formatMessage(rb.toastPlaceApplied, { day: wdLabel(weekday), place: place.location_label }));
   }
 
   async function savePlaceForDay(day: TrainingDayInput) {
     const label = day.location_label.trim();
     if (!label) {
-      showToast("장소 이름을 먼저 입력해 주세요.", "err");
+      showToast(rb.errPlaceNameFirst, "err");
       return;
     }
     setBusy(`place-${day.weekday}`);
@@ -459,15 +466,15 @@ export function CrewTrainingBoard({
       return;
     }
     applyLibraryBundle(result.bundle);
-    if (result.duplicate) showToast(`이미 저장된 장소예요 · [${label}]`);
-    else if (result.updated) showToast(`📍 [${label}] 지도 링크를 업데이트했어요`);
-    else showToast(`📍 [${label}] 장소를 따로 저장했어요 · 다른 요일에서 불러올 수 있어요`);
+    if (result.duplicate) showToast(formatMessage(rb.toastPlaceExists, { label }));
+    else if (result.updated) showToast(formatMessage(rb.toastPlaceMapUpdated, { label }));
+    else showToast(formatMessage(rb.toastPlaceSavedSeparately, { label }));
   }
 
   async function addPlaceFromLibrary() {
     const label = newPlaceLabel.trim();
     if (!label) {
-      showToast("장소 이름을 입력해 주세요.", "err");
+      showToast(rb.errPlaceName, "err");
       return;
     }
     setBusy("place-new");
@@ -490,9 +497,9 @@ export function CrewTrainingBoard({
     applyLibraryBundle(result.bundle);
     setNewPlaceLabel("");
     setNewPlaceMap("");
-    if (result.duplicate) showToast(`이미 저장된 장소예요 · [${label}]`);
-    else if (result.updated) showToast(`📍 [${label}] 지도 링크를 업데이트했어요`);
-    else showToast(`📍 [${label}] 장소를 저장했어요`);
+    if (result.duplicate) showToast(formatMessage(rb.toastPlaceExists, { label }));
+    else if (result.updated) showToast(formatMessage(rb.toastPlaceMapUpdated, { label }));
+    else showToast(formatMessage(rb.toastPlaceAdded, { label }));
   }
 
   function startEditPlace(place: TrainingPlaceView) {
@@ -510,7 +517,7 @@ export function CrewTrainingBoard({
   async function saveEditPlace(place: TrainingPlaceView) {
     const label = editPlaceLabel.trim();
     if (!label) {
-      showToast("장소 이름을 입력해 주세요.", "err");
+      showToast(rb.errPlaceName, "err");
       return;
     }
     setBusy(`place-edit-${place.id}`);
@@ -528,7 +535,7 @@ export function CrewTrainingBoard({
     }
     applyLibraryBundle(result.bundle);
     cancelEditPlace();
-    showToast(`📍 [${label}] 장소를 수정했어요`);
+    showToast(formatMessage(rb.toastPlaceUpdated, { label }));
   }
 
   const recentWeeks = useMemo(() => {
@@ -552,7 +559,7 @@ export function CrewTrainingBoard({
     setOpenEditorDay(first ? first.weekday : null);
     showMessage({
       type: "ok",
-      text: `[${week.weekLabel}] 훈련을 불러왔어요 · [훈련표 저장]을 눌러 이번 주에 반영하세요.`,
+      text: formatMessage(rb.msgLoadedWeek, { label: week.weekLabel }),
     });
   }
 
@@ -563,7 +570,7 @@ export function CrewTrainingBoard({
     setOpenEditorDay(first ? first.weekday : null);
     setMessage({
       type: "ok",
-      text: `[${snapshot.name}] 훈련을 불러왔어요 · [훈련표 저장]을 누르면 이번 주에 반영됩니다.`,
+      text: formatMessage(rb.msgLoadedSnapshot, { name: snapshot.name }),
     });
   }
 
@@ -582,13 +589,13 @@ export function CrewTrainingBoard({
     setBundle(result.bundle);
     setDraft(draftFromBundle(result.bundle));
     setDirty(false);
-    showMessage({ type: "ok", text: "주간 훈련표를 저장했습니다. 크루원 화면에 바로 반영됩니다." });
+    showMessage({ type: "ok", text: rb.msgWeekSaved });
   }
 
   async function saveTemplate() {
     const name = templateName.trim();
     if (!name) {
-      showMessage({ type: "err", text: "훈련 세트 이름을 입력해주세요." });
+      showMessage({ type: "err", text: rb.errTemplateName });
       return;
     }
     setBusy("save-template");
@@ -606,7 +613,7 @@ export function CrewTrainingBoard({
     setBundle((prev) => ({ ...prev, library: result.bundle.library }));
     setTemplateModalOpen(false);
     setTemplateName("");
-    showMessage({ type: "ok", text: `[${name}] 훈련 세트를 저장했습니다.` });
+    showMessage({ type: "ok", text: formatMessage(rb.msgTemplateSaved, { name }) });
   }
 
   async function confirmDelete() {
@@ -627,9 +634,9 @@ export function CrewTrainingBoard({
     setDeleteTarget(null);
     if (target.kind === "place") {
       if (editingPlaceId === target.id) cancelEditPlace();
-      showToast(`[${target.name}] 장소를 삭제했어요`);
+      showToast(formatMessage(rb.toastPlaceDeleted, { name: target.name }));
     } else {
-      showMessage({ type: "ok", text: "저장된 훈련 항목을 삭제했습니다." });
+      showMessage({ type: "ok", text: rb.msgSnapshotDeleted });
     }
   }
 
@@ -661,8 +668,8 @@ export function CrewTrainingBoard({
     showMessage({
       type: "ok",
       text: result.signedUp
-        ? `${day.weekday_label}요일 훈련에 참여 신청했습니다.`
-        : `${day.weekday_label}요일 훈련 참여를 취소했습니다.`,
+        ? formatMessage(rb.msgSignedUp, { day: localizeWeekday(day.weekday_label, locale) })
+        : formatMessage(rb.msgSignupCancelled, { day: localizeWeekday(day.weekday_label, locale) }),
     });
   }
 
@@ -681,7 +688,7 @@ export function CrewTrainingBoard({
     }
     patchDay(day.id, { signup_count: result.signupCount, signups: result.signups });
     setStaffMemberId("");
-    showMessage({ type: "ok", text: result.alreadySignedUp ? "이미 참여 중인 크루원입니다." : "참여자로 추가했습니다." });
+    showMessage({ type: "ok", text: result.alreadySignedUp ? rb.msgAlreadySignedUp : rb.msgParticipantAdded });
   }
 
   async function staffRemoveSignup(day: TrainingDayView, memberId: string) {
@@ -698,7 +705,7 @@ export function CrewTrainingBoard({
       return;
     }
     patchDay(day.id, { signup_count: result.signupCount, signups: result.signups });
-    showMessage({ type: "ok", text: "참여자를 삭제했습니다." });
+    showMessage({ type: "ok", text: rb.msgParticipantRemoved });
   }
 
   async function toggleAttendance(day: TrainingDayView, memberId: string) {
@@ -726,7 +733,7 @@ export function CrewTrainingBoard({
     patchDay(day.id, { attended_member_ids: result.attendedMemberIds });
     showMessage({
       type: "ok",
-      text: result.attended ? "✅ 출석을 복구했습니다." : "출석을 취소했습니다 — 결석으로 처리됐어요.",
+      text: result.attended ? rb.msgAttendanceRestored : rb.msgAttendanceCancelled,
     });
   }
 
@@ -775,7 +782,7 @@ export function CrewTrainingBoard({
       <section className="panel p-3.5 sm:p-4" data-testid="training-board">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900 sm:text-[21px]">🏃 주간 훈련표</h1>
+            <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900 sm:text-[21px]">{rb.title}</h1>
             <span
               data-testid="training-crew-name"
               className="inline-flex max-w-full items-center truncate rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-[11.5px] font-extrabold text-blue-700"
@@ -789,11 +796,11 @@ export function CrewTrainingBoard({
               📅 {bundle.weekLabel}
             </span>
             {bundle.isCurrentWeek ? (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">이번 주</span>
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">{rb.thisWeekBadge}</span>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1" role="group" aria-label="주차 이동">
+            <div className="flex items-center gap-1" role="group" aria-label={rb.weekNavAria}>
               {weekHrefBase ? (
                 <>
                   <Link
@@ -802,7 +809,7 @@ export function CrewTrainingBoard({
                     href={weekHrefFor(addDays(bundle.weekStart, -7))}
                     scroll={false}
                   >
-                    ◀ 지난주
+                    {rb.prevWeek}
                   </Link>
                   <Link
                     data-testid="week-today"
@@ -815,7 +822,7 @@ export function CrewTrainingBoard({
                     href={weekHrefFor(currentWeekStart)}
                     scroll={false}
                   >
-                    이번주
+                    {rb.thisWeek}
                   </Link>
                   <Link
                     data-testid="week-next"
@@ -823,7 +830,7 @@ export function CrewTrainingBoard({
                     href={weekHrefFor(addDays(bundle.weekStart, 7))}
                     scroll={false}
                   >
-                    다음주 ▶
+                    {rb.nextWeek}
                   </Link>
                 </>
               ) : (
@@ -835,7 +842,7 @@ export function CrewTrainingBoard({
                     disabled={loadingWeek}
                     onClick={() => goWeek(addDays(bundle.weekStart, -7))}
                   >
-                    ◀ 지난주
+                    {rb.prevWeek}
                   </button>
                   <button
                     type="button"
@@ -849,7 +856,7 @@ export function CrewTrainingBoard({
                     disabled={loadingWeek}
                     onClick={() => goWeek(currentWeekStart)}
                   >
-                    이번주
+                    {rb.thisWeek}
                   </button>
                   <button
                     type="button"
@@ -858,7 +865,7 @@ export function CrewTrainingBoard({
                     disabled={loadingWeek}
                     onClick={() => goWeek(addDays(bundle.weekStart, 7))}
                   >
-                    다음주 ▶
+                    {rb.nextWeek}
                   </button>
                 </>
               )}
@@ -868,8 +875,8 @@ export function CrewTrainingBoard({
                 type="button"
                 data-testid="training-view-flip-button"
                 data-view={view}
-                aria-label={view === "front" ? "편집 화면으로 뒤집기" : "크루원 화면으로 돌아가기"}
-                title={view === "front" ? "뒤집어서 훈련표 편집하기" : "크루원 화면으로 돌아가기"}
+                aria-label={view === "front" ? rb.flipAriaToBack : rb.flipAriaToFront}
+                title={view === "front" ? rb.flipTitleToBack : rb.flipTitleToFront}
                 aria-pressed={view === "back"}
                 onClick={() => setView((v) => (v === "front" ? "back" : "front"))}
                 className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-extrabold transition active:scale-95 ${
@@ -891,7 +898,7 @@ export function CrewTrainingBoard({
                   <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                   <path d="M21 3v6h-6" />
                 </svg>
-                {view === "front" ? "편집" : "크루원 화면"}
+                {view === "front" ? rb.flipLabelEdit : rb.flipLabelMember}
               </button>
             ) : null}
           </div>
@@ -902,24 +909,24 @@ export function CrewTrainingBoard({
           <ShareLinkButton
             testId="training-share-button"
             url={trainingShareUrl()}
-            label="🔗 링크 복사"
-            title="이 크루·이 주차 주간 훈련표 링크 복사"
+            label={rb.shareCopy}
+            title={rb.shareCopyTitle}
             nativeShare
             nativeTestId="training-share-native-button"
-            nativeLabel="📤 공유 시트"
-            shareTitle={`${bundle.crewName} ${bundle.weekLabel} 주간 훈련표`}
-            shareText="눌러서 일정 확인하고 정기런 참여하기"
+            nativeLabel={rb.shareNative}
+            shareTitle={formatMessage(rb.shareTitle, { crew: bundle.crewName, week: bundle.weekLabel })}
+            shareText={rb.shareText}
             className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
             nativeClassName="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
           />
           <span className="ml-auto text-[10.5px] font-bold text-slate-400" aria-live="polite">
             {loadingWeek ? (
               <span data-testid="training-week-loading" className="text-blue-700">
-                불러오는 중…
+                {rb.loading}
               </span>
             ) : (
               <>
-                {contentDayCount}일 입력 · 참여 {totalSignups}명
+                {formatMessage(rb.daysEntered, { days: contentDayCount, signups: totalSignups })}
               </>
             )}
           </span>
@@ -956,10 +963,10 @@ export function CrewTrainingBoard({
                   data-testid="load-last-week"
                   className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
                   disabled={recentWeeks.length === 0 || busy === "save-week"}
-                  title={recentWeeks.length > 0 ? "최근 작성된 훈련 주차를 골라 불러오기" : "불러올 지난 훈련이 없습니다"}
+                  title={recentWeeks.length > 0 ? rb.loadLastWeekTitleHas : rb.loadLastWeekTitleNone}
                   onClick={() => setLoadPrevOpen(true)}
                 >
-                  📋 지난 훈련
+                  {rb.loadLastWeek}
                 </button>
                 <button
                   type="button"
@@ -971,7 +978,7 @@ export function CrewTrainingBoard({
                     setTemplateModalOpen(true);
                   }}
                 >
-                  💾 세트 저장
+                  {rb.saveSet}
                 </button>
                 <button
                   type="button"
@@ -980,15 +987,15 @@ export function CrewTrainingBoard({
                   disabled={busy === "save-week"}
                   onClick={saveWeek}
                 >
-                  {busy === "save-week" ? "저장 중…" : "💾 훈련표 저장"}
+                  {busy === "save-week" ? m.common.saving : rb.saveSchedule}
                 </button>
-                {dirty ? <span className="text-[11px] font-bold text-amber-600">● 저장 안 한 변경</span> : null}
+                {dirty ? <span className="text-[11px] font-bold text-amber-600">{rb.unsavedShort}</span> : null}
                 <span className="ml-auto text-[10.5px] font-bold text-slate-400">
-                  {contentDayCount}일 입력 · 참여 {totalSignups}명
+                  {formatMessage(rb.daysEntered, { days: contentDayCount, signups: totalSignups })}
                 </span>
               </div>
               <h2 className="px-0.5 text-[12px] font-extrabold text-slate-600">
-                ✏️ 훈련 입력 <span className="font-bold text-slate-400">· 요일을 눌러 펼치기</span>
+                {rb.editorHeading} <span className="font-bold text-slate-400">{rb.editorHeadingHint}</span>
               </h2>
           {draft.map((day) => {
             const savedDay = bundle.days.find((d) => d.weekday === day.weekday);
@@ -1020,14 +1027,14 @@ export function CrewTrainingBoard({
                       day.is_regular_run ? "bg-emerald-600" : hasContent ? "bg-blue-600" : "bg-slate-300"
                     }`}
                   >
-                    {TRAINING_WEEKDAY_LABELS[day.weekday]}
+                    {wdLabel(day.weekday)}
                   </span>
                   <span className="w-9 shrink-0 text-[11px] font-bold tabular-nums text-slate-500">
                     {day.schedule_date ? day.schedule_date.slice(5).replace("-", ".") : ""}
                   </span>
                   {day.is_regular_run ? (
                     <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                      🏃 정기런
+                      {rb.chipRegular}
                     </span>
                   ) : null}
                   {weeklyFixed ? (
@@ -1035,7 +1042,7 @@ export function CrewTrainingBoard({
                       data-testid={`editor-day-weekly-${day.weekday}`}
                       className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
                     >
-                      🔁 매주
+                      {rb.chipWeekly}
                     </span>
                   ) : null}
                   {savedDay?.regular_run_skipped ? (
@@ -1043,18 +1050,18 @@ export function CrewTrainingBoard({
                       data-testid={`editor-day-skipped-${day.weekday}`}
                       className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
                     >
-                      휴런
+                      {rb.chipSkip}
                     </span>
                   ) : null}
                   {day.is_hidden ? (
-                    <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-500">숨김</span>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-500">{rb.chipHidden}</span>
                   ) : null}
                   <span
                     className={`min-w-0 flex-1 truncate text-[13px] font-extrabold ${
                       hasContent ? "text-slate-900" : "font-bold text-slate-300"
                     }`}
                   >
-                    {hasContent ? firstLine || "훈련" : "훈련 없음 · 눌러서 입력"}
+                    {hasContent ? firstLine || rb.rowTrainingFallback : rb.rowNoTraining}
                   </span>
                   {timeText ? (
                     <span className="hidden shrink-0 text-[11px] font-bold tabular-nums text-blue-700 sm:inline">🕒 {timeText}</span>
@@ -1079,7 +1086,7 @@ export function CrewTrainingBoard({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11.5px] font-bold tabular-nums text-slate-500">
-                        {formatDateWithWeekdayLabel(day.schedule_date) ?? ""}
+                        {formatDateWithWeekdayLabel(day.schedule_date, locale) ?? ""}
                       </span>
                       <div className="flex items-center gap-3">
                         <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-bold text-emerald-700">
@@ -1090,11 +1097,11 @@ export function CrewTrainingBoard({
                             checked={day.is_regular_run}
                             onChange={(e) => updateDay(day.weekday, { is_regular_run: e.target.checked })}
                           />
-                          🏃 정기런
+                          {rb.chipRegular}
                         </label>
                         <label
                           className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-bold text-blue-700"
-                          title="매주 이 요일을 정기런으로 고정 (매주 정기런 설정에 바로 저장)"
+                          title={rb.quickFixTitle}
                         >
                           <input
                             type="checkbox"
@@ -1104,7 +1111,7 @@ export function CrewTrainingBoard({
                             disabled={busy === `weekly-fix-${day.weekday}`}
                             onChange={() => void quickToggleWeeklyFix(day)}
                           />
-                          🔁 매주 이 요일 고정
+                          {rb.quickFixLabel}
                         </label>
                         <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-semibold text-slate-500">
                           <input
@@ -1113,7 +1120,7 @@ export function CrewTrainingBoard({
                             checked={day.is_hidden}
                             onChange={(e) => updateDay(day.weekday, { is_hidden: e.target.checked })}
                           />
-                          회원에게 숨김
+                          {rb.hideFromMembers}
                         </label>
                       </div>
                     </div>
@@ -1121,7 +1128,7 @@ export function CrewTrainingBoard({
                     {weeklyScheduledDate ? (
                       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50/60 px-2.5 py-1.5">
                         <span className="text-[10.5px] font-bold text-emerald-800">
-                          🔁 매주 정기런 요일 · 여기서 고치고 [훈련표 저장]하면 이번 주만 바뀌어요
+                          {rb.weeklyScheduledNote}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -1135,7 +1142,7 @@ export function CrewTrainingBoard({
                               })
                             }
                           >
-                            ✏️ 이번 주만 수정 · 휴런
+                            {rb.editThisWeekOnly}
                           </button>
                           <button
                             type="button"
@@ -1149,7 +1156,7 @@ export function CrewTrainingBoard({
                               })
                             }
                           >
-                            🔁 매주 반복 설정
+                            {rb.editWeeklyRepeat}
                           </button>
                         </div>
                       </div>
@@ -1158,35 +1165,35 @@ export function CrewTrainingBoard({
                     <div className="space-y-2">
                       <textarea
                         data-testid={`day-summary-${day.weekday}`}
-                        aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 훈련 내용`}
+                        aria-label={formatMessage(rb.ariaDaySummary, { day: wdLabel(day.weekday) })}
                         rows={2}
                         className="field resize-y text-[13px]"
-                        placeholder="훈련 내용 (예: 10km 빌드업 — 워밍업 2km + 6km 템포 + 쿨다운)"
+                        placeholder={rb.phSummary}
                         value={day.training_summary}
                         onChange={(e) => updateDay(day.weekday, { training_summary: e.target.value })}
                       />
                       <div className="grid gap-2 sm:grid-cols-3">
                         <input
                           data-testid={`day-time-${day.weekday}`}
-                          aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 훈련 시간`}
+                          aria-label={formatMessage(rb.ariaDayTime, { day: wdLabel(day.weekday) })}
                           className="field text-[13px]"
-                          placeholder="시간 (예: 19:00)"
+                          placeholder={rb.phTime}
                           value={day.training_time ?? ""}
                           onChange={(e) => updateDay(day.weekday, { training_time: e.target.value || null })}
                         />
                         <input
                           data-testid={`day-distance-${day.weekday}`}
-                          aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 목표 거리`}
+                          aria-label={formatMessage(rb.ariaDayDistance, { day: wdLabel(day.weekday) })}
                           className="field text-[13px]"
-                          placeholder="목표 거리 (예: 10km)"
+                          placeholder={rb.phDistance}
                           value={day.target_distance}
                           onChange={(e) => updateDay(day.weekday, { target_distance: e.target.value })}
                         />
                         <input
                           data-testid={`day-pace-${day.weekday}`}
-                          aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 목표 페이스`}
+                          aria-label={formatMessage(rb.ariaDayPace, { day: wdLabel(day.weekday) })}
                           className="field text-[13px]"
-                          placeholder="목표 페이스 (예: 5'30&quot;/km)"
+                          placeholder={rb.phPace}
                           value={day.target_pace}
                           onChange={(e) => updateDay(day.weekday, { target_pace: e.target.value })}
                         />
@@ -1196,9 +1203,9 @@ export function CrewTrainingBoard({
                           <div className="flex min-w-0 items-stretch gap-1.5">
                             <input
                               data-testid={`day-location-${day.weekday}`}
-                              aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 집결 장소`}
+                              aria-label={formatMessage(rb.ariaDayLocation, { day: wdLabel(day.weekday) })}
                               className="field min-w-0 flex-1 text-[13px]"
-                              placeholder="📍 집결 장소 (예: 여의도 한강공원)"
+                              placeholder={rb.phLocation}
                               value={day.location_label}
                               onChange={(e) => updateDay(day.weekday, { location_label: e.target.value })}
                             />
@@ -1207,17 +1214,17 @@ export function CrewTrainingBoard({
                               data-testid={`save-place-${day.weekday}`}
                               className="btn-ghost shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px] !font-extrabold"
                               disabled={savePlaceBusy || !day.location_label.trim()}
-                              title="이 장소를 따로 저장해 다른 요일에서 장소만 불러올 수 있어요"
+                              title={rb.savePlaceTitle}
                               onClick={() => savePlaceForDay(day)}
                             >
-                              {savePlaceBusy ? "저장 중…" : "📍 장소 저장"}
+                              {savePlaceBusy ? m.common.saving : rb.savePlace}
                             </button>
                           </div>
                           <input
                             data-testid={`day-map-${day.weekday}`}
-                            aria-label={`${TRAINING_WEEKDAY_LABELS[day.weekday]}요일 지도 URL`}
+                            aria-label={formatMessage(rb.ariaDayMap, { day: wdLabel(day.weekday) })}
                             className="field text-[13px]"
-                            placeholder="네이버 지도 URL 또는 검색어 (선택)"
+                            placeholder={rb.phMap}
                             value={day.map_url}
                             onChange={(e) => updateDay(day.weekday, { map_url: e.target.value })}
                           />
@@ -1226,7 +1233,7 @@ export function CrewTrainingBoard({
                         {places.length > 0 ? (
                           <div className="flex min-w-0 items-center gap-2" data-testid={`place-strip-${day.weekday}`}>
                             <span className="shrink-0 text-[10.5px] font-extrabold text-slate-400">
-                              저장된 장소
+                              {rb.savedPlaces}
                             </span>
                             <div
                               data-testid={`place-chip-row-${day.weekday}`}
@@ -1238,7 +1245,7 @@ export function CrewTrainingBoard({
                                   type="button"
                                   data-testid={`place-chip-${day.weekday}-${index}`}
                                   className="inline-flex h-7 shrink-0 snap-start items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 active:scale-95"
-                                  title={`${place.map_url || place.location_label} — 누르면 장소만 채워요`}
+                                  title={formatMessage(rb.placeChipTitle, { target: place.map_url || place.location_label })}
                                   onClick={() => applyPlace(day.weekday, place)}
                                 >
                                   📍 {place.location_label}
@@ -1248,14 +1255,14 @@ export function CrewTrainingBoard({
                           </div>
                         ) : (
                           <p className="text-[10.5px] font-semibold text-slate-400">
-                            💡 [📍 장소 저장]을 누르면 여기에 쌓이고, 다른 요일에서 한 번에 장소만 불러올 수 있어요.
+                            {rb.placeHint}
                           </p>
                         )}
                       </div>
 
                       {savedDay?.id && signups.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sky-50/70 px-2 py-1.5">
-                          <span className="text-[10.5px] font-bold text-slate-500">참여</span>
+                          <span className="text-[10.5px] font-bold text-slate-500">{rb.signupsLabel}</span>
                           {signups.map((s) => (
                             <span
                               key={s.member_id}
@@ -1264,7 +1271,7 @@ export function CrewTrainingBoard({
                               {s.member_name}
                               <button
                                 type="button"
-                                aria-label={`${s.member_name} 참여 삭제`}
+                                aria-label={formatMessage(rb.removeSignupAria, { name: s.member_name })}
                                 disabled={busy === `staff-remove-${savedDay.id}-${s.member_id}`}
                                 className="text-slate-400 hover:text-red-500"
                                 onClick={() => staffRemoveSignup(savedDay, s.member_id)}
@@ -1275,7 +1282,7 @@ export function CrewTrainingBoard({
                           ))}
                           {day.is_regular_run ? (
                             <span className="ml-auto text-[10px] font-bold text-emerald-700">
-                              참여 신청 = 자동 출석 · 취소는 👥에서
+                              {rb.autoAttendNote}
                             </span>
                           ) : null}
                         </div>
@@ -1288,7 +1295,7 @@ export function CrewTrainingBoard({
           })}
 
           <div className="flex items-center justify-end gap-2 pt-1">
-            {dirty ? <span className="text-[11px] font-bold text-amber-600">● 저장하지 않은 변경 사항</span> : null}
+            {dirty ? <span className="text-[11px] font-bold text-amber-600">{rb.unsavedFull}</span> : null}
             <button
               type="button"
               data-testid="save-week-bottom"
@@ -1296,7 +1303,7 @@ export function CrewTrainingBoard({
               disabled={busy === "save-week"}
               onClick={saveWeek}
             >
-              {busy === "save-week" ? "저장 중…" : "💾 훈련표 저장"}
+              {busy === "save-week" ? m.common.saving : rb.saveSchedule}
             </button>
           </div>
             </section>
@@ -1313,8 +1320,8 @@ export function CrewTrainingBoard({
           >
           {!hasAnySchedule ? (
             <div className="panel p-6 text-center">
-              <p className="text-[13.5px] font-bold text-slate-900">이번 주에 등록된 훈련 일정이 없어요.</p>
-              <p className="mt-0.5 text-[12px] text-slate-500">크루장·운영진이 훈련표를 올리면 여기에 보여요.</p>
+              <p className="text-[13.5px] font-bold text-slate-900">{rb.emptyWeekTitle}</p>
+              <p className="mt-0.5 text-[12px] text-slate-500">{rb.emptyWeekDesc}</p>
             </div>
           ) : (
             bundle.days.map((day) => {
@@ -1344,10 +1351,10 @@ export function CrewTrainingBoard({
                         data-testid={`view-day-skipped-${day.weekday}`}
                         className="min-w-0 flex-1 truncate text-[11.5px] font-extrabold text-emerald-700"
                       >
-                        🏃 정기런 · 이번 주 휴런
+                        {rb.skippedRegularRow}
                       </span>
                     ) : (
-                      <span className="text-[11.5px] text-slate-400">{restLabel(day)}</span>
+                      <span className="text-[11.5px] text-slate-400">{restLabel(day, rb)}</span>
                     )}
                     {canEdit && skippedRegular ? (
                       <button
@@ -1358,7 +1365,7 @@ export function CrewTrainingBoard({
                         }
                         className="ml-auto shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
                       >
-                        수정
+                        {rb.editBtn}
                       </button>
                     ) : null}
                   </div>
@@ -1383,7 +1390,11 @@ export function CrewTrainingBoard({
                       onClick={() => {
                         if (!isGuest && day.id) setParticipantDayId(day.id);
                       }}
-                      aria-label={isGuest ? `${day.weekday_label}요일 훈련 일정` : `${day.weekday_label}요일 훈련 참여자 보기`}
+                      aria-label={
+                        isGuest
+                          ? formatMessage(rb.ariaGuestSchedule, { day: localizeWeekday(day.weekday_label, locale) })
+                          : formatMessage(rb.ariaParticipants, { day: localizeWeekday(day.weekday_label, locale) })
+                      }
                     >
                       <span className="flex w-8 shrink-0 flex-col items-center">
                         <span
@@ -1404,14 +1415,14 @@ export function CrewTrainingBoard({
                               data-testid={`view-day-regular-${day.weekday}`}
                               className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700"
                             >
-                              🏃 정기런
+                              {rb.chipRegular}
                             </span>
                             {day.is_projected_regular_run ? (
                               <span
                                 data-testid={`view-day-recurring-${day.weekday}`}
                                 className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
                               >
-                                🔁 매주
+                                {rb.chipWeekly}
                               </span>
                             ) : null}
                             {day.regular_run_customized ? (
@@ -1419,7 +1430,7 @@ export function CrewTrainingBoard({
                                 data-testid={`view-day-customized-${day.weekday}`}
                                 className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
                               >
-                                이번 주만 수정
+                                {rb.chipCustomized}
                               </span>
                             ) : null}
                             {day.regular_run_skipped ? (
@@ -1427,7 +1438,7 @@ export function CrewTrainingBoard({
                                 data-testid={`view-day-skipped-${day.weekday}`}
                                 className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
                               >
-                                🚫 정기런 휴런
+                                {rb.chipRegularSkipped}
                               </span>
                             ) : null}
                           </span>
@@ -1456,7 +1467,7 @@ export function CrewTrainingBoard({
                                     onClick={(e) => e.stopPropagation()}
                                     className="shrink-0 text-[10.5px] font-bold text-blue-600 hover:underline"
                                   >
-                                    위치 ↗
+                                    {rb.mapLink}
                                   </a>
                                 ) : null}
                               </span>
@@ -1465,7 +1476,7 @@ export function CrewTrainingBoard({
                         ) : null}
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold">
                           <span className={day.signup_count > 0 ? "text-blue-700" : "text-slate-400"}>
-                            👥 {day.signup_count}명 참여
+                            {formatMessage(rb.signupCount, { n: day.signup_count })}
                           </span>
                           {day.signups.length > 0 ? (
                             <span className="min-w-0 max-w-full truncate font-semibold text-slate-500">
@@ -1477,7 +1488,7 @@ export function CrewTrainingBoard({
                               data-testid={`view-day-attendance-${day.weekday}`}
                               className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
                             >
-                              ✅ 출석 {day.attended_member_ids.length}명
+                              {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
                             </span>
                           ) : null}
                         </span>
@@ -1486,7 +1497,7 @@ export function CrewTrainingBoard({
                             data-testid={`view-day-alongside-${day.weekday}`}
                             className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-extrabold text-emerald-700"
                           >
-                            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5">🏃 정기런</span>
+                            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5">{rb.chipRegular}</span>
                             {day.regular_run_alongside.time ? (
                               <span className="tabular-nums">🕒 {day.regular_run_alongside.time}</span>
                             ) : null}
@@ -1502,19 +1513,19 @@ export function CrewTrainingBoard({
                         testId={`day-share-${day.weekday}`}
                         url={trainingShareUrl(day.schedule_date)}
                         label="🔗"
-                        title={`${day.weekday_label}요일(${day.schedule_date ?? ""}) 카톡용 링크 복사`}
-                        shareTitle={`${bundle.crewName} ${day.schedule_date_label ?? bundle.weekLabel} 주간 훈련표`}
-                        shareText="눌러서 일정 확인하고 정기런 참여하기"
+                        title={formatMessage(rb.dayShareTitle, { day: localizeWeekday(day.weekday_label, locale), date: day.schedule_date ?? "" })}
+                        shareTitle={formatMessage(rb.dayShareTitleText, { crew: bundle.crewName, label: day.schedule_date_label ?? bundle.weekLabel })}
+                        shareText={rb.shareText}
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-[13px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
                       />
                       {isGuest && guestLoginHref ? (
                         <Link
                           href={guestLoginHref}
                           data-testid={`signup-login-${day.weekday}`}
-                          aria-label={`${day.weekday_label}요일 훈련 참여하려면 로그인`}
+                          aria-label={formatMessage(rb.ariaLoginToJoin, { day: localizeWeekday(day.weekday_label, locale) })}
                           className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-blue-400 bg-blue-50 px-3 text-[11px] font-extrabold text-blue-700 transition hover:bg-blue-100"
                         >
-                          참여
+                          {rb.join}
                         </Link>
                       ) : (
                         <ParticipationToggle
@@ -1529,14 +1540,14 @@ export function CrewTrainingBoard({
                         <button
                           type="button"
                           data-testid={`view-day-edit-${day.weekday}`}
-                          aria-label={`${day.weekday_label}요일 일정 수정`}
+                          aria-label={formatMessage(rb.ariaEditSchedule, { day: localizeWeekday(day.weekday_label, locale) })}
                           onClick={(event) => {
                             event.stopPropagation();
                             editScheduleDay(day);
                           }}
                           className="inline-flex h-6 w-[5.1rem] items-center justify-center rounded-lg border border-sky-200 bg-white text-[10.5px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
                         >
-                          ✏️ 수정
+                          {rb.editBtn}
                         </button>
                       ) : null}
                     </div>
@@ -1544,7 +1555,7 @@ export function CrewTrainingBoard({
                   {canEdit && day.is_regular_run && day.id ? (
                     <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-emerald-100/70 bg-emerald-50/30 px-2.5 py-1.5">
                       <span className="text-[10.5px] font-bold text-emerald-700">
-                        참여 신청 = 자동 출석 · 못 누르고 온 크루원은 [출석 관리]에서 추가
+                        {rb.attendanceNote}
                       </span>
                       <button
                         type="button"
@@ -1552,7 +1563,7 @@ export function CrewTrainingBoard({
                         onClick={() => setAttendanceDayId(day.id)}
                         className="inline-flex h-7 shrink-0 items-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
                       >
-                        👥 출석 관리
+                        {rb.attendanceManage}
                       </button>
                     </div>
                   ) : null}
@@ -1562,20 +1573,20 @@ export function CrewTrainingBoard({
           )}
           {mySignedCount > 0 ? (
             <p className="text-center text-[11.5px] font-semibold text-blue-700">
-              이번 주 {mySignedCount}일 훈련에 참여 신청했어요 🙌
+              {formatMessage(rb.mySigned, { n: mySignedCount })}
             </p>
           ) : null}
           {isGuest && guestLoginHref ? (
             <div className="panel flex flex-col items-center gap-2 p-3.5 text-center" data-testid="training-guest-cta">
               <p className="text-[12.5px] font-bold text-slate-600">
-                {bundle.crewName} 크루원이신가요? 로그인하면 바로 참여 신청할 수 있어요.
+                {formatMessage(rb.guestAsk, { crew: bundle.crewName })}
               </p>
               <Link
                 href={guestLoginHref}
                 data-testid="training-guest-login"
                 className="btn-primary !h-9 !px-4 !py-0 !text-[12.5px]"
               >
-                🔑 로그인하고 참여하기
+                {rb.guestLogin}
               </Link>
             </div>
           ) : null}
@@ -1596,10 +1607,13 @@ export function CrewTrainingBoard({
             className="flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-sky-50/60"
           >
             <span className="text-[13px] font-extrabold text-slate-700">
-              📚 저장된 훈련{" "}
+              {rb.libraryTitle}{" "}
               <span className="font-bold text-slate-400">
-                · 세트 {bundle.library.templates.length} · 지난 주간 {bundle.library.weekSnapshots.length} · 장소{" "}
-                {bundle.library.places.length}
+                {formatMessage(rb.libraryCounts, {
+                  sets: bundle.library.templates.length,
+                  weeks: bundle.library.weekSnapshots.length,
+                  places: bundle.library.places.length,
+                })}
               </span>
             </span>
             <span className="text-[11px] text-slate-400" aria-hidden="true">
@@ -1612,14 +1626,14 @@ export function CrewTrainingBoard({
               {/* 저장된 훈련 내부 탭 — 장소 · 훈련 세트 · 지난 주간 (가로 슬라이드) */}
               <div
                 role="tablist"
-                aria-label="저장된 훈련 종류"
+                aria-label={rb.libraryTabsAria}
                 className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5"
               >
                 {(
                   [
-                    { key: "places", label: `📍 장소 ${bundle.library.places.length}` },
-                    { key: "templates", label: `🧩 훈련 세트 ${bundle.library.templates.length}` },
-                    { key: "weeks", label: `📅 지난 주간 ${bundle.library.weekSnapshots.length}` },
+                    { key: "places", label: formatMessage(rb.tabPlaces, { n: bundle.library.places.length }) },
+                    { key: "templates", label: formatMessage(rb.tabTemplates, { n: bundle.library.templates.length }) },
+                    { key: "weeks", label: formatMessage(rb.tabWeeks, { n: bundle.library.weekSnapshots.length }) },
                   ] as const
                 ).map((tab) => {
                   const active = libraryTab === tab.key;
@@ -1650,14 +1664,14 @@ export function CrewTrainingBoard({
                     {/* 새 장소 추가 — 이름 + 지도 링크(선택) */}
                     <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-2.5">
                       <p className="text-[11.5px] font-extrabold text-slate-600">
-                        장소 추가 <span className="font-bold text-slate-400">· 이름 + 지도 링크(선택)</span>
+                        {rb.addPlaceHeading} <span className="font-bold text-slate-400">{rb.addPlaceHint}</span>
                       </p>
                       <div className="mt-1.5 grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                         <input
                           data-testid="library-place-new-label"
-                          aria-label="새 장소 이름"
+                          aria-label={rb.ariaNewPlaceName}
                           className="field min-w-0 !py-1.5 !text-[12.5px]"
-                          placeholder="장소 이름 (예: 여의도 한강공원)"
+                          placeholder={rb.phNewPlaceName}
                           maxLength={80}
                           value={newPlaceLabel}
                           onChange={(e) => setNewPlaceLabel(e.target.value)}
@@ -1667,9 +1681,9 @@ export function CrewTrainingBoard({
                         />
                         <input
                           data-testid="library-place-new-map"
-                          aria-label="새 장소 지도 URL"
+                          aria-label={rb.ariaNewPlaceMap}
                           className="field min-w-0 !py-1.5 !text-[12.5px]"
-                          placeholder="네이버 지도 URL 또는 검색어 (선택)"
+                          placeholder={rb.phMap}
                           maxLength={500}
                           value={newPlaceMap}
                           onChange={(e) => setNewPlaceMap(e.target.value)}
@@ -1684,14 +1698,14 @@ export function CrewTrainingBoard({
                           disabled={busy === "place-new" || !newPlaceLabel.trim()}
                           onClick={() => void addPlaceFromLibrary()}
                         >
-                          {busy === "place-new" ? "저장 중…" : "+ 장소 추가"}
+                          {busy === "place-new" ? m.common.saving : rb.addPlaceBtn}
                         </button>
                       </div>
                     </div>
 
                     {bundle.library.places.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-4 text-center text-[11.5px] text-slate-500">
-                        아직 저장된 장소가 없어요. 위에서 추가하거나, 요일 입력창의 [📍 장소 저장]을 눌러 저장해 보세요.
+                        {rb.noPlaces}
                       </p>
                     ) : (
                       <>
@@ -1700,7 +1714,7 @@ export function CrewTrainingBoard({
                             htmlFor="library-place-target-day"
                             className="text-[11px] font-extrabold text-slate-600"
                           >
-                            장소만 넣을 요일
+                            {rb.targetDayLabel}
                           </label>
                           <select
                             id="library-place-target-day"
@@ -1709,14 +1723,15 @@ export function CrewTrainingBoard({
                             value={libraryTargetDay}
                             onChange={(e) => setPlaceTargetDay(Number(e.target.value) as TrainingWeekday)}
                           >
-                            {TRAINING_WEEKDAY_LABELS.map((label, i) => (
-                              <option key={label} value={i}>
-                                {label}요일{i === openEditorDay ? " (펼쳐진 요일)" : ""}
+                            {Array.from({ length: 7 }, (_, i) => i as TrainingWeekday).map((i) => (
+                              <option key={i} value={i}>
+                                {formatMessage(rb.dayOption, { day: wdLabel(i) })}
+                                {i === openEditorDay ? rb.openSuffix : ""}
                               </option>
                             ))}
                           </select>
                           <span className="text-[10.5px] font-semibold text-slate-400">
-                            훈련명·시간 등 다른 칸은 그대로, 장소만 채워요
+                            {rb.placeOnlyHint}
                           </span>
                         </div>
 
@@ -1730,18 +1745,18 @@ export function CrewTrainingBoard({
                               >
                                 <input
                                   data-testid={`library-place-edit-label-${index}`}
-                                  aria-label="장소 이름 수정"
+                                  aria-label={rb.ariaEditPlaceName}
                                   className="field !py-1.5 !text-[12.5px]"
-                                  placeholder="장소 이름"
+                                  placeholder={rb.phPlaceName}
                                   maxLength={80}
                                   value={editPlaceLabel}
                                   onChange={(e) => setEditPlaceLabel(e.target.value)}
                                 />
                                 <input
                                   data-testid={`library-place-edit-map-${index}`}
-                                  aria-label="지도 URL 수정"
+                                  aria-label={rb.ariaEditPlaceMap}
                                   className="field !py-1.5 !text-[12.5px]"
-                                  placeholder="네이버 지도 URL 또는 검색어 (선택)"
+                                  placeholder={rb.phMap}
                                   maxLength={500}
                                   value={editPlaceMap}
                                   onChange={(e) => setEditPlaceMap(e.target.value)}
@@ -1757,7 +1772,7 @@ export function CrewTrainingBoard({
                                     disabled={busy === `place-edit-${place.id}`}
                                     onClick={cancelEditPlace}
                                   >
-                                    취소
+                                    {m.common.cancel}
                                   </button>
                                   <button
                                     type="button"
@@ -1766,7 +1781,7 @@ export function CrewTrainingBoard({
                                     disabled={busy === `place-edit-${place.id}` || !editPlaceLabel.trim()}
                                     onClick={() => void saveEditPlace(place)}
                                   >
-                                    {busy === `place-edit-${place.id}` ? "저장 중…" : "수정 저장"}
+                                    {busy === `place-edit-${place.id}` ? m.common.saving : rb.saveEdit}
                                   </button>
                                 </div>
                               </li>
@@ -1782,7 +1797,7 @@ export function CrewTrainingBoard({
                                       📍 {place.location_label}
                                     </p>
                                     <p className="truncate text-[10.5px] text-slate-500">
-                                      {place.map_url ? place.map_url : "지도 링크 없음"} ·{" "}
+                                      {place.map_url ? place.map_url : rb.noMapLink} ·{" "}
                                       {formatKstDateTime(place.saved_at)}
                                     </p>
                                   </div>
@@ -1793,12 +1808,12 @@ export function CrewTrainingBoard({
                                       className="btn-ghost !h-7 !px-2 !py-0 !text-[11px]"
                                       onClick={() => startEditPlace(place)}
                                     >
-                                      수정
+                                      {rb.editBtn}
                                     </button>
                                     <button
                                       type="button"
                                       data-testid={`library-place-delete-${index}`}
-                                      aria-label={`${place.location_label} 장소 삭제`}
+                                      aria-label={formatMessage(rb.deletePlaceAria, { name: place.location_label })}
                                       className="btn-danger !h-7 !px-2 !py-0 !text-[11px]"
                                       onClick={() =>
                                         setDeleteTarget({
@@ -1808,7 +1823,7 @@ export function CrewTrainingBoard({
                                         })
                                       }
                                     >
-                                      삭제
+                                      {rb.deleteBtn}
                                     </button>
                                   </div>
                                 </div>
@@ -1817,10 +1832,10 @@ export function CrewTrainingBoard({
                                     type="button"
                                     data-testid={`library-place-apply-${index}`}
                                     className="btn-primary !h-7 !px-3 !py-0 !text-[11px]"
-                                    title="다른 칸은 그대로, 장소만 채워요"
+                                    title={rb.placeApplyTitle}
                                     onClick={() => applyPlace(libraryTargetDay, place, { fromLibrary: true })}
                                   >
-                                    📍 {TRAINING_WEEKDAY_LABELS[libraryTargetDay]}요일에 장소만 넣기
+                                    {formatMessage(rb.placeApplyBtn, { day: wdLabel(libraryTargetDay) })}
                                   </button>
                                 </div>
                               </li>
@@ -1832,9 +1847,9 @@ export function CrewTrainingBoard({
                   </div>
                 ) : libraryTab === "templates" ? (
                   <div data-testid="library-templates-panel">
-                    <p className="text-[11.5px] font-extrabold text-slate-600">훈련 세트 (템플릿)</p>
+                    <p className="text-[11.5px] font-extrabold text-slate-600">{rb.templatesHeading}</p>
                     {bundle.library.templates.length === 0 ? (
-                      <p className="mt-1 text-[11.5px] text-slate-400">아직 저장한 훈련 세트가 없어요.</p>
+                      <p className="mt-1 text-[11.5px] text-slate-400">{rb.noTemplates}</p>
                     ) : (
                       <ul className="mt-1.5 space-y-1.5">
                         {bundle.library.templates.map((snap, index) => (
@@ -1846,7 +1861,7 @@ export function CrewTrainingBoard({
                             <div className="min-w-0">
                               <p className="truncate text-[12.5px] font-extrabold text-slate-900">{snap.name}</p>
                               <p className="text-[10.5px] text-slate-500">
-                                {snap.days.length}일 훈련 · {formatKstDateTime(snap.saved_at)}
+                                {formatMessage(rb.templateDays, { n: snap.days.length, date: formatKstDateTime(snap.saved_at) })}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">
@@ -1856,18 +1871,18 @@ export function CrewTrainingBoard({
                                 className="btn-ghost !h-7 !px-2.5 !py-0 !text-[11px]"
                                 onClick={() => loadSnapshot(snap)}
                               >
-                                불러오기
+                                {rb.loadBtn}
                               </button>
                               <button
                                 type="button"
                                 data-testid={`template-delete-${index}`}
-                                aria-label={`${snap.name} 삭제`}
+                                aria-label={formatMessage(rb.deleteAria, { name: snap.name })}
                                 className="btn-danger !h-7 !px-2.5 !py-0 !text-[11px]"
                                 onClick={() =>
                                   setDeleteTarget({ kind: "snapshot", id: snap.id, name: snap.name, isTemplate: true })
                                 }
                               >
-                                삭제
+                                {rb.deleteBtn}
                               </button>
                             </div>
                           </li>
@@ -1877,9 +1892,9 @@ export function CrewTrainingBoard({
                   </div>
                 ) : (
                   <div data-testid="library-weeks-panel">
-                    <p className="text-[11.5px] font-extrabold text-slate-600">저장된 주간 훈련표 (자동 저장)</p>
+                    <p className="text-[11.5px] font-extrabold text-slate-600">{rb.weeksHeading}</p>
                     {bundle.library.weekSnapshots.length === 0 ? (
-                      <p className="mt-1 text-[11.5px] text-slate-400">저장하면 그 주차 훈련표가 여기에 보관됩니다.</p>
+                      <p className="mt-1 text-[11.5px] text-slate-400">{rb.noWeeks}</p>
                     ) : (
                       <ul className="mt-1.5 space-y-1.5">
                         {bundle.library.weekSnapshots.map((snap, index) => (
@@ -1899,18 +1914,18 @@ export function CrewTrainingBoard({
                                 className="btn-ghost !h-7 !px-2.5 !py-0 !text-[11px]"
                                 onClick={() => loadSnapshot(snap)}
                               >
-                                불러오기
+                                {rb.loadBtn}
                               </button>
                               <button
                                 type="button"
                                 data-testid={`week-snapshot-delete-${index}`}
-                                aria-label={`${snap.name} 삭제`}
+                                aria-label={formatMessage(rb.deleteAria, { name: snap.name })}
                                 className="btn-danger !h-7 !px-2.5 !py-0 !text-[11px]"
                                 onClick={() =>
                                   setDeleteTarget({ kind: "snapshot", id: snap.id, name: snap.name, isTemplate: false })
                                 }
                               >
-                                삭제
+                                {rb.deleteBtn}
                               </button>
                             </div>
                           </li>
@@ -1930,7 +1945,7 @@ export function CrewTrainingBoard({
                 className="btn-ghost !h-9 !px-3.5 !py-0 !text-[12px]"
                 onClick={() => setView("front")}
               >
-                👀 크루원 화면으로 돌아가기
+                {rb.backToMember}
               </button>
             </div>
           </div>
@@ -1942,10 +1957,14 @@ export function CrewTrainingBoard({
         onOpenChange={(open) => {
           if (!open) setAttendanceDayId(null);
         }}
-        title={attendanceDay ? `✅ 출석 관리 · ${attendanceDay.weekday_label}요일 정기런` : "✅ 출석 관리"}
+        title={
+          attendanceDay
+            ? formatMessage(rb.attendanceTitleDay, { day: localizeWeekday(attendanceDay.weekday_label, locale) })
+            : rb.attendanceTitle
+        }
         description={
           attendanceDay
-            ? `${attendanceDay.schedule_date_label ?? ""}${formatTrainingTimesLabel(attendanceDay.training_time) ? ` · ${formatTrainingTimesLabel(attendanceDay.training_time)}` : ""} · 참여 신청은 자동 출석 인정 — 못 누르고 온 크루원은 [출석 추가], 안 온 크루원은 [출석 제외]를 누르세요.`
+            ? `${attendanceDay.schedule_date_label ?? ""}${formatTrainingTimesLabel(attendanceDay.training_time) ? ` · ${formatTrainingTimesLabel(attendanceDay.training_time)}` : ""}${rb.attendanceDescTail}`
             : undefined
         }
         maxWidthClass="max-w-lg"
@@ -1954,23 +1973,23 @@ export function CrewTrainingBoard({
           <div className="space-y-3" data-testid="training-attendance-modal">
             <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="training-attendance-summary">
               <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
-                👥 참여 신청 {attendanceDay.signup_count}명
+                {formatMessage(rb.attendanceSignups, { n: attendanceDay.signup_count })}
               </span>
               <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                ✅ 출석 {attendanceDay.attended_member_ids.length}명
+                {formatMessage(rb.attendanceAttended, { n: attendanceDay.attended_member_ids.length })}
               </span>
               <span className="rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-slate-600">
-                크루원 {bundle.members.length}명
+                {formatMessage(rb.attendanceMembers, { n: bundle.members.length })}
               </span>
             </div>
             {attendanceChecklist.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500">
-                출석을 관리할 크루원이 없어요.
+                {rb.noAttendanceMembers}
               </p>
             ) : (
               <ul className="max-h-[340px] space-y-1.5 overflow-y-auto" data-testid="training-attendance-list">
                 {attendanceChecklist.map((row) => {
-                  const role = roleBadgeLabel(row.crewRole);
+                  const role = roleBadgeLabel(row.crewRole, rb);
                   const busyRow = busy === `attendance-${attendanceDay.id}-${row.memberId}`;
                   return (
                     <li
@@ -1997,7 +2016,11 @@ export function CrewTrainingBoard({
                         data-testid={`training-attendance-toggle-${row.memberId}`}
                         data-next-action={row.nextAction}
                         disabled={busy !== null}
-                        aria-label={row.attended ? `${row.name} 출석 제외` : `${row.name} 출석 추가`}
+                        aria-label={
+                          row.attended
+                            ? formatMessage(rb.removeAttendanceAria, { name: row.name })
+                            : formatMessage(rb.addAttendanceAria, { name: row.name })
+                        }
                         onClick={() => void toggleAttendance(attendanceDay, row.memberId)}
                         className={`h-8 shrink-0 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
                           row.attended
@@ -2005,7 +2028,7 @@ export function CrewTrainingBoard({
                             : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
                         }`}
                       >
-                        {busyRow ? "처리 중…" : row.attended ? "출석 제외" : "출석 추가"}
+                        {busyRow ? rb.processing : row.attended ? rb.removeAttendance : rb.addAttendance}
                       </button>
                     </li>
                   );
@@ -2024,7 +2047,7 @@ export function CrewTrainingBoard({
                 onClick={() => setAttendanceDayId(null)}
                 className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
               >
-                닫기
+                {m.common.close}
               </button>
             </div>
           </div>
@@ -2042,13 +2065,16 @@ export function CrewTrainingBoard({
         }}
         title={
           participantDay
-            ? `${participantDay.weekday_label}요일 · ${participantDay.training_summary}`
-            : "훈련 참여자"
+            ? formatMessage(rb.participantTitleDay, {
+                day: localizeWeekday(participantDay.weekday_label, locale),
+                summary: participantDay.training_summary,
+              })
+            : rb.participantTitle
         }
         description={
           participantDay
             ? [
-                participantDay.is_regular_run ? "🏃 정기런" : "",
+                participantDay.is_regular_run ? rb.chipRegular : "",
                 participantDay.schedule_date_label,
                 formatTrainingTimesLabel(participantDay.training_time),
                 participantDay.location_label ? `📍 ${participantDay.location_label}` : "",
@@ -2062,7 +2088,7 @@ export function CrewTrainingBoard({
           <div className="space-y-3">
             {participantDay.signups.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 py-5 text-center text-[12.5px] text-slate-500">
-                아직 참여 신청한 크루원이 없어요.
+                {rb.noSignups}
               </p>
             ) : (
               <ul className="max-h-56 space-y-1.5 overflow-y-auto" data-testid="participant-list">
@@ -2089,19 +2115,19 @@ export function CrewTrainingBoard({
                               : "border-sky-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
                           }`}
                         >
-                          {attended ? "출석 취소" : "출석 복구"}
+                          {attended ? rb.attendanceUndo : rb.attendanceRedo}
                         </button>
                       ) : null}
                       <span className="text-[11px] text-slate-400">{formatKstDateTime(signup.signed_at)}</span>
                       {canEdit ? (
                         <button
                           type="button"
-                          aria-label={`${signup.member_name} 참여 삭제`}
+                          aria-label={formatMessage(rb.removeSignupAria, { name: signup.member_name })}
                           disabled={busy === `staff-remove-${participantDay.id}-${signup.member_id}`}
                           className="rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-400 hover:bg-red-50 hover:text-red-500"
                           onClick={() => staffRemoveSignup(participantDay, signup.member_id)}
                         >
-                          삭제
+                          {rb.deleteBtn}
                         </button>
                       ) : null}
                     </span>
@@ -2113,19 +2139,19 @@ export function CrewTrainingBoard({
 
             {canEdit ? (
               <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3">
-                <p className="text-[11.5px] font-extrabold text-slate-600">참여자 추가 (대리 처리)</p>
+                <p className="text-[11.5px] font-extrabold text-slate-600">{rb.staffAddTitle}</p>
                 {addableMembers.length === 0 ? (
-                  <p className="mt-1.5 text-[12px] text-slate-400">추가할 수 있는 크루원이 없습니다.</p>
+                  <p className="mt-1.5 text-[12px] text-slate-400">{rb.staffNoMembers}</p>
                 ) : (
                   <div className="mt-2 flex gap-2">
                     <select
                       data-testid="staff-add-member-select"
-                      aria-label="참여자로 추가할 크루원"
+                      aria-label={rb.staffMemberAria}
                       className="field !py-1.5 !text-[12.5px]"
                       value={staffMemberId}
                       onChange={(e) => setStaffMemberId(e.target.value)}
                     >
-                      <option value="">크루원 선택</option>
+                      <option value="">{rb.staffMemberNone}</option>
                       {addableMembers.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.name}
@@ -2139,7 +2165,7 @@ export function CrewTrainingBoard({
                       disabled={!staffMemberId || busy === `staff-add-${participantDay.id}`}
                       onClick={() => staffAddSignup(participantDay, staffMemberId)}
                     >
-                      추가
+                      {rb.addBtn}
                     </button>
                   </div>
                 )}
@@ -2152,7 +2178,7 @@ export function CrewTrainingBoard({
                 className="btn-ghost !px-3 !py-1.5 !text-[12px]"
                 onClick={() => setParticipantDayId(null)}
               >
-                닫기
+                {m.common.close}
               </button>
               <ParticipationToggle
                 testId="modal-signup-toggle"
@@ -2170,21 +2196,21 @@ export function CrewTrainingBoard({
       <CrewModal
         open={loadPrevOpen}
         onOpenChange={setLoadPrevOpen}
-        title="📋 지난 훈련 불러오기"
-        description={`최근 작성된 훈련 주차를 최신 날짜순으로 보여 줍니다. 불러올 주차를 선택하면 지금 보고 있는 주(${bundle.weekLabel})의 요일 자리에 채워집니다.`}
+        title={rb.loadPrevTitle}
+        description={formatMessage(rb.loadPrevDesc, { week: bundle.weekLabel })}
         maxWidthClass="max-w-lg"
       >
         <div data-testid="recent-week-modal" className="space-y-2">
           {recentWeeks.length === 0 ? (
             <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 py-5 text-center text-[12.5px] text-slate-500">
-              아직 저장된 지난 훈련이 없어요.
+              {rb.noRecentWeeks}
             </p>
           ) : (
             <ul className="max-h-72 space-y-1.5 overflow-y-auto" data-testid="recent-week-list">
               {recentWeeks.map((week, index) => {
                 const preview = week.days
                   .filter((d) => trainingDayHasContent(d))
-                  .map((d) => `${TRAINING_WEEKDAY_LABELS[d.weekday]} ${d.training_summary || d.target_distance || "훈련"}`)
+                  .map((d) => `${wdLabel(d.weekday)} ${d.training_summary || d.target_distance || rb.weekPreviewFallback}`)
                   .join(" · ");
                 const isCurrent = week.weekStart === bundle.weekStart;
                 return (
@@ -2198,17 +2224,17 @@ export function CrewTrainingBoard({
                         <span className="tabular-nums">{week.weekLabel}</span>
                         {index === 0 ? (
                           <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700">
-                            최신
+                            {rb.latestBadge}
                           </span>
                         ) : null}
                         {isCurrent ? (
                           <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                            현재 보는 주
+                            {rb.currentWeekBadge}
                           </span>
                         ) : null}
                       </p>
                       <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-slate-500">
-                        {preview || "훈련 내용 없음"}
+                        {preview || rb.noTrainingContent}
                       </p>
                     </div>
                     <button
@@ -2217,7 +2243,7 @@ export function CrewTrainingBoard({
                       className="btn-primary shrink-0 !px-3 !py-1.5 !text-[11.5px]"
                       onClick={() => applyRecentWeek(week)}
                     >
-                      불러오기
+                      {rb.loadBtn}
                     </button>
                   </li>
                 );
@@ -2231,8 +2257,8 @@ export function CrewTrainingBoard({
       <CrewModal
         open={templateModalOpen}
         onOpenChange={setTemplateModalOpen}
-        title="💾 훈련 세트로 저장"
-        description={`지금 편집 중인 ${bundle.weekLabel} 훈련표를 자주 쓰는 세트(템플릿)로 저장합니다.`}
+        title={rb.templateModalTitle}
+        description={formatMessage(rb.templateModalDesc, { week: bundle.weekLabel })}
         footer={
           <>
             <button
@@ -2241,7 +2267,7 @@ export function CrewTrainingBoard({
               disabled={busy === "save-template"}
               onClick={() => setTemplateModalOpen(false)}
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -2250,19 +2276,19 @@ export function CrewTrainingBoard({
               disabled={busy === "save-template" || !templateName.trim()}
               onClick={saveTemplate}
             >
-              {busy === "save-template" ? "저장 중…" : "세트 저장"}
+              {busy === "save-template" ? m.common.saving : rb.saveSetBtn}
             </button>
           </>
         }
       >
         <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="training-template-name">
-          훈련 세트 이름
+          {rb.templateNameLabel}
         </label>
         <input
           id="training-template-name"
           data-testid="template-name-input"
           className="field"
-          placeholder="예: 마라톤 대비반 주간 훈련"
+          placeholder={rb.phTemplateName}
           value={templateName}
           maxLength={40}
           onChange={(e) => setTemplateName(e.target.value)}
@@ -2278,12 +2304,15 @@ export function CrewTrainingBoard({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title="삭제할까요?"
+        title={rb.deleteConfirmTitle}
         description={
           deleteTarget
             ? deleteTarget.kind === "place"
-              ? `저장된 장소 [${deleteTarget.name}]을(를) 목록에서 삭제합니다.`
-              : `저장된 ${deleteTarget.isTemplate ? "훈련 세트" : "주간 훈련표"} [${deleteTarget.name}]을(를) 삭제합니다.`
+              ? formatMessage(rb.deletePlaceDesc, { name: deleteTarget.name })
+              : formatMessage(rb.deleteKindDesc, {
+                  kind: deleteTarget.isTemplate ? rb.kindTemplate : rb.kindWeek,
+                  name: deleteTarget.name,
+                })
             : undefined
         }
         footer={
@@ -2294,7 +2323,7 @@ export function CrewTrainingBoard({
               disabled={busy === "delete"}
               onClick={() => setDeleteTarget(null)}
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -2303,12 +2332,12 @@ export function CrewTrainingBoard({
               disabled={busy === "delete"}
               onClick={confirmDelete}
             >
-              {busy === "delete" ? "삭제 중…" : "삭제"}
+              {busy === "delete" ? rb.deleting : rb.deleteBtn}
             </button>
           </>
         }
       >
-        <p className="text-[12.5px] text-slate-500">삭제 후에는 되돌릴 수 없습니다.</p>
+        <p className="text-[12.5px] text-slate-500">{rb.deleteNote}</p>
       </CrewModal>
 
       {/* 매주 정기런 고정 설정 · 이번 주만 수정 모달 */}

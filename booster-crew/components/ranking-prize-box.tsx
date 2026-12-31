@@ -6,20 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { RANKING_PRIZE_MAX_LEN, type RankingKind } from "@/lib/crew-ranking";
-
-const PRIZE_LABEL: Record<RankingKind, { title: string; modalTitle: string; placeholder: string }> = {
-  mileage: {
-    title: "이번 달 상품",
-    modalTitle: "🎁 이번 달 마일리지 상품 설정",
-    placeholder: "예) 1등 스타벅스 아메리카노 2잔 · 월 100km 달성 러닝 양말",
-  },
-  attendance: {
-    title: "이번 달 상품",
-    modalTitle: "🎁 이번 달 출석 상품 설정",
-    placeholder: "예) 출석 1등 러닝 양말 · 월 8회 이상 출석 에너지젤",
-  },
-};
-
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 /**
  * 크루방 랭킹 상단 3줄 — 「🎁 이번 달 상품」 한 줄 컴팩트 바 + 🎡 룰렛 진입 칩
  *  · 등록된 상품이 있으면 한 줄로 표시(넘치면 말줄임), 없으면 "미등록"만 간결하게
@@ -45,7 +33,12 @@ export function RankingPrizeRow({
   rouletteEnabled: boolean;
 }) {
   const router = useRouter();
-  const label = PRIZE_LABEL[kind];
+  const { m } = useI18n();
+  const rp = m.rankingPrize;
+  const label =
+    kind === "mileage"
+      ? { title: rp.prizeTitle, modalTitle: rp.mileageModalTitle, placeholder: rp.mileagePlaceholder }
+      : { title: rp.prizeTitle, modalTitle: rp.attendanceModalTitle, placeholder: rp.attendancePlaceholder };
   // 저장 직후에는 방금 저장한 값을 먼저 보여 주고(서버 refresh 지연 대비), refresh 로 새 prop 이 오면 그 값을 따른다
   const [justSaved, setJustSaved] = useState<{ from: string | null; to: string | null } | null>(null);
   const shown = justSaved && justSaved.from === text ? justSaved.to : text;
@@ -79,7 +72,7 @@ export function RankingPrizeRow({
   async function save() {
     if (busy || !canManage) return;
     if (draft.trim().length > RANKING_PRIZE_MAX_LEN) {
-      setError(`상품 문구는 ${RANKING_PRIZE_MAX_LEN}자 이내로 입력해 주세요.`);
+      setError(formatMessage(rp.errTooLong, { max: RANKING_PRIZE_MAX_LEN }));
       return;
     }
     setError(null);
@@ -97,7 +90,7 @@ export function RankingPrizeRow({
         prizes?: { mileage?: string | null; attendance?: string | null };
       };
       if (!res.ok || data.ok !== true) {
-        throw new Error(data.error ?? "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rp.errSave);
       }
       const savedText = data.prizes?.[kind];
       setJustSaved({
@@ -107,7 +100,7 @@ export function RankingPrizeRow({
       setOpen(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      setError(err instanceof Error ? err.message : rp.errSave);
     } finally {
       setBusy(false);
     }
@@ -136,15 +129,15 @@ export function RankingPrizeRow({
             {shown}
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-400">미등록</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-400">{rp.notSet}</span>
         )}
         <Link
           href={rouletteHref}
           data-testid={`ranking-roulette-link-${kind}`}
-          aria-label={rouletteEnabled ? "룰렛 추첨판 보기" : "1등 자동 지급 랭킹 보기"}
+          aria-label={rouletteEnabled ? rp.rouletteAria : rp.autoAria}
           className="shrink-0 rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-blue-700 transition-colors hover:border-blue-400 hover:bg-blue-50"
         >
-          {rouletteEnabled ? "🎡 룰렛" : "🏆 1등 지급"}
+          {rouletteEnabled ? rp.rouletteChip : rp.autoChip}
         </Link>
         {canManage ? (
           <button
@@ -153,7 +146,7 @@ export function RankingPrizeRow({
             onClick={openModal}
             className="shrink-0 rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
           >
-            {shown ? "수정" : "상품 입력"}
+            {shown ? rp.edit : rp.add}
           </button>
         ) : null}
       </div>
@@ -180,12 +173,11 @@ export function RankingPrizeRow({
                       {label.modalTitle}
                     </h3>
                     <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-                      랭킹 상단 상품 바와 룰렛 추첨 상품에 그대로 보여요 · 비워 두고 저장하면 상품이 삭제됩니다
-                    </p>
-                  </div>
+                      {rp.modalDesc}
+                    </p>                  </div>
                   <button
                     type="button"
-                    aria-label="닫기"
+                    aria-label={m.common.close}
                     data-testid={`ranking-prize-close-${kind}`}
                     disabled={busy}
                     onClick={closeModal}
@@ -200,7 +192,7 @@ export function RankingPrizeRow({
                     htmlFor={`ranking-prize-input-${kind}`}
                     className="mb-1 block text-[12px] font-bold text-slate-700"
                   >
-                    상품 문구
+                    {rp.fieldLabel}
                   </label>
                   <input
                     id={`ranking-prize-input-${kind}`}
@@ -246,7 +238,7 @@ export function RankingPrizeRow({
                     onClick={closeModal}
                     className="btn-ghost !px-4 !py-2 !text-[12.5px]"
                   >
-                    취소
+                    {m.common.cancel}
                   </button>
                   <button
                     type="button"
@@ -255,7 +247,7 @@ export function RankingPrizeRow({
                     onClick={() => void save()}
                     className="btn-primary !px-4 !py-2 !text-[12.5px] disabled:opacity-50"
                   >
-                    {busy ? "저장 중…" : "저장"}
+                    {busy ? m.common.saving : m.common.save}
                   </button>
                 </div>
               </div>

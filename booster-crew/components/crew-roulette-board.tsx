@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import { MemberAvatar } from "@/components/member-avatar";
 import { RANKING_PRIZE_MAX_LEN } from "@/lib/crew-ranking";
 import {
@@ -62,31 +64,6 @@ const KINDS: RouletteKind[] = ["mileage", "attendance"];
 const CX = 160;
 const CY = 160;
 const WHEEL_R = 146;
-
-function kindTitle(kind: RouletteKind): string {
-  return kind === "mileage" ? "마일리지 룰렛" : "출석 룰렛";
-}
-
-function kindShort(kind: RouletteKind): string {
-  return kind === "mileage" ? "마일리지" : "출석";
-}
-
-/** 룰렛 상품 입력·수정 모달 문구 — 랭킹 카드의 상품 설정(POST /api/crew/ranking-prize)과 같은 저장소를 쓴다 */
-const ROULETTE_PRIZE_COPY: Record<RouletteKind, { modalTitle: string; placeholder: string }> = {
-  mileage: {
-    modalTitle: "🎁 이달의 마일리지 룰렛 상품",
-    placeholder: "예) 1등 스타벅스 아메리카노 2잔 · 월 100km 달성 러닝 양말",
-  },
-  attendance: {
-    modalTitle: "🎁 이달의 출석 룰렛 상품",
-    placeholder: "예) 출석 1등 러닝 양말 · 월 8회 이상 출석 에너지젤",
-  },
-};
-
-function valueText(kind: RouletteKind, value: number): string {
-  if (kind === "mileage") return `${Number(value).toFixed(1)}km`;
-  return `${Math.round(Number(value))}회`;
-}
 
 function shortName(name: string): string {
   const trimmed = (name ?? "").trim();
@@ -249,8 +226,19 @@ export function CrewRouletteBoard({
   crewName: string;
   viewerName: string;
 }) {
+  const { m } = useI18n();
+  const rb = m.rouletteBoard;
   const router = useRouter();
   const crewId = initialBoard.crewId;
+  const kindTitle = (k: RouletteKind) => (k === "mileage" ? rb.kindTitleMileage : rb.kindTitleAttendance);
+  const kindShort = (k: RouletteKind) => (k === "mileage" ? rb.kindShortMileage : rb.kindShortAttendance);
+  /** 룰렛 상품 입력·수정 모달 문구 — 랭킹 카드의 상품 설정(POST /api/crew/ranking-prize)과 같은 저장소를 쓴다 */
+  const prizeCopy = (k: RouletteKind) =>
+    k === "mileage"
+      ? { modalTitle: rb.prizeTitleMileage, placeholder: rb.prizePlaceholderMileage }
+      : { modalTitle: rb.prizeTitleAttendance, placeholder: rb.prizePlaceholderAttendance };
+  const valueText = (k: RouletteKind, value: number) =>
+    k === "mileage" ? `${Number(value).toFixed(1)}km` : formatMessage(rb.valueCount, { n: Math.round(Number(value)) });
   const [board, setBoard] = useState<RouletteBoardData>(initialBoard);
   const [wheel, setWheel] = useState<WheelSnapshot>({
     candidates: initialBoard.candidates,
@@ -488,7 +476,7 @@ export function CrewRouletteBoard({
       });
       const data = (await res.json().catch(() => ({}))) as ApiBoardResponse;
       if (!res.ok || data.ok !== true || !data.board) {
-        throw new Error(data.error ?? "룰렛판을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errBoardLoad);
       }
       const nextBoard = data.board;
       setBoard(nextBoard);
@@ -504,7 +492,7 @@ export function CrewRouletteBoard({
       setSelectedTieId("");
       return nextBoard;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "룰렛판을 불러오지 못했어요.");
+      setError(err instanceof Error ? err.message : rb.errBoardLoadShort);
       return null;
     } finally {
       setLoading(false);
@@ -555,7 +543,7 @@ export function CrewRouletteBoard({
       });
       const data = (await res.json().catch(() => ({}))) as ApiDrawResponse;
       if (!res.ok || data.ok !== true || !data.entry || !data.board) {
-        throw new Error(data.error ?? "추첨을 진행하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errDraw);
       }
       const entry = data.entry;
       const nextBoard = data.board;
@@ -572,7 +560,7 @@ export function CrewRouletteBoard({
       setConfettiKey((k) => k + 1);
       if (soundOnRef.current) playFanfare();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "추첨을 진행하지 못했어요.");
+      setError(err instanceof Error ? err.message : rb.errDrawShort);
     } finally {
       setSpinning(false);
     }
@@ -600,7 +588,7 @@ export function CrewRouletteBoard({
     if (!canManage || confirming || spinning || loading) return;
     if (topGroup.length === 0) return;
     if (topGroup.length > 1 && !topGroup.some((r) => r.memberId === selectedTieId)) {
-      setError("공동 1위입니다. 확정할 크루원 1명을 선택해 주세요.");
+      setError(rb.errTie);
       return;
     }
     setError(null);
@@ -622,7 +610,7 @@ export function CrewRouletteBoard({
       });
       const data = (await res.json().catch(() => ({}))) as ApiDrawResponse;
       if (!res.ok || data.ok !== true || !data.entry || !data.board) {
-        throw new Error(data.error ?? "1등 확정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errConfirm);
       }
       setWinningId(data.entry.winnerMemberId);
       setBoard(data.board);
@@ -630,7 +618,7 @@ export function CrewRouletteBoard({
       setConfettiKey((k) => k + 1);
       if (soundOnRef.current) playFanfare();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "1등 확정을 저장하지 못했어요.");
+      setError(err instanceof Error ? err.message : rb.errConfirmShort);
     } finally {
       setConfirming(false);
     }
@@ -658,7 +646,7 @@ export function CrewRouletteBoard({
       });
       const data = (await res.json().catch(() => ({}))) as ApiHistoryDeleteResponse;
       if (!res.ok || data.ok !== true || !data.board) {
-        throw new Error(data.error ?? "당첨 내역을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errHistoryDelete);
       }
       const nextBoard = data.board;
       setBoard(nextBoard);
@@ -669,10 +657,10 @@ export function CrewRouletteBoard({
       setResult((prev) => (prev && prev.id === target.id ? null : prev));
       setWinningId((prev) => (prev === target.winnerMemberId ? null : prev));
       setDeleteTarget(null);
-      setHistoryNotice("추첨 당첨 내역을 삭제했어요 · 후보에 다시 반영됐어요");
+      setHistoryNotice(rb.historyDeletedNotice);
       window.setTimeout(() => setHistoryNotice(null), 2800);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "당첨 내역을 삭제하지 못했어요.");
+      setDeleteError(err instanceof Error ? err.message : rb.errHistoryDeleteShort);
     } finally {
       setDeletingId(null);
     }
@@ -700,7 +688,7 @@ export function CrewRouletteBoard({
       });
       const data = (await res.json().catch(() => ({}))) as ApiConfigResponse;
       if (!res.ok || data.ok !== true || !data.config) {
-        throw new Error(data.error ?? "룰렛 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errConfigSave);
       }
       setResult(null);
       setWinningId(null);
@@ -708,7 +696,7 @@ export function CrewRouletteBoard({
       setConfigSaved(true);
       window.setTimeout(() => setConfigSaved(false), 2600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "룰렛 설정을 저장하지 못했어요.");
+      setError(err instanceof Error ? err.message : rb.errConfigSaveShort);
     } finally {
       setSavingConfig(false);
     }
@@ -732,7 +720,7 @@ export function CrewRouletteBoard({
   async function handleSavePrize() {
     if (!canManage || prizeBusy) return;
     if (prizeDraft.trim().length > RANKING_PRIZE_MAX_LEN) {
-      setPrizeError(`상품 문구는 ${RANKING_PRIZE_MAX_LEN}자 이내로 입력해 주세요.`);
+      setPrizeError(formatMessage(rb.errPrizeTooLong, { max: RANKING_PRIZE_MAX_LEN }));
       return;
     }
     setPrizeError(null);
@@ -752,7 +740,7 @@ export function CrewRouletteBoard({
         prizes?: { mileage?: string | null; attendance?: string | null };
       };
       if (!res.ok || data.ok !== true) {
-        throw new Error(data.error ?? "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data.error ?? rb.errPrizeSave);
       }
       const raw = data.prizes?.[targetKind];
       const savedText = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
@@ -764,7 +752,7 @@ export function CrewRouletteBoard({
       prizeSavedTimer.current = window.setTimeout(() => setPrizeSaved(null), 2800);
       router.refresh();
     } catch (err) {
-      setPrizeError(err instanceof Error ? err.message : "상품을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      setPrizeError(err instanceof Error ? err.message : rb.errPrizeSave);
     } finally {
       setPrizeBusy(false);
     }
@@ -798,10 +786,11 @@ export function CrewRouletteBoard({
         <div className="relative flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-[18px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[20px]">
-              🎡 크루 룰렛 추첨
+              {rb.heroTitle}
             </h1>
             <p className="mt-1 text-[11.5px] leading-snug font-semibold break-keep text-slate-500">
-              <b className="text-slate-700">{crewName}</b> · 마일리지 {board.config.kmPerSlot}km당 1칸 · 출석 1회당 1칸
+              <b className="text-slate-700">{crewName}</b>
+              {formatMessage(rb.heroSub, { km: board.config.kmPerSlot })}
             </p>
           </div>
           <button
@@ -815,12 +804,12 @@ export function CrewRouletteBoard({
                 : "border-slate-200 bg-white text-slate-500 hover:border-sky-300"
             }`}
           >
-            {soundOn ? "🔊 효과음 켜짐" : "🔇 무음"}
+            {soundOn ? rb.soundOn : rb.soundOff}
           </button>
         </div>
 
         {/* 종목 선택 */}
-        <div className="relative mt-3 grid grid-cols-2 gap-2" role="tablist" aria-label="룰렛 종목">
+        <div className="relative mt-3 grid grid-cols-2 gap-2" role="tablist" aria-label={rb.kindTabAria}>
           {KINDS.map((k) => {
             const active = board.kind === k;
             const enabled = board.config.rouletteEnabled[k];
@@ -844,7 +833,7 @@ export function CrewRouletteBoard({
                     active ? "text-blue-800" : "text-slate-600"
                   }`}
                 >
-                  {k === "mileage" ? "🏅 마일리지 룰렛" : "✅ 출석 룰렛"}
+                  {k === "mileage" ? rb.kindTabMileage : rb.kindTabAttendance}
                 </span>
                 <span
                   className={`mt-0.5 block text-[10px] font-bold ${
@@ -853,9 +842,9 @@ export function CrewRouletteBoard({
                 >
                   {enabled
                     ? k === "mileage"
-                      ? `${board.config.kmPerSlot}km당 1칸 확률 추첨`
-                      : "출석 1회당 1칸 확률 추첨"
-                    : "🏆 1등 자동 지급 모드"}
+                      ? formatMessage(rb.kindSubKm, { km: board.config.kmPerSlot })
+                      : rb.kindSubAttendance
+                    : rb.kindSubFirst}
                 </span>
               </button>
             );
@@ -867,7 +856,7 @@ export function CrewRouletteBoard({
           <div
             className="flex shrink-0 items-center gap-1 rounded-full bg-sky-50 p-1 ring-1 ring-sky-100"
             role="group"
-            aria-label="추첨 주기"
+            aria-label={rb.modeAria}
           >
             <button
               type="button"
@@ -879,7 +868,7 @@ export function CrewRouletteBoard({
                 board.mode === "month" ? "bg-white text-blue-700 ring-1 ring-sky-200" : "text-slate-500"
               }`}
             >
-              월간
+              {rb.modeMonth}
             </button>
             <button
               type="button"
@@ -891,12 +880,12 @@ export function CrewRouletteBoard({
                 board.mode === "quarter" ? "bg-white text-blue-700 ring-1 ring-sky-200" : "text-slate-500"
               }`}
             >
-              분기별
+              {rb.modeQuarter}
             </button>
           </div>
           <select
             data-testid="roulette-period-select"
-            aria-label="추첨 기간"
+            aria-label={rb.periodAria}
             value={board.period.key}
             disabled={spinning || loading}
             onChange={(e) => handlePeriodChange(e.target.value)}
@@ -907,7 +896,7 @@ export function CrewRouletteBoard({
               return (
                 <option key={opt.key} value={opt.key}>
                   {opt.label}
-                  {opt.isCurrent ? " · 진행 중" : ""}
+                  {opt.isCurrent ? rb.periodCurrentSuffix : ""}
                   {hasWinner ? " · 🏆" : ""}
                 </option>
               );
@@ -917,7 +906,7 @@ export function CrewRouletteBoard({
 
         {loading ? (
           <p data-testid="roulette-loading" className="relative mt-2 text-[11px] font-bold text-blue-600">
-            불러오는 중…
+            {rb.loading}
           </p>
         ) : null}
         {error ? (
@@ -938,18 +927,18 @@ export function CrewRouletteBoard({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold text-amber-700">
-              🎁 {kindShort(kind)} 룰렛 상품
+              {formatMessage(rb.prizeLabel, { kind: kindShort(kind) })}
             </span>
             {canManage ? (
               <button
                 type="button"
                 data-testid="roulette-prize-edit"
-                aria-label={`${kindShort(kind)} 룰렛 ${board.prize ? "상품 수정" : "상품 입력"}`}
+                aria-label={board.prize ? formatMessage(rb.prizeEditAria, { kind: kindShort(kind) }) : formatMessage(rb.prizeAddAria, { kind: kindShort(kind) })}
                 disabled={loading || prizeBusy}
                 onClick={openPrizeModal}
                 className="shrink-0 rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap text-amber-800 shadow-[0_4px_10px_-6px_rgba(245,158,11,0.7)] transition-colors hover:border-amber-400 hover:bg-amber-50 disabled:opacity-50"
               >
-                {board.prize ? "상품 수정" : "상품 입력"}
+                {board.prize ? rb.prizeEdit : rb.prizeAdd}
               </button>
             ) : null}
           </div>
@@ -962,16 +951,12 @@ export function CrewRouletteBoard({
               data-testid="roulette-prize-empty"
               className="mt-1 text-[11.5px] leading-snug font-semibold text-slate-400"
             >
-              {canManage
-                ? "아직 등록된 상품이 없어요 · 상품 입력 버튼으로 이달의 상품을 등록하면 여기와 크루방 랭킹 카드에 함께 표시돼요"
-                : "아직 등록된 상품이 없어요 · 크루장·운영진이 이달의 상품을 등록하면 여기에 자동으로 연동돼요"}
+              {canManage ? rb.prizeEmptyManage : rb.prizeEmptyView}
             </p>
           )}
           {prizeSaved ? (
             <p data-testid="roulette-prize-saved" className="mt-1 text-[11px] font-extrabold text-emerald-600">
-              {prizeSaved === "saved"
-                ? "✓ 상품을 저장했어요 · 룰렛과 크루방 랭킹 카드에 함께 반영돼요"
-                : "✓ 상품을 삭제했어요"}
+              {prizeSaved === "saved" ? rb.prizeSavedMsg : rb.prizeRemovedMsg}
             </p>
           ) : null}
         </div>
@@ -987,20 +972,21 @@ export function CrewRouletteBoard({
               className="flex w-full items-center justify-between gap-2 text-left"
             >
               <span className="text-[12.5px] font-extrabold text-slate-800">
-                ⚙️ 룰렛 설정{" "}
+                {rb.settingsTitle}{" "}
                 <span className="ml-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
-                  체크박스로 모드 변경
+                  {rb.settingsBadge}
                 </span>
               </span>
               <span className="shrink-0 text-[11px] font-bold text-slate-400">
-                {settingsOpen ? "접기 ▲" : "열기 ▼"}
+                {settingsOpen ? rb.settingsClose : rb.settingsOpenText}
               </span>
             </button>
             {settingsOpen ? (
               <div className="mt-3 space-y-2" data-testid="roulette-settings-panel">
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
                   <span className="text-[12px] font-bold text-slate-700">
-                    <span className="text-blue-600">☑</span> 룰렛 추첨 사용 · <b>마일리지</b>
+                    <span className="text-blue-600">☑</span> {rb.useRouletteLabel}
+                    <b>{rb.kindShortMileage}</b>
                   </span>
                   <input
                     type="checkbox"
@@ -1011,11 +997,14 @@ export function CrewRouletteBoard({
                   />
                 </label>
                 <p className="-mt-1 text-[10.5px] leading-snug text-slate-400">
-                  끄면 마일리지는 <b>1등 자동 지급</b> — 룰렛 없이 기간 내 가장 많이 뛴 크루원이 상품을 받아요
+                  {rb.mileageOffBefore}
+                  <b>{rb.firstAwardBold}</b>
+                  {rb.mileageOffAfter}
                 </p>
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
                   <span className="text-[12px] font-bold text-slate-700">
-                    <span className="text-blue-600">☑</span> 룰렛 추첨 사용 · <b>출석</b>
+                    <span className="text-blue-600">☑</span> {rb.useRouletteLabel}
+                    <b>{rb.kindShortAttendance}</b>
                   </span>
                   <input
                     type="checkbox"
@@ -1026,12 +1015,14 @@ export function CrewRouletteBoard({
                   />
                 </label>
                 <p className="-mt-1 text-[10.5px] leading-snug text-slate-400">
-                  끄면 출석은 <b>1등 자동 지급</b> — 룰렛 없이 기간 내 가장 많이 출석한 크루원이 상품을 받아요
+                  {rb.attendanceOffBefore}
+                  <b>{rb.firstAwardBold}</b>
+                  {rb.attendanceOffAfter}
                 </p>
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2">
                   <span className="text-[12px] font-bold text-slate-700">
-                    <span className="text-amber-600">☑</span> 독식 방지 사용{" "}
-                    <span className="text-[10.5px] font-semibold text-slate-400">(룰렛 ON 종목에 적용)</span>
+                    <span className="text-amber-600">☑</span> {rb.antiUseLabel}{" "}
+                    <span className="text-[10.5px] font-semibold text-slate-400">{rb.antiUseScope}</span>
                   </span>
                   <input
                     type="checkbox"
@@ -1043,7 +1034,7 @@ export function CrewRouletteBoard({
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-bold text-slate-600">1인 최대 칸수 상한</span>
+                    <span className="mb-1 block text-[11px] font-bold text-slate-600">{rb.maxSlotsLabel}</span>
                     <select
                       data-testid="roulette-max-slots"
                       value={maxDraft}
@@ -1053,13 +1044,13 @@ export function CrewRouletteBoard({
                     >
                       {maxSelectOptions.map((n) => (
                         <option key={n} value={n}>
-                          {n === 0 ? "무제한" : `최대 ${n}칸`}
+                          {n === 0 ? rb.unlimited : formatMessage(rb.maxSlotsOption, { n })}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-bold text-slate-600">마일리지 칸 기준</span>
+                    <span className="mb-1 block text-[11px] font-bold text-slate-600">{rb.kmPerSlotLabel}</span>
                     <select
                       data-testid="roulette-km-per-slot"
                       value={kmDraft}
@@ -1069,7 +1060,7 @@ export function CrewRouletteBoard({
                     >
                       {kmSelectOptions.map((n) => (
                         <option key={n} value={n}>
-                          {n}km당 1칸
+                          {formatMessage(rb.kmPerSlotOption, { n })}
                         </option>
                       ))}
                     </select>
@@ -1081,10 +1072,8 @@ export function CrewRouletteBoard({
                   }`}
                 >
                   <span className="text-[12px] font-bold text-slate-700">
-                    중복 당첨 제외{" "}
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      (같은 기간·종목 기당첨자는 다음 추첨 후보에서 제외)
-                    </span>
+                    {rb.excludeLabel}{" "}
+                    <span className="text-[10.5px] font-semibold text-slate-400">{rb.excludeDesc}</span>
                   </span>
                   <input
                     type="checkbox"
@@ -1098,7 +1087,7 @@ export function CrewRouletteBoard({
                 <div className="flex items-center justify-end gap-2 pt-1">
                   {configSaved ? (
                     <span data-testid="roulette-settings-saved" className="text-[11.5px] font-extrabold text-emerald-600">
-                      ✓ 저장했어요
+                      {rb.configSaved}
                     </span>
                   ) : null}
                   <button
@@ -1108,7 +1097,7 @@ export function CrewRouletteBoard({
                     onClick={() => void handleSaveConfig()}
                     className="btn-primary !px-4 !py-2 !text-[12px] disabled:opacity-50"
                   >
-                    {savingConfig ? "저장 중…" : "설정 저장"}
+                    {savingConfig ? m.common.saving : rb.saveConfig}
                   </button>
                 </div>
               </div>
@@ -1126,7 +1115,7 @@ export function CrewRouletteBoard({
               className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 ring-1 ring-sky-100"
             >
               {board.period.label}
-              {board.period.isCurrent ? " · 진행 중" : ""}
+              {board.period.isCurrent ? rb.periodCurrentSuffix : ""}
             </span>
             <span
               data-testid="roulette-award-badge"
@@ -1136,7 +1125,7 @@ export function CrewRouletteBoard({
                   : "bg-gradient-to-r from-amber-500 to-yellow-500 text-amber-950"
               }`}
             >
-              {rouletteOn ? "🎡 룰렛 확률 추첨" : "🏆 1등 자동 지급 모드"}
+              {rouletteOn ? rb.awardRouletteBadge : rb.kindSubFirst}
             </span>
           </div>
           {rouletteOn ? (
@@ -1145,16 +1134,18 @@ export function CrewRouletteBoard({
                 data-testid="roulette-anti-badge"
                 className="rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-700 ring-1 ring-amber-200"
               >
-                🛡️ 독식 방지 ON
-                {board.config.maxSlotsPerMember > 0 ? ` · 최대 ${board.config.maxSlotsPerMember}칸` : " · 무제한"}
-                {board.config.excludePreviousWinners ? " · 중복 당첨 제외" : ""}
+                {rb.antiOn}
+                {board.config.maxSlotsPerMember > 0
+                  ? formatMessage(rb.antiMaxSuffix, { n: board.config.maxSlotsPerMember })
+                  : rb.antiUnlimitedSuffix}
+                {board.config.excludePreviousWinners ? rb.antiExcludeSuffix : ""}
               </span>
             ) : (
               <span
                 data-testid="roulette-anti-badge"
                 className="rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-500 ring-1 ring-slate-200"
               >
-                독식 방지 OFF
+                {rb.antiOff}
               </span>
             )
           ) : null}
@@ -1163,24 +1154,22 @@ export function CrewRouletteBoard({
         {rouletteOn ? (
           <>
             <p className="relative mt-2 text-[11.5px] leading-snug font-semibold text-slate-500" data-testid="roulette-rule">
-              {kind === "mileage"
-                ? `기간 내 인정 마일리지 ${board.config.kmPerSlot}km마다 1칸 · 칸 수 비율대로 공정 추첨`
-                : "기간 내 정기런 출석 인정 1회마다 1칸 · 칸 수 비율대로 공정 추첨"}
+              {kind === "mileage" ? formatMessage(rb.ruleMileage, { km: board.config.kmPerSlot }) : rb.ruleAttendance}
               {board.config.antiMonopoly && board.config.maxSlotsPerMember > 0
-                ? ` · 1인 최대 ${board.config.maxSlotsPerMember}칸`
+                ? formatMessage(rb.ruleMaxSuffix, { n: board.config.maxSlotsPerMember })
                 : ""}
             </p>
 
             {board.winners.length > 0 ? (
               <div className="relative mt-2 flex flex-wrap items-center gap-1.5" data-testid="roulette-period-winners">
-                <span className="text-[11px] font-extrabold text-slate-600">🏆 이 기간 당첨</span>
+                <span className="text-[11px] font-extrabold text-slate-600">{rb.periodWinners}</span>
                 {board.winners.map((w) => (
                   <span
                     key={w.id}
                     className="rounded-full bg-gradient-to-r from-amber-100 to-yellow-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-800 ring-1 ring-amber-300"
                   >
                     {w.winnerName}
-                    {w.awardMode === "first" ? " (1등 지급)" : ""}
+                    {w.awardMode === "first" ? rb.winnerFirstSuffix : ""}
                   </span>
                 ))}
               </div>
@@ -1196,13 +1185,13 @@ export function CrewRouletteBoard({
                 </span>
                 <p className="mt-2 text-[13px] font-extrabold text-slate-700">
                   {kind === "mileage"
-                    ? `이 기간에는 ${board.config.kmPerSlot}km 이상 달린 크루원이 없어요`
-                    : "이 기간에는 출석 인정 기록이 없어요"}
+                    ? formatMessage(rb.emptyKm, { km: board.config.kmPerSlot })
+                    : rb.emptyAttendance}
                 </p>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">
                   {board.excluded.length > 0
-                    ? `이미 당첨된 ${board.excluded.length}명을 제외하면 남은 후보가 없어요. 설정에서 '중복 당첨 제외'를 끄거나 다른 기간을 골라 보세요.`
-                    : "기록이 쌓이면 룰렛판이 열려요 · 다른 기간을 골라 지난 추첨도 돌려 볼 수 있어요."}
+                    ? formatMessage(rb.emptyExcluded, { n: board.excluded.length })
+                    : rb.emptyGuide}
                 </p>
               </div>
             ) : (
@@ -1226,7 +1215,7 @@ export function CrewRouletteBoard({
                       viewBox="0 0 320 320"
                       data-testid="roulette-wheel"
                       role="img"
-                      aria-label={`${board.period.label} ${kindTitle(kind)} 룰렛판`}
+                      aria-label={formatMessage(rb.wheelAria, { period: board.period.label, kind: kindTitle(kind) })}
                       className="absolute inset-0 h-full w-full"
                       style={{ transform: `rotate(${rotation}deg)` }}
                     >
@@ -1302,9 +1291,9 @@ export function CrewRouletteBoard({
                 {/* 칸수 · 확률 목록 */}
                 <div className="relative mt-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[12.5px] font-extrabold text-slate-800">🎟️ 룰렛 칸 · 당첨 확률</h3>
+                    <h3 className="text-[12.5px] font-extrabold text-slate-800">{rb.slotsTitle}</h3>
                     <span className="text-[10.5px] font-bold text-slate-400" data-testid="roulette-total-slots">
-                      총 {totalSlotsShown}칸 · {listCandidates.length}명
+                      {formatMessage(rb.totalSlots, { slots: totalSlotsShown, members: listCandidates.length })}
                     </span>
                   </div>
                   <ul className="mt-2 space-y-1.5" data-testid="roulette-candidates">
@@ -1341,8 +1330,10 @@ export function CrewRouletteBoard({
                           {valueText(kind, c.value)}
                         </span>
                         <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
-                          {c.slots}칸
-                          {c.slots !== c.rawSlots ? <span className="text-slate-400"> (원 {c.rawSlots})</span> : null}
+                          {formatMessage(rb.slotCount, { n: c.slots })}
+                          {c.slots !== c.rawSlots ? (
+                            <span className="text-slate-400">{formatMessage(rb.rawSlots, { n: c.rawSlots })}</span>
+                          ) : null}
                         </span>
                         <span
                           data-testid={`roulette-prob-${c.memberId}`}
@@ -1358,7 +1349,7 @@ export function CrewRouletteBoard({
                       data-testid="roulette-excluded-note"
                       className="mt-2 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug font-bold text-amber-700"
                     >
-                      🛡️ 중복 당첨 제외로 이번 후보에서 빠진 크루원:{" "}
+                      {rb.excludedNote}{" "}
                       {board.excluded.map((e) => e.name).join(", ")}
                     </p>
                   ) : null}
@@ -1376,18 +1367,18 @@ export function CrewRouletteBoard({
                   onClick={() => void handleDraw()}
                   className="inline-flex w-full max-w-[300px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-amber-500 px-6 py-3.5 text-[15px] font-extrabold text-white shadow-[0_14px_30px_-12px_rgba(37,99,235,0.85)] transition active:scale-[0.98] disabled:opacity-50"
                 >
-                  {spinning ? "🎡 룰렛 돌아가는 중…" : "🎰 추첨 시작!"}
+                  {spinning ? rb.spinning : rb.drawStart}
                 </button>
               ) : (
                 <p
                   data-testid="roulette-locked-note"
                   className="rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2 text-center text-[11.5px] leading-snug font-bold text-slate-500"
                 >
-                  👀 추첨은 크루장·운영진만 돌릴 수 있어요 · 룰렛판·확률·이전 당첨 내역은 누구나 볼 수 있어요
+                  {rb.lockedNote}
                 </p>
               )}
               <p className="text-center text-[10.5px] leading-snug text-slate-400">
-                서버 공정 난수(crypto.randomInt)로 먼저 당첨자를 정하고, 룰렛이 그 칸 정중앙에 멈춰요 · 4.5~6초 감속 회전
+                {rb.fairnessNote}
               </p>
             </div>
           </>
@@ -1401,15 +1392,13 @@ export function CrewRouletteBoard({
               />
               <div className="relative">
                 <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-1 text-[10.5px] font-extrabold text-amber-950">
-                  🏆 1등 자동 지급 모드 · 룰렛 미사용
+                  {rb.firstModeBadge}
                 </span>
                 <h3 className="mt-2 text-[15px] leading-snug font-extrabold tracking-tight break-keep text-slate-900">
-                  {kind === "mileage"
-                    ? "이 기간 가장 많이 달린 크루원이 상품을 받아요"
-                    : "이 기간 가장 많이 출석한 크루원이 상품을 받아요"}
+                  {kind === "mileage" ? rb.firstHeadlineMileage : rb.firstHeadlineAttendance}
                 </h3>
                 <p className="mt-1 text-[11.5px] leading-snug font-semibold break-keep text-slate-500">
-                  룰렛 확률 추첨 없이, 기간 내 1위에게 그대로 지급하는 모드예요
+                  {rb.firstDesc}
                 </p>
 
                 {topGroup.length === 0 ? (
@@ -1417,7 +1406,7 @@ export function CrewRouletteBoard({
                     data-testid="roulette-first-empty"
                     className="mt-3 rounded-xl border border-dashed border-amber-200 bg-amber-50/60 px-3 py-5 text-[12px] font-bold text-slate-500"
                   >
-                    이 기간에는 아직 {kindShort(kind)} 기록이 없어요
+                    {formatMessage(rb.firstEmpty, { kind: kindShort(kind) })}
                   </p>
                 ) : (
                   <div className="mt-3 space-y-1.5" data-testid="roulette-first-winner">
@@ -1447,7 +1436,7 @@ export function CrewRouletteBoard({
                               {top.name}
                             </span>
                             <span className="block text-[11px] font-bold text-blue-600">
-                              {valueText(kind, top.value)} · {topGroup.length > 1 ? "공동 1위" : "1위"}
+                              {valueText(kind, top.value)} · {topGroup.length > 1 ? rb.tiedFirst : rb.firstPlace}
                             </span>
                           </span>
                           {topGroup.length > 1 ? (
@@ -1457,7 +1446,7 @@ export function CrewRouletteBoard({
                               data-testid={`roulette-tie-${top.memberId}`}
                               checked={selectedTieId === top.memberId}
                               onChange={() => setSelectedTieId(top.memberId)}
-                              aria-label={`${top.name} 확정 선택`}
+                              aria-label={formatMessage(rb.tiePickAria, { name: top.name })}
                               className="h-5 w-5 shrink-0 accent-blue-600"
                             />
                           ) : null}
@@ -1466,7 +1455,7 @@ export function CrewRouletteBoard({
                     })}
                     {topGroup.length > 1 ? (
                       <p className="text-[11px] font-bold text-amber-700">
-                        공동 1위예요 · 확정할 크루원 1명을 선택해 주세요
+                        {rb.tieNote}
                       </p>
                     ) : null}
                   </div>
@@ -1499,14 +1488,14 @@ export function CrewRouletteBoard({
 
             {board.winners.length > 0 ? (
               <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="roulette-period-winners">
-                <span className="text-[11px] font-extrabold text-slate-600">🏆 이 기간 당첨</span>
+                <span className="text-[11px] font-extrabold text-slate-600">{rb.periodWinners}</span>
                 {board.winners.map((w) => (
                   <span
                     key={w.id}
                     className="rounded-full bg-gradient-to-r from-amber-100 to-yellow-50 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-800 ring-1 ring-amber-300"
                   >
                     {w.winnerName}
-                    {w.awardMode === "first" ? " (1등 지급)" : ""}
+                    {w.awardMode === "first" ? rb.winnerFirstSuffix : ""}
                   </span>
                 ))}
               </div>
@@ -1521,23 +1510,23 @@ export function CrewRouletteBoard({
                   onClick={() => void handleConfirmFirst()}
                   className="inline-flex w-full max-w-[300px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 px-6 py-3.5 text-[15px] font-extrabold text-amber-950 shadow-[0_14px_30px_-12px_rgba(245,158,11,0.9)] transition active:scale-[0.98] disabled:opacity-50"
                 >
-                  {confirming ? "확정 중…" : "🏆 1등 당첨 확정 (이력 저장)"}
+                  {confirming ? rb.confirming : rb.confirmFirst}
                 </button>
               ) : (
                 <p
                   data-testid="roulette-locked-note"
                   className="rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2 text-center text-[11.5px] leading-snug font-bold text-slate-500"
                 >
-                  👀 1등 확정은 크루장·운영진이 기록을 확인한 뒤 진행해요 · 순위와 이전 내역은 누구나 볼 수 있어요
+                  {rb.confirmLockedNote}
                 </p>
               )}
               {hasFirstConfirmed ? (
                 <p data-testid="roulette-first-already" className="text-center text-[10.5px] font-bold text-amber-700">
-                  이미 1등 확정 이력이 있어요 · 다시 확정하면 새 이력이 추가돼요
+                  {rb.firstAlready}
                 </p>
               ) : null}
               <p className="text-center text-[10.5px] leading-snug text-slate-400">
-                확정하면 {board.period.label} · {kindShort(kind)} 1등 당첨 이력이 영구 저장돼요
+                {formatMessage(rb.confirmNote, { period: board.period.label, kind: kindShort(kind) })}
               </p>
             </div>
           </div>
@@ -1547,9 +1536,9 @@ export function CrewRouletteBoard({
       {/* ── 이전 당첨 내역 ─────────────────────────────────────────────── */}
       <section className="panel relative overflow-hidden p-4 sm:p-5" data-testid="roulette-history">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900">🎖️ 추첨 당첨 내역</h2>
+          <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900">{rb.historyTitle}</h2>
           <span className="text-[10.5px] font-bold text-slate-400">
-            최신 {Math.min(board.history.length, 20)}건
+            {formatMessage(rb.historyLatest, { n: Math.min(board.history.length, 20) })}
           </span>
         </div>
         {historyNotice ? (
@@ -1566,7 +1555,7 @@ export function CrewRouletteBoard({
             data-testid="roulette-history-empty"
             className="mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-6 text-center text-[12px] font-semibold text-slate-400"
           >
-            아직 추첨 내역이 없어요 · 첫 추첨을 돌려 보세요!
+            {rb.historyEmpty}
           </p>
         ) : (
           <ul className="mt-3 space-y-2" data-testid="roulette-history-list">
@@ -1586,7 +1575,7 @@ export function CrewRouletteBoard({
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
-                      {h.kind === "mileage" ? "🏅 마일리지" : "✅ 출석"}
+                      {h.kind === "mileage" ? rb.kindBadgeMileage : rb.kindBadgeAttendance}
                     </span>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                       {h.periodLabel}
@@ -1596,15 +1585,15 @@ export function CrewRouletteBoard({
                         h.awardMode === "first" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"
                       }`}
                     >
-                      {h.awardMode === "first" ? "🏆 1등 자동 지급" : "🎡 룰렛 추첨"}
+                      {h.awardMode === "first" ? rb.awardFirstBadge : rb.awardRouletteBadge}
                     </span>
                     <span className="ml-auto inline-flex items-center gap-1.5">
-                      {current ? <span className="text-[10px] font-extrabold text-amber-700">지금 보는 기간</span> : null}
+                      {current ? <span className="text-[10px] font-extrabold text-amber-700">{rb.viewingPeriod}</span> : null}
                       {canManage ? (
                         <button
                           type="button"
                           data-testid={`roulette-history-delete-${h.id}`}
-                          aria-label={`${h.winnerName} ${h.periodLabel} 당첨 내역 삭제`}
+                          aria-label={formatMessage(rb.deleteHistoryAria, { name: h.winnerName, period: h.periodLabel })}
                           disabled={deletingId !== null || spinning || confirming || loading}
                           onClick={() => {
                             setDeleteError(null);
@@ -1612,7 +1601,7 @@ export function CrewRouletteBoard({
                           }}
                           className="inline-flex items-center rounded-lg border border-rose-200 bg-white px-2 py-[3px] text-[10.5px] leading-none font-extrabold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 disabled:opacity-40"
                         >
-                          삭제
+                          {rb.deleteAction}
                         </button>
                       ) : null}
                     </span>
@@ -1626,8 +1615,12 @@ export function CrewRouletteBoard({
                       <span className="block text-[10.5px] leading-snug font-semibold text-slate-500">
                         {valueText(h.kind, h.value)} ·{" "}
                         {h.awardMode === "first"
-                          ? "1등 순위 지급"
-                          : `${h.slots}칸 / ${h.totalSlots}칸 · 당첨 확률 ${(h.probability * 100).toFixed(1)}%`}
+                          ? rb.historyFirstLine
+                          : formatMessage(rb.historyRouletteLine, {
+                              slots: h.slots,
+                              total: h.totalSlots,
+                              prob: (h.probability * 100).toFixed(1),
+                            })}
                         {h.drawnByName ? ` · ${h.drawnByName}` : ""} · {formatKstDateTime(h.drawnAt)}
                       </span>
                     </span>
@@ -1672,7 +1665,7 @@ export function CrewRouletteBoard({
                 />
                 <div className="relative">
                   <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-1 text-[11px] font-extrabold text-amber-950 shadow-[0_6px_14px_-6px_rgba(245,158,11,0.9)]">
-                    🎉 {result.awardMode === "first" ? "1등 확정!" : "당첨 발표!"}
+                    🎉 {result.awardMode === "first" ? rb.resultFirstTitle : rb.resultRouletteTitle}
                   </span>
                   <h2
                     id="roulette-result-title"
@@ -1696,10 +1689,10 @@ export function CrewRouletteBoard({
                       data-testid="roulette-result-period"
                       className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 ring-1 ring-sky-200"
                     >
-                      {result.periodLabel} · {result.kind === "mileage" ? "🏅 마일리지" : "✅ 출석"}
+                      {result.periodLabel} · {result.kind === "mileage" ? rb.kindBadgeMileage : rb.kindBadgeAttendance}
                     </span>
                     <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200">
-                      {result.awardMode === "first" ? "🏆 1등 자동 지급" : "🎡 룰렛 추첨"}
+                      {result.awardMode === "first" ? rb.awardFirstBadge : rb.awardRouletteBadge}
                     </span>
                   </div>
                   {result.prize ? (
@@ -1712,26 +1705,26 @@ export function CrewRouletteBoard({
                   ) : null}
                   <div className="mt-3 grid grid-cols-3 gap-1.5 text-center" data-testid="roulette-result-stats">
                     <div className="rounded-xl bg-white/80 px-1 py-2 ring-1 ring-sky-100">
-                      <span className="block text-[9.5px] font-bold text-slate-400">기록</span>
+                      <span className="block text-[9.5px] font-bold text-slate-400">{rb.statRecord}</span>
                       <span className="block text-[12.5px] font-extrabold text-slate-800">
                         {valueText(result.kind, result.value)}
                       </span>
                     </div>
                     <div className="rounded-xl bg-white/80 px-1 py-2 ring-1 ring-sky-100">
-                      <span className="block text-[9.5px] font-bold text-slate-400">칸수</span>
+                      <span className="block text-[9.5px] font-bold text-slate-400">{rb.statSlots}</span>
                       <span className="block text-[12.5px] font-extrabold text-blue-600">
-                        {result.awardMode === "first" ? "1위" : `${result.slots}/${result.totalSlots}칸`}
+                        {result.awardMode === "first" ? rb.firstPlace : formatMessage(rb.resultSlots, { slots: result.slots, total: result.totalSlots })}
                       </span>
                     </div>
                     <div className="rounded-xl bg-white/80 px-1 py-2 ring-1 ring-sky-100">
-                      <span className="block text-[9.5px] font-bold text-slate-400">당첨 확률</span>
+                      <span className="block text-[9.5px] font-bold text-slate-400">{rb.statOdds}</span>
                       <span className="block text-[12.5px] font-extrabold text-amber-600">
-                        {result.awardMode === "first" ? "1등 자동" : `${(result.probability * 100).toFixed(1)}%`}
+                        {result.awardMode === "first" ? rb.statFirstAuto : `${(result.probability * 100).toFixed(1)}%`}
                       </span>
                     </div>
                   </div>
                   <p className="mt-2 text-[10px] font-semibold text-slate-400">
-                    {result.awardMode === "first" ? "확정" : "추첨"} {formatKstDateTime(result.drawnAt)}
+                    {result.awardMode === "first" ? rb.resultConfirmedWord : rb.resultDrawnWord} {formatKstDateTime(result.drawnAt)}
                     {result.drawnByName ? ` · ${result.drawnByName}` : ""}
                   </p>
                   <div className="mt-4 flex flex-col gap-2">
@@ -1742,7 +1735,7 @@ export function CrewRouletteBoard({
                         onClick={handleDrawAgain}
                         className="btn-primary w-full !py-2.5 !text-[13px]"
                       >
-                        🎰 한 번 더 추첨
+                        {rb.drawAgain}
                       </button>
                     ) : null}
                     <button
@@ -1755,7 +1748,7 @@ export function CrewRouletteBoard({
                           : "btn-primary w-full !py-2.5 !text-[13px]"
                       }
                     >
-                      🎉 확인 · 이전 당첨 내역 보기
+                      {rb.resultClose}
                     </button>
                   </div>
                 </div>
@@ -1772,13 +1765,13 @@ export function CrewRouletteBoard({
           if (!open) closePrizeModal();
         }}
         maxWidthClass="max-w-sm"
-        title={ROULETTE_PRIZE_COPY[kind].modalTitle}
-        description="여기에 입력한 상품은 이 룰렛 화면 · 앞으로의 당첨 축하 카드 · 크루방 랭킹 카드의 이달의 상품에 똑같이 표시돼요 · 비워 두고 저장하면 상품이 삭제돼요"
+        title={prizeCopy(kind).modalTitle}
+        description={rb.prizeModalDesc}
       >
         <div className="space-y-3" data-testid="roulette-prize-modal">
           <div>
             <label htmlFor="roulette-prize-input" className="mb-1 block text-[12px] font-bold text-slate-700">
-              {kindShort(kind)} 룰렛 상품 문구
+              {formatMessage(rb.prizeFieldLabel, { kind: kindShort(kind) })}
             </label>
             <input
               id="roulette-prize-input"
@@ -1787,7 +1780,7 @@ export function CrewRouletteBoard({
               value={prizeDraft}
               maxLength={RANKING_PRIZE_MAX_LEN}
               disabled={prizeBusy}
-              placeholder={ROULETTE_PRIZE_COPY[kind].placeholder}
+              placeholder={prizeCopy(kind).placeholder}
               onChange={(e) => {
                 setPrizeDraft(e.target.value);
                 setPrizeError(null);
@@ -1800,7 +1793,7 @@ export function CrewRouletteBoard({
               }}
             />
             <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-slate-400">
-              <span className="min-w-0 truncate">{ROULETTE_PRIZE_COPY[kind].placeholder}</span>
+              <span className="min-w-0 truncate">{prizeCopy(kind).placeholder}</span>
               <span className="shrink-0 tabular-nums">
                 {prizeDraft.trim().length}/{RANKING_PRIZE_MAX_LEN}
               </span>
@@ -1823,7 +1816,7 @@ export function CrewRouletteBoard({
               onClick={closePrizeModal}
               className="btn-ghost !py-2 !text-[12.5px] disabled:opacity-50"
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -1832,7 +1825,7 @@ export function CrewRouletteBoard({
               onClick={() => void handleSavePrize()}
               className="btn-primary !py-2 !text-[12.5px] disabled:opacity-50"
             >
-              {prizeBusy ? "저장 중…" : "저장"}
+              {prizeBusy ? m.common.saving : m.common.save}
             </button>
           </div>
         </div>
@@ -1848,8 +1841,8 @@ export function CrewRouletteBoard({
           }
         }}
         maxWidthClass="max-w-sm"
-        title="🗑️ 추첨 당첨 내역 삭제"
-        description="이 당첨 내역을 삭제할까요? 삭제하면 후보에서도 다시 돌아와요."
+        title={rb.deleteModalTitle}
+        description={rb.deleteModalDesc}
       >
         <div className="space-y-3" data-testid="roulette-history-delete-modal">
           {deleteTarget ? (
@@ -1859,7 +1852,7 @@ export function CrewRouletteBoard({
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
-                  {deleteTarget.kind === "mileage" ? "🏅 마일리지" : "✅ 출석"}
+                  {deleteTarget.kind === "mileage" ? rb.kindBadgeMileage : rb.kindBadgeAttendance}
                 </span>
                 <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 ring-1 ring-rose-100">
                   {deleteTarget.periodLabel}
@@ -1869,7 +1862,7 @@ export function CrewRouletteBoard({
                     deleteTarget.awardMode === "first" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"
                   }`}
                 >
-                  {deleteTarget.awardMode === "first" ? "🏆 1등 자동 지급" : "🎡 룰렛 추첨"}
+                  {deleteTarget.awardMode === "first" ? rb.awardFirstBadge : rb.awardRouletteBadge}
                 </span>
               </div>
               <p className="mt-2 text-[13.5px] font-extrabold text-slate-900">
@@ -1900,7 +1893,7 @@ export function CrewRouletteBoard({
               }}
               className="btn-ghost !py-2 !text-[12.5px] disabled:opacity-50"
             >
-              취소
+              {m.common.cancel}
             </button>
             <button
               type="button"
@@ -1909,14 +1902,14 @@ export function CrewRouletteBoard({
               onClick={() => void handleDeleteHistory()}
               className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white transition-colors hover:bg-rose-600 disabled:opacity-60"
             >
-              {deletingId !== null ? "삭제 중…" : "삭제"}
+              {deletingId !== null ? rb.deleting : rb.deleteAction}
             </button>
           </div>
         </div>
       </CrewModal>
 
       <p className="px-1 text-center text-[10px] font-semibold text-slate-400" data-testid="roulette-viewer">
-        {viewerName}님으로 보고 있어요 · 룰렛은 {rouletteOn ? "칸 수 비율 확률 추첨" : "1등 자동 지급"} 모드
+        {formatMessage(rb.viewerNote, { name: viewerName, mode: rouletteOn ? rb.viewerModeRoulette : rb.viewerModeFirst })}
       </p>
     </div>
   );
