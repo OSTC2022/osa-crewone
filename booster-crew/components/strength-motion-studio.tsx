@@ -22,20 +22,29 @@ import {
   clamp,
   createDefaultMotionClip,
   duplicateKeyframe,
+  EMPTY_JOINT_LINK_STATE,
   findNearestKeyframeIndex,
+  isJointLinked,
+  linkGroupForJoint,
+  mirrorJointPartner,
   mirrorPoseSide,
   motionExportFileName,
   moveKeyframeTime,
   parseMotionClipJSON,
   removeKeyframe,
+  resetJointWithLink,
   roundTo,
   sampleMotionPoseEuler,
   serializeMotionClip,
   setClipDuration,
   setClipInterpolation,
   setClipProp,
+  setJointAxisWithLink,
   setKeyframeLabel,
+  toggleAllJointLinks,
+  toggleJointLink,
   updateKeyframePose,
+  type JointLinkState,
   type MirrorDirection,
 } from "@/lib/strength-motion-engine";
 import { getMotionPreset, hasMotionPreset } from "@/lib/strength-motion-presets";
@@ -153,6 +162,8 @@ export function StrengthMotionStudio({
   const [deleting, setDeleting] = useState(false);
 
   const [selectedJoint, setSelectedJoint] = useState<JointId>("pelvis");
+  // 좌우 묶기 — 편집기 UI 상태로만 유지한다(저장 클립·DB 스키마 무관)
+  const [linkState, setLinkState] = useState<JointLinkState>(EMPTY_JOINT_LINK_STATE);
   const [selectedKfIndex, setSelectedKfIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -182,6 +193,9 @@ export function StrengthMotionStudio({
   const activeJointMeta = MOTION_JOINTS.find((j) => j.id === selectedJoint) ?? MOTION_JOINTS[0];
   const jointEuler: JointEuler = activeKf?.pose.joints[selectedJoint] ?? [0, 0, 0];
   const pelvisOffset = activeKf?.pose.pelvisOffset ?? { height: 0, foreAft: 0 };
+  const selectedPartner = mirrorJointPartner(selectedJoint);
+  const selectedLinked = isJointLinked(selectedJoint, linkState);
+  const bothLinked = linkState.arms && linkState.legs;
 
   // 상태 메시지 자동 사라짐
   useEffect(() => {
@@ -249,13 +263,8 @@ export function StrengthMotionStudio({
   function updateJointAxis(axis: 0 | 1 | 2, value: number) {
     if (!Number.isFinite(value)) return;
     const v = roundTo(clamp(value, MOTION_LIMITS.rotationMin, MOTION_LIMITS.rotationMax), 1);
-    mutateSelectedPose((p) => {
-      const cur = p.joints[selectedJoint] ?? [0, 0, 0];
-      const next: JointEuler = [cur[0], cur[1], cur[2]];
-      next[axis] = v;
-      p.joints[selectedJoint] = next;
-      return p;
-    });
+    // 묶기 ON 이면 반대쪽 짝꿍도 mirrorJointEuler(X 유지 · Y·Z 반전) 규칙으로 즉시 같이 바뀐다
+    mutateSelectedPose((p) => setJointAxisWithLink(p, selectedJoint, axis, v, linkState));
   }
 
   function updatePelvisOffset(key: "height" | "foreAft", value: number) {
@@ -275,11 +284,15 @@ export function StrengthMotionStudio({
   }
 
   function handleResetJoint() {
-    mutateSelectedPose((p) => {
-      p.joints[selectedJoint] = [0, 0, 0];
-      return p;
-    });
-    setStatus(`${activeJointMeta.label} 관절을 0°로 되돌렸어요.`);
+    mutateSelectedPose((p) => resetJointWithLink(p, selectedJoint, linkState));
+    const partnerLabel = selectedPartner
+      ? (MOTION_JOINTS.find((j) => j.id === selectedPartner)?.label ?? selectedPartner)
+      : null;
+    setStatus(
+      selectedLinked && partnerLabel
+        ? `${activeJointMeta.label}·${partnerLabel} 관절을 함께 0°로 되돌렸어요.`
+        : `${activeJointMeta.label} 관절을 0°로 되돌렸어요.`,
+    );
   }
 
   function handleResetAll() {
@@ -392,6 +405,7 @@ export function StrengthMotionStudio({
 
   function handleSelectExercise(id: string) {
     if (!id || id === exerciseId) return;
+    // 묶기 상태는 편집기 도구 설정이라 운동을 바꿔도 그대로 둔다
     const res = resolveClipForExercise(id, savedMotions, exercises.find((e) => e.id === id)?.shortName);
     setExerciseId(id);
     setClip(res.clip);
@@ -703,6 +717,63 @@ export function StrengthMotionStudio({
         3D 아바타의 관절을 직접 누르거나 아래에서 골라 각도를 잡으세요. 슬라이더를 움직이면 선택한 키프레임({activeKf?.time.toFixed(2) ?? "0.00"}초)의 자세가 바뀝니다.
       </p>
 
+      {/* 좌우 묶기 토글 — 양팔 / 양다리 / 양쪽 다 */}
+      <div data-testid="motion-link-controls" className="mt-2.5" role="group" aria-label="좌우 묶어 움직이기">
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            data-testid="motion-link-arms"
+            aria-pressed={linkState.arms}
+            onClick={() => setLinkState((prev) => toggleJointLink(prev, "arms"))}
+            className={
+              "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
+              (linkState.arms
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-sky-200 bg-white text-sky-700 hover:bg-sky-50")
+            }
+          >
+            🔗 양팔 묶기
+          </button>
+          <button
+            type="button"
+            data-testid="motion-link-legs"
+            aria-pressed={linkState.legs}
+            onClick={() => setLinkState((prev) => toggleJointLink(prev, "legs"))}
+            className={
+              "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
+              (linkState.legs
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-sky-200 bg-white text-sky-700 hover:bg-sky-50")
+            }
+          >
+            🔗 양다리 묶기
+          </button>
+          <button
+            type="button"
+            data-testid="motion-link-both"
+            aria-pressed={bothLinked}
+            onClick={() => setLinkState((prev) => toggleAllJointLinks(prev))}
+            className={
+              "h-9 rounded-xl border px-1 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition active:scale-[0.98] " +
+              (bothLinked
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-sky-200 bg-white text-sky-700 hover:bg-sky-50")
+            }
+          >
+            🔗 양쪽 다 묶기
+          </button>
+        </div>
+        {linkState.arms || linkState.legs ? (
+          <p
+            data-testid="motion-link-hint"
+            className="mt-1.5 rounded-xl bg-blue-50 px-2.5 py-1.5 text-[10px] leading-relaxed font-bold text-blue-700"
+          >
+            {bothLinked ? "양팔·양다리를 묶는 중 — " : linkState.arms ? "양팔을 묶는 중 — " : "양다리를 묶는 중 — "}
+            좌우 관절이 거울 대칭(X 유지 · Y·Z 반전)으로 즉시 같이 움직여요.
+          </p>
+        ) : null}
+      </div>
+
       {/* 관절 선택 드롭다운 + 칩 */}
       <select
         data-testid="motion-joint-select"
@@ -728,21 +799,40 @@ export function StrengthMotionStudio({
             <span className="w-12 shrink-0 text-[10px] leading-none font-extrabold text-slate-400">{g.label}</span>
             {g.ids.map((id) => {
               const active = id === selectedJoint;
+              const groupOfChip = linkGroupForJoint(id);
+              const chipGroupLinked = groupOfChip ? linkState[groupOfChip] : false;
+              // 지금 선택한 관절과 그 반대쪽 짝꿍 — 묶여 있으면 파란 테두리 + 🔗 배지로 표시
+              const linkedPair = selectedLinked && (id === selectedJoint || id === selectedPartner);
               return (
                 <button
                   key={id}
                   type="button"
                   data-testid={`motion-joint-chip-${id}`}
+                  data-motion-linked={chipGroupLinked ? "true" : "false"}
+                  data-motion-link-pair={linkedPair ? "true" : "false"}
                   aria-pressed={active}
                   onClick={() => setSelectedJoint(id)}
                   className={
                     "h-7 rounded-full border px-2.5 text-[10.5px] leading-none font-extrabold whitespace-nowrap transition " +
                     (active
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                      ? "border-blue-600 bg-blue-600 text-white" + (selectedLinked ? " ring-2 ring-blue-300 ring-offset-1" : "")
+                      : linkedPair
+                        ? "border-blue-400 bg-blue-50 text-blue-700 ring-1 ring-blue-200"
+                        : chipGroupLinked
+                          ? "border-sky-300 bg-sky-50/70 text-sky-700 hover:bg-sky-100"
+                          : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                   }
                 >
                   {MOTION_JOINTS.find((j) => j.id === id)?.label.replace(/^왼쪽 |^오른쪽 /, (m) => (m === "왼쪽 " ? "L·" : "R·")) ?? id}
+                  {linkedPair ? (
+                    <span
+                      data-testid={`motion-joint-link-badge-${id}`}
+                      aria-label="좌우 연동"
+                      className="ml-1 text-[8.5px] leading-none"
+                    >
+                      🔗
+                    </span>
+                  ) : null}
                 </button>
               );
             })}

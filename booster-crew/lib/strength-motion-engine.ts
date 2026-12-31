@@ -275,6 +275,104 @@ export function mirrorPoseSide(pose: MotionPose, direction: MirrorDirection): Mo
 }
 
 /* ------------------------------------------------------------------ */
+/*  좌우 묶기(연동) — 편집기 UI 상태 · 순수 로직                           */
+/* ------------------------------------------------------------------ */
+
+/** 묶기 그룹 — 양팔(어깨·팔꿈치·손목) / 양다리(고관절·무릎·발목) */
+export type JointLinkGroup = "arms" | "legs";
+
+/** 편집기에서 켜고 끄는 묶기 상태(저장 데이터·클립 스키마에는 넣지 않는다) */
+export type JointLinkState = { arms: boolean; legs: boolean };
+
+export const EMPTY_JOINT_LINK_STATE: JointLinkState = { arms: false, legs: false };
+
+export const JOINT_LINK_GROUP_PAIRS: Record<JointLinkGroup, Array<{ left: JointId; right: JointId }>> = {
+  arms: [
+    { left: "leftShoulder", right: "rightShoulder" },
+    { left: "leftElbow", right: "rightElbow" },
+    { left: "leftWrist", right: "rightWrist" },
+  ],
+  legs: [
+    { left: "leftHip", right: "rightHip" },
+    { left: "leftKnee", right: "rightKnee" },
+    { left: "leftAnkle", right: "rightAnkle" },
+  ],
+};
+
+/** 그룹에 속한 좌우 관절 id (칩 연동 표시용) */
+export const JOINT_LINK_GROUP_IDS: Record<JointLinkGroup, JointId[]> = {
+  arms: JOINT_LINK_GROUP_PAIRS.arms.flatMap((p) => [p.left, p.right]),
+  legs: JOINT_LINK_GROUP_PAIRS.legs.flatMap((p) => [p.left, p.right]),
+};
+
+/** 관절이 어느 묶기 그룹에 속하는지 — 몸통(골반·척추·가슴·목·머리)은 null */
+export function linkGroupForJoint(joint: JointId): JointLinkGroup | null {
+  for (const group of ["arms", "legs"] as const) {
+    if (JOINT_LINK_GROUP_PAIRS[group].some((p) => p.left === joint || p.right === joint)) return group;
+  }
+  return null;
+}
+
+/** 좌우 짝꿍 관절 — leftShoulder ↔ rightShoulder … 몸통은 null */
+export function mirrorJointPartner(joint: JointId): JointId | null {
+  for (const pair of MIRROR_PAIRS) {
+    if (pair.left === joint) return pair.right;
+    if (pair.right === joint) return pair.left;
+  }
+  return null;
+}
+
+/** 이 관절이 지금 묶여서 반대쪽과 같이 움직이는 상태인가 */
+export function isJointLinked(joint: JointId, links: JointLinkState): boolean {
+  const group = linkGroupForJoint(joint);
+  return group ? Boolean(links[group]) : false;
+}
+
+/** 묶기 버튼 하나(양팔 / 양다리) 토글 */
+export function toggleJointLink(links: JointLinkState, group: JointLinkGroup): JointLinkState {
+  return { ...links, [group]: !links[group] };
+}
+
+/** 「양쪽 다 묶기」 토글 — 둘 다 켜져 있으면 둘 다 끄고, 아니면 둘 다 켠다 */
+export function toggleAllJointLinks(links: JointLinkState): JointLinkState {
+  const next = !(links.arms && links.legs);
+  return { arms: next, legs: next };
+}
+
+/**
+ * 관절 한 축(X/Y/Z)을 바꾸면서, 묶여 있으면 반대쪽 짝꿍도 mirrorJointEuler 대칭 규칙으로 즉시 맞춘다.
+ *  · 대칭 규칙은 기존 mirrorPoseSide 와 완전히 같은 함수(mirrorJointEuler)를 재사용한다 — X 유지 · Y·Z 부호 반전.
+ *  · 원본 pose 는 변경하지 않고 새 pose 를 반환한다.
+ */
+export function setJointAxisWithLink(
+  pose: MotionPose,
+  joint: JointId,
+  axis: 0 | 1 | 2,
+  value: number,
+  links: JointLinkState,
+): MotionPose {
+  const next = cloneMotionPose(pose);
+  const cur = next.joints[joint] ?? [0, 0, 0];
+  const euler: JointEuler = [cur[0], cur[1], cur[2]];
+  euler[axis] = value === 0 ? 0 : value;
+  next.joints[joint] = euler;
+  const partner = mirrorJointPartner(joint);
+  if (partner && isJointLinked(joint, links)) {
+    next.joints[partner] = mirrorJointEuler(euler);
+  }
+  return next;
+}
+
+/** 선택 관절 0° 리셋 — 묶여 있으면 반대쪽 짝꿍도 함께 0°로 되돌린다 */
+export function resetJointWithLink(pose: MotionPose, joint: JointId, links: JointLinkState): MotionPose {
+  const next = cloneMotionPose(pose);
+  next.joints[joint] = [0, 0, 0];
+  const partner = mirrorJointPartner(joint);
+  if (partner && isJointLinked(joint, links)) next.joints[partner] = [0, 0, 0];
+  return next;
+}
+
+/* ------------------------------------------------------------------ */
 /*  순방향 기구학 (프리셋 검증·테스트)                                   */
 /* ------------------------------------------------------------------ */
 
