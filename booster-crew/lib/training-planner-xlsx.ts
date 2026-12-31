@@ -12,7 +12,7 @@
  */
 
 import type { BorderStyle, Cell, RichText, Worksheet } from 'exceljs'
-import { PLANNER_DURATIONS } from '@/lib/training-planner-patterns'
+import { BMI_BODYFAT_NOTE, PLANNER_DURATIONS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor } from '@/lib/training-planner-patterns'
 import {
   buildPaceTable,
   formatKm,
@@ -369,6 +369,11 @@ function hrSourceTextOf(plan: TrainingPlan): string {
   return '기본값 175 (나이·최대심박수 미입력)'
 }
 
+/** 저장 플랜 하위호환 — 수준 라벨이 없으면 일반 건강 */
+function weightTierLabelOf(w: TrainingPlan['weight']): string {
+  return w.tierLabel ?? PLANNER_WEIGHT_TIERS[resolveWeightTier(w.tier)].label
+}
+
 /* ------------------------------------------------------------------ */
 /*  시트 1 · 요약 (딱 A4 1페이지)                                        */
 /* ------------------------------------------------------------------ */
@@ -463,8 +468,8 @@ function buildSummarySheet(ws: Worksheet, plan: TrainingPlan) {
         : `유지 ${w.currentKg}kg`
   const weightSub =
     w.recommendedLossKg > 0
-      ? `−${w.recommendedLossKg}kg · 주당 ${w.weeklyRateKg}kg · BMI ${w.bmi.toFixed(1)}`
-      : `BMI ${w.bmi.toFixed(1)} · ${w.bmiLabel} · 감량 불필요`
+      ? `−${w.recommendedLossKg}kg · 주당 ${w.weeklyRateKg}kg · BMI ${w.bmi.toFixed(1)} · ${weightTierLabelOf(w)}`
+      : `BMI ${w.bmi.toFixed(1)} · ${w.bmiLabel} · 감량 불필요 · ${weightTierLabelOf(w)}`
   const gapSub =
     v.currentVdot != null
       ? `${
@@ -506,7 +511,7 @@ function buildSummarySheet(ws: Worksheet, plan: TrainingPlan) {
 
   const infoText = `현재 기록 ${currentLabel}${v.currentVdot != null ? ` (지수 ${v.currentVdot.toFixed(1)})` : ''} · 주당 ${input.daysPerWeek}일 (포인트 ${input.pointDays.join('·')}) · ${
     input.gender === 'male' ? '남' : '여'
-  }${input.age ? ` ${input.age}세` : ''} · 키 ${input.heightCm}cm · 체중 ${input.weightKg}kg · 시작 주간 ${input.weeklyKm}km`
+  }${input.age ? ` ${input.age}세` : ''} · 키 ${input.heightCm}cm · 체중 ${input.weightKg}kg${input.bodyFatPct ? ` (체지방률 ${input.bodyFatPct}%)` : ''} · 체중 기준 ${weightTierLabelOf(w)} · 시작 주간 ${input.weeklyKm}km`
   mergedText(ws, r, 1, r, 8, infoText, { size: 9, color: C.slate600, fill: C.white, border: C.blue200 })
   ws.getRow(r).height = Math.max(20, estimateTextHeight(infoText, TOTAL_W, 9))
   r += 1
@@ -1194,8 +1199,16 @@ function buildGuideSheet(ws: Worksheet, plan: TrainingPlan) {
   ws.getRow(r).height = 6
   r += 1
 
-  /* ── ② 추천 감량 · 컨디션 분석 ─────────────────────────────── */
+  /* ── ② 추천 감량 · 컨디션 분석 ────────────────────────────── */
   r = sectionHeader(ws, r, '② 추천 감량 · 컨디션 분석')
+  const tier = resolveWeightTier(w.tier)
+  const tierLabel = PLANNER_WEIGHT_TIERS[tier].label
+  const tierBand = weightTierBandFor(tier, plan.input.gender)
+  const bodyFatLow = w.band.bodyFatLow ?? tierBand.bodyFatLow
+  const bodyFatHigh = w.band.bodyFatHigh ?? tierBand.bodyFatHigh
+  const bmiBodyFatNote = w.bmiBodyFatNote ?? BMI_BODYFAT_NOTE
+  const tierSafetyNote = w.tierSafetyNote ?? null
+  const bodyFatNote = w.bodyFatNote ?? null
   r = kpiCards(
     ws,
     r,
@@ -1203,9 +1216,9 @@ function buildGuideSheet(ws: Worksheet, plan: TrainingPlan) {
       { span: 2, label: 'BMI', value: w.bmi.toFixed(1), sub: `${w.bmiLabel} · 현재 ${w.currentKg}kg` },
       {
         span: 2,
-        label: '러너 적정 체중',
-        value: `${w.band.lowKg}~${w.band.highKg}kg`,
-        sub: `BMI ${w.band.lowBmi}~${w.band.highBmi}`,
+        label: `러너 적정 체중 · ${tierLabel}`,
+        value: `${w.band.lowKg.toFixed(1)}~${w.band.highKg.toFixed(1)}kg`,
+        sub: `BMI ${w.band.lowBmi}~${w.band.highBmi} · 체지방 참고 ${bodyFatLow}~${bodyFatHigh}%`,
       },
       {
         span: 2,
@@ -1232,6 +1245,20 @@ function buildGuideSheet(ws: Worksheet, plan: TrainingPlan) {
     border: C.blue200,
   })
   ws.getRow(r).height = 24
+  r += 1
+
+  if (tierSafetyNote) {
+    const safetyParas: Para[] = [[run(tierSafetyNote, 8.5, C.amber700, { bold: true })]]
+    mergedRich(ws, r, 1, r, 8, safetyParas, { fill: C.amber50, border: C.amber200 })
+    ws.getRow(r).height = estimateParasHeight(safetyParas, TOTAL_W, 6)
+    r += 1
+  }
+
+  const bmiNoteParas: Para[] = [
+    [run(`※ ${bmiBodyFatNote}${bodyFatNote ? ` ${bodyFatNote}` : ''}`, 8.5, C.slate500)],
+  ]
+  mergedRich(ws, r, 1, r, 8, bmiNoteParas, { fill: C.white, border: C.blue200 })
+  ws.getRow(r).height = estimateParasHeight(bmiNoteParas, TOTAL_W, 6)
   r += 1
 
   const gainParas: Para[] = [[run(w.paceGainNote, 9, C.slate700)]]

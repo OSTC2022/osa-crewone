@@ -1,7 +1,7 @@
 'use client'
 
-import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
-import type { PlannerInput } from '@/lib/training-planner'
+import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, PLANNER_WEIGHT_TIER_IDS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
+import { suggestWeightTierForGoal, type PlannerInput } from '@/lib/training-planner'
 import { splitHms } from '@/lib/vdot'
 import { Chip, FieldLabel, NumInput, TimeFields } from './planner-ui'
 import { PlannerMemberField } from './planner-member-field'
@@ -89,6 +89,10 @@ export function PlannerForm({
   const currentHms = splitHms(draft.currentSeconds ?? 0)
   const goalPresets = PLANNER_GOAL_DISTANCES[draft.goalDistance].presets
   const pointDays = draft.pointDays
+  const weightTier = resolveWeightTier(draft.weightTier)
+  const weightTierDef = PLANNER_WEIGHT_TIERS[weightTier]
+  const weightBand = weightTierBandFor(weightTier, draft.gender)
+  const suggestedTier = suggestWeightTierForGoal(draft.goalDistance, draft.goalSeconds)
 
   function togglePointDay(day: PlannerWeekday) {
     const active = pointDays.includes(day)
@@ -354,6 +358,39 @@ export function PlannerForm({
                 />
               </label>
             </div>
+            <div className="flex flex-col gap-1.5" data-testid="weight-tier-group">
+              <FieldLabel>체중 기준 수준 (러너 유형)</FieldLabel>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="체중 기준 수준">
+                {PLANNER_WEIGHT_TIER_IDS.map((t) => (
+                  <Chip
+                    key={t}
+                    active={weightTier === t}
+                    onClick={() => onPatch({ weightTier: t })}
+                    ariaLabel={PLANNER_WEIGHT_TIERS[t].hint}
+                    dataTestId={`weight-tier-${t}`}
+                  >
+                    {PLANNER_WEIGHT_TIERS[t].label}
+                  </Chip>
+                ))}
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500" data-testid="weight-tier-band">
+                {draft.gender === 'male' ? '남' : '여'} · BMI {weightBand.low.toFixed(1)}~{weightBand.high.toFixed(1)} · 체지방 참고{' '}
+                {weightBand.bodyFatLow}~{weightBand.bodyFatHigh}% · {weightTierDef.hint}
+              </p>
+              {suggestedTier !== weightTier ? (
+                <p className="text-[11px] leading-relaxed text-sky-700" data-testid="weight-tier-suggest">
+                  목표 기록 기준 추천: {PLANNER_WEIGHT_TIERS[suggestedTier].label}
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ weightTier: suggestedTier })}
+                    data-testid="weight-tier-apply"
+                    className="ml-1.5 font-bold underline underline-offset-2 hover:text-sky-900"
+                  >
+                    적용
+                  </button>
+                </p>
+              ) : null}
+            </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-1">
                 <FieldLabel>나이 (선택)</FieldLabel>
@@ -369,7 +406,7 @@ export function PlannerForm({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <FieldLabel>체지방률 (선택)</FieldLabel>
+                <FieldLabel>체지방률 (선택 · 참고 {weightBand.bodyFatLow}~{weightBand.bodyFatHigh}%)</FieldLabel>
                 <NumInput
                   value={draft.bodyFatPct ?? null}
                   onChange={(v) => onPatch({ bodyFatPct: v })}

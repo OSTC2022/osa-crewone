@@ -338,13 +338,85 @@ export const PLANNER_SOURCE_TOTALS = {
   seriesCount: 3,
 } as const
 
-/** 체중 마일스톤·권장 감량 문구에 쓰는 러너 적정 BMI 밴드 */
+/** 체중 마일스톤·권장 감량 문구에 쓰는 러너 적정 BMI 밴드(일반 건강 = general, 하위호환) */
 export const RUNNER_BMI_BAND: Record<PlannerGender, { low: number; high: number }> = {
   male: { low: 20.0, high: 23.0 },
   female: { low: 19.0, high: 22.0 },
 }
 
 export const HEALTHY_BMI_FLOOR = 18.5
+
+/** 엘리트·선수권 수준의 레이싱 하한(세계 실측 마라토너 범위) */
+export const ELITE_BMI_FLOOR = 17.5
+
+/** 수준별 러너 적정 체중 기준 — 일반 건강 / 기록형·서브3 / 엘리트·선수권 */
+export type PlannerWeightTier = 'general' | 'competitive' | 'elite'
+
+export type WeightTierBand = {
+  low: number
+  high: number
+  /** 참고 체지방률(%) 범위 — BMI는 근육량을 구분하지 못하므로 함께 참고 */
+  bodyFatLow: number
+  bodyFatHigh: number
+  /** 이 수준에서 감량을 유도하지 않는 안전 BMI 하한 */
+  floor: number
+}
+
+export const PLANNER_WEIGHT_TIER_IDS: readonly PlannerWeightTier[] = ['general', 'competitive', 'elite']
+
+export const PLANNER_WEIGHT_TIERS: Record<
+  PlannerWeightTier,
+  {
+    id: PlannerWeightTier
+    label: string
+    hint: string
+    bands: Record<PlannerGender, WeightTierBand>
+  }
+> = {
+  general: {
+    id: 'general',
+    label: '일반 건강',
+    hint: '일반 건강 러너 — 건강 체중 관리 기준',
+    bands: {
+      male: { low: 20.0, high: 23.0, bodyFatLow: 12, bodyFatHigh: 18, floor: HEALTHY_BMI_FLOOR },
+      female: { low: 19.0, high: 22.0, bodyFatLow: 20, bodyFatHigh: 26, floor: HEALTHY_BMI_FLOOR },
+    },
+  },
+  competitive: {
+    id: 'competitive',
+    label: '기록형 · 서브3',
+    hint: '기록형 러너 — 서브3 목표 기준',
+    bands: {
+      male: { low: 19.0, high: 21.0, bodyFatLow: 8, bodyFatHigh: 12, floor: HEALTHY_BMI_FLOOR },
+      female: { low: 18.5, high: 20.5, bodyFatLow: 16, bodyFatHigh: 20, floor: HEALTHY_BMI_FLOOR },
+    },
+  },
+  elite: {
+    id: 'elite',
+    label: '엘리트 · 선수권',
+    hint: '엘리트·선수권 — 세계 실측 마라토너 레이싱 범위(공격적 기준)',
+    bands: {
+      male: { low: 17.5, high: 19.2, bodyFatLow: 5, bodyFatHigh: 8, floor: ELITE_BMI_FLOOR },
+      female: { low: 17.5, high: 19.0, bodyFatLow: 10, bodyFatHigh: 14, floor: ELITE_BMI_FLOOR },
+    },
+  },
+}
+
+/** 저장된 플랜·프리셋처럼 수준 값이 없는 경우 일반 건강으로 하위호환 */
+export function resolveWeightTier(tier: unknown): PlannerWeightTier {
+  return tier === 'competitive' || tier === 'elite' ? tier : 'general'
+}
+
+export function weightTierBandFor(tier: PlannerWeightTier, gender: PlannerGender): WeightTierBand {
+  return PLANNER_WEIGHT_TIERS[resolveWeightTier(tier)].bands[gender === 'female' ? 'female' : 'male']
+}
+
+/** BMI와 함께 봐야 하는 한 줄 안내 */
+export const BMI_BODYFAT_NOTE = 'BMI는 근육량을 구분하지 못하므로 체지방률과 함께 참고하세요.'
+
+/** 엘리트·선수권에서 목표/권장 BMI가 18.5 미만일 때만 표시하는 1줄 안전 안내 */
+export const ELITE_SAFETY_NOTE =
+  '전문 선수권 레이싱 범위 — RED-S·피로골절 예방을 위해 주기적인 체성분·혈액·코치 모니터링 병행 권장'
 
 export const STRENGTH_LEVEL_LABELS: Record<PlannerStrengthLevel, string> = {
   1: '하 — 근력 운동 경험 거의 없음',
