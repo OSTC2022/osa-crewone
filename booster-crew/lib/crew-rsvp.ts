@@ -11,6 +11,8 @@ export const RSVP_NICKNAME_MAX = 20;
 export const GUEST_KEY_HEADER = "x-crewone-guest-key";
 /** 브라우저 localStorage 에 보관하는 확인 키 이름 */
 export const GUEST_KEY_STORAGE = "crewone.guestKey";
+/** 브라우저 localStorage 에 보관하는 참여 체크 닉네임 — 한 번 입력하면 다음부터 1탭으로 참석한다 */
+export const RSVP_NICKNAME_STORAGE = "crewone.rsvpNickname";
 
 /** 공개 캘린더 참여 체크가 보여 주는 기간 — 오늘부터 7일(이번 주) */
 export const RSVP_WEEK_DAYS = 7;
@@ -34,6 +36,10 @@ export type PublicRsvpItem = {
   eventType: string | null;
   startTime: string | null;
   location: string | null;
+  /** 정기런 목표 거리 (예: "10km") — 1탭 진입 히어로에 표시 */
+  distance?: string | null;
+  /** 정기런 목표 페이스 (예: "5'30\"/km") — 1탭 진입 히어로에 표시 */
+  pace?: string | null;
   isRegularRun: boolean;
   count: number;
   rsvps: PublicRsvpEntry[];

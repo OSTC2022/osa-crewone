@@ -353,6 +353,8 @@ export type CrewCalendarRegularItem = {
   time: string | null;
   location: string | null;
   targetDistance: string | null;
+  /** 목표 페이스 (예: "5'30\"/km") — 훈련표 정기런 행 · 매주 고정 정기런에서 그대로 가져온다 */
+  pace?: string | null;
   /** 정기런 메모 (매주 정기런 고정 설정의 메모) */
   memo?: string | null;
   /** 매주 정기런 고정(조회 시점 가상 전개) — 저장된 행 없이 매주 자동으로 표시되는 정기런 */
