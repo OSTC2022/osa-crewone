@@ -6,19 +6,20 @@ import {
   getSession,
   isCrewAdmin,
   isPendingCrewMember,
+  isPlatformAdmin,
   sessionMemberForCrew,
 } from "@/lib/auth";
 import { attendanceDateLabel, isDateKeyInRange, resolveAttendancePeriod } from "@/lib/attendance";
 import { CrewAttendancePanel, type AttendanceMemberItem, type AttendanceRunItem } from "@/components/crew-attendance-panel";
 import { CrewAttendanceStats, type AttendanceStatsRow } from "@/components/crew-attendance-stats";
 import { CrewMileagePanel, type CrewMileageMemberItem } from "@/components/crew-mileage-panel";
+import { AttendanceRankingCard, MileageRankingCard } from "@/components/crew-ranking-cards";
+import { RankingCarousel } from "@/components/ranking-carousel";
 import { ShoeCloset } from "@/components/shoe-closet";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { BoardViewSwitch } from "@/components/board-view-mode";
 import { CrewMembersPanel, type RoomMemberItem } from "@/components/crew-members-panel";
 import { HChipStrip } from "@/components/h-scroll-chips";
-import { MemberAvatar } from "@/components/member-avatar";
-import { MemberNameButton } from "@/components/member-profile-modal";
 import { RoomBoardList } from "@/components/room-board-list";
 import { RoomUnifiedHeader } from "@/components/room-unified-header";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
@@ -32,6 +33,8 @@ import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { ROOM_CATEGORIES, isRoomCategory } from "@/lib/room";
+import { aggregateCrewAttendance, rankAttendanceMembers, sortMileageRanking, type CrewRankingMember } from "@/lib/crew-ranking";
+import { loadCrewRankingPrizes } from "@/lib/ranking-prizes-server";
 import { isRoomTabKey, normalizeRoomTabOrder, type RoomTabKey } from "@/lib/room-tabs";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
@@ -189,7 +192,7 @@ export default async function CrewRoomPage({
     //  · crew_mileage_logs 는 대항전 메인 크루 1곳에만 저장되지만, 단순 랭킹은 크루원 기준으로 집계한다.
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask] = await Promise.all([
+    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes] = await Promise.all([
       getCrewDirectory(),
       memberIds.length > 0
         ? db
@@ -199,9 +202,10 @@ export default async function CrewRoomPage({
             .gte("activity_date", monthStart)
             .lte("activity_date", monthEnd)
         : Promise.resolve({ data: [] as { member_id: string; distance_km: number | string; activity_date: string }[], error: null }),
+      // 출석 랭킹 — 이 크루(crew_id)의 이번 달 attended 기록만 (아래 aggregateCrewAttendance 에서 크루원·기간 필터를 한 번 더 확인)
       db
         .from("crew_attendance_records")
-        .select("member_id")
+        .select("crew_id, member_id, status, attended_date")
         .eq("crew_id", crew.id)
         .eq("status", "attended")
         .gte("attended_date", monthStart)
@@ -212,6 +216,8 @@ export default async function CrewRoomPage({
         : Promise.resolve({ data: [] as { member_id: string }[], error: null }),
       loadRoomHeroExtras(crew),
       loadCrewBadges(db, crew),
+      // 🎁 이달의 마일리지 상품 · 출석 상품 — 크루별 독립 저장(crew_site_settings), 실패해도 빈 상품으로 안전 동작
+      loadCrewRankingPrizes(crew.id),
     ]);
     if (logsRes.error) console.error("[room-ranking] logs", logsRes.error.message);
     if (attendanceRes.error) console.error("[room-ranking] attendance", attendanceRes.error.message);
@@ -223,35 +229,33 @@ export default async function CrewRoomPage({
       kmByMember.set(log.member_id, (kmByMember.get(log.member_id) ?? 0) + km);
       runsByMember.set(log.member_id, (runsByMember.get(log.member_id) ?? 0) + 1);
     }
-    const attendanceByMember = new Map<string, number>();
-    for (const row of (attendanceRes.data as { member_id: string }[] | null) ?? []) {
-      attendanceByMember.set(row.member_id, (attendanceByMember.get(row.member_id) ?? 0) + 1);
-    }
+    // 출석 랭킹 집계 — 이 크루(crew_id) · 승인 크루원 · 기간 내 · attended 만 (타 크루 기록 절대 제외)
+    const attendanceByMember = aggregateCrewAttendance(
+      (attendanceRes.data as { crew_id?: string | null; member_id: string; status?: string | null; attended_date?: string | null }[] | null) ?? [],
+      { crewId: crew.id, memberIds, start: monthStart, end: monthEnd },
+    );
     const garminIds = new Set(((connsRes.data as { member_id: string }[] | null) ?? []).map((c) => c.member_id));
     const crewEntryRaw = directory.entries.find((e) => e.id === crew.id) ?? null;
     // ⚙ 카드 꾸미기·크루원 공개 범위·월간 목표는 TTL 디렉터리 캐시 대신 이 요청의 최신 crews 행 값으로 덮어써 저장 직후 즉시 반영
     const crewEntry = withFreshCrewOverrides(crewEntryRaw, crew);
 
-    const ranked = membersList
-      .map((m) => ({
-        id: m.id,
-        name: m.name,
-        avatarUrl: m.avatar_url ?? null,
-        avatarFrame: parseCardCustomization(m.card_customization).avatarFrame,
-        crewRole: m.crew_role,
-        monthlyKm: round1(kmByMember.get(m.id) ?? 0),
-        runCount: runsByMember.get(m.id) ?? 0,
-        attendanceCount: attendanceByMember.get(m.id) ?? 0,
-        garminConnected: garminIds.has(m.id),
-      }))
-      .sort(
-        (a, b) =>
-          b.monthlyKm - a.monthlyKm ||
-          b.runCount - a.runCount ||
-          b.attendanceCount - a.attendanceCount ||
-          a.name.localeCompare(b.name, "ko"),
-      );
-    const maxKm = Math.max(ranked[0]?.monthlyKm ?? 0, 0.01);
+    const rankingMembers: CrewRankingMember[] = membersList.map((m) => ({
+      id: m.id,
+      name: m.name,
+      avatarUrl: m.avatar_url ?? null,
+      avatarFrame: parseCardCustomization(m.card_customization).avatarFrame ?? null,
+      crewRole: m.crew_role ?? "member",
+      monthlyKm: round1(kmByMember.get(m.id) ?? 0),
+      runCount: runsByMember.get(m.id) ?? 0,
+      attendanceCount: attendanceByMember.get(m.id) ?? 0,
+      garminConnected: garminIds.has(m.id),
+    }));
+    // 카드 1 — 마일리지 랭킹 (월간 km ↓ · 달린 횟수 ↓ · 출석 ↓ · 이름 가나다)
+    const ranked = sortMileageRanking(rankingMembers);
+    // 카드 2 — 출석 랭킹 (출석 1회 이상 · 출석 횟수 ↓ · 동점자는 공동 순위)
+    const attendanceRanking = rankAttendanceMembers(rankingMembers);
+    // 🎁 상품 입력·수정 — 크루장·운영진, 그리고 플랫폼 총관리자 (API 와 같은 기준)
+    const canEditRankingPrize = canManage || isPlatformAdmin(viewerMember);
     // 매월 자동 마일리지 챌린지 — KST 이번 달이면 진행 중(D-N), 지난 달이면 종료 + 최종 1위
     const todayKey = todayKstDateKey();
     const monthState: "active" | "ended" | "upcoming" =
@@ -259,10 +263,6 @@ export default async function CrewRoomPage({
     const daysToMonthEnd = diffDateKeys(todayKey, monthEnd);
     const monthDday = daysToMonthEnd <= 0 ? "D-DAY" : `D-${daysToMonthEnd}`;
     const topMember = ranked[0] ?? null;
-    const top3 = ranked.slice(0, 3);
-    const rest = ranked.slice(3);
-    const medal = ["🥇", "🥈", "🥉"];
-    const roleTag = (role: string) => (role === "owner" ? "크루장" : role === "manager" ? "운영진" : null);
 
     return (
       <div className="space-y-5">
@@ -290,7 +290,7 @@ export default async function CrewRoomPage({
           <div className="relative flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]">
-                🏅 크루방 · 월간 마일리지 랭킹
+                🏅 크루방 · 월간 랭킹
               </h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="ranking-month-status">
                 {monthState === "active" ? (
@@ -366,194 +366,43 @@ export default async function CrewRoomPage({
             </div>
           </div>
 
-          {ranked.length === 0 ? (
-            <p className="mt-6 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center text-[12.5px] text-slate-500">
-              아직 크루원이 없습니다.
-            </p>
-          ) : (
-            <>
-              {/* 포디움 1~3위 — 2위 좌 · 1위 중앙 강조 · 3위 우
-                  카드 높이는 배지(나·운영진·크루장) 유무와 무관하게 1위 > 2위 > 3위 고정 계단
-                  (1위 256 · 2위 214 · 3위 178px — 1위 대비 2위 -42px, 3위 -78px).
-                  배지는 1줄 고정 슬롯에 넣고 km·횟수 블록은 mt-auto로 하단 정렬한다.
-                  3위(178px)는 px-2 py-2.5·gap-0.5·슬림 배지 슬롯으로 내용이 절대 잘리지 않게 한다. */}
-              <div className="relative mt-5 grid grid-cols-3 items-end gap-2 sm:gap-3" data-testid="ranking-podium">
-                {[top3[1], top3[0], top3[2]].map((m, slot) => {
-                  if (!m) return <div key={`empty-${slot}`} aria-hidden="true" />;
-                  const rank = m.id === top3[0]?.id ? 1 : m.id === top3[1]?.id ? 2 : 3;
-                  const isSelf = m.id === viewerId;
-                  const role = roleTag(m.crewRole);
-                  const first = rank === 1;
-                  const podiumHeight = first ? "h-[256px]" : rank === 2 ? "h-[214px]" : "h-[178px]";
-                  const podiumAvatar = first ? 66 : rank === 2 ? 50 : 42;
-                  return (
-                    <MemberNameButton
-                      key={m.id}
-                      memberId={m.id}
-                      name={m.name}
-                      avatarUrl={m.avatarUrl}
-                      className={`flex w-full flex-col overflow-hidden rounded-2xl px-2 py-2.5 text-center transition-transform active:scale-[0.98] sm:px-2.5 ${podiumHeight} ${
-                        first
-                          ? "border-2 border-amber-400 bg-gradient-to-b from-amber-50 via-white to-blue-50 shadow-[0_18px_36px_-16px_rgba(245,158,11,0.7),0_4px_12px_-6px_rgba(245,158,11,0.35)]"
-                          : rank === 2
-                            ? "border border-slate-200 bg-gradient-to-b from-slate-50 to-white shadow-[0_10px_22px_-16px_rgba(100,116,139,0.55)]"
-                            : "border border-orange-200 bg-gradient-to-b from-orange-50/70 to-white"
-                      } ${isSelf ? "ring-2 ring-blue-300" : ""}`}
-                    >
-                      <span
-                        className={`flex min-h-0 w-full flex-1 flex-col items-center ${first ? "gap-1" : "gap-0.5"}`}
-                        data-testid={`ranking-podium-${rank}`}
-                        data-member-id={m.id}
-                      >
-                        <span className="flex w-full shrink-0 flex-col items-center gap-0.5">
-                          <span className={`leading-none ${first ? "text-[18px]" : "text-[16px]"}`} aria-hidden="true">
-                            {medal[rank - 1]}
-                          </span>
-                          <span
-                            className={`inline-flex items-center rounded-full px-1.5 py-0.5 leading-none font-extrabold ${
-                              first ? "bg-amber-200/80 text-[10px] text-amber-900" : "bg-slate-100 text-[9.5px] text-slate-600"
-                            }`}
-                          >
-                            {rank}위
-                          </span>
-                        </span>
-                        <span className={`relative inline-flex shrink-0 ${first ? "mt-1 ring-2 ring-amber-300 ring-offset-2 ring-offset-white" : "mt-0.5"} rounded-full`}>
-                          <MemberAvatar
-                            name={m.name}
-                            avatarUrl={m.avatarUrl}
-                            size={podiumAvatar}
-                            ring={false}
-                            frame={m.avatarFrame ?? null}
-                            testId={`ranking-podium-avatar-${rank}`}
-                          />
-                        </span>
-                        {/* 이름 + `나` 배지 — 1줄 고정 슬롯(넘치면 말줄임) */}
-                        <span className={`flex w-full shrink-0 items-center justify-center gap-1 overflow-hidden px-0.5 ${first ? "h-[20px]" : "h-[18px]"}`}>
-                          <span className={`min-w-0 truncate leading-none font-extrabold text-slate-900 ${first ? "text-[13.5px]" : "text-[12.5px]"}`}>
-                            {m.name}
-                          </span>
-                          {isSelf ? (
-                            <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">
-                              나
-                            </span>
-                          ) : null}
-                        </span>
-                        {/* 운영진·크루장 배지 — 역할이 없어도 같은 높이의 슬림 슬롯 유지 */}
-                        <span className={`flex w-full shrink-0 items-center justify-center overflow-hidden ${first ? "h-[16px]" : "h-[15px]"}`}>
-                          {role ? (
-                            <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9.5px] leading-none font-bold text-slate-700">
-                              {role}
-                            </span>
-                          ) : null}
-                        </span>
-                        {/* km·횟수·출석 — 카드 하단 고정 정렬 */}
-                        <span className="mt-auto flex w-full shrink-0 flex-col items-center">
-                          <span className={`font-mono leading-none font-extrabold text-blue-600 ${first ? "text-[18px]" : "text-[14px]"}`}>
-                            {m.monthlyKm.toFixed(1)}
-                            <span className="ml-0.5 text-[10px] font-bold text-slate-500">km</span>
-                          </span>
-                          <span className={`text-[10px] leading-none font-semibold whitespace-nowrap text-slate-500 ${first ? "mt-1" : "mt-0.5"}`}>
-                            🏃 {m.runCount}회 · ✅ 출석 {m.attendanceCount}회
-                          </span>
-                        </span>
-                      </span>
-                    </MemberNameButton>
-                  );
-                })}
-              </div>
-
-              {/* 4위 ~ 전체 순위 리스트 */}
-              {rest.length > 0 ? (
-                <ol className="mt-5 space-y-2" data-testid="ranking-list">
-                  {rest.map((m, idx) => {
-                    const rank = idx + 4;
-                    const isSelf = m.id === viewerId;
-                    const role = roleTag(m.crewRole);
-                    const pct = Math.min(100, Math.max(0, (m.monthlyKm / maxKm) * 100));
-                    return (
-                      <li
-                        key={m.id}
-                        data-testid={`ranking-row-${m.id}`}
-                        data-rank={rank}
-                        data-self={isSelf ? "true" : "false"}
-                        className={`rounded-2xl border px-2.5 py-2 transition-colors ${
-                          isSelf
-                            ? "border-blue-300 bg-blue-50/70"
-                            : "border-sky-100 bg-white hover:border-sky-200"
-                        }`}
-                      >
-                        <MemberNameButton
-                          memberId={m.id}
-                          name={m.name}
-                          avatarUrl={m.avatarUrl}
-                          className="w-full"
-                        >
-                          <span className="flex w-full items-center gap-2.5">
-                            <span className="w-5 shrink-0 text-center text-[13px] font-extrabold tabular-nums text-slate-500">
-                              {rank}
-                            </span>
-                            <MemberAvatar
-                              name={m.name}
-                              avatarUrl={m.avatarUrl}
-                              size={34}
-                              ring={false}
-                              frame={m.avatarFrame ?? null}
-                              testId={`ranking-row-avatar-${m.id}`}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex flex-wrap items-center gap-1">
-                                <span className="truncate text-[13px] font-extrabold text-slate-900">
-                                  {m.name}
-                                </span>
-                                {isSelf ? (
-                                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
-                                    나
-                                  </span>
-                                ) : null}
-                                {role ? (
-                                  <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-700">
-                                    {role}
-                                  </span>
-                                ) : null}
-                                {m.garminConnected ? (
-                                  <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700">
-                                    ⌚
-                                  </span>
-                                ) : null}
-                              </span>
-                              <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-sky-50">
-                                <span
-                                  className="block h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </span>
-                            </span>
-                            <span className="shrink-0 text-right whitespace-nowrap">
-                              <span className="block font-mono text-[13.5px] font-extrabold text-blue-600">
-                                {m.monthlyKm.toFixed(1)}
-                                <span className="ml-0.5 text-[10px] font-bold text-slate-500">km</span>
-                              </span>
-                              <span className="mt-0.5 block text-[10px] font-semibold text-slate-500">
-                                🏃 {m.runCount}회 · ✅ 출석 {m.attendanceCount}회
-                              </span>
-                            </span>
-                          </span>
-                        </MemberNameButton>
-                      </li>
-                    );
-                  })}
-                </ol>
-              ) : rest.length === 0 && ranked.length <= 3 ? (
-                <p className="mt-4 text-center text-[11.5px] text-slate-400">
-                  크루원이 3명 이하라 포디움에 모두 표시됐어요.
-                </p>
-              ) : null}
-
-              <p className="mt-4 text-center text-[10.5px] text-slate-400">
-                이름을 누르면 멤버 프로필 카드가 열립니다 · 이번 달 인정 기록 {ranked.reduce((s, m) => s + m.runCount, 0)}회
-              </p>
-            </>
-          )}
+          {/* 카드형 슬라이드 — 1장: 🏅 마일리지 랭킹 ↔ 좌우 스와이프·탭·점·화살표 — 2장: ✅ 출석 랭킹 (카드마다 🎁 이달의 상품) */}
+          <div className="relative">
+            <RankingCarousel
+              slides={[
+                {
+                  id: "mileage",
+                  label: "마일리지 랭킹",
+                  icon: "🏅",
+                  node: (
+                    <MileageRankingCard
+                      crewId={crew.id}
+                      viewerId={viewerId}
+                      canManage={canEditRankingPrize}
+                      monthLabel={monthLabel(monthKey)}
+                      members={ranked}
+                      prize={rankingPrizes.mileage}
+                    />
+                  ),
+                },
+                {
+                  id: "attendance",
+                  label: "출석 랭킹",
+                  icon: "✅",
+                  node: (
+                    <AttendanceRankingCard
+                      crewId={crew.id}
+                      viewerId={viewerId}
+                      canManage={canEditRankingPrize}
+                      monthLabel={monthLabel(monthKey)}
+                      entries={attendanceRanking}
+                      prize={rankingPrizes.attendance}
+                    />
+                  ),
+                },
+              ]}
+            />
+          </div>
         </section>
       </div>
     );
