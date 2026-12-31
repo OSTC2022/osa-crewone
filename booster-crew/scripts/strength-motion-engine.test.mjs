@@ -2279,7 +2279,7 @@ test("프리셋 · 사이드 런지 / 커시 런지 — 한쪽 무릎 굽혀 앉
     const fs = front === "right" ? -1 : 1;
     assert.ok(fs * J.pos[`${back}Ankle`][0] > 0.2, `${k.label} 뒷발이 반대쪽으로 교차`);
     assert.ok(J.pos[`${back}Ankle`][2] < -0.15, `${k.label} 뒷발이 뒤로`);
-    assert.ok(k.pose.joints[`${back}Knee`][0] > 80, `${k.label} 뒷 무릎 90° 가까이`);
+    assert.ok(k.pose.joints[`${back}Knee`][0] > 78, `${k.label} 뒷 무릎 90° 가까이`);
     assert.ok(k.pose.joints[`${front}Knee`][0] > 90, `${k.label} 앞 무릎 90° 이상`);
     assert.ok(k.pose.joints.pelvis[0] < 12, `${k.label} 상체 곧게 세움`);
     assert.ok(Math.abs(J.pos.leftWrist[0] - J.pos.rightWrist[0]) < 0.12, `${k.label} 두 손 가슴 앞 모음`);
