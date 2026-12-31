@@ -55,6 +55,128 @@ export function isRaceDistanceKey(value: string | null | undefined): value is Ra
   return value === '5k' || value === '10k' || value === 'half' || value === 'full'
 }
 
+/**
+ * 수기 PB 기록 문자열("19:08" · "1:33:40" · "03:06:36")을 초로 변환한다.
+ * 형식이 어긋나면(콜론 없음 · 초 60 이상 · 분 60 이상 · "1:1807" 같은 오입력) null.
+ */
+export function parseRaceTimeText(raw: string | null | undefined): number | null {
+  const text = String(raw ?? '').trim()
+  if (!text) return null
+  const parts = text.split(':').map((p) => p.trim())
+  if (parts.length === 2) {
+    // 분:초 (예: 19:08 · 40:48)
+    if (!/^\d{1,3}$/.test(parts[0]) || !/^\d{2}$/.test(parts[1])) return null
+    const minutes = Number(parts[0])
+    const seconds = Number(parts[1])
+    if (seconds >= 60) return null
+    return minutes * 60 + seconds
+  }
+  if (parts.length === 3) {
+    // 시:분:초 (예: 1:33:40 · 03:06:36)
+    if (!/^\d{1,2}$/.test(parts[0]) || !/^\d{2}$/.test(parts[1]) || !/^\d{2}$/.test(parts[2])) return null
+    const hours = Number(parts[0])
+    const minutes = Number(parts[1])
+    const seconds = Number(parts[2])
+    if (minutes >= 60 || seconds >= 60) return null
+    return hours * 3600 + minutes * 60 + seconds
+  }
+  return null
+}
+
+export type PbVdotBasis = {
+  key: RaceDistanceKey
+  label: string
+  /** 프로필에 입력된 원래 문자열 (예: "19:08") */
+  raw: string
+  seconds: number
+  vdot: number
+}
+
+export type PbVdotResult = {
+  source: 'pb'
+  vdot: number
+  vdotLabel: string
+  level: string
+  levelHint: string
+  /** 여러 PB 중 가장 높은 VDOT로 환산된 기준 기록 */
+  basis: PbVdotBasis
+  /** 입력된 PB 개수 (검증 전) */
+  enteredCount: number
+  /** 계산에 사용한 유효 PB 개수 */
+  validCount: number
+  /** 형식·범위 검증에서 제외한 비정상 PB 개수 */
+  excludedCount: number
+  predictions: RacePrediction[]
+}
+
+/**
+ * 수기 PB(5K · 10K · 하프 · 풀)로 "PB 기준 VDOT"를 계산한다.
+ *  · 세계기록 하한(WORLD_RECORD_FLOOR_SEC) · 12시간 상한 · VDOT 18~95 범위를 통과한 기록만 사용
+ *    → "1:48"(하프) 같은 오입력이 VDOT 13725 같은 비정상 값이 되는 것을 차단한다.
+ *  · 여러 개가 유효하면 가장 높은 VDOT로 환산되는 PB를 기준으로 삼는다.
+ *  · 유효한 PB가 없으면 null.
+ */
+export function computePbVdot(pbs: {
+  pb5k?: string | null
+  pb10k?: string | null
+  pbHalf?: string | null
+  pbFull?: string | null
+}): PbVdotResult | null {
+  const entries: Array<[RaceDistanceKey, string | null | undefined]> = [
+    ['5k', pbs.pb5k],
+    ['10k', pbs.pb10k],
+    ['half', pbs.pbHalf],
+    ['full', pbs.pbFull],
+  ]
+  let enteredCount = 0
+  let validCount = 0
+  let excludedCount = 0
+  let best: PbVdotBasis | null = null
+  for (const [key, rawValue] of entries) {
+    const raw = String(rawValue ?? '').trim()
+    if (!raw) continue
+    enteredCount += 1
+    const seconds = parseRaceTimeText(raw)
+    if (seconds == null) {
+      excludedCount += 1
+      continue
+    }
+    const validation = validateRaceInput(key, seconds)
+    if (!validation.ok) {
+      excludedCount += 1
+      continue
+    }
+    const vdot = vdotFromRace(RACE_DISTANCES[key].meters, seconds)
+    if (!Number.isFinite(vdot) || vdot < 18 || vdot > 95) {
+      excludedCount += 1
+      continue
+    }
+    validCount += 1
+    if (!best || vdot > best.vdot) {
+      best = { key, label: RACE_DISTANCES[key].label, raw, seconds, vdot }
+    }
+  }
+  if (!best) return null
+  const result = buildVdotResultFromVdot(best.vdot)
+  return {
+    source: 'pb',
+    vdot: result.vdot,
+    vdotLabel: result.vdotLabel,
+    level: result.level,
+    levelHint: result.levelHint,
+    basis: best,
+    enteredCount,
+    validCount,
+    excludedCount,
+    predictions: result.predictions,
+  }
+}
+
+/** 예상 완주 기록 카드의 PB 기준 산출 근거 한 줄 (예: "입력 PB 4종 중 최고 (5K 19:08 기준)") */
+export function formatPbBasisLine(result: PbVdotResult): string {
+  return `입력 PB ${result.validCount}종 중 최고 (${result.basis.label} ${result.basis.raw} 기준)`
+}
+
 export function parseRaceDistanceParam(value: string | null | undefined): RaceDistanceKey | null {
   const raw = value?.trim().toLowerCase()
   if (!raw) return null

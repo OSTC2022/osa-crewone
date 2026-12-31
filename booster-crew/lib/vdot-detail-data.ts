@@ -7,6 +7,7 @@ import { extractLapsFromRaw, type ShareLap } from "@/lib/share-card";
 import { todayKstDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 import { computeVdotTrainingSummary } from "@/lib/training-vdot";
+import { computePbVdot, formatPbBasisLine, formatPace, formatRaceTime, type RaceDistanceKey } from "@/lib/vdot";
 import type { CrewMemberRow } from "@/lib/types";
 
 /**
@@ -72,11 +73,39 @@ export type VdotChecklistData = {
   runsWithHr: number;
 };
 
+/** 최근 가민 기준 VDOT 산출 메타 — 예상 완주 기록 카드의 배지·산출 근거용 */
+export type VdotSourceInfo = {
+  lowSample: boolean;
+  lowSampleBadge: string | null;
+  basisLine: string;
+  lowSampleNote: string | null;
+  analyzedRuns: number;
+  usedTreadmill: boolean;
+  outdoorRunCount: number;
+  sourceDetail: string;
+};
+
+/** 수기 PB 기준 VDOT 예상 완주 기록 (PB 기준 탭) */
+export type VdotPbSummary = {
+  vdot: number;
+  vdotLabel: string;
+  level: string;
+  predictions: Array<{ key: RaceDistanceKey; label: string; time: string; pace: string }>;
+  /** 예: "입력 PB 4종 중 최고 (5K 19:08 기준)" */
+  basisLine: string;
+  validCount: number;
+  excludedCount: number;
+};
+
 export type VdotDetailData = {
   runs: VdotDetailRun[];
   vdot: number | null;
   vdotLevel: string | null;
   vdotHint: string | null;
+  /** 최근 가민 기준 VDOT 산출 메타 (기록이 없어 VDOT가 null 이면 null) */
+  vdotSource: VdotSourceInfo | null;
+  /** 수기 PB 기준 VDOT (유효한 PB가 없으면 null) */
+  pbVdot: VdotPbSummary | null;
   checklist: VdotChecklistData;
   /** 최신 기록 중 심박이 있는 첫 기록 id (기본 선택) */
   defaultRunId: string | null;
@@ -269,15 +298,55 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
   let vdot: number | null = null;
   let vdotLevel: string | null = null;
   let vdotHint: string | null = null;
+  let vdotSourceInfo: VdotSourceInfo | null = null;
   try {
     const summary = computeVdotTrainingSummary({ garminLogs: vdotSource.logs, today });
     if (summary) {
       vdot = summary.vdot;
       vdotLevel = summary.level;
       vdotHint = summary.levelHint;
+      vdotSourceInfo = {
+        lowSample: summary.lowSample,
+        lowSampleBadge: summary.lowSampleBadge,
+        basisLine: summary.basisLine,
+        lowSampleNote: summary.lowSampleNote,
+        analyzedRuns: summary.analyzedRuns,
+        usedTreadmill: summary.usedTreadmill,
+        outdoorRunCount: summary.outdoorRunCount,
+        sourceDetail: summary.sourceDetail,
+      };
     }
   } catch (error) {
     console.warn("[vdot-detail] vdot summary failed", error instanceof Error ? error.message : error);
+  }
+
+  // 수기 PB 기준 VDOT — 검증(세계기록 하한 등)을 통과한 PB만 사용해 별도 기준으로 보여 준다
+  let pbVdot: VdotPbSummary | null = null;
+  try {
+    const pb = computePbVdot({
+      pb5k: member.pb_5k ?? null,
+      pb10k: member.pb_10k ?? null,
+      pbHalf: member.pb_half ?? null,
+      pbFull: member.pb_full ?? null,
+    });
+    if (pb) {
+      pbVdot = {
+        vdot: pb.vdot,
+        vdotLabel: pb.vdotLabel,
+        level: pb.level,
+        predictions: pb.predictions.map((p) => ({
+          key: p.key,
+          label: p.key === "full" ? "풀" : p.label,
+          time: formatRaceTime(p.seconds),
+          pace: formatPace(p.paceSecPerKm),
+        })),
+        basisLine: formatPbBasisLine(pb),
+        validCount: pb.validCount,
+        excludedCount: pb.excludedCount,
+      };
+    }
+  } catch (error) {
+    console.warn("[vdot-detail] pb vdot failed", error instanceof Error ? error.message : error);
   }
 
   // 실제 가민 VO2 Max — 크루원 가민 기록 payload + 원스텝 가민 웰니스/활동 테이블 중 가장 최근 측정값
@@ -297,6 +366,8 @@ export async function loadVdotDetailData(member: CrewMemberRow): Promise<VdotDet
     vdot,
     vdotLevel,
     vdotHint,
+    vdotSource: vdotSourceInfo,
+    pbVdot,
     defaultRunId,
     defaultHrMax: 175,
     garminMaxHr: maxObservedHr,

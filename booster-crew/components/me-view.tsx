@@ -1170,8 +1170,8 @@ export function MeView({
                   시계를 연동하고 최근 러닝을 기록하면 현재 실력 기준 VDOT와 훈련 페이스가 자동 계산됩니다.
                 </p>
                 <p className="mt-1 text-[12px] text-slate-500">
-                  최근 90일 이내 3km 이상의 러닝 기록(야외 우선, 없으면 트레드밀 포함)을 기준으로 산출하며,
-                  예전에 입력한 PB는 VDOT 계산에 쓰지 않습니다.
+                  최근 90일 이내 3km 이상의 러닝 기록(야외 우선, 야외 기록이 1~2건뿐이면 트레드밀도 함께 포함)을 기준으로 산출하며,
+                  입력한 PB는 VDOT 계산과 별도로 ‘PB 기준’ 예상 기록으로 함께 보여 줍니다.
                 </p>
                 {!garmin.connected && !suunto.connected && !coros.connected ? (
                   <button
