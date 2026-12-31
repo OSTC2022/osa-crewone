@@ -35,6 +35,12 @@ export type StrengthMotionViewerHandle = {
   getCanvas: () => HTMLCanvasElement | null;
   getTime: () => number;
   seek: (time: number) => void;
+  /**
+   * 지정 시각(초)의 자세를 즉시 렌더하고 캔버스를 PNG data URL 로 돌려준다 — 실사 재현 3컷 캡처용.
+   *  · same task 안에서 렌더 → toDataURL 을 동기로 끝내므로 재생 중에도 그 시점의 프레임이 경합 없이 잡힌다.
+   *  · 뷰어가 아직 준비되지 않았거나 캡처에 실패하면 null.
+   */
+  captureFrame: (time: number) => string | null;
 };
 
 export type StrengthMotionViewerProps = {
@@ -517,6 +523,7 @@ export function StrengthMotionViewer({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const timeRef = useRef(seekTime);
   const applyPoseRef = useRef<((time: number) => void) | null>(null);
+  const captureFrameRef = useRef<((time: number) => boolean) | null>(null);
 
   // 최신 props 를 rAF 루프가 안전하게 읽도록 ref 로 동기화
   const clipRef = useRef(clip);
@@ -565,6 +572,17 @@ export function StrengthMotionViewer({
         applyPoseRef.current?.(wrapped);
         onTimeChangeRef.current?.(wrapped);
         dirtyRef.current = true;
+      },
+      captureFrame: (t: number) => {
+        const renderer = rendererRef.current;
+        const capture = captureFrameRef.current;
+        if (!renderer || !capture) return null;
+        try {
+          if (!capture(t)) return null;
+          return renderer.domElement.toDataURL("image/png");
+        } catch {
+          return null;
+        }
       },
     }),
     [],
@@ -686,6 +704,15 @@ export function StrengthMotionViewer({
       rig.jointGroups.pelvis.position.set(0, MOTION_PELVIS_REST_Y + sampled.pelvisOffset.height, sampled.pelvisOffset.foreAft);
     };
     applyPoseRef.current = applyPose;
+    // 실사 재현 3컷 캡처 — 시각 t 의 자세를 지금 카메라 그대로 즉시 렌더한다(preserveDrawingBuffer 라 바로 읽힌다)
+    captureFrameRef.current = (t: number) => {
+      const dur = Math.max(clipRef.current.duration, 0.01);
+      const wrapped = ((t % dur) + dur) % dur;
+      timeRef.current = wrapped;
+      applyPose(wrapped);
+      renderer.render(scene, camera);
+      return true;
+    };
     applyPose(timeRef.current);
 
     // 관절 마커 표시 여부(전시 모드에서는 숨김)
@@ -854,6 +881,7 @@ export function StrengthMotionViewer({
       controlsRef.current = null;
       cameraObjRef.current = null;
       applyPoseRef.current = null;
+      captureFrameRef.current = null;
       rendererRef.current = null;
       scene.traverse((obj) => {
         const m = obj as THREE.Mesh;

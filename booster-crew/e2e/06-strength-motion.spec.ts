@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Download, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
 
@@ -282,6 +283,99 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
 
     await expectNoHorizontalOverflow(page, "일반 회원 3D 모션 모달");
     expectNoPageIssues(issues, "/my-plan/preview?motion=bird-dog");
+  });
+
+  test("실사 재현 3컷 저장 — 참조 시트·개별 3컷 PNG + manifest JSON 다운로드 · 원래 재생 상태 복원", async ({ page }) => {
+    const issues = trackPageIssues(page);
+    const downloads: Download[] = [];
+    page.on("download", (d) => downloads.push(d));
+
+    const res = await page.goto("/strength/studio?preview=admin&exercise=single-leg-hip-thrust", { waitUntil: "networkidle" });
+    expect(res?.status(), "/strength/studio HTTP 200").toBe(200);
+    await page.waitForSelector('[data-testid="motion-viewer-card"] canvas', { timeout: 20000 });
+    await page.locator('[data-testid="motion-tab-save"]').click();
+
+    // 버튼은 저장 영역에 있고, 기존 1루프 영상·JSON 내보내기와 나란히 있다
+    const btn = page.locator('[data-testid="motion-export-ref-btn"]');
+    await expect(btn).toBeVisible();
+    await expect(btn).toContainText("실사 재현 3컷 저장");
+    await expect(page.locator('[data-testid="motion-record-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="motion-export-json"]')).toBeVisible();
+    // 누르기 전에는 재생 중
+    const playBtn = page.locator('[data-testid="motion-play-toggle"]');
+    await expect(playBtn).toHaveAttribute("aria-pressed", "true");
+
+    await btn.click();
+
+    // 완료 안내(진행 패널 → 완료 문구 · 저장 파일 목록)와 루루에게 전달할 요청 문구
+    const status = page.locator('[data-testid="motion-ref-export-status"]');
+    await expect(status).toHaveAttribute("data-phase", "done", { timeout: 20000 });
+    await expect(page.locator('[data-testid="motion-ref-export-message"]')).toContainText(
+      "실사 재현용 3컷 + 참조 시트 + manifest JSON 저장 완료",
+    );
+    await expect(page.locator('[data-testid="motion-ref-export-message"]')).toContainText(
+      "방금 수정한 한발 힙쓰러스트 실사로 바꿔줘",
+    );
+    await expect(page.locator('[data-testid="motion-ref-export-files"]')).toContainText("single-leg-hip-thrust-ref-sheet.png");
+    await expect(page.locator('[data-testid="motion-status"]')).toContainText("실사 재현용 3컷");
+
+    // 다운로드 5개 — 합성 시트 · 개별 3컷 PNG · manifest JSON
+    const expectedNames = [
+      "single-leg-hip-thrust-ref-sheet.png",
+      "single-leg-hip-thrust-ref-start.png",
+      "single-leg-hip-thrust-ref-peak.png",
+      "single-leg-hip-thrust-ref-end.png",
+      "single-leg-hip-thrust-ref-manifest.json",
+    ];
+    await expect
+      .poll(() => new Set(downloads.map((d) => d.suggestedFilename())).size, { timeout: 15000 })
+      .toBe(expectedNames.length);
+    const byName = new Map(downloads.map((d) => [d.suggestedFilename(), d]));
+    for (const name of expectedNames) expect(byName.has(name), `${name} 다운로드`).toBe(true);
+
+    const buffers = new Map<string, Buffer>();
+    for (const name of expectedNames) buffers.set(name, readFileSync((await byName.get(name)!.path())!));
+    // PNG 4장은 PNG 시그니처로 시작하고, 합성 시트는 낱개 컷보다 3컷 폭(3배) 만큼 넓다
+    const pngSig = "89504e470d0a1a0a";
+    for (const name of expectedNames.slice(0, 4)) {
+      const buf = buffers.get(name)!;
+      expect(buf.subarray(0, 8).toString("hex"), `${name} PNG 시그니처`).toBe(pngSig);
+      expect(buf.length, `${name} 크기`).toBeGreaterThan(1000);
+    }
+    const sheetBuf = buffers.get(expectedNames[0])!;
+    const startBuf = buffers.get(expectedNames[1])!;
+    const sheetW = sheetBuf.readUInt32BE(16);
+    const sheetH = sheetBuf.readUInt32BE(20);
+    const cellW = startBuf.readUInt32BE(16);
+    const cellH = startBuf.readUInt32BE(20);
+    expect(sheetW, "시트 너비 = 3컷 + 간격 + 여백").toBeGreaterThan(cellW * 3);
+    expect(sheetH, "시트 높이 = 헤더 + 컷 + 라벨").toBeGreaterThan(cellH);
+
+    const manifest = JSON.parse(buffers.get(expectedNames[4])!.toString("utf8"));
+    expect(manifest.kind).toBe("crewone-strength-live-action-reference");
+    expect(manifest.exerciseId).toBe("single-leg-hip-thrust");
+    expect(manifest.exerciseName).toBe("한발 힙쓰러스트");
+    expect(manifest.duration).toBe(4);
+    expect(manifest.keyframes).toHaveLength(4);
+    expect(manifest.cuts.map((c: { id: string }) => c.id)).toEqual(["start", "peak", "end"]);
+    expect(manifest.cuts.map((c: { file: string }) => c.file)).toEqual(expectedNames.slice(1, 4));
+    expect(manifest.sheet.file).toBe(expectedNames[0]);
+    expect(manifest.files.manifest).toBe(expectedNames[4]);
+    expect(manifest.camera.label).toBe("3/4 사선");
+    expect(Object.keys(manifest.cuts[1].pose.joints)).toHaveLength(17);
+    expect(manifest.liveActionGuide.assistantRequest).toBe("방금 수정한 한발 힙쓰러스트 실사로 바꿔줘");
+
+    // 누르기 전 재생 중이었으므로 저장이 끝나면 다시 재생 상태로 돌아온다
+    await expect(playBtn).toHaveAttribute("aria-pressed", "true");
+    // 완료 안내는 모션을 편집하면 사라진다
+    await page.locator('[data-testid="motion-tab-joint"]').click();
+    await page.locator('[data-testid="motion-joint-chip-leftShoulder"]').click();
+    await page.locator('[data-testid="motion-rot-num-x"]').fill("55");
+    await page.locator('[data-testid="motion-tab-save"]').click();
+    await expect(status).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page, "3D 모션 스튜디오 · 실사 재현 3컷");
+    expectNoPageIssues(issues, "/strength/studio?preview=admin (실사 재현 3컷)");
   });
 
   test("3D 모션 API — 비로그인 저장(PATCH)·삭제(DELETE)·조회(GET)는 401 로 거절", async ({ request }) => {
