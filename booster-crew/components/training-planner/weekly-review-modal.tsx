@@ -16,6 +16,7 @@ import {
   type RecommendedAdjustmentKind,
 } from "@/lib/training-planner-adaptive";
 import {
+  DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS,
   STRENGTH_CATEGORIES,
   STRENGTH_CATEGORY_LABELS,
   STRENGTH_CATEGORY_PICKER_LABELS,
@@ -94,6 +95,8 @@ export function WeeklyReviewModal({
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
 
   const [pickerDate, setPickerDate] = useState<string | null>(null);
+  // 보강운동 공개/비공개 목록 — 기본 추천 기본값에는 비공개 종목을 빼고(저장값 우선), 관리자 피커는 100종 전부 보여 준다
+  const [hiddenIds, setHiddenIds] = useState<string[]>([...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS]);
   const [pickerCategory, setPickerCategory] = useState<StrengthCategory | "all">("all");
   const [pickerQuery, setPickerQuery] = useState("");
   const [customDate, setCustomDate] = useState<string | null>(null);
@@ -117,6 +120,18 @@ export function WeeklyReviewModal({
     try {
       const qs = new URLSearchParams({ planId });
       if (week != null) qs.set("week", String(week));
+      // 저장된 비공개 목록(crew_site_settings · 없으면 기본 15종) — 기본 추천 루틴에서 비공개 종목을 뺸다
+      let effectiveHidden: string[] = [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
+      try {
+        const visRes = await fetch("/api/strength/visibility", { cache: "no-store" });
+        if (visRes.ok) {
+          const vis = (await visRes.json().catch(() => null)) as { hiddenIds?: unknown } | null;
+          if (vis && Array.isArray(vis.hiddenIds)) effectiveHidden = vis.hiddenIds.filter((v): v is string => typeof v === "string");
+        }
+      } catch {
+        // 목록을 못 읽으면 기본 15종 숨김으로 진행
+      }
+      setHiddenIds(effectiveHidden);
       const res = await fetch(`/api/admin/training-plans/weekly?${qs.toString()}`, { cache: "no-store" });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; data?: AdminWeeklyReviewPayload };
       if (!res.ok || json.ok !== true || !json.data) throw new Error(json.error || "주간 리뷰를 불러오지 못했습니다.");
@@ -134,7 +149,7 @@ export function WeeklyReviewModal({
           const dateKey = String(d.date).slice(0, 10);
           const extra = d as PlannerDay & { strength_plan?: unknown };
           const fromDay = normalizeStrengthPlan(extra.strength_plan);
-          const plan = fromDay !== null ? fromDay : existingPlanByDate.get(dateKey) ?? defaultStrengthPlanForDay({ phase: payload.nextWeek!.phase, index: payload.nextWeek!.weekNumber }, d);
+          const plan = fromDay !== null ? fromDay : existingPlanByDate.get(dateKey) ?? defaultStrengthPlanForDay({ phase: payload.nextWeek!.phase, index: payload.nextWeek!.weekNumber }, d, effectiveHidden);
           return { ...d, strength_plan: plan };
         });
         setDays(merged);
@@ -180,7 +195,8 @@ export function WeeklyReviewModal({
     kind === "keep" || kind === "reduce_15" || kind === "reduce_25_recovery" || kind === "boost_5" ? kind : null;
 
   const pickerResults = useMemo(
-    () => searchStrengthExercises(pickerQuery, pickerCategory),
+    // 관리자 편집 피커 — 100종 전부(비공개 종목 포함) 보여 준다
+    () => searchStrengthExercises(pickerQuery, pickerCategory, []),
     [pickerQuery, pickerCategory],
   );
 
@@ -203,7 +219,7 @@ export function WeeklyReviewModal({
       const plan =
         keep !== undefined && keep !== null
           ? keep
-          : defaultStrengthPlanForDay({ phase: nextWeek.phase, index: nextWeek.weekNumber }, d);
+          : defaultStrengthPlanForDay({ phase: nextWeek.phase, index: nextWeek.weekNumber }, d, hiddenIds);
       return { ...d, strength_plan: plan };
     });
     setDays(merged);

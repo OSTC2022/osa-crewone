@@ -7,6 +7,7 @@ import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
 import { addDaysKey, buildTrainingPlan, type PlannerInput } from "@/lib/training-planner";
 import { applyMemberRaceSetup, normalizeRaceSetupRequest, type RaceSetupRequest } from "@/lib/training-plan-race-setup";
+import { DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS } from "@/lib/training-strength-library";
 import type { RaceOptionLite } from "@/components/my-plan-race-setup";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
  *  · 엘리트 코칭 엔진 2단계 — `?ankle=1` 이면 plan_json.eliteStrengthMode = true(⚡ 발목 탄성·짧은 접지 루틴)로 배정된
  *    상태를 재현한다(기본 OFF). `&week=6` 을 같이 주면 플랜 시작일을 그 주차만큼 당겨 「오늘」이 그 주차가 된다
  *    (도입 1~2주 이후 정상 처방·테이퍼 해제 등을 390px 로 검증하기 위한 QA 용).
+ *  · 보강운동 공개/비공개 — 기본 숨김 15종을 뺀 공개 85종으로 추천 루틴을 만든다(회원 화면과 동일).
  */
 const PREVIEW_TODAY = "2026-12-28";
 /** 2026-12-28 12:00 KST = 2026-12-28 03:00 UTC — 2주차 공개(2027-01-02 18:00 KST) 전 */
@@ -142,6 +144,7 @@ export default async function MyPlanPreviewPage({
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
   const isAdmin = sp.admin === "1";
+  const hiddenIds = [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
   const ankleWeekRaw = Number(sp.week);
   const ankleWeek = Number.isInteger(ankleWeekRaw) && ankleWeekRaw >= 1 && ankleWeekRaw <= 26 ? ankleWeekRaw : undefined;
   const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek);
@@ -159,6 +162,7 @@ export default async function MyPlanPreviewPage({
       memberId="preview-member"
       isAdmin={isAdmin}
       initialMotionOverrides={previewMotionOverrides(sp.motion)}
+      initialHiddenIds={hiddenIds}
       raceOptions={PREVIEW_RACE_OPTIONS}
     />
   );
