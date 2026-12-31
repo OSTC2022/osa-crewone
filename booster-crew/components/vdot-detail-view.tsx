@@ -1734,7 +1734,7 @@ export function VdotDetailView({
       {/* ── 상단 핵심 칩 부가 설명 팝업 — 화면 상단 고정(items-start) · 배경 탭 / ✕ 닫기 / Esc ── */}
       {highlightPopup ? (
         <div
-          className="fixed inset-0 z-[80] !m-0 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 pt-4 pb-8 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[130] !m-0 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 pt-4 pb-8 backdrop-blur-[2px]"
           data-testid="vdot-highlight-popup-backdrop"
           role="presentation"
           onClick={closeHighlightPopup}
