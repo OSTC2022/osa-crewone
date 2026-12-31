@@ -12,7 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -513,4 +513,42 @@ test("헤더 「오늘의 훈련」 아이콘 — 065 컬럼이 없는 옛 행(�
   // 확인 시각보다 알림 시각이 1초라도 나중이면 ON
   const oneSec = makeRow({ ...tz, last_notified_at: "2026-12-28T09:10:01+09:00" });
   assert.equal(ap.buildPlanNavState(oneSec, "2026-12-28"), "lit");
+});
+
+test("헤더 「맞춤 훈련」 아이콘 — 미확인 새 스케줄은 크루원 블루(#0057FF) 완전 컬러 + 알림 불(dot), 확인하면 차분한 회색으로 복귀", () => {
+  const badge = readFileSync(path.join(root, "components/header-icon-badge.tsx"), "utf8");
+  const plan = readFileSync(path.join(root, "components/plan-nav-button.tsx"), "utf8");
+  const bell = readFileSync(path.join(root, "components/notification-bell.tsx"), "utf8");
+
+  // 공용 규칙: 강조 = 꽉 채운 크루원 블루(#0057FF) + 흰 아이콘(완전 컬러) / 기본 = 차분한 회색 아웃라인
+  assert.match(badge, /HEADER_ICON_FILLED_CLASS =\s*"border-\[#0057FF\] bg-\[#0057FF\] text-white/);
+  assert.match(badge, /HEADER_ICON_IDLE_CLASS =\s*"border-sky-100 bg-white text-slate-500/);
+  // 우상단 알림 불(dot) — 같은 위치·크기 + 앰버 펄스
+  assert.match(badge, /-top-1 -right-1 inline-flex h-3 w-3/);
+  assert.match(badge, /animate-ping rounded-full bg-amber-400/);
+
+  // 맞춤 훈련(📋): lit → 완전 컬러 + dot / off → 회색 / null → 미노출
+  assert.match(plan, /\$\{lit \? HEADER_ICON_FILLED_CLASS : HEADER_ICON_IDLE_CLASS\}/);
+  assert.match(plan, /\{lit \? <HeaderIconDot testId=\{`\$\{testId\}-dot`\} \/> : null\}/);
+  assert.match(plan, /const label = lit \? "새 맞춤 훈련 스케줄 도착" : "오늘의 훈련";/);
+  assert.match(plan, /aria-label=\{label\}/);
+  assert.match(plan, /if \(!state\) return null;/);
+
+  // 알림 종(🔔): 같은 규칙 — 안 읽음(unread>0) → 완전 컬러 + dot / 0건 → 회색 아웃라인
+  assert.match(bell, /unread > 0\s*\?\s*HEADER_ICON_FILLED_CLASS/);
+  assert.match(bell, /:\s*HEADER_ICON_IDLE_CLASS/);
+  assert.match(bell, /\{unread > 0 \? <HeaderIconDot testId=\{`\$\{testId\}-dot`\} \/> : null\}/);
+
+  // /my-plan 진입 즉시 불 OFF + 서버 읽음 처리
+  const myPlan = readFileSync(path.join(root, "components/my-plan-view.tsx"), "utf8");
+  assert.match(myPlan, /emitPlanNavState\("off"\)/);
+  assert.match(myPlan, /postPlanSeen\(\)/);
+});
+
+test("헤더 알림 종 아이콘 — 안 읽음 개수: 있으면 lit(완전 컬러·dot), 0이면 off — buildPlanNavState와 같은 lit/off 어휘", () => {
+  // 알림 종은 unread 개수(0 / N), 맞춤 훈련은 buildPlanNavState("lit" | "off" | null) — 둘 다 같은 완전 컬러/회색 규칙을 쓴다
+  const bell = readFileSync(path.join(root, "components/notification-bell.tsx"), "utf8");
+  assert.match(bell, /aria-label=\{unread > 0 \? `알림 \$\{unread\}개 읽지 않음` : "알림"\}/);
+  // 알림함 헤더의 읽지 않음 개수 표시는 유지(아이콘 점은 dot으로 통일)
+  assert.match(bell, /data-testid="notification-mark-all"/);
 });

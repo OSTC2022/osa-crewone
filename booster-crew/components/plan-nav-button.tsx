@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import {
+  HEADER_ICON_BASE_CLASS,
+  HEADER_ICON_FILLED_CLASS,
+  HEADER_ICON_IDLE_CLASS,
+  HeaderIconDot,
+} from "@/components/header-icon-badge";
 import type { PlanNavState } from "@/lib/assigned-training-plans";
 
 /** 헤더 아이콘 상태가 바뀌었을 때(읽음 처리·완료 체크 등) 다시 읽으라고 알리는 이벤트 이름 */
@@ -45,7 +51,9 @@ export async function postPlanSeen(): Promise<PlanNavState | null> {
  *  · 활성 배정 훈련이 없는 회원(initialState=null)은 아예 렌더하지 않는다(DOM 0 노출).
  *  · 불 ON(lit): 아직 확인하지 않은 새 변경(신규 배정·코치 수정·다음 주차 공개)이 있거나,
  *                새 날짜가 열렸는데 오늘 아직 확인 전 (065 읽음 방식)
+ *                → 아이콘을 크루원 블루(#0057FF)로 꽉 채운 완전 컬러 + 우상단 알림 불(dot, pulse)로 강조
  *  · 불 OFF(off): 이미 확인했고 이후 새 변경 없음 · 오늘 스케줄 미공개(시작 전 · 잠긴 주차)
+ *                → 차분한 회색 아이콘
  *  · 누르는 순간 즉시 불 OFF(낙관적) + 읽음 처리 POST → /my-plan 이동.
  */
 export function PlanNavButton({
@@ -125,6 +133,7 @@ export function PlanNavButton({
 
   if (!state) return null;
   const lit = state === "lit";
+  const label = lit ? "새 맞춤 훈련 스케줄 도착" : "오늘의 훈련";
 
   return (
     <Link
@@ -132,19 +141,15 @@ export function PlanNavButton({
       onClick={markSeenOnTap}
       data-testid={testId}
       data-state={state}
-      aria-label="오늘의 훈련"
-      title="오늘의 훈련"
-      className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-        lit
-          ? "border-blue-400 bg-blue-50 text-blue-600 shadow-[0_0_0_3px_rgba(59,130,246,0.13),0_6px_14px_-8px_rgba(37,99,235,0.7)] hover:bg-blue-100"
-          : "border-sky-100 bg-white text-slate-500 hover:border-sky-300 hover:bg-sky-50 hover:text-blue-700"
-      } ${className}`}
+      aria-label={label}
+      title={label}
+      className={`${HEADER_ICON_BASE_CLASS} ${lit ? HEADER_ICON_FILLED_CLASS : HEADER_ICON_IDLE_CLASS} ${className}`}
     >
       <svg
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.9"
+        strokeWidth={lit ? 2.1 : 1.9}
         className="h-[18px] w-[18px]"
         aria-hidden="true"
       >
@@ -152,13 +157,7 @@ export function PlanNavButton({
         <path d="M9.4 4.4v-.7A1.3 1.3 0 0 1 10.7 2.4h2.6a1.3 1.3 0 0 1 1.3 1.3v.7" strokeLinecap="round" strokeLinejoin="round" />
         <path d="m9.2 12.9 2 2 3.6-3.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      {lit ? (
-        <span
-          data-testid={`${testId}-dot`}
-          aria-hidden="true"
-          className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-blue-500 shadow-[0_0_8px_2px_rgba(37,99,235,0.55)] ring-2 ring-white"
-        />
-      ) : null}
+      {lit ? <HeaderIconDot testId={`${testId}-dot`} /> : null}
     </Link>
   );
 }
