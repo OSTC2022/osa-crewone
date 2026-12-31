@@ -54,6 +54,13 @@ import { getMotionPreset, hasMotionPreset } from "@/lib/strength-motion-presets"
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
 import { sanitizeMotionExerciseKey } from "@/lib/strength-motion-storage";
 import {
+  buildLiveActionReferenceManifest,
+  buildReferenceExportStatusMessage,
+  computeReferenceCutTimes,
+  serializeLiveActionReferenceManifest,
+  type ReferenceCutTime,
+} from "@/lib/strength-motion-export";
+import {
   MOTION_CAMERA_PRESET_IDS,
   MOTION_CAMERA_PRESET_LABELS,
   MOTION_JOINTS,
@@ -167,6 +174,114 @@ function formatClock(iso: string | null): string {
   return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 }
 
+/* ------------------------------------------------------------------ */
+/*  실사 재현 3컷 저장 도우미 (캔버스 캡처 → PNG · 합성 참조 시트)          */
+/* ------------------------------------------------------------------ */
+
+type CapturedReferenceCut = { cut: ReferenceCutTime; dataUrl: string };
+
+const REF_SHEET_MAX_CELL_HEIGHT = 520;
+const REF_SHEET_GAP = 8;
+const REF_SHEET_PAD = 14;
+const REF_SHEET_HEADER = 46;
+const REF_SHEET_LABEL = 38;
+const REF_SHEET_FONT = '"Apple SD Gothic Neo", "Noto Sans KR", system-ui, -apple-system, sans-serif';
+
+/** 두 번의 프레임을 기다려 일시정지·진행 문구가 화면에 반영된 뒤 캡처하도록 양보한다 */
+function yieldToNextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== "function") {
+      window.setTimeout(resolve, 16);
+      return;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
+/** PNG data URL → Blob (캔버스가 아니라 이미 캡처된 문자열이라 재생 루프와 경합하지 않는다) */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(",");
+  const header = comma >= 0 ? dataUrl.slice(0, comma) : "";
+  const body = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  const mime = /data:([^;]+)/.exec(header)?.[1] ?? "image/png";
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image-load-failed"));
+    img.src = src;
+  });
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * 3컷을 가로로 합친 「실사 재현 참조 시트」 PNG(data URL)를 오프스크린 캔버스로 만든다.
+ *  · 시작 | 정점 | 마무리 순서 · 각 칸 아래 라벨 바(자세 이름 · 시각) · 위쪽에 운동명 헤더.
+ *  · 실패하면 null 을 돌려주고 개별 3컷 + manifest 저장만으로 안전하게 폴백한다.
+ */
+async function composeReferenceSheetDataUrl(captured: CapturedReferenceCut[], exerciseName: string): Promise<string | null> {
+  try {
+    if (captured.length === 0) return null;
+    const images = await Promise.all(captured.map((item) => loadImageElement(item.dataUrl)));
+    const srcW = images[0].naturalWidth || images[0].width;
+    const srcH = images[0].naturalHeight || images[0].height;
+    if (!srcW || !srcH) return null;
+    const scale = Math.min(1, REF_SHEET_MAX_CELL_HEIGHT / srcH);
+    const cellW = Math.max(1, Math.round(srcW * scale));
+    const cellH = Math.max(1, Math.round(srcH * scale));
+    const width = REF_SHEET_PAD * 2 + cellW * captured.length + REF_SHEET_GAP * (captured.length - 1);
+    const height = REF_SHEET_PAD * 2 + REF_SHEET_HEADER + cellH + REF_SHEET_LABEL;
+    const sheet = document.createElement("canvas");
+    sheet.width = width;
+    sheet.height = height;
+    const ctx = sheet.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, width, height);
+    // 헤더 — 운동명
+    ctx.fillStyle = "#0f172a";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `800 ${Math.round(REF_SHEET_HEADER * 0.46)}px ${REF_SHEET_FONT}`;
+    ctx.fillText(`${exerciseName} · 실사 재현 참조 3컷`, REF_SHEET_PAD, REF_SHEET_PAD + REF_SHEET_HEADER / 2);
+    // 컷 3장 + 라벨 바(시작 | 정점 | 마무리)
+    captured.forEach((item, i) => {
+      const x = REF_SHEET_PAD + i * (cellW + REF_SHEET_GAP);
+      const y = REF_SHEET_PAD + REF_SHEET_HEADER;
+      ctx.drawImage(images[i], x, y, cellW, cellH);
+      ctx.strokeStyle = "#93c5fd";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+      ctx.fillStyle = i === 1 ? "#2563eb" : "#0f172a";
+      ctx.fillRect(x, y + cellH, cellW, REF_SHEET_LABEL);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `800 ${Math.round(REF_SHEET_LABEL * 0.5)}px ${REF_SHEET_FONT}`;
+      ctx.fillText(`${item.cut.label} · ${item.cut.time.toFixed(2)}초`, x + cellW / 2, y + cellH + REF_SHEET_LABEL / 2);
+    });
+    return sheet.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
 export function StrengthMotionStudio({
   initialExerciseId,
   initialMotionOverrides,
@@ -209,9 +324,20 @@ export function StrengthMotionStudio({
   const [status, setStatus] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [recordState, setRecordState] = useState<{ progress: number } | null>(null);
+  // 실사 재현 3컷 저장 진행/완료 상태 — 완료 문구는 그때 캡처한 clip 객체를 기억해 두고, 모션이 편집돼 새 clip 이 되면 숨긴다
+  const [exportState, setExportState] = useState<{
+    phase: "working" | "done";
+    step: number;
+    total: number;
+    label: string;
+    message?: string;
+    files?: string[];
+    clip?: MotionClip;
+  } | null>(null);
 
   const viewerRef = useRef<StrengthMotionViewerHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const exportBusyRef = useRef(false);
   const recordRef = useRef<{
     recorder: MediaRecorder;
     stream: MediaStream;
@@ -464,6 +590,11 @@ export function StrengthMotionStudio({
 
   function handleSelectExercise(id: string) {
     if (!id || id === exerciseId) return;
+    // 3컷 캡처 중에는 운동을 바꾸지 않는다 — 캡처가 끝나면 다시 고를 수 있어요
+    if (exportBusyRef.current) {
+      setStatus("실사 재현 3컷을 저장하는 중이에요 — 끝나면 운동을 바꿀 수 있어요.");
+      return;
+    }
     // 묶기 상태는 편집기 도구 설정이라 운동을 바꿔도 그대로 둔다
     const res = resolveClipForExercise(id, savedMotions, exercises.find((e) => e.id === id)?.shortName);
     setExerciseId(id);
@@ -750,6 +881,92 @@ export function StrengthMotionStudio({
     recordRef.current.raf = requestAnimationFrame(watch);
   }
 
+  /**
+   * 「실사 재현 3컷 저장」 — 지금 편집된 clip 기준으로 시작·정점·마무리 3시점을 뷰어 캔버스에서 순차 캡처해
+   * 개별 PNG 3장 + 가로 합성 참조 시트 1장 + manifest JSON 을 내려받는다. 끝나면 원래 재생 상태·시각으로 돌아간다.
+   */
+  async function handleExportReferenceCuts() {
+    if (exportBusyRef.current) return;
+    const handle = viewerRef.current;
+    const canvas = handle?.getCanvas();
+    if (!handle || !canvas) {
+      setStatus("3D 뷰어가 아직 준비되지 않았어요 — 잠시 뒤 다시 눌러 주세요.");
+      return;
+    }
+    if (typeof handle.captureFrame !== "function") {
+      setStatus("이 브라우저에서는 3컷 캡처를 지원하지 않아요 — 크롬·엣지에서 시도해 주세요.");
+      return;
+    }
+    if (recordRef.current) {
+      setStatus("1루프 영상 녹화 중에는 3컷을 저장할 수 없어요 — 녹화를 먼저 중지해 주세요.");
+      return;
+    }
+    exportBusyRef.current = true;
+    const prevPlaying = playing;
+    const prevTime = handle.getTime();
+    const exerciseName = exerciseLabel(exerciseId);
+    const cuts = computeReferenceCutTimes(clip);
+    const totalSteps = cuts.length + 2; // 3컷 + 참조 시트 + manifest
+    // 재생을 잠시 멈추고 캡처한다
+    setPlaying(false);
+    setExportState({ phase: "working", step: 0, total: totalSteps, label: "실사 재현 3컷 캡처 준비 중…" });
+    try {
+      await yieldToNextPaint();
+      const captured: CapturedReferenceCut[] = [];
+      for (let i = 0; i < cuts.length; i++) {
+        const cut = cuts[i];
+        setExportState({
+          phase: "working",
+          step: i,
+          total: totalSteps,
+          label: `${cut.label} 자세 캡처 중… (${i + 1}/${cuts.length})`,
+        });
+        await yieldToNextPaint();
+        const dataUrl = handle.captureFrame(cut.time);
+        if (!dataUrl) throw new Error("capture-failed");
+        captured.push({ cut, dataUrl });
+      }
+      // 가로 합성 참조 시트 — 실패해도 개별 3컷 + manifest 로 계속
+      setExportState({ phase: "working", step: cuts.length, total: totalSteps, label: "참조 시트 합성 중…" });
+      await yieldToNextPaint();
+      const sheetDataUrl = await composeReferenceSheetDataUrl(captured, exerciseName);
+      // manifest (모션 데이터 · 프롬프트 가이드)
+      setExportState({ phase: "working", step: cuts.length + 1, total: totalSteps, label: "manifest JSON 만드는 중…" });
+      const manifest = buildLiveActionReferenceManifest(clip, { exerciseName, cameraPreset });
+      const manifestBlob = new Blob([serializeLiveActionReferenceManifest(manifest)], { type: "application/json" });
+      // 다운로드 — 참조 시트 → 개별 3컷 → manifest
+      const savedFiles: string[] = [];
+      if (sheetDataUrl) {
+        triggerBlobDownload(dataUrlToBlob(sheetDataUrl), manifest.files.sheet);
+        savedFiles.push(manifest.files.sheet);
+      }
+      for (const item of captured) {
+        triggerBlobDownload(dataUrlToBlob(item.dataUrl), item.cut.file);
+        savedFiles.push(item.cut.file);
+      }
+      triggerBlobDownload(manifestBlob, manifest.files.manifest);
+      savedFiles.push(manifest.files.manifest);
+      const message = buildReferenceExportStatusMessage(manifest, { sheetIncluded: Boolean(sheetDataUrl) });
+      setExportState({ phase: "done", step: totalSteps, total: totalSteps, label: "완료", message, files: savedFiles, clip });
+      setStatus(message);
+    } catch {
+      setExportState(null);
+      setStatus("실사 재현 3컷 저장에 실패했어요 — 잠시 뒤 다시 시도해 주세요.");
+    } finally {
+      // 원래 재생 상태·시각 복원 (뷰어 seekToken 으로 그 시점 자세를 다시 적용)
+      const dur = Math.max(clip.duration, 0.01);
+      const restored = clamp(prevTime, 0, Math.max(0, dur - 0.001));
+      setCurrentTime(restored);
+      setSeekTime(restored);
+      setSeekToken((v) => v + 1);
+      setPlaying(prevPlaying);
+      exportBusyRef.current = false;
+    }
+  }
+
+  const exporting = exportState?.phase === "working";
+  // 완료 안내는 그때 캡처한 clip 그대로일 때만 보여 준다(편집·운동 전환·저장되돌리기로 clip 이 바뀌면 자동으로 숨김)
+  const visibleExportState = exportState && (exportState.phase === "working" || exportState.clip === clip) ? exportState : null;
   const hasPreset = hasMotionPreset(exerciseId);
   const sourceLabel =
     clipSource === "saved"
@@ -1329,6 +1546,15 @@ export function StrengthMotionStudio({
         </button>
         <button
           type="button"
+          data-testid="motion-export-ref-btn"
+          onClick={() => void handleExportReferenceCuts()}
+          disabled={exporting}
+          className="h-11 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-[12px] font-extrabold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] disabled:cursor-wait disabled:opacity-70 sm:col-span-2"
+        >
+          {exporting ? "⏳ 실사 재현 3컷 저장 중…" : "🖼 실사 재현 3컷 저장 (시작·정점·마무리 + 시트 + manifest)"}
+        </button>
+        <button
+          type="button"
           data-testid="motion-record-btn"
           onClick={handleRecordVideo}
           className={
@@ -1407,9 +1633,48 @@ export function StrengthMotionStudio({
         </div>
       ) : null}
 
+      {visibleExportState ? (
+        <div
+          data-testid="motion-ref-export-status"
+          data-phase={visibleExportState.phase}
+          className={
+            "mt-2.5 rounded-2xl border p-2.5 " +
+            (visibleExportState.phase === "done" ? "border-emerald-200 bg-emerald-50/70" : "border-sky-200 bg-sky-50/70")
+          }
+        >
+          {visibleExportState.phase === "done" ? (
+            <>
+              <p data-testid="motion-ref-export-message" className="text-[10.5px] leading-relaxed font-extrabold break-keep text-emerald-800">
+                ✅ {visibleExportState.message}
+              </p>
+              {visibleExportState.files && visibleExportState.files.length > 0 ? (
+                <p data-testid="motion-ref-export-files" className="mt-1 text-[9.5px] leading-relaxed font-bold break-all text-emerald-700">
+                  저장 파일: {visibleExportState.files.join(" · ")}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-[10.5px] leading-none font-extrabold text-sky-700">
+                <span>🖼 {visibleExportState.label}</span>
+                <span className="tabular-nums">{Math.round((visibleExportState.step / Math.max(1, visibleExportState.total)) * 100)}%</span>
+              </div>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sky-100">
+                <div
+                  className="h-full rounded-full bg-sky-500 transition-[width] duration-100"
+                  style={{ width: `${Math.round((visibleExportState.step / Math.max(1, visibleExportState.total)) * 100)}%` }}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+
       <p className="mt-2.5 text-[10px] leading-relaxed font-semibold text-slate-400">
         「저장」을 누르면 이 운동의 3D 모션이 서버에 저장돼 모든 회원의 자세 가이드 모달에서 바로 보여요(모달에서 🎬 실사 영상으로 전환 가능).
         🗑 삭제를 누르면 저장값이 빠지고 자세 가이드는 실사 영상으로 돌아가요. JSON 파일로 백업하거나 PC↔폰으로 옮길 수 있어요. 영상은 지금 화면 구도·소품 그대로 1루프가 저장됩니다.
+        🖼 「실사 재현 3컷 저장」은 지금 편집한 모션의 시작·정점·마무리 자세를 PNG 3장({exerciseId}-ref-start/peak/end.png) · 가로 합성 시트({exerciseId}-ref-sheet.png) 1장 · manifest JSON({exerciseId}-ref-manifest.json)으로 내보내요.
+        여러 파일이 한 번에 저장되니 브라우저가 ‘여러 파일 다운로드’를 물으면 허용을 눌러 주세요.
       </p>
     </section>
   );
