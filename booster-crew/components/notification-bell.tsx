@@ -3,6 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  HEADER_ICON_BASE_CLASS,
+  HEADER_ICON_FILLED_CLASS,
+  HEADER_ICON_IDLE_CLASS,
+  HeaderIconDot,
+} from "@/components/header-icon-badge";
 import { MemberAvatar } from "@/components/member-avatar";
 import { NOTIFICATION_CATEGORIES } from "@/lib/notification-shared";
 import { buildChromeIntentUrl, detectBrowserGuide, detectInAppBrowser, type PushBrowserGuide } from "@/lib/push-browser-guide";
@@ -654,24 +660,19 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
-          open
-            ? "border-blue-300 bg-blue-50 text-blue-700"
-            : "border-sky-100 bg-white text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-blue-700"
+        className={`${HEADER_ICON_BASE_CLASS} ${
+          unread > 0
+            ? HEADER_ICON_FILLED_CLASS
+            : open
+              ? "border-blue-300 bg-blue-50 text-blue-700"
+              : HEADER_ICON_IDLE_CLASS
         }`}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-[18px] w-[18px]" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={unread > 0 ? 2.1 : 1.9} className="h-[18px] w-[18px]" aria-hidden="true">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M13.7 20a2 2 0 0 1-3.4 0" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        {unread > 0 ? (
-          <span
-            data-testid="notification-badge"
-            className="absolute -right-1 -top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold leading-none text-white ring-2 ring-white"
-          >
-            {unread > 99 ? "99+" : unread}
-          </span>
-        ) : null}
+        {unread > 0 ? <HeaderIconDot testId={`${testId}-dot`} /> : null}
       </button>
 
       {open ? (

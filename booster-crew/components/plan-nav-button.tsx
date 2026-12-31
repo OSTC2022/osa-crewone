@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import {
+  HEADER_ICON_BASE_CLASS,
+  HEADER_ICON_FILLED_CLASS,
+  HEADER_ICON_IDLE_CLASS,
+  HeaderIconDot,
+} from "@/components/header-icon-badge";
 import type { PlanNavState } from "@/lib/assigned-training-plans";
 
 /** 헤더 아이콘 상태가 바뀌었을 때(읽음 처리·완료 체크 등) 다시 읽으라고 알리는 이벤트 이름 */
@@ -137,11 +143,7 @@ export function PlanNavButton({
       data-state={state}
       aria-label={label}
       title={label}
-      className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-        lit
-          ? "border-[#0057FF] bg-[#0057FF] text-white shadow-[0_0_0_3px_rgba(0,87,255,0.18),0_8px_16px_-6px_rgba(0,87,255,0.7)] hover:border-[#0047d6] hover:bg-[#0047d6]"
-          : "border-sky-100 bg-white text-slate-500 hover:border-sky-300 hover:bg-sky-50 hover:text-blue-700"
-      } ${className}`}
+      className={`${HEADER_ICON_BASE_CLASS} ${lit ? HEADER_ICON_FILLED_CLASS : HEADER_ICON_IDLE_CLASS} ${className}`}
     >
       <svg
         viewBox="0 0 24 24"
@@ -155,16 +157,7 @@ export function PlanNavButton({
         <path d="M9.4 4.4v-.7A1.3 1.3 0 0 1 10.7 2.4h2.6a1.3 1.3 0 0 1 1.3 1.3v.7" strokeLinecap="round" strokeLinejoin="round" />
         <path d="m9.2 12.9 2 2 3.6-3.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      {lit ? (
-        <span
-          data-testid={`${testId}-dot`}
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3 w-3"
-        >
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60 motion-reduce:hidden" />
-          <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-400 shadow-[0_0_8px_1px_rgba(245,158,11,0.65)] ring-2 ring-white" />
-        </span>
-      ) : null}
+      {lit ? <HeaderIconDot testId={`${testId}-dot`} /> : null}
     </Link>
   );
 }
