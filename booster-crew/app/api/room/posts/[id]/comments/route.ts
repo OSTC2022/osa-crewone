@@ -3,7 +3,7 @@ import { after } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember, str } from "@/lib/api";
 import { checkCommentRateLimit } from "@/lib/anti-spam";
-import { isCrewAdmin } from "@/lib/auth";
+import { isCrewManagerOrAdmin } from "@/lib/auth";
 import { notifyMembers } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import type { CrewPostCommentRow, CrewPostRow } from "@/lib/types";
@@ -95,7 +95,7 @@ export async function DELETE(
   const member = scopedApprovedMember(auth.session, post.crew_id);
   if (!member) return jsonError("권한이 없습니다.", 403);
   const allowed =
-    comment.author_id === member.id || post.author_id === member.id || isCrewAdmin(member);
+    comment.author_id === member.id || post.author_id === member.id || isCrewManagerOrAdmin(member);
   if (!allowed) return jsonError("본인 댓글 또는 크루 운영진만 삭제할 수 있습니다.", 403);
 
   const { error } = await db.from("crew_post_comments").delete().eq("id", commentId);

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { CrewVoteBoard } from "@/components/crew-vote-board";
-import { getSession, isCrewAdmin, isPendingCrewMember, isPlatformAdmin, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isCrewAdmin, isPendingCrewMember, isPlatformAdmin, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
 import { loadCrewVotes } from "@/lib/crew-votes-server";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
@@ -38,7 +38,10 @@ export default async function CrewVotesPage({
   if (!session) redirect(`/login?next=${encodeURIComponent(`/crews/${crew.id}/votes`)}`);
   if (isPendingCrewMember(session) && session.crew?.id === crew.id) redirect("/home");
   const scoped = sessionMemberForCrew(session, crew.id);
-  if (!scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") {
+  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  // 플랫폼 총관리자는 소속이 아닌 크루의 투표도 관리·열람할 수 있다
+  const adminViewer = approvedScoped ? null : platformAdminViewerForCrew(session, crew.id);
+  if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
         <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
@@ -69,7 +72,7 @@ export default async function CrewVotesPage({
     );
   }
 
-  const viewer = scoped.member;
+  const viewer = approvedScoped?.member ?? adminViewer!;
   const canManageCrew = isCrewAdmin(viewer) || isPlatformAdmin(viewer);
   const votes = await loadCrewVotes(crew.id, viewer.id, { isCrewAdmin: canManageCrew });
 

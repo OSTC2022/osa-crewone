@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSession, sessionMemberForCrew, type SessionContext } from "@/lib/auth";
+import { getSession, platformAdminViewerForCrew, sessionMemberForCrew, type SessionContext } from "@/lib/auth";
 import type { CrewMemberRow } from "@/lib/types";
 
 export function jsonOk(data: Record<string, unknown> = {}, status = 200) {
@@ -42,8 +42,9 @@ export function str(value: unknown): string {
 export function scopedApprovedMember(session: SessionContext, crewId: string): CrewMemberRow | null {
   if (!crewId) return null;
   const scoped = sessionMemberForCrew(session, crewId);
-  if (!scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") return null;
-  return scoped.member;
+  if (scoped && (scoped.membership.joinStatus ?? "approved") === "approved") return scoped.member;
+  // 플랫폼 총관리자는 소속이 아닌 크루도 승인 크루원 기준으로 쓸 수 있다 (resolveManagedCrew 와 같은 기준)
+  return platformAdminViewerForCrew(session, crewId);
 }
 
 export function num(value: unknown): number | null {

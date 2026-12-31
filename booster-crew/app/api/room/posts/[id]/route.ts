@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember } from "@/lib/api";
-import { isCrewAdmin } from "@/lib/auth";
+import { isCrewManagerOrAdmin } from "@/lib/auth";
 import { deleteMediaUrls } from "@/lib/media-server";
 import { parseImageUrls } from "@/lib/media-shared";
 import { nextPinOrder } from "@/lib/pin-order";
@@ -30,7 +30,7 @@ export async function PATCH(
   if (!post) return jsonError("글을 찾을 수 없습니다.", 404);
   const member = scopedApprovedMember(auth.session, post.crew_id);
   if (!member) return jsonError("이 크루의 크루원만 글을 수정할 수 있습니다.", 403);
-  const admin = isCrewAdmin(member);
+  const admin = isCrewManagerOrAdmin(member);
   if (post.author_id !== member.id && !admin) {
     return jsonError("작성자 또는 크루 운영진만 수정할 수 있습니다.", 403);
   }
@@ -109,7 +109,7 @@ export async function DELETE(
   if (!post) return jsonError("글을 찾을 수 없습니다.", 404);
   const member = scopedApprovedMember(auth.session, post.crew_id);
   if (!member) return jsonError("이 크루의 크루원만 글을 삭제할 수 있습니다.", 403);
-  if (post.author_id !== member.id && !isCrewAdmin(member)) {
+  if (post.author_id !== member.id && !isCrewManagerOrAdmin(member)) {
     return jsonError("작성자 또는 크루장·운영진만 삭제할 수 있습니다.", 403);
   }
 

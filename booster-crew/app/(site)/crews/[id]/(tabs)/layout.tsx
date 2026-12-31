@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { CrewRoomTabsShell } from "@/components/crew-room-tabs-shell";
 import { TabContentTransition } from "@/components/tab-content-transition";
-import { approvedMemberships, getSession, isCrewAdmin, isPlatformAdmin, sessionMemberForCrew } from "@/lib/auth";
+import { approvedMemberships, getSession, isCrewAdmin, isPlatformAdmin, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
 import { getMembersByCrew } from "@/lib/data";
 import { ROOM_TABS_TWO_ROW_COOKIE } from "@/lib/room-tabs";
 import { getDb } from "@/lib/supabase";
@@ -38,9 +38,10 @@ export default async function CrewTabsLayout({
   // 비로그인·가입 대기·미가입은 탭 없이 페이지의 안내 화면을 그대로 보여 준다(각 페이지가 로그인 안내/차단 담당)
   if (!session) return <>{children}</>;
   const scoped = sessionMemberForCrew(session, crew.id);
-  if (!scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") return <>{children}</>;
-
-  const viewer = scoped.member;
+  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  // 플랫폼 총관리자는 소속이 아닌 크루도 탭을 보고 관리할 수 있다
+  const viewer = approvedScoped?.member ?? platformAdminViewerForCrew(session, crew.id);
+  if (!viewer) return <>{children}</>;
   const canManage = isCrewAdmin(viewer) || isPlatformAdmin(viewer);
   const switchCrews = approvedMemberships(session).map((m) => ({
     id: m.crewId,

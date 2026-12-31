@@ -1,5 +1,5 @@
 import { jsonError, jsonOk } from "@/lib/api";
-import { getSession, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, resolveManagedCrew } from "@/lib/auth";
 import { isDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 
@@ -18,8 +18,9 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const crewId = (url.searchParams.get("crewId") ?? "").trim();
   const date = (url.searchParams.get("date") ?? "").trim();
-  const scoped = crewId ? sessionMemberForCrew(session, crewId) : null;
-  if (!crewId || !scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") {
+  // 이 크루의 승인 크루원 또는 플랫폼 총관리자(resolveManagedCrew)
+  const managed = crewId ? await resolveManagedCrew(session, crewId) : null;
+  if (!crewId || !managed) {
     return jsonError("이 크루의 크루원만 이용할 수 있습니다.", 403);
   }
   if (!isDateKey(date)) return jsonError("날짜를 확인해 주세요.", 400);

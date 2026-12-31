@@ -61,8 +61,14 @@ type SignupJoinRow = CrewTrainingSignupRow & {
   member: { name: string } | { name: string }[] | null;
 };
 
-export function isCrewManager(member: Pick<CrewMemberRow, "crew_role"> | null | undefined): boolean {
-  return Boolean(member && (member.crew_role === "owner" || member.crew_role === "manager"));
+export function isCrewManager(
+  member: (Pick<CrewMemberRow, "crew_role"> & { platform_role?: string | null }) | null | undefined,
+): boolean {
+  // 크루장·운영진 + 플랫폼 총관리자(platform_role 'admin') — 총관리자는 어느 크루든 관리할 수 있다
+  return Boolean(
+    member &&
+      (member.crew_role === "owner" || member.crew_role === "manager" || member.platform_role === "admin"),
+  );
 }
 
 /** 크루 공유 코드(초대 코드)로 크루 찾기 — 주간 훈련표 공유 링크 /t/{code}/{week} 에서 사용 */

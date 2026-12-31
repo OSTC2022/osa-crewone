@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { CrewTrainingBoard } from "@/components/crew-training-board";
-import { getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isPendingCrewMember, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
 import { loadTrainingWeekBundle } from "@/lib/crew-training-data";
 import { getMondayKeyForDateKey, normalizeDateKey } from "@/lib/training-shared";
 import { getDb } from "@/lib/supabase";
@@ -36,7 +36,10 @@ export default async function CrewTrainingPage({
   if (!session) redirect(`/login?next=${encodeURIComponent(`/crews/${crew.id}/training`)}`);
   if (isPendingCrewMember(session) && session.crew?.id === crew.id) redirect("/home");
   const scoped = sessionMemberForCrew(session, crew.id);
-  if (!scoped || (scoped.membership.joinStatus ?? "approved") !== "approved") {
+  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  // 플랫폼 총관리자는 소속이 아닌 크루의 훈련표도 관리·열람할 수 있다
+  const adminViewer = approvedScoped ? null : platformAdminViewerForCrew(session, crew.id);
+  if (!approvedScoped && !adminViewer) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
         <h1 className="text-lg font-extrabold text-slate-900">🔒 크루원 전용 공간입니다</h1>
@@ -64,7 +67,7 @@ export default async function CrewTrainingPage({
     );
   }
 
-  const viewer = scoped.member;
+  const viewer = approvedScoped?.member ?? adminViewer!;
   const bundle = await loadTrainingWeekBundle(crew, viewer, weekParam);
 
   return (
