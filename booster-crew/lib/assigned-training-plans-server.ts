@@ -52,6 +52,14 @@ import {
 } from "@/lib/training-planner-adaptive";
 import { addDaysToDateKey, isoToKstDateKey } from "@/lib/kst";
 import type { PlannerDay } from "@/lib/training-planner";
+import {
+  applyMemberRaceSetup,
+  normalizeRaceSetupRequest,
+  summarizeActivePlanRace,
+  summarizePlanIntensity,
+  type PlanRaceSetup,
+  type RaceSetupEvent,
+} from "@/lib/training-plan-race-setup";
 
 type DbError = { code?: string; message?: string } | null | undefined;
 
@@ -93,6 +101,8 @@ export type AssignableMember = {
   name: string;
   crews: string[];
   platformRole: string | null;
+  /** 069 — 이메일 검색 필터용 (관리자 전용 응답) */
+  email?: string | null;
 };
 
 export type ActivePlanBrief = {
@@ -101,6 +111,23 @@ export type ActivePlanBrief = {
   title: string;
   startDate: string;
   raceDate: string;
+  /** 069 — 기존 플랜 요약: 종목 · 메인 대회명 · 날짜 · 서브 대회 수 */
+  eventLabel?: string | null;
+  mainName?: string | null;
+  mainDate?: string | null;
+  subRaceCount?: number;
+  /** 070 — 보강운동 포함 여부(없음/false = 러닝만) */
+  strengthIncluded?: boolean;
+};
+
+/** 069 — /my-plan 「내 대회 설정」 메인 대회 선택지 (공용 대회 일정 — crew_shared_marathons) */
+export type RaceOption = {
+  id: string;
+  title: string;
+  date: string;
+  region: string | null;
+  /** 'full' | 'half' | '10km' | '5km' 등 공용 대회 종목 id */
+  distances: string[];
 };
 
 /* ------------------------------------------------------------------ */
@@ -522,13 +549,18 @@ export async function loadAssignableMembers(
 ): Promise<{ members: AssignableMember[]; activePlans: ActivePlanBrief[] }> {
   const { data, error } = await db
     .from("crew_members")
-    .select("id, name, crew_id, platform_role, created_at")
+    .select("id, name, crew_id, platform_role, created_at, email, join_status")
     .order("created_at", { ascending: true });
   if (error) {
     console.error("[assigned-plans] loadAssignableMembers", error.message);
     return { members: [], activePlans: [] };
   }
-  const memberRows = (data as (MemberLite & { created_at?: string | null })[] | null) ?? [];
+  const rawRows = (data as (MemberLite & { created_at?: string | null; email?: string | null; join_status?: string | null })[] | null) ?? [];
+  // 승인된 표식만 — 승인 대기(pending) · 거절(rejected) 회원은 배정 목록에서 뺀다(join_status 없음 = 기존 승인)
+  const memberRows = rawRows.filter((m) => {
+    const status = m.join_status ?? "approved";
+    return status === "approved";
+  });
   const crewNames = await loadCrewNameMap(
     db,
     memberRows.map((m) => m.crew_id).filter((v): v is string => Boolean(v)),
@@ -539,22 +571,59 @@ export async function loadAssignableMembers(
   try {
     const { data: active, error: activeError } = await db
       .from("assigned_training_plans")
-      .select("id, member_id, title, start_date, race_date")
+      .select("id, member_id, title, start_date, race_date, goal_event, race_setup:plan_json->raceSetup, strength_flag:plan_json->strengthIncluded")
       .eq("status", "active");
     if (activeError) {
-      if (!isMissingAssignedPlanTableError(activeError)) {
+      if (activeError.code === "42703") {
+        // 069 이전/최소 스키마 — goal_event·plan_json 없이 읽는다
+        const retry = await db
+          .from("assigned_training_plans")
+          .select("id, member_id, title, start_date, race_date")
+          .eq("status", "active");
+        if (!retry.error) {
+          activePlans = ((retry.data as { id: string; member_id: string; title: string; start_date: string; race_date: string }[] | null) ?? []).map(
+            (a) => ({
+              memberId: a.member_id,
+              id: a.id,
+              title: a.title,
+              startDate: String(a.start_date).slice(0, 10),
+              raceDate: String(a.race_date).slice(0, 10),
+            }),
+          );
+        }
+      } else if (!isMissingAssignedPlanTableError(activeError)) {
         console.warn("[assigned-plans] active plans lookup", activeError.message);
       }
     } else {
-      activePlans = ((active as { id: string; member_id: string; title: string; start_date: string; race_date: string }[] | null) ?? []).map(
-        (a) => ({
+      type ActiveRow = {
+        id: string;
+        member_id: string;
+        title: string;
+        start_date: string;
+        race_date: string;
+        goal_event?: string | null;
+        race_setup?: unknown;
+        strength_flag?: boolean | null;
+      };
+      activePlans = ((active as ActiveRow[] | null) ?? []).map((a) => {
+        // plan_json 전체(수백 KB)를 내려받지 않고 raceSetup JSONB 필드만 골라 읽었다
+        const summary = summarizeActivePlanRace({ raceSetup: a.race_setup }, {
+          goalEvent: a.goal_event ?? null,
+          raceDate: a.race_date ? String(a.race_date).slice(0, 10) : null,
+        });
+        return {
           memberId: a.member_id,
           id: a.id,
           title: a.title,
           startDate: String(a.start_date).slice(0, 10),
           raceDate: String(a.race_date).slice(0, 10),
-        }),
-      );
+          eventLabel: summary.eventLabel,
+          mainName: summary.mainName,
+          mainDate: summary.mainDate,
+          subRaceCount: summary.subRaceCount,
+          strengthIncluded: a.strength_flag === true,
+        };
+      });
     }
   } catch {
     activePlans = [];
@@ -566,10 +635,168 @@ export async function loadAssignableMembers(
       name: m.name,
       crews: crewMap.get(m.id) ?? [],
       platformRole: m.platform_role ?? null,
+      email: m.email ?? null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
   return { members, activePlans };
+}
+
+/* ------------------------------------------------------------------ */
+/*  069 — 회원 「내 대회 설정」 (메인 대회 · 종목 · 서브 대회)              */
+/* ------------------------------------------------------------------ */
+
+function parseRaceOptionDistances(raw: unknown): string[] {
+  let value = raw;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      value = trimmed.split(/[,|/·]+/);
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim())
+    .filter((v) => v && !v.startsWith("@"));
+}
+
+/** /my-plan 「내 대회 설정」 — 메인 대회로 고를 수 있는 공용 대회 일정(오늘 이후 · 숨김/취소 제외) */
+export async function loadRaceOptionsForPlan(db: SupabaseClient, todayKst: string): Promise<RaceOption[]> {
+  try {
+    const { data, error } = await db
+      .from("crew_shared_marathons")
+      .select("id, title, event_date, region, distances, is_hidden, status")
+      .eq("is_hidden", false)
+      .gte("event_date", todayKst)
+      .order("event_date", { ascending: true })
+      .limit(80);
+    if (error) {
+      if (error.code !== "42P01" && error.code !== "PGRST205") {
+        console.warn("[assigned-plans] loadRaceOptionsForPlan", error.message);
+      }
+      return [];
+    }
+    const rows = (data as { id: string; title: string | null; event_date: string | null; region: string | null; distances: unknown; status: string | null }[] | null) ?? [];
+    return rows
+      .filter((r) => Boolean(r.title?.trim()))
+      .filter((r) => (r.status ?? "").toLowerCase() !== "cancelled")
+      .map((r) => ({
+        id: r.id,
+        title: String(r.title).trim(),
+        date: String(r.event_date ?? "").slice(0, 10),
+        region: r.region?.trim() || null,
+        distances: parseRaceOptionDistances(r.distances),
+      }))
+      .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+  } catch (err) {
+    console.warn("[assigned-plans] loadRaceOptionsForPlan threw", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+export type SaveMemberRaceSetupOk = {
+  ok: true;
+  setup: PlanRaceSetup;
+  weeks: number;
+  startDate: string;
+  raceDate: string;
+  title: string;
+  goalEvent: RaceSetupEvent;
+  goalEventLabel: string;
+  goalTimeSec: number;
+  timelineChanged: boolean;
+  eventChanged: boolean;
+  summary: {
+    weeks: number;
+    taperWeeks: number;
+    peakWeeklyKm: number;
+    maxLongKm: number;
+    qualityDays: number;
+    qualityKm: number;
+    qualitySharePct: number;
+  };
+};
+
+export type SaveMemberRaceSetupResult =
+  | SaveMemberRaceSetupOk
+  | { ok: false; status: number; error: string };
+
+/**
+ * 회원 본인의 활성 배정 플랜에 대회 설정(메인 대회 · 종목 · 서브 대회)을 저장한다.
+ *  · 본인(member_id) 의 status='active' 행만 업데이트 — 다른 회원 플랜은 절대 건드리지 않는다.
+ *  · 종목/날짜 변경 시 buildTrainingPlan 을 다시 돌려 종목별 강도·주기화를 자동 조절한다.
+ *  · plan_json(JSONB) 루트의 raceSetup 필드에 저장 — 새 SQL 불필요.
+ */
+export async function saveMemberRaceSetup(
+  db: SupabaseClient,
+  memberId: string,
+  todayKst: string,
+  rawBody: unknown,
+): Promise<SaveMemberRaceSetupResult> {
+  if (!memberId) return { ok: false, status: 401, error: "로그인이 필요합니다." };
+  const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
+  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  const rawPlan = parseAssignedPlanJson(row.plan_json);
+  if (!rawPlan) return { ok: false, status: 422, error: "저장된 훈련 스케줄을 읽을 수 없어 대회 설정을 바꾸지 못했어요." };
+  const normalized = normalizeRaceSetupRequest(rawBody, { today: todayKst });
+  if (!normalized.ok) return { ok: false, status: 400, error: normalized.error };
+  const nowIso = new Date().toISOString();
+  const res = applyMemberRaceSetup({
+    plan: rawPlan,
+    row: {
+      start_date: String(row.start_date).slice(0, 10),
+      race_date: String(row.race_date).slice(0, 10),
+      weeks: row.weeks,
+    },
+    request: normalized.value,
+    today: todayKst,
+    nowIso,
+    updatedBy: "member",
+  });
+  if (!res.ok) return { ok: false, status: 400, error: res.error };
+
+  const completed = normalizeCompletedDates(row.completed_dates, res.startDate, res.raceDate);
+  const { error } = await db
+    .from("assigned_training_plans")
+    .update({
+      title: res.title,
+      goal_event: res.goalEvent,
+      goal_time_sec: res.goalTimeSec,
+      weeks: res.weeks,
+      start_date: res.startDate,
+      race_date: res.raceDate,
+      plan_json: res.plan as unknown as Record<string, unknown>,
+      completed_dates: completed,
+      updated_at: nowIso,
+    })
+    .eq("id", row.id)
+    .eq("member_id", memberId)
+    .eq("status", "active");
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) {
+      return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+    }
+    console.error("[assigned-plans] saveMemberRaceSetup", error.message);
+    return { ok: false, status: 500, error: "대회 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." };
+  }
+  return {
+    ok: true,
+    setup: res.setup,
+    weeks: res.weeks,
+    startDate: res.startDate,
+    raceDate: res.raceDate,
+    title: res.title,
+    goalEvent: res.goalEvent,
+    goalEventLabel: res.goalEventLabel,
+    goalTimeSec: res.goalTimeSec,
+    timelineChanged: res.timelineChanged,
+    eventChanged: res.eventChanged,
+    summary: summarizePlanIntensity(res.plan),
+  };
 }
 
 export type CreateAssignedPlansResult =

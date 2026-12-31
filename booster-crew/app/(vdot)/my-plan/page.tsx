@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { MyPlanView } from "@/components/my-plan-view";
-import { loadMemberAssignedPlan, loadMemberMileageLogsForRange } from "@/lib/assigned-training-plans-server";
+import { loadMemberAssignedPlan, loadMemberMileageLogsForRange, loadRaceOptionsForPlan } from "@/lib/assigned-training-plans-server";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { todayKstDateKey } from "@/lib/kst";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
@@ -71,6 +71,8 @@ export default async function MyPlanPage() {
   // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본값을 그대로 보여 준다
   const guideOverrides = plan ? (await loadStrengthGuideOverrides()).overrides : {};
   const motionOverrides = plan ? (await loadStrengthMotionOverrides()).overrides : {};
+  // 069 — 「내 대회 설정」 메인 대회 선택지(공용 대회 일정, 오늘 이후)
+  const raceOptions = await loadRaceOptionsForPlan(db, today);
 
   return (
     <MyPlanView
@@ -82,6 +84,7 @@ export default async function MyPlanPage() {
       isAdmin={isAdmin}
       initialGuideOverrides={guideOverrides}
       initialMotionOverrides={motionOverrides}
+      raceOptions={raceOptions}
     />
   );
 }

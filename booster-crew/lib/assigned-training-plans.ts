@@ -10,6 +10,7 @@
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import type { PlannerDay, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
   adjustedDaysMatchWeek,
   normalizeAdjustedDays,
@@ -203,6 +204,10 @@ export type MemberAssignedPlan = {
   nextReleaseAtMs: number | null;
   weekNotes: Record<number, { note: string; adjustmentKind: AdjustmentKind | null }>;
   feedbackByWeek: Record<number, MemberWeekFeedback>;
+  /** 069 — 회원이 고른 메인 대회·종목·서브 대회 설정(저장값이 없으면 플랜 종목·대회일 기본값) */
+  raceSetup: PlanRaceSetup;
+  /** 070 — 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜인지(기본 false = 러닝만 → 근력·보강운동 숨김) */
+  strengthIncluded: boolean;
 };
 
 export type AdminAssignedPlanMeta = {
@@ -937,7 +942,18 @@ export function buildMemberAssignedPlan(
   const rawPlan = parseAssignedPlanJson(row.plan_json);
   if (!rawPlan) return null;
   const prepared = prepareMemberPlanForDate(rawPlan, row, opts?.reviews ?? [], todayKst, opts);
-  const plan = prepared.plan;
+  const strengthIncluded = rawPlan.strengthIncluded === true;
+  // 070 — 「러닝만」 플랜(또는 표시 없는 기존 플랜)은 일반 회원 응답에서 근력·보강운동 데이터를 벗긴다(서버 레벨 제어)
+  const plan =
+    !strengthIncluded && !opts?.isAdmin
+      ? {
+          ...prepared.plan,
+          weeks: prepared.plan.weeks.map((w) => ({
+            ...w,
+            days: w.days.map((d) => (d.strength ? { ...d, strength: null } : d)),
+          })),
+        }
+      : prepared.plan;
   const { release } = prepared;
   const start = rowStart(row);
   const race = rowRace(row);
@@ -969,6 +985,8 @@ export function buildMemberAssignedPlan(
     nextReleaseAtMs: prepared.nextReleaseAtMs,
     weekNotes: prepared.weekNotes,
     feedbackByWeek: prepared.feedbackByWeek,
+    raceSetup: readPlanRaceSetup(rawPlan, race),
+    strengthIncluded,
   };
 }
 
@@ -1028,6 +1046,8 @@ export type NormalizedAssignPlan = {
   weeks: number;
   startDate: string;
   raceDate: string;
+  /** 070 — 관리자가 고른 「러닝 + 근력·보강운동 포함」 여부(기본 false = 러닝만) */
+  includeStrength: boolean;
   planJson: TrainingPlan;
 };
 
@@ -1060,9 +1080,17 @@ export function normalizeAssignPlanPayload(
   const title = (requestedTitle || autoTitle).slice(0, 120).trim();
   if (!title) return { ok: false, error: "훈련 이름을 입력해 주세요." };
 
+  const includeStrength =
+    raw.includeStrength === true ||
+    raw.include_strength === true ||
+    raw.includeStrength === "true" ||
+    plan.strengthIncluded === true;
+  // plan_json 루트에 「보강운동 포함」 플래그를 저장한다(새 SQL 없이 JSONB 필드)
+  plan.strengthIncluded = includeStrength;
+
   return {
     ok: true,
-    value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, planJson: plan },
+    value: { title, goalEvent, goalTimeSec, weeks, startDate, raceDate, includeStrength, planJson: plan },
   };
 }
 
