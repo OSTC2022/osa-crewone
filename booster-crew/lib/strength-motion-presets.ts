@@ -1,5 +1,5 @@
 /**
- * 크루원 「3D 모션 스튜디오」 — 기본 프리셋 43종 (정확한 생체역학 키프레임)
+ * 크루원 「3D 모션 스튜디오」 — 기본 프리셋 69종 (정확한 생체역학 키프레임)
  *
  *  기존 5종
  *  1) bird-dog              네발기기 — 반대팔·반대다리 교차 신전(오른팔+왼다리 → 복귀 → 왼팔+오른다리)
@@ -20,6 +20,13 @@
  * 35) pogo-hop
  * 36) dead-bug / 37) hollow-body-hold / 38) dumbbell-russian-twist
  * 39) plank / 40) shoulder-tap-plank / 41) mountain-climber / 42) side-plank / 43) donkey-kick
+ *
+ *  3차 배치 26종 (하체·발목·코어·워밍업)
+ * 44) box-squat-touch / 45) squat-jump / 46) single-leg-hip-hinge / 47) hip-airplane / 48) lateral-lunge / 49) curtsy-lunge / 50) rotational-back-extension
+ * 51) heel-walk / 52) toe-walk
+ * 53) clamshell / 54) dumbbell-farmer-carry / 55) suitcase-carry / 56) dumbbell-side-bend / 57) side-plank-hip-dip / 58) superman / 59) plank-up-down
+ * 60) reverse-crunch / 61) bicycle-crunch / 62) side-lying-leg-lift
+ * 63) hip-circle / 64) high-knees / 65) cat-cow / 66) butt-kick / 67) arm-circle / 68) toy-soldier / 69) ankle-circle
  *
  *  · 좌표·관절 정의는 lib/strength-motion-types.ts, 검증은 scripts/strength-motion-engine.test.mjs.
  *  · 각도는 도(°), 오일러 XYZ. 무대 소품(prop)도 프리셋에 포함.
@@ -2652,7 +2659,863 @@ const DONKEY_KICK_PRESET: MotionClip = {
   ],
 };
 
-/** 기본 프리셋 43종 (운동 id 오름차순 아님 — 보관함 노출 순서: 기존 5종 → 1차 배치 16종 → 2차 배치 22종) */
+
+/* ================================================================== */
+/*  3차 배치 26종 — 하체·발목·코어·워밍업                                */
+/*  · 접지는 FK(computeJointWorldPositions)로 검증: 발바닥 지지면(y≈0 또는   */
+/*    스텝박스 윗면 y=0.4045)에 붙고 뚫지 않음. 좌우 대칭 운동은 mirrorJointEuler. */
+/* ================================================================== */
+
+/* ------------------------------------------------------------------ */
+/*  44) 터치 앤 고 박스 스쿼트 — box-squat-touch
+/*  무릎 높이 스텝박스 앞에 서서 힙 힌지로 앉아 엉덩이가 박스 윗면에 살짝 닿자마자 발바닥으로 밀어 일어선다 — 팔은 앞으로 나란히
+/* ------------------------------------------------------------------ */
+const BOX_SQUAT_TOUCH_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "box-squat-touch",
+  name: "터치 앤 고 박스 스쿼트",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "step-box",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("bst-0", 0, "박스 앞에 서기", pose({ leftShoulder: [-30, 0, 8], leftElbow: [-14, 0, 0], rightShoulder: [-30, 0, -8], rightElbow: [-14, 0, 0], leftHip: [-0.94, 0, 0], leftKnee: [1.88, 0, 0], leftAnkle: [-0.94, 0, 0], rightHip: [-0.94, 0, 0], rightKnee: [1.88, 0, 0], rightAnkle: [-0.94, 0, 0] }, 0, 0.4)),
+    kf("box-squat-touch-f14", 0.14, "접지 보정", pose({ pelvis: [2.11, 0, 0], spine: [-0.14, 0, 0], chest: [-0.14, 0, 0], neck: [-0.84, 0, 0], leftShoulder: [-35.2, -0.17, 7.75], leftElbow: [-13.3, 0, 0], rightShoulder: [-35.2, 0.17, -7.75], rightElbow: [-13.3, 0, 0], leftHip: [-19.64, 0, 0], leftKnee: [32.35, 0, 0], leftAnkle: [-14.81, 0, 0], rightHip: [-19.64, 0, 0], rightKnee: [32.35, 0, 0], rightAnkle: [-14.81, 0, 0] }, -0.031, 0.385)),
+    kf("box-squat-touch-m30", 0.3, "박스에 엉덩이 톡 (팔 앞으로)", pose({ pelvis: [4.69, 0, 0], spine: [-0.31, 0, 0], chest: [-0.31, 0, 0], neck: [-1.87, 0, 0], leftShoulder: [-41.56, -0.35, 7.43], leftElbow: [-12.44, 0, 0], rightShoulder: [-41.56, 0.35, -7.43], rightElbow: [-12.44, 0, 0], leftHip: [-31.84, 0, 0], leftKnee: [47.91, 0, 0], leftAnkle: [-20.76, 0, 0], rightHip: [-31.84, 0, 0], rightKnee: [47.91, 0, 0], rightAnkle: [-20.76, 0, 0] }, -0.069, 0.366)),
+    kf("box-squat-touch-m60", 0.6, "박스에 엉덩이 톡 (팔 앞으로)", pose({ pelvis: [15, 0, 0], spine: [-1, 0, 0], chest: [-1, 0, 0], neck: [-6, 0, 0], leftShoulder: [-67, -0.67, 6], leftElbow: [-9, 0, 0], rightShoulder: [-67, 0.67, -6], rightElbow: [-9, 0, 0], leftHip: [-69.7, 0, 0], leftKnee: [84.08, 0, 0], leftAnkle: [-29.38, 0, 0], rightHip: [-69.7, 0, 0], rightKnee: [84.08, 0, 0], rightAnkle: [-29.38, 0, 0] }, -0.222, 0.291)),
+    kf("box-squat-touch-m90", 0.9, "박스에 엉덩이 톡 (팔 앞으로)", pose({ pelvis: [25.31, 0, 0], spine: [-1.69, 0, 0], chest: [-1.69, 0, 0], neck: [-10.13, 0, 0], leftShoulder: [-92.44, -0.35, 4.57], leftElbow: [-5.56, 0, 0], rightShoulder: [-92.44, 0.35, -4.57], rightElbow: [-5.56, 0, 0], leftHip: [-104.93, 0, 0], leftKnee: [105.48, 0, 0], leftAnkle: [-25.86, 0, 0], rightHip: [-104.93, 0, 0], rightKnee: [105.48, 0, 0], rightAnkle: [-25.86, 0, 0] }, -0.375, 0.215)),
+    kf("bst-1", 1.2, "박스에 엉덩이 톡 (팔 앞으로)", pose({ pelvis: [30, 0, 0], spine: [-2, 0, 0], chest: [-2, 0, 0], neck: [-12, 0, 0], leftShoulder: [-104, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-104, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-121.24, 0, 0], leftKnee: [111.86, 0, 0], leftAnkle: [-20.63, 0, 0], rightHip: [-121.24, 0, 0], rightKnee: [111.86, 0, 0], rightAnkle: [-20.63, 0, 0] }, -0.444, 0.181)),
+    kf("bst-2", 1.5, "닿자마자 일어나기", pose({ pelvis: [30, 0, 0], spine: [-2, 0, 0], chest: [-2, 0, 0], neck: [-12, 0, 0], leftShoulder: [-104, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-104, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-121.24, 0, 0], leftKnee: [111.86, 0, 0], leftAnkle: [-20.63, 0, 0], rightHip: [-121.24, 0, 0], rightKnee: [111.86, 0, 0], rightAnkle: [-20.63, 0, 0] }, -0.444, 0.181)),
+    kf("box-squat-touch-m193", 1.93, "선 자세", pose({ pelvis: [25.31, 0, 0], spine: [-1.69, 0, 0], chest: [-1.69, 0, 0], neck: [-10.13, 0, 0], leftShoulder: [-92.44, -0.35, 4.57], leftElbow: [-5.56, 0, 0], rightShoulder: [-92.44, 0.35, -4.57], rightElbow: [-5.56, 0, 0], leftHip: [-104.93, 0, 0], leftKnee: [105.48, 0, 0], leftAnkle: [-25.86, 0, 0], rightHip: [-104.93, 0, 0], rightKnee: [105.48, 0, 0], rightAnkle: [-25.86, 0, 0] }, -0.375, 0.215)),
+    kf("box-squat-touch-m235", 2.35, "선 자세", pose({ pelvis: [15, 0, 0], spine: [-1, 0, 0], chest: [-1, 0, 0], neck: [-6, 0, 0], leftShoulder: [-67, -0.67, 6], leftElbow: [-9, 0, 0], rightShoulder: [-67, 0.67, -6], rightElbow: [-9, 0, 0], leftHip: [-69.7, 0, 0], leftKnee: [84.08, 0, 0], leftAnkle: [-29.38, 0, 0], rightHip: [-69.7, 0, 0], rightKnee: [84.08, 0, 0], rightAnkle: [-29.38, 0, 0] }, -0.222, 0.29)),
+    kf("box-squat-touch-m278", 2.78, "선 자세", pose({ pelvis: [4.69, 0, 0], spine: [-0.31, 0, 0], chest: [-0.31, 0, 0], neck: [-1.87, 0, 0], leftShoulder: [-41.56, -0.35, 7.43], leftElbow: [-12.44, 0, 0], rightShoulder: [-41.56, 0.35, -7.43], rightElbow: [-12.44, 0, 0], leftHip: [-31.84, 0, 0], leftKnee: [47.91, 0, 0], leftAnkle: [-20.76, 0, 0], rightHip: [-31.84, 0, 0], rightKnee: [47.91, 0, 0], rightAnkle: [-20.76, 0, 0] }, -0.069, 0.366)),
+    kf("box-squat-touch-f300", 3, "접지 보정", pose({ pelvis: [2.18, 0, 0], spine: [-0.14, 0, 0], chest: [-0.14, 0, 0], neck: [-0.87, 0, 0], leftShoulder: [-35.37, -0.18, 7.74], leftElbow: [-13.28, 0, 0], rightShoulder: [-35.37, 0.18, -7.74], rightElbow: [-13.28, 0, 0], leftHip: [-20, 0, 0], leftKnee: [32.84, 0, 0], leftAnkle: [-15.01, 0, 0], rightHip: [-20, 0, 0], rightKnee: [32.84, 0, 0], rightAnkle: [-15.01, 0, 0] }, -0.032, 0.384)),
+    kf("bst-3", 3.2, "선 자세", pose({ leftShoulder: [-30, 0, 8], leftElbow: [-14, 0, 0], rightShoulder: [-30, 0, -8], rightElbow: [-14, 0, 0], leftHip: [-0.94, 0, 0], leftKnee: [1.88, 0, 0], leftAnkle: [-0.94, 0, 0], rightHip: [-0.94, 0, 0], rightKnee: [1.88, 0, 0], rightAnkle: [-0.94, 0, 0] }, 0, 0.4)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  45) 스쿼트 점프 — squat-jump
+/*  스쿼트(팔 뒤로) → 발바닥으로 힘껏 밀어 점프(팔 앞위로) → 공중에서 무릎·발목 폄 → 발 앞쪽 착지 → 무릎 굽혀 충격 흡수
+/* ------------------------------------------------------------------ */
+const SQUAT_JUMP_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "squat-jump",
+  name: "스쿼트 점프",
+  duration: 3,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("sj-0", 0, "선 자세", pose({ leftShoulder: [0, 0, 8], leftElbow: [-6, 0, 0], rightShoulder: [0, 0, -8], rightElbow: [-6, 0, 0], leftHip: [-0.94, 0, 0], leftKnee: [1.88, 0, 0], leftAnkle: [-0.94, 0, 0], rightHip: [-0.94, 0, 0], rightKnee: [1.88, 0, 0], rightAnkle: [-0.94, 0, 0] }, 0, 0)),
+    kf("squat-jump-f2", 0.02, "접지 보정", pose({ pelvis: [1.45, 0, 0], neck: [-0.69, 0, 0], leftShoulder: [1.14, 0, 8], leftElbow: [-6.23, 0, 0], rightShoulder: [1.14, 0, -8], rightElbow: [-6.23, 0, 0], leftHip: [-14.27, 0, 0], leftKnee: [24.55, 0, 0], leftAnkle: [-11.72, 0, 0], rightHip: [-14.27, 0, 0], rightKnee: [24.55, 0, 0], rightAnkle: [-11.72, 0, 0] }, -0.018, -0.006)),
+    kf("squat-jump-f4", 0.04, "접지 보정", pose({ pelvis: [2.89, 0, 0], neck: [-1.37, 0, 0], leftShoulder: [2.28, 0, 8], leftElbow: [-6.46, 0, 0], rightShoulder: [2.28, 0, -8], rightElbow: [-6.46, 0, 0], leftHip: [-21.15, 0, 0], leftKnee: [34.35, 0, 0], leftAnkle: [-16.09, 0, 0], rightHip: [-21.15, 0, 0], rightKnee: [34.35, 0, 0], rightAnkle: [-16.09, 0, 0] }, -0.035, -0.011)),
+    kf("squat-jump-f8", 0.08, "접지 보정", pose({ pelvis: [5.79, 0, 0], neck: [-2.74, 0, 0], leftShoulder: [4.56, 0, 8], leftElbow: [-6.91, 0, 0], rightShoulder: [4.56, 0, -8], rightElbow: [-6.91, 0, 0], leftHip: [-32.22, 0, 0], leftKnee: [48.23, 0, 0], leftAnkle: [-21.8, 0, 0], rightHip: [-32.22, 0, 0], rightKnee: [48.23, 0, 0], rightAnkle: [-21.8, 0, 0] }, -0.07, -0.021)),
+    kf("squat-jump-f15", 0.15, "접지 보정", pose({ pelvis: [10.52, 0, 0], neck: [-4.98, 0, 0], leftShoulder: [8.3, 0, 8], leftElbow: [-7.66, 0, 0], rightShoulder: [8.3, 0, -8], rightElbow: [-7.66, 0, 0], leftHip: [-47.49, 0, 0], leftKnee: [64.88, 0, 0], leftAnkle: [-27.91, 0, 0], rightHip: [-47.49, 0, 0], rightKnee: [64.88, 0, 0], rightAnkle: [-27.91, 0, 0] }, -0.127, -0.039)),
+    kf("squat-jump-m28", 0.28, "스쿼트로 내려가기", pose({ pelvis: [19, 0, 0], neck: [-9, 0, 0], leftShoulder: [15, 0, 8], leftElbow: [-9, 0, 0], rightShoulder: [15, 0, -8], rightElbow: [-9, 0, 0], leftHip: [-71.9, 0, 0], leftKnee: [86.78, 0, 0], leftAnkle: [-33.88, 0, 0], rightHip: [-71.9, 0, 0], rightKnee: [86.78, 0, 0], rightAnkle: [-33.88, 0, 0] }, -0.23, -0.07)),
+    kf("squat-jump-f40", 0.4, "접지 보정", pose({ pelvis: [26.92, 0, 0], neck: [-12.75, 0, 0], leftShoulder: [21.26, 0, 8], leftElbow: [-10.25, 0, 0], rightShoulder: [21.26, 0, -8], rightElbow: [-10.25, 0, 0], leftHip: [-93.9, 0, 0], leftKnee: [102.56, 0, 0], leftAnkle: [-35.58, 0, 0], rightHip: [-93.9, 0, 0], rightKnee: [102.56, 0, 0], rightAnkle: [-35.58, 0, 0] }, -0.326, -0.099)),
+    kf("sj-1", 0.55, "스쿼트로 내려가기", pose({ pelvis: [38, 0, 0], neck: [-18, 0, 0], leftShoulder: [30, 0, 8], leftElbow: [-12, 0, 0], rightShoulder: [30, 0, -8], rightElbow: [-12, 0, 0], leftHip: [-125.73, 0, 0], leftKnee: [119.48, 0, 0], leftAnkle: [-31.74, 0, 0], rightHip: [-125.73, 0, 0], rightKnee: [119.48, 0, 0], rightAnkle: [-31.74, 0, 0] }, -0.46, -0.14)),
+    kf("squat-jump-f63", 0.63, "접지 보정", pose({ pelvis: [29.2, 0, 0], neck: [-14.15, 0, 0], leftShoulder: [-9.04, -0.55, 7.56], leftElbow: [-10.9, 0, 0], rightShoulder: [-9.04, 0.55, -7.56], rightElbow: [-10.9, 0, 0], leftHip: [-94.63, 0, 0], leftKnee: [99.36, 0, 0], leftAnkle: [-33.93, 0, 0], rightHip: [-94.63, 0, 0], rightKnee: [99.36, 0, 0], rightAnkle: [-33.93, 0, 0] }, -0.311, -0.102)),
+    kf("squat-jump-m70", 0.7, "밀어 올라 점프", pose({ pelvis: [22, 0, 0], neck: [-11, 0, 0], leftShoulder: [-41, -0.71, 7], leftElbow: [-10, 0, 0], rightShoulder: [-41, 0.71, -7], rightElbow: [-10, 0, 0], leftHip: [-69.98, 0, 0], leftKnee: [77.51, 0, 0], leftAnkle: [-29.53, 0, 0], rightHip: [-69.98, 0, 0], rightKnee: [77.51, 0, 0], rightAnkle: [-29.53, 0, 0] }, -0.189, -0.07)),
+    kf("squat-jump-f77", 0.77, "접지 보정", pose({ pelvis: [14.8, 0, 0], neck: [-7.85, 0, 0], leftShoulder: [-72.96, -0.55, 6.44], leftElbow: [-9.1, 0, 0], rightShoulder: [-72.96, 0.55, -6.44], rightElbow: [-9.1, 0, 0], leftHip: [-42.27, 0, 0], leftKnee: [45.77, 0, 0], leftAnkle: [-18.3, 0, 0], rightHip: [-42.27, 0, 0], rightKnee: [45.77, 0, 0], rightAnkle: [-18.3, 0, 0] }, -0.067, -0.038)),
+    kf("squat-jump-f79", 0.79, "접지 보정", pose({ pelvis: [12.6, 0, 0], neck: [-6.89, 0, 0], leftShoulder: [-82.72, -0.44, 6.29], leftElbow: [-8.83, 0, 0], rightShoulder: [-82.72, 0.44, -6.29], rightElbow: [-8.83, 0, 0], leftHip: [-30.96, 0, 0], leftKnee: [29.9, 0, 0], leftAnkle: [-11.54, 0, 0], rightHip: [-30.96, 0, 0], rightKnee: [29.9, 0, 0], rightAnkle: [-11.54, 0, 0] }, -0.029, -0.028)),
+    kf("squat-jump-f81", 0.81, "접지 보정", pose({ pelvis: [10.4, 0, 0], neck: [-5.93, 0, 0], leftShoulder: [-92.48, -0.31, 6.17], leftElbow: [-8.55, 0, 0], rightShoulder: [-92.48, 0.31, -6.17], rightElbow: [-8.55, 0, 0], leftHip: [-12.99, 0, 0], leftKnee: [0.44, 0, 0], leftAnkle: [2.15, 0, 0], rightHip: [-12.99, 0, 0], rightKnee: [0.44, 0, 0], rightAnkle: [2.15, 0, 0] }, 0.008, -0.019)),
+    kf("sj-2", 0.85, "밀어 올라 점프", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-112, 0, 6], leftElbow: [-8, 0, 0], rightShoulder: [-112, 0, -6], rightElbow: [-8, 0, 0], leftHip: [-4, 0, 0], leftKnee: [4, 0, 0], leftAnkle: [26, 0, 0], rightHip: [-4, 0, 0], rightKnee: [4, 0, 0], rightAnkle: [26, 0, 0] }, 0.082, 0)),
+    kf("squat-jump-m100", 1, "공중 — 다리 쭉 펴기", pose({ pelvis: [3, 0, 0], neck: [-4, 0, 0], leftShoulder: [-140, 0, 6], leftElbow: [-6, 0, 0], rightShoulder: [-140, 0, -6], rightElbow: [-6, 0, 0], leftHip: [-3, 0, 0], leftKnee: [3, 0, 0], leftAnkle: [24, 0, 0], rightHip: [-3, 0, 0], rightKnee: [3, 0, 0], rightAnkle: [24, 0, 0] }, 0.211, 0.01)),
+    kf("sj-3", 1.15, "공중 — 다리 쭉 펴기", pose({ neck: [-4, 0, 0], leftShoulder: [-168, 0, 6], leftElbow: [-4, 0, 0], rightShoulder: [-168, 0, -6], rightElbow: [-4, 0, 0], leftHip: [-2, 0, 0], leftKnee: [2, 0, 0], leftAnkle: [22, 0, 0], rightHip: [-2, 0, 0], rightKnee: [2, 0, 0], rightAnkle: [22, 0, 0] }, 0.34, 0.02)),
+    kf("squat-jump-m127", 1.27, "발 앞쪽 착지", pose({ pelvis: [6, 0, 0], neck: [-5, 0, 0], leftShoulder: [-122, 0, 6], leftElbow: [-7, 0, 0], rightShoulder: [-122, 0, -6], rightElbow: [-7, 0, 0], leftHip: [-6, 0, 0], leftKnee: [9, 0, 0], leftAnkle: [23, 0, 0], rightHip: [-6, 0, 0], rightKnee: [9, 0, 0], rightAnkle: [23, 0, 0] }, 0.21, 0.01)),
+    kf("sj-4", 1.4, "발 앞쪽 착지", pose({ pelvis: [12, 0, 0], neck: [-6, 0, 0], leftShoulder: [-76, 0, 6], leftElbow: [-10, 0, 0], rightShoulder: [-76, 0, -6], rightElbow: [-10, 0, 0], leftHip: [-10, 0, 0], leftKnee: [16, 0, 0], leftAnkle: [24, 0, 0], rightHip: [-10, 0, 0], rightKnee: [16, 0, 0], rightAnkle: [24, 0, 0] }, 0.08, 0)),
+    kf("squat-jump-f144", 1.44, "접지 보정", pose({ pelvis: [14.51, 0, 0], neck: [-6.91, 0, 0], leftShoulder: [-76.69, 0, 6], leftElbow: [-9.55, 0, 0], rightShoulder: [-76.69, 0, -6], rightElbow: [-9.55, 0, 0], leftHip: [-16.57, 0, 0], leftKnee: [0.12, 0, 0], leftAnkle: [1.95, 0, 0], rightHip: [-16.57, 0, 0], rightKnee: [0.12, 0, 0], rightAnkle: [1.95, 0, 0] }, 0.03, -0.009)),
+    kf("squat-jump-f148", 1.48, "접지 보정", pose({ pelvis: [17.02, 0, 0], neck: [-7.82, 0, 0], leftShoulder: [-77.37, 0, 6], leftElbow: [-9.09, 0, 0], rightShoulder: [-77.37, 0, -6], rightElbow: [-9.09, 0, 0], leftHip: [-31.84, 0, 0], leftKnee: [23.54, 0, 0], leftAnkle: [-8.72, 0, 0], rightHip: [-31.84, 0, 0], rightKnee: [23.54, 0, 0], rightAnkle: [-8.72, 0, 0] }, -0.02, -0.018)),
+    kf("squat-jump-f152", 1.52, "접지 보정", pose({ pelvis: [19.51, 0, 0], neck: [-8.73, 0, 0], leftShoulder: [-78.05, 0, 6], leftElbow: [-8.64, 0, 0], rightShoulder: [-78.05, 0, -6], rightElbow: [-8.64, 0, 0], leftHip: [-46.86, 0, 0], leftKnee: [46.3, 0, 0], leftAnkle: [-18.95, 0, 0], rightHip: [-46.86, 0, 0], rightKnee: [46.3, 0, 0], rightAnkle: [-18.95, 0, 0] }, -0.07, -0.027)),
+    kf("squat-jump-m158", 1.57, "무릎 굽혀 충격 흡수", pose({ pelvis: [23, 0, 0], neck: [-10, 0, 0], leftShoulder: [-79, 0, 6], leftElbow: [-8, 0, 0], rightShoulder: [-79, 0, -6], rightElbow: [-8, 0, 0], leftHip: [-62.34, 0, 0], leftKnee: [66.45, 0, 0], leftAnkle: [-27.11, 0, 0], rightHip: [-62.34, 0, 0], rightKnee: [66.45, 0, 0], rightAnkle: [-27.11, 0, 0] }, -0.14, -0.04)),
+    kf("squat-jump-f167", 1.67, "접지 보정", pose({ pelvis: [29.41, 0, 0], neck: [-12.33, 0, 0], leftShoulder: [-80.75, 0, 6], leftElbow: [-6.83, 0, 0], rightShoulder: [-80.75, 0, -6], rightElbow: [-6.83, 0, 0], leftHip: [-86.65, 0, 0], leftKnee: [93, 0, 0], leftAnkle: [-35.76, 0, 0], rightHip: [-86.65, 0, 0], rightKnee: [93, 0, 0], rightAnkle: [-35.76, 0, 0] }, -0.268, -0.063)),
+    kf("sj-5", 1.75, "무릎 굽혀 충격 흡수", pose({ pelvis: [34, 0, 0], neck: [-14, 0, 0], leftShoulder: [-82, 0, 6], leftElbow: [-6, 0, 0], rightShoulder: [-82, 0, -6], rightElbow: [-6, 0, 0], leftHip: [-103.47, 0, 0], leftKnee: [108.12, 0, 0], leftAnkle: [-38.65, 0, 0], rightHip: [-103.47, 0, 0], rightKnee: [108.12, 0, 0], rightAnkle: [-38.65, 0, 0] }, -0.36, -0.08)),
+    kf("squat-jump-m217", 2.17, "선 자세", pose({ pelvis: [17, 0, 0], neck: [-7, 0, 0], leftShoulder: [-41, -0.37, 7], leftElbow: [-6, 0, 0], rightShoulder: [-41, 0.37, -7], rightElbow: [-6, 0, 0], leftHip: [-61.36, 0, 0], leftKnee: [77.09, 0, 0], leftAnkle: [-32.73, 0, 0], rightHip: [-61.36, 0, 0], rightKnee: [77.09, 0, 0], rightAnkle: [-32.73, 0, 0] }, -0.18, -0.04)),
+    kf("squat-jump-f240", 2.4, "접지 보정", pose({ pelvis: [7.61, 0, 0], neck: [-3.13, 0, 0], leftShoulder: [-18.36, -0.25, 7.59], leftElbow: [-6, 0, 0], rightShoulder: [-18.36, 0.25, -7.59], rightElbow: [-6, 0, 0], leftHip: [-35.76, 0, 0], leftKnee: [51.77, 0, 0], leftAnkle: [-23.62, 0, 0], rightHip: [-35.76, 0, 0], rightKnee: [51.77, 0, 0], rightAnkle: [-23.62, 0, 0] }, -0.081, -0.018)),
+    kf("squat-jump-f250", 2.5, "접지 보정", pose({ pelvis: [3.81, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [-9.18, -0.14, 7.81], leftElbow: [-6, 0, 0], rightShoulder: [-9.18, 0.14, -7.81], rightElbow: [-6, 0, 0], leftHip: [-23.35, 0, 0], leftKnee: [36.91, 0, 0], leftAnkle: [-17.37, 0, 0], rightHip: [-23.35, 0, 0], rightKnee: [36.91, 0, 0], rightAnkle: [-17.37, 0, 0] }, -0.041, -0.009)),
+    kf("squat-jump-f254", 2.54, "접지 보정", pose({ pelvis: [2.47, 0, 0], neck: [-1.01, 0, 0], leftShoulder: [-5.95, -0.09, 7.88], leftElbow: [-6, 0, 0], rightShoulder: [-5.95, 0.09, -7.88], rightElbow: [-6, 0, 0], leftHip: [-18.18, 0, 0], leftKnee: [30.05, 0, 0], leftAnkle: [-14.34, 0, 0], rightHip: [-18.18, 0, 0], rightKnee: [30.05, 0, 0], rightAnkle: [-14.34, 0, 0] }, -0.027, -0.006)),
+    kf("sj-6", 2.6, "선 자세", pose({ leftShoulder: [0, 0, 8], leftElbow: [-6, 0, 0], rightShoulder: [0, 0, -8], rightElbow: [-6, 0, 0], leftHip: [-0.94, 0, 0], leftKnee: [1.88, 0, 0], leftAnkle: [-0.94, 0, 0], rightHip: [-0.94, 0, 0], rightKnee: [1.88, 0, 0], rightAnkle: [-0.94, 0, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  46) 한 발 맨몸 힙 힌지 — single-leg-hip-hinge
+/*  왼발로 서서 오른발 살짝 들고 힌지 — 몸통·든 다리 일직선 수평, 두 팔은 아래로 늘어뜨림, 엉덩이로 밀어 일어섬
+/* ------------------------------------------------------------------ */
+const SINGLE_LEG_HIP_HINGE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "single-leg-hip-hinge",
+  name: "한 발 맨몸 힙 힌지",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("slhh-0", 0, "한 발 서기 (오른발 살짝 들기)", pose({ leftShoulder: [0, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [0, 0, -10], rightElbow: [-5, 0, 0], rightHip: [12, 0, 0], rightKnee: [40, 0, 0], rightAnkle: [15, 0, 0] }, 0, 0)),
+    kf("single-leg-hip-hinge-m45", 0.45, "힌지 — 몸통·든 다리 일직선 수평", pose({ pelvis: [10.94, 0, 0], spine: [-0.47, 0, 0], chest: [-0.47, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [-8.64, -0.36, 8.95], leftElbow: [-7.41, 0, 0], rightShoulder: [-8.64, 0.36, -8.95], rightElbow: [-7.41, 0, 0], leftHip: [-22.25, 0, 0], leftKnee: [19.02, 0, 0], leftAnkle: [-7.71, 0, 0], rightHip: [13.09, 0, 0], rightKnee: [34.69, 0, 0], rightAnkle: [16.56, 0, 0] }, -0.012, -0.01)),
+    kf("single-leg-hip-hinge-m90", 0.9, "힌지 — 몸통·든 다리 일직선 수평", pose({ pelvis: [35, 0, 0], spine: [-1.5, 0, 0], chest: [-1.5, 0, 0], neck: [-5, 0, 0], leftShoulder: [-27.66, -0.59, 6.54], leftElbow: [-12.7, 0, 0], rightShoulder: [-27.66, 0.59, -6.54], rightElbow: [-12.7, 0, 0], leftHip: [-53.85, 0, 0], leftKnee: [26.37, 0, 0], leftAnkle: [-7.52, 0, 0], rightHip: [15.5, 0, 0], rightKnee: [23, 0, 0], rightAnkle: [20, 0, 0] }, -0.039, -0.031)),
+    kf("single-leg-hip-hinge-m135", 1.35, "힌지 — 몸통·든 다리 일직선 수평", pose({ pelvis: [59.06, 0, 0], spine: [-2.53, 0, 0], chest: [-2.53, 0, 0], neck: [-8.44, 0, 0], leftShoulder: [-46.67, -0.01, 4.18], leftElbow: [-17.99, 0, 0], rightShoulder: [-46.67, 0.01, -4.18], rightElbow: [-17.99, 0, 0], leftHip: [-79.97, 0, 0], leftKnee: [24.04, 0, 0], leftAnkle: [-3.13, 0, 0], rightHip: [17.91, 0, 0], rightKnee: [11.31, 0, 0], rightAnkle: [23.44, 0, 0] }, -0.065, -0.052)),
+    kf("slhh-1", 1.8, "힌지 — 몸통·든 다리 일직선 수평", pose({ pelvis: [70, 0, 0], spine: [-3, 0, 0], chest: [-3, 0, 0], neck: [-10, 0, 0], leftShoulder: [-55.3, 0.5, 3.2], leftElbow: [-20.4, 0, 0], rightShoulder: [-55.3, -0.5, -3.2], rightElbow: [-20.4, 0, 0], leftHip: [-90.07, 0, 0], leftKnee: [20.08, 0, 0], leftAnkle: [-0.01, 0, 0], rightHip: [19, 0, 0], rightKnee: [6, 0, 0], rightAnkle: [25, 0, 0] }, -0.077, -0.062)),
+    kf("slhh-2", 2.4, "최저 유지", pose({ pelvis: [70, 0, 0], spine: [-3, 0, 0], chest: [-3, 0, 0], neck: [-10, 0, 0], leftShoulder: [-55.3, 0.5, 3.2], leftElbow: [-20.4, 0, 0], rightShoulder: [-55.3, -0.5, -3.2], rightElbow: [-20.4, 0, 0], leftHip: [-90.07, 0, 0], leftKnee: [20.08, 0, 0], leftAnkle: [-0.01, 0, 0], rightHip: [19, 0, 0], rightKnee: [6, 0, 0], rightAnkle: [25, 0, 0] }, -0.077, -0.062)),
+    kf("single-leg-hip-hinge-m270", 2.7, "엉덩이 힘으로 일어서기", pose({ pelvis: [59.06, 0, 0], spine: [-2.53, 0, 0], chest: [-2.53, 0, 0], neck: [-8.44, 0, 0], leftShoulder: [-46.67, -0.01, 4.18], leftElbow: [-17.99, 0, 0], rightShoulder: [-46.67, 0.01, -4.18], rightElbow: [-17.99, 0, 0], leftHip: [-79.97, 0, 0], leftKnee: [24.04, 0, 0], leftAnkle: [-3.13, 0, 0], rightHip: [17.91, 0, 0], rightKnee: [11.31, 0, 0], rightAnkle: [23.44, 0, 0] }, -0.065, -0.052)),
+    kf("single-leg-hip-hinge-m300", 3, "엉덩이 힘으로 일어서기", pose({ pelvis: [35, 0, 0], spine: [-1.5, 0, 0], chest: [-1.5, 0, 0], neck: [-5, 0, 0], leftShoulder: [-27.66, -0.59, 6.54], leftElbow: [-12.7, 0, 0], rightShoulder: [-27.66, 0.59, -6.54], rightElbow: [-12.7, 0, 0], leftHip: [-53.85, 0, 0], leftKnee: [26.37, 0, 0], leftAnkle: [-7.52, 0, 0], rightHip: [15.5, 0, 0], rightKnee: [23, 0, 0], rightAnkle: [20, 0, 0] }, -0.038, -0.031)),
+    kf("single-leg-hip-hinge-m330", 3.3, "엉덩이 힘으로 일어서기", pose({ pelvis: [10.94, 0, 0], spine: [-0.47, 0, 0], chest: [-0.47, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [-8.64, -0.36, 8.95], leftElbow: [-7.41, 0, 0], rightShoulder: [-8.64, 0.36, -8.95], rightElbow: [-7.41, 0, 0], leftHip: [-22.25, 0, 0], leftKnee: [19.02, 0, 0], leftAnkle: [-7.71, 0, 0], rightHip: [13.09, 0, 0], rightKnee: [34.69, 0, 0], rightAnkle: [16.56, 0, 0] }, -0.012, -0.01)),
+    kf("slhh-3", 3.6, "엉덩이 힘으로 일어서기", pose({ leftShoulder: [0, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [0, 0, -10], rightElbow: [-5, 0, 0], rightHip: [12, 0, 0], rightKnee: [40, 0, 0], rightAnkle: [15, 0, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  47) 힙 에어플레인 — hip-airplane
+/*  한 발로 서서 상체 숙여 힌지 → 선 다리는 축 고정, 골반·상체 함께 돌려 뒤 다리를 옆·위로 열기 → 다시 아래로
+/* ------------------------------------------------------------------ */
+const HIP_AIRPLANE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "hip-airplane",
+  name: "힙 에어플레인",
+  duration: 5,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("ha-0", 0, "한 발 서기", pose({ leftShoulder: [0, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [0, 0, -10], rightElbow: [-5, 0, 0], rightHip: [12, 0, 0], rightKnee: [40, 0, 0], rightAnkle: [15, 0, 0] }, 0, 0)),
+    kf("hip-airplane-m40", 0.4, "상체 숙여 힌지 (몸통·다리 일직선)", pose({ pelvis: [17.63, 0, 0], spine: [-1.56, 0, 0], chest: [-1.56, 0, 0], neck: [-3.11, 0, 0], leftShoulder: [-15.71, -0.53, 8.87], leftElbow: [-2.41, 0, 0], rightShoulder: [-15.71, 0.53, -8.87], rightElbow: [-2.41, 0, 0], leftHip: [-32.6, 6.7, 1.4], leftKnee: [23.9, 0, 0], leftAnkle: [-8.9, 1.1, 0.4], rightHip: [14.07, 0, 0], rightKnee: [30.93, 0, 0], rightAnkle: [17.33, 0, 0] }, -0.02, -0.016)),
+    kf("hip-airplane-m80", 0.8, "상체 숙여 힌지 (몸통·다리 일직선)", pose({ pelvis: [50.37, 0, 0], spine: [-4.44, 0, 0], chest: [-4.44, 0, 0], neck: [-8.89, 0, 0], leftShoulder: [-44.89, -0.63, 6.57], leftElbow: [2.41, 0, 0], rightShoulder: [-44.89, 0.63, -6.57], rightElbow: [2.41, 0, 0], leftHip: [-73.3, 6.3, 1.7], leftKnee: [29.8, 0, 0], leftAnkle: [-7, 1.4, 0.9], rightHip: [17.93, 0, 0], rightKnee: [14.07, 0, 0], rightAnkle: [21.67, 0, 0] }, -0.063, -0.044)),
+    kf("ha-1", 1.2, "상체 숙여 힌지 (몸통·다리 일직선)", pose({ pelvis: [68, 0, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-60.6, -0.2, 5.4], leftElbow: [5, 0, 0], rightShoulder: [-60.6, 0.2, -5.4], rightElbow: [5, 0, 0], leftHip: [-92.1, 6.6, 1.6], leftKnee: [28, 0, 0], leftAnkle: [-4.1, 1.2, 1.2], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.085, -0.06)),
+    kf("hip-airplane-m153", 1.53, "골반 열어 뒤 다리 옆으로 올리기", pose({ pelvis: [68, 7.78, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-55.96, -0.59, -1.79], leftElbow: [-3.84, 0, 0], rightShoulder: [-59.56, 0.6, -12.55], rightElbow: [5, 0, 0], leftHip: [-91.2, 6.8, -6.2], leftKnee: [27.4, 0, 0], leftAnkle: [-3.4, 1.3, 1.1], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.096, -0.06)),
+    kf("hip-airplane-m187", 1.87, "골반 열어 뒤 다리 옆으로 올리기", pose({ pelvis: [68, 22.22, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-47.62, -2.83, -14.96], leftElbow: [-20.26, 0, 0], rightShoulder: [-57.52, 0.99, -25.84], rightElbow: [5, 0, 0], leftHip: [-89.8, 7, -20.3], leftKnee: [26.7, 0, 0], leftAnkle: [-2.4, 1.1, 0.8], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.119, -0.06)),
+    kf("ha-2", 2.2, "골반 열어 뒤 다리 옆으로 올리기", pose({ pelvis: [68, 30, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-43.4, -4.8, -21.9], leftElbow: [-29.1, 0, 0], rightShoulder: [-56.4, 1, -33], rightElbow: [5, 0, 0], leftHip: [-89.2, 7, -27.7], leftKnee: [26.8, 0, 0], leftAnkle: [-2.1, 1.1, 0.4], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.13, -0.06)),
+    kf("ha-3", 2.6, "열기 유지", pose({ pelvis: [68, 30, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-43.4, -4.8, -21.9], leftElbow: [-29.1, 0, 0], rightShoulder: [-56.4, 1, -33], rightElbow: [5, 0, 0], leftHip: [-89.2, 7, -27.7], leftKnee: [26.8, 0, 0], leftAnkle: [-2.1, 1.1, 0.4], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.13, -0.06)),
+    kf("hip-airplane-m293", 2.93, "골반 다시 아래로", pose({ pelvis: [68, 22.22, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-47.62, -2.83, -14.96], leftElbow: [-20.26, 0, 0], rightShoulder: [-57.52, 0.99, -25.84], rightElbow: [5, 0, 0], leftHip: [-89.8, 7, -20.3], leftKnee: [26.7, 0, 0], leftAnkle: [-2.4, 1.1, 0.8], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.119, -0.06)),
+    kf("hip-airplane-m327", 3.27, "골반 다시 아래로", pose({ pelvis: [68, 7.78, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-55.96, -0.59, -1.79], leftElbow: [-3.84, 0, 0], rightShoulder: [-59.56, 0.6, -12.55], rightElbow: [5, 0, 0], leftHip: [-91.2, 6.8, -6.2], leftKnee: [27.4, 0, 0], leftAnkle: [-3.4, 1.3, 1.1], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.096, -0.06)),
+    kf("ha-4", 3.6, "골반 다시 아래로", pose({ pelvis: [68, 0, 0], spine: [-6, 0, 0], chest: [-6, 0, 0], neck: [-12, 0, 0], leftShoulder: [-60.6, -0.2, 5.4], leftElbow: [5, 0, 0], rightShoulder: [-60.6, 0.2, -5.4], rightElbow: [5, 0, 0], leftHip: [-92.1, 6.6, 1.6], leftKnee: [28, 0, 0], leftAnkle: [-4.1, 1.2, 1.2], rightHip: [20, 0, 0], rightKnee: [5, 0, 0], rightAnkle: [24, 0, 0] }, -0.085, -0.06)),
+    kf("hip-airplane-m393", 3.93, "한 발 서기", pose({ pelvis: [50.37, 0, 0], spine: [-4.44, 0, 0], chest: [-4.44, 0, 0], neck: [-8.89, 0, 0], leftShoulder: [-44.89, -0.63, 6.57], leftElbow: [2.41, 0, 0], rightShoulder: [-44.89, 0.63, -6.57], rightElbow: [2.41, 0, 0], leftHip: [-73.3, 6.3, 1.7], leftKnee: [29.8, 0, 0], leftAnkle: [-7, 1.4, 0.9], rightHip: [17.93, 0, 0], rightKnee: [14.07, 0, 0], rightAnkle: [21.67, 0, 0] }, -0.063, -0.044)),
+    kf("hip-airplane-m427", 4.27, "한 발 서기", pose({ pelvis: [17.63, 0, 0], spine: [-1.56, 0, 0], chest: [-1.56, 0, 0], neck: [-3.11, 0, 0], leftShoulder: [-15.71, -0.53, 8.87], leftElbow: [-2.41, 0, 0], rightShoulder: [-15.71, 0.53, -8.87], rightElbow: [-2.41, 0, 0], leftHip: [-32.6, 6.7, 1.4], leftKnee: [23.9, 0, 0], leftAnkle: [-8.9, 1.1, 0.4], rightHip: [14.07, 0, 0], rightKnee: [30.93, 0, 0], rightAnkle: [17.33, 0, 0] }, -0.02, -0.016)),
+    kf("ha-5", 4.6, "한 발 서기", pose({ leftShoulder: [0, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [0, 0, -10], rightElbow: [-5, 0, 0], rightHip: [12, 0, 0], rightKnee: [40, 0, 0], rightAnkle: [15, 0, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  48) 사이드 런지 — lateral-lunge
+/*  두 발 모아 서서 한 발 옆으로 내딛고 그쪽 무릎 굽혀 앉기(반대 다리 폄) → 밀어 복귀, 좌우 번갈아
+/* ------------------------------------------------------------------ */
+const LATERAL_LUNGE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "lateral-lunge",
+  name: "사이드 런지",
+  duration: 6.7,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("ll-0", 0, "두 발 골반 너비로 서기 (팔 앞으로)", pose({ pelvis: [2, 0, 0], spine: [0, 0, -2], chest: [0, 0, -2], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-4.6, 6.3, -0.4], leftKnee: [4.8, 0, 0], leftAnkle: [-2.2, -0.3, 0.7], rightHip: [-4.6, -6.3, 0.4], rightKnee: [4.8, 0, 0], rightAnkle: [-2.2, 0.3, -0.7] }, 0, 0)),
+    kf("ll-1", 0.12, "왼발 옆으로 내딛기", pose({ pelvis: [2, 0, 0], spine: [0, 0, -2], chest: [0, 0, -2], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-4.6, 6.3, -0.4], leftKnee: [4.8, 0, 0], leftAnkle: [-2.2, -0.3, 0.7], rightHip: [-4.6, -6.3, 0.4], rightKnee: [4.8, 0, 0], rightAnkle: [-2.2, 0.3, -0.7] }, 0, 0)),
+    kf("ll-2", 0.28, "왼발 옆으로 내딛기", pose({ pelvis: [3, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-18.5, 7.4, 16.8], leftKnee: [25.7, 0, 0], leftAnkle: [-11.1, -5.2, -14.2], rightHip: [-13.6, -9.7, -1.1], rightKnee: [19.9, 0, 0], rightAnkle: [-9.4, 3.6, -0.7] }, -0.012, -0.003)),
+    kf("ll-3", 0.44, "왼발 옆으로 내딛기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-7.5, 5.9, 29.6], leftKnee: [0.4, 0, 0], leftAnkle: [2.7, -1.5, -28.9], rightHip: [-19.6, -11.7, -2.4], rightKnee: [28.9, 0, 0], rightAnkle: [-13.4, 5.7, -0.8] }, -0.025, -0.007)),
+    kf("ll-4", 0.6, "왼발 옆으로 내딛기", pose({ pelvis: [5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-9.8, 5.3, 42.6], leftKnee: [0.2, 0, 0], leftAnkle: [3.7, -2.7, -41.6], rightHip: [-24.4, -12.7, -3.5], rightKnee: [35.4, 0, 0], rightAnkle: [-16.3, 6.9, -0.9] }, -0.037, -0.01)),
+    kf("ll-5", 0.72, "오른발 옆으로 내딛기", pose({ pelvis: [5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-9.8, 5.3, 42.6], leftKnee: [0.2, 0, 0], leftAnkle: [3.7, -2.7, -41.6], rightHip: [-24.4, -12.7, -3.5], rightKnee: [35.4, 0, 0], rightAnkle: [-16.3, 6.9, -0.9] }, -0.037, -0.01)),
+    kf("ll-6", 0.89, "오른발 옆으로 내딛기", pose({ pelvis: [6.5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-11.8, 5.6, 40.9], leftKnee: [0.2, 0, 0], leftAnkle: [4.1, -3, -39.9], rightHip: [-37, -9.9, -14.3], rightKnee: [51.4, 0, 0], rightAnkle: [-22.1, 9.1, 7.3] }, -0.086, -0.015)),
+    kf("ll-7", 1.05, "오른발 옆으로 내딛기", pose({ pelvis: [8, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.4, 5.4, 39.3], leftKnee: [0.2, 0, 0], leftAnkle: [4.4, -2.9, -38.4], rightHip: [-44.1, -3.9, -23.1], rightKnee: [58.2, 0, 0], rightAnkle: [-23.2, 9.9, 16.4] }, -0.136, -0.02)),
+    kf("ll-8", 1.17, "사이드 런지로 내려가기", pose({ pelvis: [8, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.4, 5.4, 39.3], leftKnee: [0.2, 0, 0], leftAnkle: [4.4, -2.9, -38.4], rightHip: [-44.1, -3.9, -23.1], rightKnee: [58.2, 0, 0], rightAnkle: [-23.2, 9.9, 16.4] }, -0.136, -0.02)),
+    kf("ll-9", 1.36, "사이드 런지로 내려가기", pose({ pelvis: [12, 0, 0], spine: [0, 0, 2], chest: [0, 0, 2], neck: [-6, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-19.5, 5.2, 43.6], leftKnee: [0.4, 0, 0], leftAnkle: [5.7, -4.4, -42.3], rightHip: [-57.2, 0.2, -24.8], rightKnee: [73.8, 0, 0], rightAnkle: [-28.9, 10.7, 17.4] }, -0.2, -0.03)),
+    kf("ll-10", 1.56, "오른쪽 사이드 런지 (오른 무릎 굽힘·왼 다", pose({ pelvis: [16, 0, 0], spine: [0, 0, 3], chest: [0, 0, 3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-26, 4.2, 48.6], leftKnee: [1.1, 0, 0], leftAnkle: [7, -6.1, -46.9], rightHip: [-69.2, 4.8, -25.6], rightKnee: [86.7, 0, 0], rightAnkle: [-32.9, 11.1, 18.7] }, -0.266, -0.04)),
+    kf("ll-11", 1.9, "최저 유지", pose({ pelvis: [16, 0, 0], spine: [0, 0, 3], chest: [0, 0, 3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-26, 4.2, 48.6], leftKnee: [1.1, 0, 0], leftAnkle: [7, -6.1, -46.9], rightHip: [-69.2, 4.8, -25.6], rightKnee: [86.7, 0, 0], rightAnkle: [-32.9, 11.1, 18.7] }, -0.266, -0.04)),
+    kf("ll-12", 1.92, "밀어 일어서기", pose({ pelvis: [16, 0, 0], spine: [0, 0, 3], chest: [0, 0, 3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-26, 4.2, 48.6], leftKnee: [1.1, 0, 0], leftAnkle: [7, -6.1, -46.9], rightHip: [-69.2, 4.8, -25.6], rightKnee: [86.7, 0, 0], rightAnkle: [-32.9, 11.1, 18.7] }, -0.266, -0.04)),
+    kf("ll-13", 2.11, "밀어 일어서기", pose({ pelvis: [12, 0, 0], spine: [0, 0, 2], chest: [0, 0, 2], neck: [-6, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-19.5, 5.2, 43.6], leftKnee: [0.4, 0, 0], leftAnkle: [5.7, -4.4, -42.3], rightHip: [-57.2, 0.2, -24.8], rightKnee: [73.8, 0, 0], rightAnkle: [-28.9, 10.7, 17.4] }, -0.2, -0.03)),
+    kf("ll-14", 2.3, "밀어 일어서기", pose({ pelvis: [8, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.4, 5.4, 39.3], leftKnee: [0.2, 0, 0], leftAnkle: [4.4, -2.9, -38.4], rightHip: [-44.1, -3.9, -23.1], rightKnee: [58.2, 0, 0], rightAnkle: [-23.2, 9.9, 16.4] }, -0.136, -0.02)),
+    kf("ll-15", 2.42, "오른발 당기기", pose({ pelvis: [8, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.4, 5.4, 39.3], leftKnee: [0.2, 0, 0], leftAnkle: [4.4, -2.9, -38.4], rightHip: [-44.1, -3.9, -23.1], rightKnee: [58.2, 0, 0], rightAnkle: [-23.2, 9.9, 16.4] }, -0.136, -0.02)),
+    kf("ll-16", 2.58, "오른발 당기기", pose({ pelvis: [6.5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-11.8, 5.6, 40.9], leftKnee: [0.2, 0, 0], leftAnkle: [4.1, -3, -39.9], rightHip: [-37, -9.9, -14.3], rightKnee: [51.4, 0, 0], rightAnkle: [-22.1, 9.1, 7.3] }, -0.086, -0.015)),
+    kf("ll-17", 2.75, "오른발 당기기", pose({ pelvis: [5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-9.8, 5.3, 42.6], leftKnee: [0.2, 0, 0], leftAnkle: [3.7, -2.7, -41.6], rightHip: [-24.4, -12.7, -3.5], rightKnee: [35.4, 0, 0], rightAnkle: [-16.3, 6.9, -0.9] }, -0.037, -0.01)),
+    kf("ll-18", 2.87, "두 발 모아 서기", pose({ pelvis: [5, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-9.8, 5.3, 42.6], leftKnee: [0.2, 0, 0], leftAnkle: [3.7, -2.7, -41.6], rightHip: [-24.4, -12.7, -3.5], rightKnee: [35.4, 0, 0], rightAnkle: [-16.3, 6.9, -0.9] }, -0.037, -0.01)),
+    kf("ll-19", 3.01, "두 발 모아 서기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-7.5, 5.9, 29.6], leftKnee: [0.4, 0, 0], leftAnkle: [2.7, -1.5, -28.9], rightHip: [-19.6, -11.7, -2.4], rightKnee: [28.9, 0, 0], rightAnkle: [-13.4, 5.7, -0.8] }, -0.025, -0.007)),
+    kf("ll-20", 3.16, "두 발 모아 서기", pose({ pelvis: [3, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-18.5, 7.4, 16.8], leftKnee: [25.7, 0, 0], leftAnkle: [-11.1, -5.2, -14.2], rightHip: [-13.6, -9.7, -1.1], rightKnee: [19.9, 0, 0], rightAnkle: [-9.4, 3.6, -0.7] }, -0.012, -0.003)),
+    kf("ll-21", 3.3, "두 발 모아 서기", pose({ pelvis: [2, 0, 0], spine: [0, 0, -2], chest: [0, 0, -2], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-4.6, 6.3, -0.4], leftKnee: [4.8, 0, 0], leftAnkle: [-2.2, -0.3, 0.7], rightHip: [-4.6, -6.3, 0.4], rightKnee: [4.8, 0, 0], rightAnkle: [-2.2, 0.3, -0.7] }, 0, 0)),
+    kf("ll-22", 3.42, "오른발 옆으로 내딛기", pose({ pelvis: [2, 0, 0], spine: [0, 0, 2], chest: [0, 0, 2], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-4.6, 6.3, -0.4], leftKnee: [4.8, 0, 0], leftAnkle: [-2.2, -0.3, 0.7], rightHip: [-4.6, -6.3, 0.4], rightKnee: [4.8, 0, 0], rightAnkle: [-2.2, 0.3, -0.7] }, 0, 0)),
+    kf("ll-23", 3.58, "오른발 옆으로 내딛기", pose({ pelvis: [3, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.6, 9.7, 1.1], leftKnee: [19.9, 0, 0], leftAnkle: [-9.4, -3.6, 0.7], rightHip: [-18.5, -7.4, -16.8], rightKnee: [25.7, 0, 0], rightAnkle: [-11.1, 5.2, 14.2] }, -0.012, -0.003)),
+    kf("ll-24", 3.74, "오른발 옆으로 내딛기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-19.7, 11.7, 2.4], leftKnee: [28.9, 0, 0], leftAnkle: [-13.4, -5.7, 0.8], rightHip: [-7.4, -5.8, -29.6], rightKnee: [0.4, 0, 0], rightAnkle: [2.7, 1.5, 28.9] }, -0.025, -0.007)),
+    kf("ll-25", 3.9, "오른발 옆으로 내딛기", pose({ pelvis: [5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-24.4, 12.8, 3.5], leftKnee: [35.4, 0, 0], leftAnkle: [-16.3, -6.9, 0.9], rightHip: [-9.8, -5.4, -42.6], rightKnee: [0.2, 0, 0], rightAnkle: [3.7, 2.7, 41.6] }, -0.037, -0.01)),
+    kf("ll-26", 4.02, "왼발 옆으로 내딛기", pose({ pelvis: [5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-24.4, 12.8, 3.5], leftKnee: [35.4, 0, 0], leftAnkle: [-16.3, -6.9, 0.9], rightHip: [-9.8, -5.4, -42.6], rightKnee: [0.2, 0, 0], rightAnkle: [3.7, 2.7, 41.6] }, -0.037, -0.01)),
+    kf("ll-27", 4.18, "왼발 옆으로 내딛기", pose({ pelvis: [6.5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-37, 9.9, 14.3], leftKnee: [51.4, 0, 0], leftAnkle: [-22.1, -9.1, -7.3], rightHip: [-11.6, -5.4, -40.9], rightKnee: [0.2, 0, 0], rightAnkle: [4.1, 2.8, 40] }, -0.086, -0.015)),
+    kf("ll-28", 4.35, "왼발 옆으로 내딛기", pose({ pelvis: [8, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-44.1, 3.9, 23.1], leftKnee: [58.2, 0, 0], leftAnkle: [-23.2, -9.9, -16.4], rightHip: [-13.4, -5.4, -39.3], rightKnee: [0.2, 0, 0], rightAnkle: [4.4, 2.9, 38.4] }, -0.136, -0.02)),
+    kf("ll-29", 4.47, "사이드 런지로 내려가기", pose({ pelvis: [8, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-44.1, 3.9, 23.1], leftKnee: [58.2, 0, 0], leftAnkle: [-23.2, -9.9, -16.4], rightHip: [-13.4, -5.4, -39.3], rightKnee: [0.2, 0, 0], rightAnkle: [4.4, 2.9, 38.4] }, -0.136, -0.02)),
+    kf("ll-30", 4.66, "사이드 런지로 내려가기", pose({ pelvis: [12, 0, 0], spine: [0, 0, -2], chest: [0, 0, -2], neck: [-6, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-57.2, -0.2, 24.8], leftKnee: [73.8, 0, 0], leftAnkle: [-28.9, -10.7, -17.4], rightHip: [-19.4, -5, -43.6], rightKnee: [0.4, 0, 0], rightAnkle: [5.7, 4.2, 42.3] }, -0.2, -0.03)),
+    kf("ll-31", 4.86, "왼쪽 사이드 런지 (왼 무릎 굽힘·오른 다리", pose({ pelvis: [16, 0, 0], spine: [0, 0, -3], chest: [0, 0, -3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-69.2, -4.8, 25.6], leftKnee: [86.7, 0, 0], leftAnkle: [-32.9, -11.1, -18.7], rightHip: [-26, -4.2, -48.6], rightKnee: [1.1, 0, 0], rightAnkle: [7, 6.1, 46.9] }, -0.266, -0.04)),
+    kf("ll-32", 5.2, "최저 유지", pose({ pelvis: [16, 0, 0], spine: [0, 0, -3], chest: [0, 0, -3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-69.2, -4.8, 25.6], leftKnee: [86.7, 0, 0], leftAnkle: [-32.9, -11.1, -18.7], rightHip: [-26, -4.2, -48.6], rightKnee: [1.1, 0, 0], rightAnkle: [7, 6.1, 46.9] }, -0.266, -0.04)),
+    kf("ll-33", 5.22, "밀어 일어서기", pose({ pelvis: [16, 0, 0], spine: [0, 0, -3], chest: [0, 0, -3], neck: [-8, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-69.2, -4.8, 25.6], leftKnee: [86.7, 0, 0], leftAnkle: [-32.9, -11.1, -18.7], rightHip: [-26, -4.2, -48.6], rightKnee: [1.1, 0, 0], rightAnkle: [7, 6.1, 46.9] }, -0.266, -0.04)),
+    kf("ll-34", 5.41, "밀어 일어서기", pose({ pelvis: [12, 0, 0], spine: [0, 0, -2], chest: [0, 0, -2], neck: [-6, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-57.2, -0.2, 24.8], leftKnee: [73.8, 0, 0], leftAnkle: [-28.9, -10.7, -17.4], rightHip: [-19.4, -5, -43.6], rightKnee: [0.4, 0, 0], rightAnkle: [5.7, 4.2, 42.3] }, -0.2, -0.03)),
+    kf("ll-35", 5.6, "밀어 일어서기", pose({ pelvis: [8, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-44.1, 3.9, 23.1], leftKnee: [58.2, 0, 0], leftAnkle: [-23.2, -9.9, -16.4], rightHip: [-13.4, -5.4, -39.3], rightKnee: [0.2, 0, 0], rightAnkle: [4.4, 2.9, 38.4] }, -0.136, -0.02)),
+    kf("ll-36", 5.72, "왼발 당기기", pose({ pelvis: [8, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-44.1, 3.9, 23.1], leftKnee: [58.2, 0, 0], leftAnkle: [-23.2, -9.9, -16.4], rightHip: [-13.4, -5.4, -39.3], rightKnee: [0.2, 0, 0], rightAnkle: [4.4, 2.9, 38.4] }, -0.136, -0.02)),
+    kf("ll-37", 5.88, "왼발 당기기", pose({ pelvis: [6.5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-37, 9.9, 14.3], leftKnee: [51.4, 0, 0], leftAnkle: [-22.1, -9.1, -7.3], rightHip: [-11.6, -5.4, -40.9], rightKnee: [0.2, 0, 0], rightAnkle: [4.1, 2.8, 40] }, -0.086, -0.015)),
+    kf("ll-38", 6.05, "왼발 당기기", pose({ pelvis: [5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-24.4, 12.8, 3.5], leftKnee: [35.4, 0, 0], leftAnkle: [-16.3, -6.9, 0.9], rightHip: [-9.8, -5.4, -42.6], rightKnee: [0.2, 0, 0], rightAnkle: [3.7, 2.7, 41.6] }, -0.037, -0.01)),
+    kf("ll-39", 6.17, "두 발 모아 서기", pose({ pelvis: [5, 0, 0], spine: [0, 0, -1], chest: [0, 0, -1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-24.4, 12.8, 3.5], leftKnee: [35.4, 0, 0], leftAnkle: [-16.3, -6.9, 0.9], rightHip: [-9.8, -5.4, -42.6], rightKnee: [0.2, 0, 0], rightAnkle: [3.7, 2.7, 41.6] }, -0.037, -0.01)),
+    kf("ll-40", 6.31, "두 발 모아 서기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-19.7, 11.7, 2.4], leftKnee: [28.9, 0, 0], leftAnkle: [-13.4, -5.7, 0.8], rightHip: [-7.4, -5.8, -29.6], rightKnee: [0.4, 0, 0], rightAnkle: [2.7, 1.5, 28.9] }, -0.025, -0.007)),
+    kf("ll-41", 6.46, "두 발 모아 서기", pose({ pelvis: [3, 0, 0], spine: [0, 0, 1], chest: [0, 0, 1], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-13.6, 9.7, 1.1], leftKnee: [19.9, 0, 0], leftAnkle: [-9.4, -3.6, 0.7], rightHip: [-18.5, -7.4, -16.8], rightKnee: [25.7, 0, 0], rightAnkle: [-11.1, 5.2, 14.2] }, -0.012, -0.003)),
+    kf("ll-42", 6.6, "두 발 모아 서기", pose({ pelvis: [2, 0, 0], spine: [0, 0, 2], chest: [0, 0, 2], neck: [-4, 0, 0], leftShoulder: [-88, 0, 4], leftElbow: [-4, 0, 0], rightShoulder: [-88, 0, -4], rightElbow: [-4, 0, 0], leftHip: [-4.6, 6.3, -0.4], leftKnee: [4.8, 0, 0], leftAnkle: [-2.2, -0.3, 0.7], rightHip: [-4.6, -6.3, 0.4], rightKnee: [4.8, 0, 0], rightAnkle: [-2.2, 0.3, -0.7] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  49) 커시 런지 — curtsy-lunge
+/*  손 가슴 앞으로 모으고 한 발을 반대 다리 뒤로 대각선 교차해 두 무릎 90°로 내려간 뒤 밀어 복귀, 좌우 번갈아
+/* ------------------------------------------------------------------ */
+const CURTSY_LUNGE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "curtsy-lunge",
+  name: "커시 런지",
+  duration: 4.9,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("cl-0", 0, "두 발 골반 너비 — 손 가슴 앞으로", pose({ neck: [-4, 0, 0], leftShoulder: [-11.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-11.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-2.7, 8.4, 0.4], leftKnee: [5.4, 0, 0], leftAnkle: [-2.6, -0.4, 0], rightHip: [-2.7, -6, -0.3], rightKnee: [5.4, 0, 0], rightAnkle: [-2.6, 0, 0] }, 0, 0)),
+    kf("cl-1", 0.12, "왼발 들어 뒤로 교차", pose({ neck: [-4, 0, 0], leftShoulder: [-11.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-11.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-2.7, 8.4, 0.4], leftKnee: [5.4, 0, 0], leftAnkle: [-2.6, -0.4, 0], rightHip: [-2.7, -6, -0.3], rightKnee: [5.4, 0, 0], rightAnkle: [-2.6, 0, 0] }, 0, 0)),
+    kf("cl-2", 0.25, "왼발 들어 뒤로 교차", pose({ pelvis: [1.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-13.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-13.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-13.5, 15.5, -1.3], leftKnee: [35.5, 0, 0], leftAnkle: [-23.6, -1.3, 4.4], rightHip: [-13.2, -5.4, -1.1], rightKnee: [23.2, 0, 0], rightAnkle: [-11.3, -0.5, 0] }, -0.015, 0)),
+    kf("cl-3", 0.37, "왼발 들어 뒤로 교차", pose({ pelvis: [2.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-14.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-14.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-12.5, 17.8, -6.2], leftKnee: [44.9, 0, 0], leftAnkle: [-35.6, 2.5, 9], rightHip: [-19.3, -5, -1.5], rightKnee: [32.3, 0, 0], rightAnkle: [-15.7, -0.8, 0] }, -0.03, 0)),
+    kf("cl-4", 0.5, "왼발 들어 뒤로 교차", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-7.4, 18.9, -12.9], leftKnee: [47.4, 0, 0], leftAnkle: [-45.3, 6.1, 13.9], rightHip: [-24.6, -4.7, -1.7], rightKnee: [39.9, 0, 0], rightAnkle: [-19.3, -0.9, 0] }, -0.047, 0)),
+    kf("cl-5", 0.62, "왼발 뒤로 교차 — 내려가기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-7.4, 18.9, -12.9], leftKnee: [47.4, 0, 0], leftAnkle: [-45.3, 6.1, 13.9], rightHip: [-24.6, -4.7, -1.7], rightKnee: [39.9, 0, 0], rightAnkle: [-19.3, -0.9, 0] }, -0.047, 0)),
+    kf("cl-6", 0.76, "왼발 뒤로 교차 — 내려가기", pose({ pelvis: [4.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-16.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-16.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-12.5, 20.2, -16.8], leftKnee: [62.8, 0, 0], leftAnkle: [-57.2, 7.5, 19.3], rightHip: [-41.1, -3.9, -2.8], rightKnee: [72.2, 0, 0], rightAnkle: [-35.6, -1.2, 0] }, -0.153, 0.007)),
+    kf("cl-7", 0.91, "왼발 뒤로 교차 — 내려가기", pose({ pelvis: [5.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-14.7, 21.8, -22.5], leftKnee: [73.4, 0, 0], leftAnkle: [-67.2, 8.2, 25.7], rightHip: [-52.8, -3.2, -3.6], rightKnee: [94.9, 0, 0], rightAnkle: [-47.2, -1.2, 0.1] }, -0.258, 0.013)),
+    kf("cl-8", 1.06, "왼쪽 커시 런지 (두 무릎 90°)", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-14.6, 23.2, -30.2], leftKnee: [80.7, 0, 0], leftAnkle: [-76.1, 8.3, 33.3], rightHip: [-62.5, -2.5, -4], rightKnee: [114.1, 0, 0], rightAnkle: [-57.3, -1.2, 0.1] }, -0.363, 0.02)),
+    kf("cl-9", 1.4, "최저 유지", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-14.6, 23.2, -30.2], leftKnee: [80.7, 0, 0], leftAnkle: [-76.1, 8.3, 33.3], rightHip: [-62.5, -2.5, -4], rightKnee: [114.1, 0, 0], rightAnkle: [-57.3, -1.2, 0.1] }, -0.363, 0.02)),
+    kf("cl-10", 1.42, "밀고 올라오기", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-14.6, 23.2, -30.2], leftKnee: [80.7, 0, 0], leftAnkle: [-76.1, 8.3, 33.3], rightHip: [-62.5, -2.5, -4], rightKnee: [114.1, 0, 0], rightAnkle: [-57.3, -1.2, 0.1] }, -0.363, 0.02)),
+    kf("cl-11", 1.56, "밀고 올라오기", pose({ pelvis: [5.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-14.7, 21.8, -22.5], leftKnee: [73.4, 0, 0], leftAnkle: [-67.2, 8.2, 25.7], rightHip: [-52.8, -3.2, -3.6], rightKnee: [94.9, 0, 0], rightAnkle: [-47.2, -1.2, 0.1] }, -0.258, 0.013)),
+    kf("cl-12", 1.71, "밀고 올라오기", pose({ pelvis: [4.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-16.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-16.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-12.5, 20.2, -16.8], leftKnee: [62.8, 0, 0], leftAnkle: [-57.2, 7.5, 19.3], rightHip: [-41.1, -3.9, -2.8], rightKnee: [72.2, 0, 0], rightAnkle: [-35.6, -1.2, 0] }, -0.153, 0.007)),
+    kf("cl-13", 1.85, "밀고 올라오기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-7.4, 18.9, -12.9], leftKnee: [47.4, 0, 0], leftAnkle: [-45.3, 6.1, 13.9], rightHip: [-24.6, -4.7, -1.7], rightKnee: [39.9, 0, 0], rightAnkle: [-19.3, -0.9, 0] }, -0.047, 0)),
+    kf("cl-14", 1.97, "두 발 서기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-7.4, 18.9, -12.9], leftKnee: [47.4, 0, 0], leftAnkle: [-45.3, 6.1, 13.9], rightHip: [-24.6, -4.7, -1.7], rightKnee: [39.9, 0, 0], rightAnkle: [-19.3, -0.9, 0] }, -0.047, 0)),
+    kf("cl-15", 2.1, "두 발 서기", pose({ pelvis: [2.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-14.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-14.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-12.5, 17.8, -6.2], leftKnee: [44.9, 0, 0], leftAnkle: [-35.6, 2.5, 9], rightHip: [-19.3, -5, -1.5], rightKnee: [32.3, 0, 0], rightAnkle: [-15.7, -0.8, 0] }, -0.03, 0)),
+    kf("cl-16", 2.22, "두 발 서기", pose({ pelvis: [1.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-13.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-13.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-13.5, 15.5, -1.3], leftKnee: [35.5, 0, 0], leftAnkle: [-23.6, -1.3, 4.4], rightHip: [-13.2, -5.4, -1.1], rightKnee: [23.2, 0, 0], rightAnkle: [-11.3, -0.5, 0] }, -0.015, 0)),
+    kf("cl-17", 2.35, "두 발 서기", pose({ neck: [-4, 0, 0], leftShoulder: [-11.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-11.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-2.7, 8.4, 0.4], leftKnee: [5.4, 0, 0], leftAnkle: [-2.6, -0.4, 0], rightHip: [-2.7, -6, -0.3], rightKnee: [5.4, 0, 0], rightAnkle: [-2.6, 0, 0] }, 0, 0)),
+    kf("cl-18", 2.47, "오른발 들어 뒤로 교차", pose({ neck: [-4, 0, 0], leftShoulder: [-11.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-11.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-2.7, 6, 0.3], leftKnee: [5.4, 0, 0], leftAnkle: [-2.6, 0, 0], rightHip: [-2.7, -8.4, -0.4], rightKnee: [5.4, 0, 0], rightAnkle: [-2.6, 0.4, 0] }, 0, 0)),
+    kf("cl-19", 2.6, "오른발 들어 뒤로 교차", pose({ pelvis: [1.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-13.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-13.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-13.2, 5.4, 1.1], leftKnee: [23.2, 0, 0], leftAnkle: [-11.3, 0.5, 0], rightHip: [-13.5, -15.5, 1.3], rightKnee: [35.5, 0, 0], rightAnkle: [-23.6, 1.3, -4.4] }, -0.015, 0)),
+    kf("cl-20", 2.72, "오른발 들어 뒤로 교차", pose({ pelvis: [2.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-14.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-14.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-19.3, 5, 1.5], leftKnee: [32.3, 0, 0], leftAnkle: [-15.7, 0.8, 0], rightHip: [-12.5, -17.8, 6.2], rightKnee: [44.9, 0, 0], rightAnkle: [-35.6, -2.5, -9] }, -0.03, 0)),
+    kf("cl-21", 2.85, "오른발 들어 뒤로 교차", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-24.6, 4.7, 1.7], leftKnee: [39.9, 0, 0], leftAnkle: [-19.3, 0.9, 0], rightHip: [-7.4, -18.9, 12.9], rightKnee: [47.4, 0, 0], rightAnkle: [-45.3, -6.1, -13.9] }, -0.047, 0)),
+    kf("cl-22", 2.97, "오른발 뒤로 교차 — 내려가기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-24.6, 4.7, 1.7], leftKnee: [39.9, 0, 0], leftAnkle: [-19.3, 0.9, 0], rightHip: [-7.4, -18.9, 12.9], rightKnee: [47.4, 0, 0], rightAnkle: [-45.3, -6.1, -13.9] }, -0.047, 0)),
+    kf("cl-23", 3.11, "오른발 뒤로 교차 — 내려가기", pose({ pelvis: [4.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-16.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-16.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-41.1, 3.9, 2.8], leftKnee: [72.2, 0, 0], leftAnkle: [-35.6, 1.2, 0], rightHip: [-12.5, -20.2, 16.8], rightKnee: [62.8, 0, 0], rightAnkle: [-57.2, -7.5, -19.3] }, -0.153, 0.007)),
+    kf("cl-24", 3.26, "오른발 뒤로 교차 — 내려가기", pose({ pelvis: [5.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-52.8, 3.2, 3.6], leftKnee: [94.9, 0, 0], leftAnkle: [-47.2, 1.2, -0.1], rightHip: [-14.7, -21.8, 22.5], rightKnee: [73.4, 0, 0], rightAnkle: [-67.2, -8.2, -25.7] }, -0.258, 0.013)),
+    kf("cl-25", 3.41, "오른쪽 커시 런지 (두 무릎 90°)", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-62.5, 2.5, 4], leftKnee: [114.1, 0, 0], leftAnkle: [-57.3, 1.2, -0.1], rightHip: [-14.6, -23.2, 30.2], rightKnee: [80.7, 0, 0], rightAnkle: [-76.1, -8.3, -33.3] }, -0.363, 0.02)),
+    kf("cl-26", 3.75, "최저 유지", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-62.5, 2.5, 4], leftKnee: [114.1, 0, 0], leftAnkle: [-57.3, 1.2, -0.1], rightHip: [-14.6, -23.2, 30.2], rightKnee: [80.7, 0, 0], rightAnkle: [-76.1, -8.3, -33.3] }, -0.363, 0.02)),
+    kf("cl-27", 3.77, "밀고 올라오기", pose({ pelvis: [6, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-62.5, 2.5, 4], leftKnee: [114.1, 0, 0], leftAnkle: [-57.3, 1.2, -0.1], rightHip: [-14.6, -23.2, 30.2], rightKnee: [80.7, 0, 0], rightAnkle: [-76.1, -8.3, -33.3] }, -0.363, 0.02)),
+    kf("cl-28", 3.91, "밀고 올라오기", pose({ pelvis: [5.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-17.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-17.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-52.8, 3.2, 3.6], leftKnee: [94.9, 0, 0], leftAnkle: [-47.2, 1.2, -0.1], rightHip: [-14.7, -21.8, 22.5], rightKnee: [73.4, 0, 0], rightAnkle: [-67.2, -8.2, -25.7] }, -0.258, 0.013)),
+    kf("cl-29", 4.06, "밀고 올라오기", pose({ pelvis: [4.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-16.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-16.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-41.1, 3.9, 2.8], leftKnee: [72.2, 0, 0], leftAnkle: [-35.6, 1.2, 0], rightHip: [-12.5, -20.2, 16.8], rightKnee: [62.8, 0, 0], rightAnkle: [-57.2, -7.5, -19.3] }, -0.153, 0.007)),
+    kf("cl-30", 4.2, "밀고 올라오기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-24.6, 4.7, 1.7], leftKnee: [39.9, 0, 0], leftAnkle: [-19.3, 0.9, 0], rightHip: [-7.4, -18.9, 12.9], rightKnee: [47.4, 0, 0], rightAnkle: [-45.3, -6.1, -13.9] }, -0.047, 0)),
+    kf("cl-31", 4.32, "두 발 서기", pose({ pelvis: [4, 0, 0], neck: [-4, 0, 0], leftShoulder: [-15.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-15.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-24.6, 4.7, 1.7], leftKnee: [39.9, 0, 0], leftAnkle: [-19.3, 0.9, 0], rightHip: [-7.4, -18.9, 12.9], rightKnee: [47.4, 0, 0], rightAnkle: [-45.3, -6.1, -13.9] }, -0.047, 0)),
+    kf("cl-32", 4.45, "두 발 서기", pose({ pelvis: [2.67, 0, 0], neck: [-4, 0, 0], leftShoulder: [-14.6, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-14.6, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-19.3, 5, 1.5], leftKnee: [32.3, 0, 0], leftAnkle: [-15.7, 0.8, 0], rightHip: [-12.5, -17.8, 6.2], rightKnee: [44.9, 0, 0], rightAnkle: [-35.6, -2.5, -9] }, -0.03, 0)),
+    kf("cl-33", 4.57, "두 발 서기", pose({ pelvis: [1.33, 0, 0], neck: [-4, 0, 0], leftShoulder: [-13.2, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-13.2, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-13.2, 5.4, 1.1], leftKnee: [23.2, 0, 0], leftAnkle: [-11.3, 0.5, 0], rightHip: [-13.5, -15.5, 1.3], rightKnee: [35.5, 0, 0], rightAnkle: [-23.6, 1.3, -4.4] }, -0.015, 0)),
+    kf("cl-34", 4.7, "두 발 서기", pose({ neck: [-4, 0, 0], leftShoulder: [-11.9, -17.7, -15.9], leftElbow: [-103.4, 0, 0], rightShoulder: [-11.9, 17.7, 15.9], rightElbow: [-103.4, 0, 0], leftHip: [-2.7, 6, 0.3], leftKnee: [5.4, 0, 0], leftAnkle: [-2.6, 0, 0], rightHip: [-2.7, -8.4, -0.4], rightKnee: [5.4, 0, 0], rightAnkle: [-2.6, 0.4, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  50) 백익스텐션 (좌우 회전하며 상체 들기) — rotational-back-extension
+/*  엎드려 손 머리 뒤 — 상체 들며 왼쪽→오른쪽 번갈아 회전(발끝은 바닥 유지)하고 내리기 (매트 버전 · 백익스텐션 벤치 소품 대신)
+/* ------------------------------------------------------------------ */
+const ROTATIONAL_BACK_EXTENSION_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "rotational-back-extension",
+  name: "백익스텐션 (좌우 회전하며 상체 들기)",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("rbe-0", 0, "엎드려 손 머리 뒤 (이마 아래)", pose({ pelvis: [90, 0, 0], neck: [-16, 0, 0], leftShoulder: [-85.3, 27, 81.8], leftElbow: [-246.7, 0, 0], rightShoulder: [-85.3, -27, -81.8], rightElbow: [-246.7, 0, 0], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m35", 0.35, "상체 들며 왼쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-7.96, -5.5, 0.39], chest: [-6.48, -4.5, 0.26], neck: [-18.99, 3.5, -0.09], leftShoulder: [-163.46, -5.21, 105.66], leftElbow: [180, 0, 0], rightShoulder: [-163.81, -16.63, -116.3], rightElbow: [180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-1", 0.7, "상체 들며 왼쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-16, -11, 0], chest: [-13, -9, 0], neck: [-22, 7, 0], leftShoulder: [-247.2, -34.3, 76.6], leftElbow: [-113.3, 0, 0], rightShoulder: [-229.1, 16.9, -116.7], rightElbow: [-113.3, 0, 0], leftHip: [4, 0, 0], leftAnkle: [70, 0, 0], rightHip: [4, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m100", 1, "내리기", pose({ pelvis: [90, 0, 0], spine: [-7.96, -5.5, 0.39], chest: [-6.48, -4.5, 0.26], neck: [-18.99, 3.5, -0.09], leftShoulder: [-163.46, -5.21, 105.66], leftElbow: [-180, 0, 0], rightShoulder: [-163.81, -16.63, -116.3], rightElbow: [-180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-2", 1.3, "내리기", pose({ pelvis: [90, 0, 0], neck: [-16, 0, 0], leftShoulder: [-85.3, 27, 81.8], leftElbow: [-246.7, 0, 0], rightShoulder: [-85.3, -27, -81.8], rightElbow: [-246.7, 0, 0], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m165", 1.65, "상체 들며 오른쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-7.96, 5.5, -0.39], chest: [-6.48, 4.5, -0.26], neck: [-18.99, -3.5, 0.09], leftShoulder: [-163.81, 16.63, 116.3], leftElbow: [-180, 0, 0], rightShoulder: [-163.46, 5.21, -105.66], rightElbow: [-180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-3", 2, "상체 들며 오른쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-16, 11, 0], chest: [-13, 9, 0], neck: [-22, -7, 0], leftShoulder: [-229.1, -16.9, 116.7], leftElbow: [-113.3, 0, 0], rightShoulder: [-247.2, 34.3, -76.6], rightElbow: [-113.3, 0, 0], leftHip: [4, 0, 0], leftAnkle: [70, 0, 0], rightHip: [4, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m230", 2.3, "내리기", pose({ pelvis: [90, 0, 0], spine: [-7.96, 5.5, -0.39], chest: [-6.48, 4.5, -0.26], neck: [-18.99, -3.5, 0.09], leftShoulder: [-163.81, 16.63, 116.3], leftElbow: [-180, 0, 0], rightShoulder: [-163.46, 5.21, -105.66], rightElbow: [-180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-4", 2.6, "내리기", pose({ pelvis: [90, 0, 0], neck: [-16, 0, 0], leftShoulder: [-85.3, 27, 81.8], leftElbow: [-246.7, 0, 0], rightShoulder: [-85.3, -27, -81.8], rightElbow: [-246.7, 0, 0], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m295", 2.95, "상체 들며 왼쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-7.96, -5.5, 0.39], chest: [-6.48, -4.5, 0.26], neck: [-18.99, 3.5, -0.09], leftShoulder: [-163.46, -5.21, 105.66], leftElbow: [-180, 0, 0], rightShoulder: [-163.81, -16.63, -116.3], rightElbow: [-180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-5", 3.3, "상체 들며 왼쪽으로 회전", pose({ pelvis: [90, 0, 0], spine: [-16, -11, 0], chest: [-13, -9, 0], neck: [-22, 7, 0], leftShoulder: [-247.2, -34.3, 76.6], leftElbow: [-113.3, 0, 0], rightShoulder: [-229.1, 16.9, -116.7], rightElbow: [-113.3, 0, 0], leftHip: [4, 0, 0], leftAnkle: [70, 0, 0], rightHip: [4, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rotational-back-extension-m358", 3.58, "내리기", pose({ pelvis: [90, 0, 0], spine: [-7.96, -5.5, 0.39], chest: [-6.48, -4.5, 0.26], neck: [-18.99, 3.5, -0.09], leftShoulder: [-163.46, -5.21, 105.66], leftElbow: [180, 0, 0], rightShoulder: [-163.81, -16.63, -116.3], rightElbow: [180, 0, 0], leftHip: [2, 0, 0], leftAnkle: [70, 0, 0], rightHip: [2, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("rbe-6", 3.85, "내리기", pose({ pelvis: [90, 0, 0], neck: [-16, 0, 0], leftShoulder: [-85.3, 27, 81.8], leftElbow: [-246.7, 0, 0], rightShoulder: [-85.3, -27, -81.8], rightElbow: [-246.7, 0, 0], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  51) 뒤꿈치로 걷기 — heel-walk
+/*  두 발 앞부분을 최대한 위로 들어 뒤꿈치로만 서서 좌우 번갈아 뒤꿈치부터 내디디기 (발가락이 바닥에 닿지 않게)
+/* ------------------------------------------------------------------ */
+const HEEL_WALK_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "heel-walk",
+  name: "뒤꿈치로 걷기",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("hw-0", 0, "두 발 뒤꿈치로 서기 (발끝 최대 위로)", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m25", 0.25, "왼발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-16, 0, 0], leftKnee: [21, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-1", 0.5, "왼발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-32, 0, 0], leftKnee: [42, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m75", 0.75, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-16, 0, 0], leftKnee: [21, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-2", 1, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m125", 1.25, "오른발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-16, 0, 0], rightKnee: [21, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-3", 1.5, "오른발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-32, 0, 0], rightKnee: [42, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m175", 1.75, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-16, 0, 0], rightKnee: [21, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-4", 2, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m225", 2.25, "왼발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-16, 0, 0], leftKnee: [21, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-5", 2.5, "왼발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-32, 0, 0], leftKnee: [42, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m275", 2.75, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-16, 0, 0], leftKnee: [21, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-6", 3, "두 발 뒤꿈치", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m325", 3.25, "오른발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-16, 0, 0], rightKnee: [21, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("hw-7", 3.5, "오른발 뒤꿈치 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-32, 0, 0], rightKnee: [42, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+    kf("heel-walk-m375", 3.75, "두 발 뒤꿈치로 서기 (발끝 최대 위로)", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [-28, 0, 0], rightHip: [-16, 0, 0], rightKnee: [21, 0, 0], rightAnkle: [-28, 0, 0] }, 0.026, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  52) 발끝으로 걷기 — toe-walk
+/*  두 발 뒤꿈치를 최대한 높이 든 채 발볼·발가락으로 서서 좌우 번갈아 발끝으로 내디디기 (뒤꿈치가 내려앉지 않게)
+/* ------------------------------------------------------------------ */
+const TOE_WALK_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "toe-walk",
+  name: "발끝으로 걷기",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("tw-0", 0, "두 발 발끝으로 서기 (뒤꿈치 최대 높이)", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m25", 0.25, "왼발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-13, 0, 0], leftKnee: [19, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-1", 0.5, "왼발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-26, 0, 0], leftKnee: [38, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m75", 0.75, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-13, 0, 0], leftKnee: [19, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-2", 1, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m125", 1.25, "오른발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-13, 0, 0], rightKnee: [19, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-3", 1.5, "오른발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-26, 0, 0], rightKnee: [38, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m175", 1.75, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-13, 0, 0], rightKnee: [19, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-4", 2, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m225", 2.25, "왼발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-13, 0, 0], leftKnee: [19, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-5", 2.5, "왼발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-26, 0, 0], leftKnee: [38, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m275", 2.75, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftHip: [-13, 0, 0], leftKnee: [19, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-6", 3, "두 발 발끝", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m325", 3.25, "오른발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-13, 0, 0], rightKnee: [19, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("tw-7", 3.5, "오른발 발끝 내디디기", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-26, 0, 0], rightKnee: [38, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+    kf("toe-walk-m375", 3.75, "두 발 발끝으로 서기 (뒤꿈치 최대 높이)", pose({ leftShoulder: [-2, 0, 9], leftElbow: [-6, 0, 0], rightShoulder: [-2, 0, -9], rightElbow: [-6, 0, 0], leftAnkle: [36, 0, 0], rightHip: [-13, 0, 0], rightKnee: [19, 0, 0], rightAnkle: [36, 0, 0] }, 0.092, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  53) 클램쉘 (옆으로 누워 조개 열기) — clamshell
+/*  왼쪽 옆으로 누워 머리를 아래팔 위에, 무릎 90°·발 붙이고 위쪽 무릎만 조개처럼 열었다 닫기 (골반 뒤로 굴리지 않게)
+/* ------------------------------------------------------------------ */
+const CLAMSHELL_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "clamshell",
+  name: "클램쉘 (옆으로 누워 조개 열기)",
+  duration: 4.5,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("clam-0", 0, "옆으로 누워 무릎 90°·발 붙이기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-42, 0, 0], rightKnee: [92, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m30", 0.3, "위쪽 무릎 조개처럼 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.97, -7.5, -4.25], rightKnee: [92.05, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m60", 0.6, "위쪽 무릎 조개처럼 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.53, -21.55, -12.19], rightKnee: [92.15, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-1", 0.9, "위쪽 무릎 조개처럼 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-41.2, -29.1, -16.8], rightKnee: [92.2, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-2", 1.4, "열기 유지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-41.2, -29.1, -16.8], rightKnee: [92.2, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m173", 1.73, "천천히 무릎 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.53, -21.55, -12.19], rightKnee: [92.15, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m207", 2.07, "천천히 무릎 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.97, -7.5, -4.25], rightKnee: [92.05, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-3", 2.4, "천천히 무릎 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-42, 0, 0], rightKnee: [92, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m263", 2.63, "위쪽 무릎 다시 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.97, -7.5, -4.25], rightKnee: [92.05, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m287", 2.87, "위쪽 무릎 다시 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.53, -21.55, -12.19], rightKnee: [92.15, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-4", 3.1, "위쪽 무릎 다시 열기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-41.2, -29.1, -16.8], rightKnee: [92.2, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-5", 3.6, "열기 유지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-41.2, -29.1, -16.8], rightKnee: [92.2, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m387", 3.87, "무릎 내려 시작 자세", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.53, -21.55, -12.19], rightKnee: [92.15, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clamshell-m413", 4.13, "무릎 내려 시작 자세", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-40.97, -7.5, -4.25], rightKnee: [92.05, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+    kf("clam-6", 4.4, "무릎 내려 시작 자세", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-51.5, 12.5, 25.8], rightElbow: [-57.1, 0, 0], leftHip: [-42, 0, 0], leftKnee: [92, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-42, 0, 0], rightKnee: [92, 0, 0], rightAnkle: [-4, 0, 0] }, -0.69, -0.5)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  54) 덤벨 파머스 캐리 — dumbbell-farmer-carry
+/*  양손에 덤벨 들고 팔을 몸 옆에 길게 늘어뜨린 채 어깨 내리고 곧은 자세로 제자리 작은 걸음 (어깨 으쓱·몸 기울임 없이)
+/* ------------------------------------------------------------------ */
+const DUMBBELL_FARMER_CARRY_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "dumbbell-farmer-carry",
+  name: "덤벨 파머스 캐리",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "dumbbells",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("fc-0", 0, "덤벨 들고 서기 (팔 몸 옆에)", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m25", 0.25, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("fc-1", 0.5, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-40, 0, 0], leftKnee: [48, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m75", 0.75, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("fc-2", 1, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m125", 1.25, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("fc-3", 1.5, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-40, 0, 0], rightKnee: [48, 0, 0], rightAnkle: [8, 0, 0] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m175", 1.75, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("fc-4", 2, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m225", 2.25, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("fc-5", 2.5, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-40, 0, 0], leftKnee: [48, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m275", 2.75, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("fc-6", 3, "두 발 서기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m325", 3.25, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("fc-7", 3.5, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-40, 0, 0], rightKnee: [48, 0, 0], rightAnkle: [8, 0, 0] }, 0, 0)),
+    kf("dumbbell-farmer-carry-m375", 3.75, "덤벨 들고 서기 (팔 몸 옆에)", pose({ leftShoulder: [-2, 0, 13], leftElbow: [-5, 0, 0], rightShoulder: [-2, 0, -13], rightElbow: [-5, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  55) 수트케이스 캐리 — suitcase-carry
+/*  한 손에 무게(케틀벨 소품) 들고 팔을 몸 옆에 곧게 — 어깨 수평·몸을 무게 반대쪽으로 기울이지 않고 제자리 작은 걸음
+/* ------------------------------------------------------------------ */
+const SUITCASE_CARRY_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "suitcase-carry",
+  name: "수트케이스 캐리",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "kettlebell",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("sc-0", 0, "한 손에 무게 들고 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m25", 0.25, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sc-1", 0.5, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-40, 0, 0], leftKnee: [48, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m75", 0.75, "두 발 서기 (어깨 수평)", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sc-2", 1, "두 발 서기 (어깨 수평)", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m125", 1.25, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("sc-3", 1.5, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-40, 0, 0], rightKnee: [48, 0, 0], rightAnkle: [8, 0, 0] }, 0, 0)),
+    kf("suitcase-carry-m175", 1.75, "두 발 서기 (몸 기울지 않게)", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("sc-4", 2, "두 발 서기 (몸 기울지 않게)", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m225", 2.25, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sc-5", 2.5, "왼발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-40, 0, 0], leftKnee: [48, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m275", 2.75, "두 발 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-21.28, -2.91, -0.43], leftKnee: [26.5, 0, 0], leftAnkle: [2.75, -0.11, -0.2], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sc-6", 3, "두 발 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 5.8, -0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("suitcase-carry-m325", 3.25, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+    kf("sc-7", 3.5, "오른발 내딛기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-40, 0, 0], rightKnee: [48, 0, 0], rightAnkle: [8, 0, 0] }, 0, 0)),
+    kf("suitcase-carry-m375", 3.75, "한 손에 무게 들고 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-5, 0, 0], rightShoulder: [-1, 0, -11], rightElbow: [-3, 0, 0], leftHip: [-2.5, -5.8, 0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-21.28, 2.91, 0.43], rightKnee: [26.5, 0, 0], rightAnkle: [2.75, 0.11, 0.2] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  56) 덤벨 옆구리 굽히기 — dumbbell-side-bend
+/*  한 손에 무게(케틀벨 소품)·반대 손은 허리에 — 골반·다리 고정, 상체를 무게 쪽으로 옆으로 굽혀 무게가 무릎 옆까지 내려간 뒤 옆구리 힘으로 세우기
+/* ------------------------------------------------------------------ */
+const DUMBBELL_SIDE_BEND_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "dumbbell-side-bend",
+  name: "덤벨 옆구리 굽히기",
+  duration: 4.6,
+  interpolation: "smooth",
+  prop: "kettlebell",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("sb-0", 0, "서기 (한 손 무게·반대 손 허리)", pose({ leftShoulder: [34, 0.4, 0.6], leftElbow: [-86.6, 0, 0], rightShoulder: [8.9, -0.5, -3.2], rightElbow: [-20.7, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-side-bend-m40", 0.4, "무게 쪽으로 옆구리 굽히기", pose({ spine: [0, 0, 4.56], chest: [0, 0, 3.73], neck: [0, 0, -1.37], head: [0, 0, -1.12], leftShoulder: [29.75, -1.61, -2.73], leftElbow: [-76.96, 0, 0], rightShoulder: [4.75, -0.85, -7.32], rightElbow: [-15.59, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-side-bend-m80", 0.8, "무게 쪽으로 옆구리 굽히기", pose({ spine: [0, 0, 13.04], chest: [0, 0, 10.67], neck: [0, 0, -3.91], head: [0, 0, -3.2], leftShoulder: [21.56, -4.66, -9.29], leftElbow: [-59.04, 0, 0], rightShoulder: [-2.97, -0.7, -15], rightElbow: [-6.11, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sb-1", 1.2, "무게 쪽으로 옆구리 굽히기", pose({ spine: [0, 0, 17.6], chest: [0, 0, 14.4], neck: [0, 0, -5.28], head: [0, 0, -4.32], leftShoulder: [17, -5.9, -13], leftElbow: [-49.4, 0, 0], rightShoulder: [-7.1, -0.2, -19.1], rightElbow: [-1, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sb-2", 1.8, "최저 유지 (무게가 무릎 옆)", pose({ spine: [0, 0, 17.6], chest: [0, 0, 14.4], neck: [0, 0, -5.28], head: [0, 0, -4.32], leftShoulder: [17, -5.9, -13], leftElbow: [-49.4, 0, 0], rightShoulder: [-7.1, -0.2, -19.1], rightElbow: [-1, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-side-bend-m220", 2.2, "옆구리 힘으로 천천히 세우기", pose({ spine: [0, 0, 13.04], chest: [0, 0, 10.67], neck: [0, 0, -3.91], head: [0, 0, -3.2], leftShoulder: [21.56, -4.66, -9.29], leftElbow: [-59.04, 0, 0], rightShoulder: [-2.97, -0.7, -15], rightElbow: [-6.11, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("dumbbell-side-bend-m260", 2.6, "옆구리 힘으로 천천히 세우기", pose({ spine: [0, 0, 4.56], chest: [0, 0, 3.73], neck: [0, 0, -1.37], head: [0, 0, -1.12], leftShoulder: [29.75, -1.61, -2.73], leftElbow: [-76.96, 0, 0], rightShoulder: [4.75, -0.85, -7.32], rightElbow: [-15.59, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sb-3", 3, "옆구리 힘으로 천천히 세우기", pose({ leftShoulder: [34, 0.4, 0.6], leftElbow: [-86.6, 0, 0], rightShoulder: [8.9, -0.5, -3.2], rightElbow: [-20.7, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+    kf("sb-4", 3.9, "서기", pose({ leftShoulder: [34, 0.4, 0.6], leftElbow: [-86.6, 0, 0], rightShoulder: [8.9, -0.5, -3.2], rightElbow: [-20.7, 0, 0], leftHip: [-2.5, -4.8, 0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, -0.4], rightHip: [-2.5, 4.8, -0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0.4] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  57) 사이드 플랭크 힙 딥 — side-plank-hip-dip
+/*  왼쪽 사이드 플랭크(왼 팔꿈치 어깨 아래·오른손 허리에) — 어깨·팔꿈치 고정하고 골반만 바닥 직전까지 내렸다 다시 일직선으로
+/* ------------------------------------------------------------------ */
+const SIDE_PLANK_HIP_DIP_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "side-plank-hip-dip",
+  name: "사이드 플랭크 힙 딥",
+  duration: 5,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("spd-0", 0, "사이드 플랭크 (머리–발끝 일직선)", pose({ pelvis: [74.4, -90, 0], leftShoulder: [-90, 15.6, 90], leftElbow: [-87, 0, 0], rightShoulder: [15.1, 1, 2.7], rightElbow: [-36.2, 0, 0], rightHip: [0, 0, 5] }, -0.526, -0.5)),
+    kf("side-plank-hip-dip-m33", 0.33, "어깨 고정·골반만 아래로 내리기", pose({ pelvis: [77.41, -90, 0], leftShoulder: [-90.5, -8.56, 89.53], leftElbow: [-66.62, 0, 0], rightShoulder: [13.78, 0.95, 2.88], rightElbow: [-33.37, 0, 0], rightHip: [0, 0, 5] }, -0.569, -0.5)),
+    kf("side-plank-hip-dip-m67", 0.67, "어깨 고정·골반만 아래로 내리기", pose({ pelvis: [82.99, -90, 0], leftShoulder: [-92.77, -53.39, 87.32], leftElbow: [-28.78, 0, 0], rightShoulder: [11.32, 0.86, 3.22], rightElbow: [-28.13, 0, 0], rightHip: [0, 0, 5] }, -0.647, -0.5)),
+    kf("spd-1", 1, "어깨 고정·골반만 아래로 내리기", pose({ pelvis: [86, -90, 0], leftShoulder: [-100.1, -77.4, 80], leftElbow: [-8.4, 0, 0], rightShoulder: [10, 0.8, 3.4], rightElbow: [-25.3, 0, 0], rightHip: [0, 0, 5] }, -0.69, -0.5)),
+    kf("spd-2", 1.4, "골반 바닥 직전 최저", pose({ pelvis: [86, -90, 0], leftShoulder: [-100.1, -77.4, 80], leftElbow: [-8.4, 0, 0], rightShoulder: [10, 0.8, 3.4], rightElbow: [-25.3, 0, 0], rightHip: [0, 0, 5] }, -0.69, -0.5)),
+    kf("side-plank-hip-dip-m173", 1.73, "다시 골반 올려 일직선", pose({ pelvis: [82.99, -90, 0], leftShoulder: [-92.77, -53.39, 87.32], leftElbow: [-28.78, 0, 0], rightShoulder: [11.32, 0.86, 3.22], rightElbow: [-28.13, 0, 0], rightHip: [0, 0, 5] }, -0.647, -0.5)),
+    kf("side-plank-hip-dip-m207", 2.07, "다시 골반 올려 일직선", pose({ pelvis: [77.41, -90, 0], leftShoulder: [-90.5, -8.56, 89.53], leftElbow: [-66.62, 0, 0], rightShoulder: [13.78, 0.95, 2.88], rightElbow: [-33.37, 0, 0], rightHip: [0, 0, 5] }, -0.569, -0.5)),
+    kf("spd-3", 2.4, "다시 골반 올려 일직선", pose({ pelvis: [74.4, -90, 0], leftShoulder: [-90, 15.6, 90], leftElbow: [-87, 0, 0], rightShoulder: [15.1, 1, 2.7], rightElbow: [-36.2, 0, 0], rightHip: [0, 0, 5] }, -0.526, -0.5)),
+    kf("side-plank-hip-dip-m270", 2.7, "골반만 아래로 내리기", pose({ pelvis: [77.41, -90, 0], leftShoulder: [-90.5, -8.56, 89.53], leftElbow: [-66.62, 0, 0], rightShoulder: [13.78, 0.95, 2.88], rightElbow: [-33.37, 0, 0], rightHip: [0, 0, 5] }, -0.569, -0.5)),
+    kf("side-plank-hip-dip-m300", 3, "골반만 아래로 내리기", pose({ pelvis: [82.99, -90, 0], leftShoulder: [-92.77, -53.39, 87.32], leftElbow: [-28.78, 0, 0], rightShoulder: [11.32, 0.86, 3.22], rightElbow: [-28.13, 0, 0], rightHip: [0, 0, 5] }, -0.647, -0.5)),
+    kf("spd-4", 3.3, "골반만 아래로 내리기", pose({ pelvis: [86, -90, 0], leftShoulder: [-100.1, -77.4, 80], leftElbow: [-8.4, 0, 0], rightShoulder: [10, 0.8, 3.4], rightElbow: [-25.3, 0, 0], rightHip: [0, 0, 5] }, -0.69, -0.5)),
+    kf("spd-5", 3.7, "최저 유지", pose({ pelvis: [86, -90, 0], leftShoulder: [-100.1, -77.4, 80], leftElbow: [-8.4, 0, 0], rightShoulder: [10, 0.8, 3.4], rightElbow: [-25.3, 0, 0], rightHip: [0, 0, 5] }, -0.69, -0.5)),
+    kf("side-plank-hip-dip-m403", 4.03, "다시 골반 올려 일직선", pose({ pelvis: [82.99, -90, 0], leftShoulder: [-92.77, -53.39, 87.32], leftElbow: [-28.78, 0, 0], rightShoulder: [11.32, 0.86, 3.22], rightElbow: [-28.13, 0, 0], rightHip: [0, 0, 5] }, -0.647, -0.5)),
+    kf("side-plank-hip-dip-m437", 4.37, "다시 골반 올려 일직선", pose({ pelvis: [77.41, -90, 0], leftShoulder: [-90.5, -8.56, 89.53], leftElbow: [-66.62, 0, 0], rightShoulder: [13.78, 0.95, 2.88], rightElbow: [-33.37, 0, 0], rightHip: [0, 0, 5] }, -0.569, -0.5)),
+    kf("spd-6", 4.7, "다시 골반 올려 일직선", pose({ pelvis: [74.4, -90, 0], leftShoulder: [-90, 15.6, 90], leftElbow: [-87, 0, 0], rightShoulder: [15.1, 1, 2.7], rightElbow: [-36.2, 0, 0], rightHip: [0, 0, 5] }, -0.526, -0.5)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  58) 슈퍼맨 (엎드려 팔다리 들기) — superman
+/*  엎드려 팔 머리 위로 뻗고 팔·가슴·다리 동시에 들어 올려 1~2초 유지(시선 아래) → 천천히 내리기
+/* ------------------------------------------------------------------ */
+const SUPERMAN_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "superman",
+  name: "슈퍼맨 (엎드려 팔다리 들기)",
+  duration: 5,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("sm-0", 0, "엎드려 팔 머리 위로 뻗기", pose({ pelvis: [90, 0, 0], neck: [-14, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("superman-m37", 0.37, "팔·가슴·다리 동시에 들어 올리기", pose({ pelvis: [90, 0, 0], spine: [-3.89, 0, 0], chest: [-3.37, 0, 0], neck: [-16.07, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [4.15, 0, 0], leftAnkle: [67.41, 0, 0], rightHip: [4.15, 0, 0], rightAnkle: [67.41, 0, 0] }, -0.82, 0)),
+    kf("superman-m73", 0.73, "팔·가슴·다리 동시에 들어 올리기", pose({ pelvis: [90, 0, 0], spine: [-11.11, 0, 0], chest: [-9.63, 0, 0], neck: [-19.93, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [11.85, 0, 0], leftAnkle: [62.59, 0, 0], rightHip: [11.85, 0, 0], rightAnkle: [62.59, 0, 0] }, -0.82, 0)),
+    kf("sm-1", 1.1, "팔·가슴·다리 동시에 들어 올리기", pose({ pelvis: [90, 0, 0], spine: [-15, 0, 0], chest: [-13, 0, 0], neck: [-22, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [16, 0, 0], leftAnkle: [60, 0, 0], rightHip: [16, 0, 0], rightAnkle: [60, 0, 0] }, -0.82, 0)),
+    kf("superman-m160", 1.6, "1~2초 유지 (시선 아래)", pose({ pelvis: [90, 0, 0], spine: [-14.84, 0, 0], chest: [-12.87, 0, 0], neck: [-21.92, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [15.83, 0, 0], leftAnkle: [60.1, 0, 0], rightHip: [15.83, 0, 0], rightAnkle: [60.1, 0, 0] }, -0.82, 0)),
+    kf("superman-m210", 2.1, "1~2초 유지 (시선 아래)", pose({ pelvis: [90, 0, 0], spine: [-14.56, 0, 0], chest: [-12.61, 0, 0], neck: [-21.76, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [15.53, 0, 0], leftAnkle: [60.3, 0, 0], rightHip: [15.53, 0, 0], rightAnkle: [60.3, 0, 0] }, -0.82, 0)),
+    kf("sm-2", 2.6, "1~2초 유지 (시선 아래)", pose({ pelvis: [90, 0, 0], spine: [-14.4, 0, 0], chest: [-12.48, 0, 0], neck: [-21.68, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [15.36, 0, 0], leftAnkle: [60.4, 0, 0], rightHip: [15.36, 0, 0], rightAnkle: [60.4, 0, 0] }, -0.82, 0)),
+    kf("superman-m303", 3.03, "천천히 내려놓기", pose({ pelvis: [90, 0, 0], spine: [-10.67, 0, 0], chest: [-9.24, 0, 0], neck: [-19.69, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [11.38, 0, 0], leftAnkle: [62.89, 0, 0], rightHip: [11.38, 0, 0], rightAnkle: [62.89, 0, 0] }, -0.82, 0)),
+    kf("superman-m347", 3.47, "천천히 내려놓기", pose({ pelvis: [90, 0, 0], spine: [-3.73, 0, 0], chest: [-3.24, 0, 0], neck: [-15.99, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftHip: [3.98, 0, 0], leftAnkle: [67.51, 0, 0], rightHip: [3.98, 0, 0], rightAnkle: [67.51, 0, 0] }, -0.82, 0)),
+    kf("sm-3", 3.9, "천천히 내려놓기", pose({ pelvis: [90, 0, 0], neck: [-14, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+    kf("sm-4", 4.6, "바닥에 이완", pose({ pelvis: [90, 0, 0], neck: [-14, 0, 0], leftShoulder: [-172, 0, 8], rightShoulder: [-172, 0, -8], leftAnkle: [70, 0, 0], rightAnkle: [70, 0, 0] }, -0.82, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  59) 플랭크 업다운 — plank-up-down
+/*  높은 플랭크 → 한쪽 팔꿈치씩 바닥에 내려 전완 플랭크 → 한쪽 손바닥씩 밀어 높은 플랭크 (손 순서 번갈아, 골반 흔들림 없이)
+/* ------------------------------------------------------------------ */
+const PLANK_UP_DOWN_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "plank-up-down",
+  name: "플랭크 업다운",
+  duration: 6.2,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("pud-0", 0, "높은 플랭크 (팔 곧게)", pose({ pelvis: [68.69, 0, 0], leftShoulder: [-68.69, 0, 0], rightShoulder: [-68.69, 0, 0], leftAnkle: [21.31, 0, 0], rightAnkle: [21.31, 0, 0] }, -0.44, 0)),
+    kf("plank-up-down-m40", 0.4, "오른 팔꿈치 바닥으로", pose({ pelvis: [72.38, 0, 0], leftShoulder: [-60.41, 2.57, 4.05], leftElbow: [-40.1, 0, 0], rightShoulder: [-74.05, 0, 0], rightElbow: [-26.45, 0, 0], leftAnkle: [17.63, 0, 0], rightAnkle: [17.63, 0, 0] }, -0.495, 0)),
+    kf("pud-1", 0.8, "오른 팔꿈치 바닥으로", pose({ pelvis: [76.06, 0, 0], leftShoulder: [-52.3, 5.7, 7.7], leftElbow: [-80.2, 0, 0], rightShoulder: [-79.4, 0, 0], rightElbow: [-52.9, 0, 0], leftAnkle: [13.95, 0, 0], rightAnkle: [13.95, 0, 0] }, -0.549, 0)),
+    kf("plank-up-down-m105", 1.05, "전완 플랭크", pose({ pelvis: [79.74, 0, 0], leftShoulder: [-67.77, 2.32, 4.24], leftElbow: [-85.1, 0, 0], rightShoulder: [-81.4, 0, 0], rightElbow: [-71.45, 0, 0], leftAnkle: [10.27, 0, 0], rightAnkle: [10.27, 0, 0] }, -0.604, 0)),
+    kf("pud-2", 1.3, "전완 플랭크", pose({ pelvis: [83.42, 0, 0], leftShoulder: [-83.4, 0, 0], leftElbow: [-90, 0, 0], rightShoulder: [-83.4, 0, 0], rightElbow: [-90, 0, 0], leftAnkle: [6.58, 0, 0], rightAnkle: [6.58, 0, 0] }, -0.659, 0)),
+    kf("pud-3", 1.7, "전완 유지", pose({ pelvis: [83.42, 0, 0], leftShoulder: [-83.4, 0, 0], leftElbow: [-90, 0, 0], rightShoulder: [-83.4, 0, 0], rightElbow: [-90, 0, 0], leftAnkle: [6.58, 0, 0], rightAnkle: [6.58, 0, 0] }, -0.659, 0)),
+    kf("plank-up-down-m195", 1.95, "왼 손바닥부터 밀어 올리기", pose({ pelvis: [79.74, 0, 0], leftShoulder: [-81.4, 0, 0], leftElbow: [-71.45, 0, 0], rightShoulder: [-67.77, -2.32, -4.24], rightElbow: [-85.1, 0, 0], leftAnkle: [10.27, 0, 0], rightAnkle: [10.27, 0, 0] }, -0.604, 0)),
+    kf("pud-4", 2.2, "왼 손바닥부터 밀어 올리기", pose({ pelvis: [76.06, 0, 0], leftShoulder: [-79.4, 0, 0], leftElbow: [-52.9, 0, 0], rightShoulder: [-52.3, -5.7, -7.7], rightElbow: [-80.2, 0, 0], leftAnkle: [13.95, 0, 0], rightAnkle: [13.95, 0, 0] }, -0.549, 0)),
+    kf("plank-up-down-m250", 2.5, "높은 플랭크", pose({ pelvis: [72.38, 0, 0], leftShoulder: [-74.05, 0, 0], leftElbow: [-26.45, 0, 0], rightShoulder: [-60.41, -2.57, -4.05], rightElbow: [-40.1, 0, 0], leftAnkle: [17.63, 0, 0], rightAnkle: [17.63, 0, 0] }, -0.495, 0)),
+    kf("pud-5", 2.8, "높은 플랭크", pose({ pelvis: [68.69, 0, 0], leftShoulder: [-68.69, 0, 0], rightShoulder: [-68.69, 0, 0], leftAnkle: [21.31, 0, 0], rightAnkle: [21.31, 0, 0] }, -0.44, 0)),
+    kf("plank-up-down-m330", 3.3, "왼 팔꿈치 바닥으로", pose({ pelvis: [72.38, 0, 0], leftShoulder: [-74.05, 0, 0], leftElbow: [-26.45, 0, 0], rightShoulder: [-60.41, -2.57, -4.05], rightElbow: [-40.1, 0, 0], leftAnkle: [17.63, 0, 0], rightAnkle: [17.63, 0, 0] }, -0.495, 0)),
+    kf("pud-6", 3.8, "왼 팔꿈치 바닥으로", pose({ pelvis: [76.06, 0, 0], leftShoulder: [-79.4, 0, 0], leftElbow: [-52.9, 0, 0], rightShoulder: [-52.3, -5.7, -7.7], rightElbow: [-80.2, 0, 0], leftAnkle: [13.95, 0, 0], rightAnkle: [13.95, 0, 0] }, -0.549, 0)),
+    kf("plank-up-down-m405", 4.05, "전완 플랭크", pose({ pelvis: [79.74, 0, 0], leftShoulder: [-81.4, 0, 0], leftElbow: [-71.45, 0, 0], rightShoulder: [-67.77, -2.32, -4.24], rightElbow: [-85.1, 0, 0], leftAnkle: [10.27, 0, 0], rightAnkle: [10.27, 0, 0] }, -0.604, 0)),
+    kf("pud-7", 4.3, "전완 플랭크", pose({ pelvis: [83.42, 0, 0], leftShoulder: [-83.4, 0, 0], leftElbow: [-90, 0, 0], rightShoulder: [-83.4, 0, 0], rightElbow: [-90, 0, 0], leftAnkle: [6.58, 0, 0], rightAnkle: [6.58, 0, 0] }, -0.659, 0)),
+    kf("pud-8", 4.7, "전완 유지", pose({ pelvis: [83.42, 0, 0], leftShoulder: [-83.4, 0, 0], leftElbow: [-90, 0, 0], rightShoulder: [-83.4, 0, 0], rightElbow: [-90, 0, 0], leftAnkle: [6.58, 0, 0], rightAnkle: [6.58, 0, 0] }, -0.659, 0)),
+    kf("plank-up-down-m495", 4.95, "오른 손바닥부터 밀어 올리기", pose({ pelvis: [79.74, 0, 0], leftShoulder: [-67.77, 2.32, 4.24], leftElbow: [-85.1, 0, 0], rightShoulder: [-81.4, 0, 0], rightElbow: [-71.45, 0, 0], leftAnkle: [10.27, 0, 0], rightAnkle: [10.27, 0, 0] }, -0.604, 0)),
+    kf("pud-9", 5.2, "오른 손바닥부터 밀어 올리기", pose({ pelvis: [76.06, 0, 0], leftShoulder: [-52.3, 5.7, 7.7], leftElbow: [-80.2, 0, 0], rightShoulder: [-79.4, 0, 0], rightElbow: [-52.9, 0, 0], leftAnkle: [13.95, 0, 0], rightAnkle: [13.95, 0, 0] }, -0.549, 0)),
+    kf("plank-up-down-m550", 5.5, "높은 플랭크", pose({ pelvis: [72.38, 0, 0], leftShoulder: [-60.41, 2.57, 4.05], leftElbow: [-40.1, 0, 0], rightShoulder: [-74.05, 0, 0], rightElbow: [-26.45, 0, 0], leftAnkle: [17.63, 0, 0], rightAnkle: [17.63, 0, 0] }, -0.495, 0)),
+    kf("pud-10", 5.8, "높은 플랭크", pose({ pelvis: [68.69, 0, 0], leftShoulder: [-68.69, 0, 0], rightShoulder: [-68.69, 0, 0], leftAnkle: [21.31, 0, 0], rightAnkle: [21.31, 0, 0] }, -0.44, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  60) 리버스 크런치 — reverse-crunch
+/*  누워 팔 몸 옆·무릎 90° 들어 올리기 → 무릎을 가슴 쪽으로 당기며 골반을 말아 올려 정점 유지 → 무릎 천천히 내리기(발 닿기 전에 다시)
+/* ------------------------------------------------------------------ */
+const REVERSE_CRUNCH_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "reverse-crunch",
+  name: "리버스 크런치",
+  duration: 4.2,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("rc-0", 0, "누워 팔 몸 옆·무릎 90° 들어 올리기", pose({ pelvis: [-90, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-90, 0, 0], leftKnee: [92, 0, 0], rightHip: [-90, 0, 0], rightKnee: [92, 0, 0] }, -0.825, 0)),
+    kf("reverse-crunch-m38", 0.38, "무릎 당기며 골반 말아 올리기", pose({ pelvis: [-85.85, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-99.85, 0, 0], leftKnee: [95.11, 0, 0], leftAnkle: [2.07, 0, 0], rightHip: [-99.85, 0, 0], rightKnee: [95.11, 0, 0], rightAnkle: [2.07, 0, 0] }, -0.813, 0)),
+    kf("reverse-crunch-m77", 0.77, "무릎 당기며 골반 말아 올리기", pose({ pelvis: [-78.15, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-118.15, 0, 0], leftKnee: [100.89, 0, 0], leftAnkle: [5.93, 0, 0], rightHip: [-118.15, 0, 0], rightKnee: [100.89, 0, 0], rightAnkle: [5.93, 0, 0] }, -0.792, 0)),
+    kf("rc-1", 1.15, "무릎 당기며 골반 말아 올리기", pose({ pelvis: [-74, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-128, 0, 0], leftKnee: [104, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-128, 0, 0], rightKnee: [104, 0, 0], rightAnkle: [8, 0, 0] }, -0.78, 0)),
+    kf("rc-2", 1.6, "정점 유지", pose({ pelvis: [-74, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-128, 0, 0], leftKnee: [104, 0, 0], leftAnkle: [8, 0, 0], rightHip: [-128, 0, 0], rightKnee: [104, 0, 0], rightAnkle: [8, 0, 0] }, -0.78, 0)),
+    kf("reverse-crunch-m202", 2.02, "무릎 천천히 내리기 (발 바닥 직전)", pose({ pelvis: [-78.15, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-112.96, 0, 0], leftKnee: [98.3, 0, 0], leftAnkle: [5.93, 0, 0], rightHip: [-112.96, 0, 0], rightKnee: [98.3, 0, 0], rightAnkle: [5.93, 0, 0] }, -0.792, 0)),
+    kf("reverse-crunch-m243", 2.43, "무릎 천천히 내리기 (발 바닥 직전)", pose({ pelvis: [-85.85, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-85.04, 0, 0], leftKnee: [87.7, 0, 0], leftAnkle: [2.07, 0, 0], rightHip: [-85.04, 0, 0], rightKnee: [87.7, 0, 0], rightAnkle: [2.07, 0, 0] }, -0.813, 0)),
+    kf("rc-3", 2.85, "무릎 천천히 내리기 (발 바닥 직전)", pose({ pelvis: [-90, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-70, 0, 0], leftKnee: [82, 0, 0], rightHip: [-70, 0, 0], rightKnee: [82, 0, 0] }, -0.825, 0)),
+    kf("reverse-crunch-m313", 3.13, "무릎 90°로 다시", pose({ pelvis: [-90, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-75.19, 0, 0], leftKnee: [84.59, 0, 0], rightHip: [-75.19, 0, 0], rightKnee: [84.59, 0, 0] }, -0.825, 0)),
+    kf("reverse-crunch-m342", 3.42, "무릎 90°로 다시", pose({ pelvis: [-90, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-84.81, 0, 0], leftKnee: [89.41, 0, 0], rightHip: [-84.81, 0, 0], rightKnee: [89.41, 0, 0] }, -0.825, 0)),
+    kf("rc-4", 3.7, "무릎 90°로 다시", pose({ pelvis: [-90, 0, 0], spine: [4, 0, 0], chest: [4, 0, 0], neck: [8, 0, 0], leftShoulder: [0, 0, 16], leftElbow: [-4, 0, 0], rightShoulder: [0, 0, -16], rightElbow: [-4, 0, 0], leftHip: [-90, 0, 0], leftKnee: [92, 0, 0], rightHip: [-90, 0, 0], rightKnee: [92, 0, 0] }, -0.825, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  61) 바이시클 크런치 — bicycle-crunch
+/*  누워 손 머리 뒤·다리 들어 무릎 90° — 한쪽 무릎을 가슴으로 당기며 반대쪽 팔꿈치를 그 무릎 쪽으로 비틀기, 좌우 번갈아 (상체 위쪽만 띄움)
+/* ------------------------------------------------------------------ */
+const BICYCLE_CRUNCH_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "bicycle-crunch",
+  name: "바이시클 크런치",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("bc-0", 0, "왼 무릎 당기며 오른 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 10], chest: [16, 0, 12], neck: [10, 0, 0], leftShoulder: [-126.6, -4.4, 117.1], leftElbow: [-110.6, 0, 0], rightShoulder: [-136.6, 35.4, 103.8], rightElbow: [-100.6, 0, 0], leftHip: [-124, 0, 0], leftKnee: [112, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-38, 0, 0], rightKnee: [12, 0, 0], rightAnkle: [-8, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m33", 0.33, "오른 무릎 당기며 왼 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 4.81], chest: [16, 0, 5.78], neck: [10, 0, 0], leftShoulder: [-136.73, -8.22, 151.83], leftElbow: [-108.01, 0, 0], rightShoulder: [-143.38, 26.34, 143.14], rightElbow: [-103.19, 0, 0], leftHip: [-101.7, 0, 0], leftKnee: [86.07, 0, 0], leftAnkle: [0.89, 0, 0], rightHip: [-60.3, 0, 0], rightKnee: [37.93, 0, 0], rightAnkle: [-4.89, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m67", 0.67, "오른 무릎 당기며 왼 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -4.81], chest: [16, 0, -5.78], neck: [10, 0, 0], leftShoulder: [-143.38, -26.34, -143.14], leftElbow: [-103.19, 0, 0], rightShoulder: [-136.73, 8.22, -151.83], rightElbow: [-108.01, 0, 0], leftHip: [-60.3, 0, 0], leftKnee: [37.93, 0, 0], leftAnkle: [-4.89, 0, 0], rightHip: [-101.7, 0, 0], rightKnee: [86.07, 0, 0], rightAnkle: [0.89, 0, 0] }, -0.825, 0)),
+    kf("bc-1", 1, "오른 무릎 당기며 왼 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -10], chest: [16, 0, -12], neck: [10, 0, 0], leftShoulder: [-136.6, -35.4, -103.8], leftElbow: [-100.6, 0, 0], rightShoulder: [-126.6, 4.4, -117.1], rightElbow: [-110.6, 0, 0], leftHip: [-38, 0, 0], leftKnee: [12, 0, 0], leftAnkle: [-8, 0, 0], rightHip: [-124, 0, 0], rightKnee: [112, 0, 0], rightAnkle: [4, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m133", 1.33, "왼 무릎·오른 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -4.81], chest: [16, 0, -5.78], neck: [10, 0, 0], leftShoulder: [-143.38, -26.34, -143.14], leftElbow: [-103.19, 0, 0], rightShoulder: [-136.73, 8.22, -151.83], rightElbow: [-108.01, 0, 0], leftHip: [-60.3, 0, 0], leftKnee: [37.93, 0, 0], leftAnkle: [-4.89, 0, 0], rightHip: [-101.7, 0, 0], rightKnee: [86.07, 0, 0], rightAnkle: [0.89, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m167", 1.67, "왼 무릎·오른 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 4.81], chest: [16, 0, 5.78], neck: [10, 0, 0], leftShoulder: [-136.73, -8.22, 151.83], leftElbow: [-108.01, 0, 0], rightShoulder: [-143.38, 26.34, 143.14], rightElbow: [-103.19, 0, 0], leftHip: [-101.7, 0, 0], leftKnee: [86.07, 0, 0], leftAnkle: [0.89, 0, 0], rightHip: [-60.3, 0, 0], rightKnee: [37.93, 0, 0], rightAnkle: [-4.89, 0, 0] }, -0.825, 0)),
+    kf("bc-2", 2, "왼 무릎·오른 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 10], chest: [16, 0, 12], neck: [10, 0, 0], leftShoulder: [-126.6, -4.4, 117.1], leftElbow: [-110.6, 0, 0], rightShoulder: [-136.6, 35.4, 103.8], rightElbow: [-100.6, 0, 0], leftHip: [-124, 0, 0], leftKnee: [112, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-38, 0, 0], rightKnee: [12, 0, 0], rightAnkle: [-8, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m233", 2.33, "오른 무릎·왼 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 4.81], chest: [16, 0, 5.78], neck: [10, 0, 0], leftShoulder: [-136.73, -8.22, 151.83], leftElbow: [-108.01, 0, 0], rightShoulder: [-143.38, 26.34, 143.14], rightElbow: [-103.19, 0, 0], leftHip: [-101.7, 0, 0], leftKnee: [86.07, 0, 0], leftAnkle: [0.89, 0, 0], rightHip: [-60.3, 0, 0], rightKnee: [37.93, 0, 0], rightAnkle: [-4.89, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m267", 2.67, "오른 무릎·왼 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -4.81], chest: [16, 0, -5.78], neck: [10, 0, 0], leftShoulder: [-143.38, -26.34, -143.14], leftElbow: [-103.19, 0, 0], rightShoulder: [-136.73, 8.22, -151.83], rightElbow: [-108.01, 0, 0], leftHip: [-60.3, 0, 0], leftKnee: [37.93, 0, 0], leftAnkle: [-4.89, 0, 0], rightHip: [-101.7, 0, 0], rightKnee: [86.07, 0, 0], rightAnkle: [0.89, 0, 0] }, -0.825, 0)),
+    kf("bc-3", 3, "오른 무릎·왼 팔꿈치", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -10], chest: [16, 0, -12], neck: [10, 0, 0], leftShoulder: [-136.6, -35.4, -103.8], leftElbow: [-100.6, 0, 0], rightShoulder: [-126.6, 4.4, -117.1], rightElbow: [-110.6, 0, 0], leftHip: [-38, 0, 0], leftKnee: [12, 0, 0], leftAnkle: [-8, 0, 0], rightHip: [-124, 0, 0], rightKnee: [112, 0, 0], rightAnkle: [4, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m333", 3.33, "왼 무릎 당기며 오른 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, -4.81], chest: [16, 0, -5.78], neck: [10, 0, 0], leftShoulder: [-143.38, -26.34, -143.14], leftElbow: [-103.19, 0, 0], rightShoulder: [-136.73, 8.22, -151.83], rightElbow: [-108.01, 0, 0], leftHip: [-60.3, 0, 0], leftKnee: [37.93, 0, 0], leftAnkle: [-4.89, 0, 0], rightHip: [-101.7, 0, 0], rightKnee: [86.07, 0, 0], rightAnkle: [0.89, 0, 0] }, -0.825, 0)),
+    kf("bicycle-crunch-m367", 3.67, "왼 무릎 당기며 오른 팔꿈치 비틀기", pose({ pelvis: [-90, 0, 0], spine: [12, 0, 4.81], chest: [16, 0, 5.78], neck: [10, 0, 0], leftShoulder: [-136.73, -8.22, 151.83], leftElbow: [-108.01, 0, 0], rightShoulder: [-143.38, 26.34, 143.14], rightElbow: [-103.19, 0, 0], leftHip: [-101.7, 0, 0], leftKnee: [86.07, 0, 0], leftAnkle: [0.89, 0, 0], rightHip: [-60.3, 0, 0], rightKnee: [37.93, 0, 0], rightAnkle: [-4.89, 0, 0] }, -0.825, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  62) 옆으로 누워 다리 들기 — side-lying-leg-lift
+/*  왼쪽 옆으로 누워 다리 포개고 머리를 아래팔 위에 — 골반 안 돌리고 위쪽 다리만 곧게 45° 들어 1초 정지 → 천천히 내리기
+/* ------------------------------------------------------------------ */
+const SIDE_LYING_LEG_LIFT_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "side-lying-leg-lift",
+  name: "옆으로 누워 다리 들기",
+  duration: 4.6,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("slll-0", 0, "옆으로 누워 다리 포개기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m33", 0.33, "위쪽 다리 곧게 45° 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -11.15] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m67", 0.67, "위쪽 다리 곧게 45° 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -31.85] }, -0.69, -0.5)),
+    kf("slll-1", 1, "위쪽 다리 곧게 45° 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m133", 1.33, "1초 정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43.26] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m167", 1.67, "1초 정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43.74] }, -0.69, -0.5)),
+    kf("slll-2", 2, "1초 정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -44] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m240", 2.4, "천천히 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -32.59] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m280", 2.8, "천천히 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -11.41] }, -0.69, -0.5)),
+    kf("slll-3", 3.2, "천천히 내리기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m337", 3.37, "위쪽 다리 다시 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -11.15] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m353", 3.53, "위쪽 다리 다시 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -31.85] }, -0.69, -0.5)),
+    kf("slll-4", 3.7, "위쪽 다리 다시 들기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m387", 3.87, "정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43.26] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m403", 4.03, "정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -43.74] }, -0.69, -0.5)),
+    kf("slll-5", 4.2, "정지", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -44] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m433", 4.33, "옆으로 누워 다리 포개기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -32.59] }, -0.69, -0.5)),
+    kf("side-lying-leg-lift-m447", 4.47, "옆으로 누워 다리 포개기", pose({ pelvis: [90, -70, 0], neck: [0, 0, -14], head: [0, 0, -14], leftShoulder: [-133.2, 8.7, -7.2], leftElbow: [-103.7, 0, 0], rightShoulder: [-47, 10.5, 25.6], rightElbow: [-49.4, 0, 0], rightHip: [0, 0, -11.41] }, -0.69, -0.5)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  63) 힙 써클 (앉아서 두 다리로 원 그리기) — hip-circle
+/*  매트에 앉아 손을 엉덩이 뒤에 짚고 상체 기대 — 두 다리를 모아 60°로 들어 위→앞→아래 큰 원 그리기 × 2회
+/* ------------------------------------------------------------------ */
+const HIP_CIRCLE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "hip-circle",
+  name: "힙 써클 (앉아서 두 다리로 원 그리기)",
+  duration: 4.4,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("hc-0", 0, "앉아 두 다리 60°로 들기 (손 뒤로)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-112, 0, -5], leftAnkle: [20, 0, 0], rightHip: [-112, 0, 5], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m28", 0.28, "다리 앞으로 내리며 원", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-97, 0, -5], leftKnee: [8, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-97, 0, 5], rightKnee: [8, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-1", 0.55, "다리 앞으로 내리며 원", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-82, 0, -5], leftKnee: [16, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-82, 0, 5], rightKnee: [16, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m83", 0.83, "바닥 가까이 아래로", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-70, 0, -5], leftKnee: [10, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-70, 0, 5], rightKnee: [10, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-2", 1.1, "바닥 가까이 아래로", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-58, 0, -5], leftKnee: [4, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-58, 0, 5], rightKnee: [4, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m138", 1.38, "다시 위로 (원 완성)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-69, 0, -5], leftKnee: [14, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-69, 0, 5], rightKnee: [14, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-3", 1.65, "다시 위로 (원 완성)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-80, 0, -5], leftKnee: [24, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-80, 0, 5], rightKnee: [24, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m193", 1.93, "위 (60°)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-96, 0, -5], leftKnee: [12, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-96, 0, 5], rightKnee: [12, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-4", 2.2, "위 (60°)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-112, 0, -5], leftAnkle: [20, 0, 0], rightHip: [-112, 0, 5], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m248", 2.48, "다리 앞으로 내리며 원", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-97, 0, -5], leftKnee: [8, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-97, 0, 5], rightKnee: [8, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-5", 2.75, "다리 앞으로 내리며 원", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-82, 0, -5], leftKnee: [16, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-82, 0, 5], rightKnee: [16, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m303", 3.02, "바닥 가까이 아래로", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-70, 0, -5], leftKnee: [10, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-70, 0, 5], rightKnee: [10, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-6", 3.3, "바닥 가까이 아래로", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-58, 0, -5], leftKnee: [4, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-58, 0, 5], rightKnee: [4, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m358", 3.58, "다시 위로 (원 완성)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-69, 0, -5], leftKnee: [14, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-69, 0, 5], rightKnee: [14, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hc-7", 3.85, "다시 위로 (원 완성)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-80, 0, -5], leftKnee: [24, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-80, 0, 5], rightKnee: [24, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+    kf("hip-circle-m413", 4.13, "앉아 두 다리 60°로 들기 (손 뒤로)", pose({ pelvis: [-40, 0, 0], neck: [20, 0, 0], leftShoulder: [108.2, 2.5, 4.1], leftElbow: [-59.2, 0, 0], rightShoulder: [108.2, -2.5, -4.1], rightElbow: [-59.2, 0, 0], leftHip: [-96, 0, -5], leftKnee: [12, 0, 0], leftAnkle: [20, 0, 0], rightHip: [-96, 0, 5], rightKnee: [12, 0, 0], rightAnkle: [20, 0, 0] }, -0.83, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  64) 제자리 무릎 들기 — high-knees
+/*  두 발 서서 한쪽 무릎을 골반(허리)보다 높이 90°로 들어 정지 유지(지지 다리 무릎 폄·상체 세로) → 내리고 반대쪽 반복
+/* ------------------------------------------------------------------ */
+const HIGH_KNEES_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "high-knees",
+  name: "제자리 무릎 들기",
+  duration: 5.6,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("hk-0", 0, "두 발 서기 (상체 세로)", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m23", 0.23, "왼 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-29.38, -3.65, -1.04], leftKnee: [31.19, 0, 0], leftAnkle: [-0.81, -0.15, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m47", 0.47, "왼 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-79.19, -1.08, -0.93], leftKnee: [79.81, 0, 0], leftAnkle: [2.31, -0.05, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("hk-1", 0.7, "왼 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-106, 0, 0], leftKnee: [106, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m120", 1.2, "왼 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-105.61, 0, 0], leftKnee: [106.39, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m170", 1.7, "왼 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-104.89, 0, 0], leftKnee: [107.11, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("hk-2", 2.2, "왼 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-104.5, 0, 0], leftKnee: [107.5, 0, 0], leftAnkle: [4, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m237", 2.37, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-78.08, -1.08, -0.91], leftKnee: [80.93, 0, 0], leftAnkle: [2.31, -0.05, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m253", 2.53, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-28.99, -3.65, -1.02], leftKnee: [31.57, 0, 0], leftAnkle: [-0.81, -0.15, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("hk-3", 2.7, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("high-knees-m293", 2.93, "오른 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-29.38, 3.65, 1.04], rightKnee: [31.19, 0, 0], rightAnkle: [-0.81, 0.15, 0] }, 0, 0)),
+    kf("high-knees-m317", 3.17, "오른 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-79.19, 1.08, 0.93], rightKnee: [79.81, 0, 0], rightAnkle: [2.31, 0.05, 0] }, 0, 0)),
+    kf("hk-4", 3.4, "오른 무릎 골반 위로 — 90° 들어 정지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-106, 0, 0], rightKnee: [106, 0, 0], rightAnkle: [4, 0, 0] }, 0, 0)),
+    kf("high-knees-m390", 3.9, "오른 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-105.61, 0, 0], rightKnee: [106.39, 0, 0], rightAnkle: [4, 0, 0] }, 0, 0)),
+    kf("high-knees-m440", 4.4, "오른 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-104.89, 0, 0], rightKnee: [107.11, 0, 0], rightAnkle: [4, 0, 0] }, 0, 0)),
+    kf("hk-5", 4.9, "오른 무릎 정지 유지", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-104.5, 0, 0], rightKnee: [107.5, 0, 0], rightAnkle: [4, 0, 0] }, 0, 0)),
+    kf("high-knees-m507", 5.07, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-78.08, 1.08, 0.91], rightKnee: [80.93, 0, 0], rightAnkle: [2.31, 0.05, 0] }, 0, 0)),
+    kf("high-knees-m523", 5.23, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-28.99, 3.65, 1.02], rightKnee: [31.57, 0, 0], rightAnkle: [-0.81, 0.15, 0] }, 0, 0)),
+    kf("hk-6", 5.4, "두 발 서기", pose({ leftShoulder: [-6, 0, 10], leftElbow: [-10, 0, 0], rightShoulder: [-6, 0, -10], rightElbow: [-10, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  65) 고양이-소 스트레칭 (등 굽히고 펴기) — cat-cow
+/*  네발기기(손 어깨 아래·무릎 골반 아래) — 고양이(등 천장으로 둥글게·턱 당김) ↔ 소(가슴·머리 들고 등 오목하게), 손·무릎 고정
+/* ------------------------------------------------------------------ */
+const CAT_COW_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "cat-cow",
+  name: "고양이-소 스트레칭 (등 굽히고 펴기)",
+  duration: 4.5,
+  interpolation: "smooth",
+  prop: "mat",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("cc-0", 0, "네발기기 (손 어깨 아래·무릎 골반 아래)", pose({ pelvis: [80, 0, 0], spine: [-15, 0, 0], chest: [-15, 0, 0], neck: [-40, 0, 0], head: [-5, 0, 0], leftShoulder: [-45.7, 0, 0], leftElbow: [-8.9, 0, 0], leftWrist: [4.6, 0, 0], rightShoulder: [-45.7, 0, 0], rightElbow: [-8.9, 0, 0], rightWrist: [4.6, 0, 0], leftHip: [-80, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [85, 0, 0], rightHip: [-80, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [85, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m30", 0.3, "고양이 — 등 천장으로 둥글게·턱 당기기", pose({ pelvis: [82.07, 0, 0], spine: [-5.41, 0, 0], chest: [-5.93, 0, 0], neck: [-20.81, 0, 0], head: [-1.11, 0, 0], leftShoulder: [-51.79, 0, 0], leftElbow: [-39.34, 0, 0], leftWrist: [20.39, 0, 0], rightShoulder: [-51.79, 0, 0], rightElbow: [-39.34, 0, 0], rightWrist: [20.39, 0, 0], leftHip: [-82.07, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [82.93, 0, 0], rightHip: [-82.07, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [82.93, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m60", 0.6, "고양이 — 등 천장으로 둥글게·턱 당기기", pose({ pelvis: [85.93, 0, 0], spine: [12.41, 0, 0], chest: [10.93, 0, 0], neck: [14.81, 0, 0], head: [6.11, 0, 0], leftShoulder: [-63.11, 0, 0], leftElbow: [-95.86, 0, 0], leftWrist: [49.71, 0, 0], rightShoulder: [-63.11, 0, 0], rightElbow: [-95.86, 0, 0], rightWrist: [49.71, 0, 0], leftHip: [-85.93, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [79.07, 0, 0], rightHip: [-85.93, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [79.07, 0, 0] }, -0.466, 0)),
+    kf("cc-1", 0.9, "고양이 — 등 천장으로 둥글게·턱 당기기", pose({ pelvis: [88, 0, 0], spine: [22, 0, 0], chest: [20, 0, 0], neck: [34, 0, 0], head: [10, 0, 0], leftShoulder: [-69.2, 0, 0], leftElbow: [-126.3, 0, 0], leftWrist: [65.5, 0, 0], rightShoulder: [-69.2, 0, 0], rightElbow: [-126.3, 0, 0], rightWrist: [65.5, 0, 0], leftHip: [-88, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [77, 0, 0], rightHip: [-88, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [77, 0, 0] }, -0.466, 0)),
+    kf("cc-2", 1.7, "고양이 유지", pose({ pelvis: [88, 0, 0], spine: [22, 0, 0], chest: [20, 0, 0], neck: [34, 0, 0], head: [10, 0, 0], leftShoulder: [-69.2, 0, 0], leftElbow: [-126.3, 0, 0], leftWrist: [65.5, 0, 0], rightShoulder: [-69.2, 0, 0], rightElbow: [-126.3, 0, 0], rightWrist: [65.5, 0, 0], leftHip: [-88, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [77, 0, 0], rightHip: [-88, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [77, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m203", 2.03, "소 — 가슴·머리 들고 등 오목하게", pose({ pelvis: [87.22, 0, 0], spine: [10.59, 0, 0], chest: [9.89, 0, 0], neck: [15.85, 0, 0], head: [4.81, 0, 0], leftShoulder: [-62.49, 0, 0], leftElbow: [-94.46, 0, 0], leftWrist: [49.24, 0, 0], rightShoulder: [-62.49, 0, 0], rightElbow: [-94.46, 0, 0], rightWrist: [49.24, 0, 0], leftHip: [-87.22, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [77.78, 0, 0], rightHip: [-87.22, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [77.78, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m237", 2.37, "소 — 가슴·머리 들고 등 오목하게", pose({ pelvis: [85.78, 0, 0], spine: [-10.59, 0, 0], chest: [-8.89, 0, 0], neck: [-17.85, 0, 0], head: [-4.81, 0, 0], leftShoulder: [-50.01, 0, 0], leftElbow: [-35.34, 0, 0], leftWrist: [19.06, 0, 0], rightShoulder: [-50.01, 0, 0], rightElbow: [-35.34, 0, 0], rightWrist: [19.06, 0, 0], leftHip: [-85.78, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [79.22, 0, 0], rightHip: [-85.78, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [79.22, 0, 0] }, -0.466, 0)),
+    kf("cc-3", 2.7, "소 — 가슴·머리 들고 등 오목하게", pose({ pelvis: [85, 0, 0], spine: [-22, 0, 0], chest: [-19, 0, 0], neck: [-36, 0, 0], head: [-10, 0, 0], leftShoulder: [-43.3, 0, 0], leftElbow: [-3.5, 0, 0], leftWrist: [2.8, 0, 0], rightShoulder: [-43.3, 0, 0], rightElbow: [-3.5, 0, 0], rightWrist: [2.8, 0, 0], leftHip: [-85, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [80, 0, 0], rightHip: [-85, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [80, 0, 0] }, -0.466, 0)),
+    kf("cc-4", 3.5, "소 유지", pose({ pelvis: [85, 0, 0], spine: [-22, 0, 0], chest: [-19, 0, 0], neck: [-36, 0, 0], head: [-10, 0, 0], leftShoulder: [-43.3, 0, 0], leftElbow: [-3.5, 0, 0], leftWrist: [2.8, 0, 0], rightShoulder: [-43.3, 0, 0], rightElbow: [-3.5, 0, 0], rightWrist: [2.8, 0, 0], leftHip: [-85, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [80, 0, 0], rightHip: [-85, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [80, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m377", 3.77, "네발기기", pose({ pelvis: [83.7, 0, 0], spine: [-20.19, 0, 0], chest: [-17.96, 0, 0], neck: [-37.04, 0, 0], head: [-8.7, 0, 0], leftShoulder: [-43.92, 0, 0], leftElbow: [-4.9, 0, 0], leftWrist: [3.27, 0, 0], rightShoulder: [-43.92, 0, 0], rightElbow: [-4.9, 0, 0], rightWrist: [3.27, 0, 0], leftHip: [-83.7, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [81.3, 0, 0], rightHip: [-83.7, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [81.3, 0, 0] }, -0.466, 0)),
+    kf("cat-cow-m403", 4.03, "네발기기", pose({ pelvis: [81.3, 0, 0], spine: [-16.81, 0, 0], chest: [-16.04, 0, 0], neck: [-38.96, 0, 0], head: [-6.3, 0, 0], leftShoulder: [-45.08, 0, 0], leftElbow: [-7.5, 0, 0], leftWrist: [4.13, 0, 0], rightShoulder: [-45.08, 0, 0], rightElbow: [-7.5, 0, 0], rightWrist: [4.13, 0, 0], leftHip: [-81.3, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [83.7, 0, 0], rightHip: [-81.3, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [83.7, 0, 0] }, -0.466, 0)),
+    kf("cc-5", 4.3, "네발기기", pose({ pelvis: [80, 0, 0], spine: [-15, 0, 0], chest: [-15, 0, 0], neck: [-40, 0, 0], head: [-5, 0, 0], leftShoulder: [-45.7, 0, 0], leftElbow: [-8.9, 0, 0], leftWrist: [4.6, 0, 0], rightShoulder: [-45.7, 0, 0], rightElbow: [-8.9, 0, 0], rightWrist: [4.6, 0, 0], leftHip: [-80, 0, 0], leftKnee: [90, 0, 0], leftAnkle: [85, 0, 0], rightHip: [-80, 0, 0], rightKnee: [90, 0, 0], rightAnkle: [85, 0, 0] }, -0.466, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  66) 뒤꿈치로 엉덩이 차기 — butt-kick
+/*  두 발 서서 허벅지는 몸 옆에 수직, 한쪽 무릎만 굽혀 뒤꿈치를 엉덩이로 차 올리기 → 내리고 반대쪽 번갈아 (상체 앞으로 숙이지 않게)
+/* ------------------------------------------------------------------ */
+const BUTT_KICK_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "butt-kick",
+  name: "뒤꿈치로 엉덩이 차기",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("bk-0", 0, "두 발 서기 (허벅지 수직)", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f8", 0.08, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-1.59, -4.13, -0.14], leftKnee: [22.15, 0, 0], leftAnkle: [-14.33, -0.17, -0.01], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-m23", 0.23, "왼 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [0.75, -2.4, -0.03], leftKnee: [66.5, 0, 0], leftAnkle: [-16.25, -0.1, -0.01], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("bk-1", 0.45, "왼 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [4, 0, 0], leftKnee: [128, 0, 0], leftAnkle: [-30, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-m68", 0.68, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [0.75, -2.4, -0.03], leftKnee: [66.5, 0, 0], leftAnkle: [-16.25, -0.1, -0.01], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f83", 0.83, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-1.72, -4.23, -0.15], leftKnee: [19.72, 0, 0], leftAnkle: [-13.79, -0.18, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("bk-2", 0.9, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f97", 0.97, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-1.78, 4.27, 0.15], rightKnee: [18.62, 0, 0], rightAnkle: [-13.55, 0.18, 0] }, 0, 0)),
+    kf("butt-kick-m113", 1.13, "오른 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [0.75, 2.4, 0.03], rightKnee: [66.5, 0, 0], rightAnkle: [-16.25, 0.1, 0.01] }, 0, 0)),
+    kf("bk-3", 1.35, "오른 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [4, 0, 0], rightKnee: [128, 0, 0], rightAnkle: [-30, 0, 0] }, 0, 0)),
+    kf("butt-kick-m158", 1.58, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [0.75, 2.4, 0.03], rightKnee: [66.5, 0, 0], rightAnkle: [-16.25, 0.1, 0.01] }, 0, 0)),
+    kf("butt-kick-f172", 1.72, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-1.52, 4.08, 0.13], rightKnee: [23.48, 0, 0], rightAnkle: [-14.63, 0.17, 0.01] }, 0, 0)),
+    kf("bk-4", 1.8, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f186", 1.86, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-1.91, -4.36, -0.16], leftKnee: [16.23, 0, 0], leftAnkle: [-13.01, -0.18, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-m203", 2.02, "왼 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [0.75, -2.4, -0.03], leftKnee: [66.5, 0, 0], leftAnkle: [-16.25, -0.1, -0.01], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("bk-5", 2.25, "왼 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [4, 0, 0], leftKnee: [128, 0, 0], leftAnkle: [-30, 0, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-m248", 2.48, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [0.75, -2.4, -0.03], leftKnee: [66.5, 0, 0], leftAnkle: [-16.25, -0.1, -0.01], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f264", 2.64, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-1.91, -4.36, -0.16], leftKnee: [16.23, 0, 0], leftAnkle: [-13.01, -0.18, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("bk-6", 2.7, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("butt-kick-f278", 2.78, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-1.52, 4.08, 0.13], rightKnee: [23.48, 0, 0], rightAnkle: [-14.63, 0.17, 0.01] }, 0, 0)),
+    kf("butt-kick-m293", 2.92, "오른 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [0.75, 2.4, 0.03], rightKnee: [66.5, 0, 0], rightAnkle: [-16.25, 0.1, 0.01] }, 0, 0)),
+    kf("bk-7", 3.15, "오른 뒤꿈치 엉덩이로", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [4, 0, 0], rightKnee: [128, 0, 0], rightAnkle: [-30, 0, 0] }, 0, 0)),
+    kf("butt-kick-m338", 3.38, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [0.75, 2.4, 0.03], rightKnee: [66.5, 0, 0], rightAnkle: [-16.25, 0.1, 0.01] }, 0, 0)),
+    kf("butt-kick-f353", 3.53, "접지 보정", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-1.72, 4.23, 0.15], rightKnee: [19.72, 0, 0], rightAnkle: [-13.79, 0.18, 0] }, 0, 0)),
+    kf("bk-8", 3.6, "두 발 서기", pose({ leftShoulder: [-4, 0, 10], leftElbow: [-14, 0, 0], rightShoulder: [-4, 0, -10], rightElbow: [-14, 0, 0], leftHip: [-2.5, -4.8, -0.2], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.5, 4.8, 0.2], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  67) 팔 돌리기 — arm-circle
+/*  어깨너비로 서서 두 팔을 앞으로 나란히 어깨 높이 — 팔을 편 채 앞→위→뒤→아래로 크게 원 그리기, 같은 방향 후 반대로도
+/* ------------------------------------------------------------------ */
+const ARM_CIRCLE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "arm-circle",
+  name: "팔 돌리기",
+  duration: 5,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("ac-0", 0, "팔 앞으로 나란히 (어깨 높이)", pose({ leftShoulder: [-66.9, 6, 15.3], leftElbow: [-49.6, 0, 0], rightShoulder: [-66.9, -6, -15.3], rightElbow: [-49.6, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-1", 0.63, "위", pose({ leftShoulder: [-156.9, 6, 15.3], leftElbow: [-49.6, 0, 0], rightShoulder: [-156.9, -6, -15.3], rightElbow: [-49.6, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-2", 1.25, "위", pose({ leftShoulder: [87.6, -0.5, 16.4], leftElbow: [5, 0, 0], rightShoulder: [87.6, 0.5, -16.4], rightElbow: [5, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-3", 1.88, "위", pose({ leftShoulder: [-2.4, -0.5, 16.4], leftElbow: [5, 0, 0], rightShoulder: [-2.4, 0.5, -16.4], rightElbow: [5, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-4", 2.5, "위", pose({ leftShoulder: [-66.9, 6, 15.3], leftElbow: [-49.6, 0, 0], rightShoulder: [-66.9, -6, -15.3], rightElbow: [-49.6, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-5", 3.13, "위", pose({ leftShoulder: [-2.4, -0.5, 16.4], leftElbow: [5, 0, 0], rightShoulder: [-2.4, 0.5, -16.4], rightElbow: [5, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-6", 3.75, "위", pose({ leftShoulder: [87.6, -0.5, 16.4], leftElbow: [5, 0, 0], rightShoulder: [87.6, 0.5, -16.4], rightElbow: [5, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+    kf("ac-7", 4.38, "위", pose({ leftShoulder: [-156.9, 6, 15.3], leftElbow: [-49.6, 0, 0], rightShoulder: [-156.9, -6, -15.3], rightElbow: [-49.6, 0, 0], leftHip: [0.2, -4, 3.2], leftAnkle: [-0.2, 0, -3.2], rightHip: [0.2, 4, -3.2], rightAnkle: [-0.2, 0, 3.2] }, -0.001, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  68) 토이 솔저 (앞차기 걷기) — toy-soldier
+/*  한쪽 다리를 무릎 편 채 앞으로 높이 차 올리며 반대쪽 팔을 뻗어 정강이(무릎 아래)에 닿기 → 번갈아, 등 곧게·가슴 펴기
+/* ------------------------------------------------------------------ */
+const TOY_SOLDIER_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "toy-soldier",
+  name: "토이 솔저 (앞차기 걷기)",
+  duration: 4.5,
+  interpolation: "smooth",
+  prop: "none",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("ts-0", 0, "두 발 서기 (가슴 펴기)", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-8, 0, 0], rightShoulder: [-2, 0, -10], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("toy-soldier-m30", 0.3, "왼 다리 곧게 앞차기 + 오른손 뻗기", pose({ spine: [2.33, 0, 0], chest: [1.81, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [4.74, -0.17, 11.03], leftElbow: [-8, 0, 0], rightShoulder: [-11.08, 2.56, -5.21], rightElbow: [-20.42, 0, 0], leftHip: [-31.51, -2.92, -0.83], leftKnee: [3.7, 0, 0], leftAnkle: [-2.89, -0.15, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("toy-soldier-m60", 0.6, "왼 다리 곧게 앞차기 + 오른손 뻗기", pose({ spine: [6.67, 0, 0], chest: [5.19, 0, 0], neck: [-4.44, 0, 0], leftShoulder: [17.26, -0.17, 12.97], leftElbow: [-8, 0, 0], rightShoulder: [-28.43, 5.16, 4.54], rightElbow: [-43.48, 0, 0], leftHip: [-85.13, -0.84, -0.78], leftKnee: [1.3, 0, 0], leftAnkle: [-3.61, -0.05, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("ts-1", 0.9, "왼 다리 곧게 앞차기 + 오른손 뻗기", pose({ spine: [9, 0, 0], chest: [7, 0, 0], neck: [-6, 0, 0], leftShoulder: [24, 0, 14], leftElbow: [-8, 0, 0], rightShoulder: [-37.9, 5.3, 10], rightElbow: [-55.9, 0, 0], leftHip: [-114, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("ts-2", 1.3, "발끝 닿기 유지", pose({ spine: [9, 0, 0], chest: [7, 0, 0], neck: [-6, 0, 0], leftShoulder: [24, 0, 14], leftElbow: [-8, 0, 0], rightShoulder: [-37.9, 5.3, 10], rightElbow: [-55.9, 0, 0], leftHip: [-114, 0, 0], leftAnkle: [-4, 0, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("toy-soldier-m157", 1.57, "두 발 서기", pose({ spine: [6.67, 0, 0], chest: [5.19, 0, 0], neck: [-4.44, 0, 0], leftShoulder: [17.26, -0.17, 12.97], leftElbow: [-8, 0, 0], rightShoulder: [-28.43, 5.16, 4.54], rightElbow: [-43.48, 0, 0], leftHip: [-85.13, -0.84, -0.78], leftKnee: [1.3, 0, 0], leftAnkle: [-3.61, -0.05, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("toy-soldier-m183", 1.83, "두 발 서기", pose({ spine: [2.33, 0, 0], chest: [1.81, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [4.74, -0.17, 11.03], leftElbow: [-8, 0, 0], rightShoulder: [-11.08, 2.56, -5.21], rightElbow: [-20.42, 0, 0], leftHip: [-31.51, -2.92, -0.83], leftKnee: [3.7, 0, 0], leftAnkle: [-2.89, -0.15, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("ts-3", 2.1, "두 발 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-8, 0, 0], rightShoulder: [-2, 0, -10], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+    kf("toy-soldier-m240", 2.4, "오른 다리 곧게 앞차기 + 왼손 뻗기", pose({ spine: [2.33, 0, 0], chest: [1.81, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [-18.06, -4.42, -0.22], leftElbow: [-5.59, 0, 0], rightShoulder: [4.74, 0.17, -11.03], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-31.51, 2.92, 0.83], rightKnee: [3.7, 0, 0], rightAnkle: [-2.89, 0.15, 0] }, 0, 0)),
+    kf("toy-soldier-m270", 2.7, "오른 다리 곧게 앞차기 + 왼손 뻗기", pose({ spine: [6.67, 0, 0], chest: [5.19, 0, 0], neck: [-4.44, 0, 0], leftShoulder: [-48.96, -4.37, -20.8], leftElbow: [-1.11, 0, 0], rightShoulder: [17.26, 0.17, -12.97], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-85.13, 0.84, 0.78], rightKnee: [1.3, 0, 0], rightAnkle: [-3.61, 0.05, 0] }, 0, 0)),
+    kf("ts-4", 3, "오른 다리 곧게 앞차기 + 왼손 뻗기", pose({ spine: [9, 0, 0], chest: [7, 0, 0], neck: [-6, 0, 0], leftShoulder: [-65, 0.1, -31], leftElbow: [1.3, 0, 0], rightShoulder: [24, 0, -14], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-114, 0, 0], rightAnkle: [-4, 0, 0] }, 0, 0)),
+    kf("ts-5", 3.4, "발끝 닿기 유지", pose({ spine: [9, 0, 0], chest: [7, 0, 0], neck: [-6, 0, 0], leftShoulder: [-65, 0.1, -31], leftElbow: [1.3, 0, 0], rightShoulder: [24, 0, -14], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-114, 0, 0], rightAnkle: [-4, 0, 0] }, 0, 0)),
+    kf("toy-soldier-m367", 3.67, "두 발 서기", pose({ spine: [6.67, 0, 0], chest: [5.19, 0, 0], neck: [-4.44, 0, 0], leftShoulder: [-48.96, -4.37, -20.8], leftElbow: [-1.11, 0, 0], rightShoulder: [17.26, 0.17, -12.97], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-85.13, 0.84, 0.78], rightKnee: [1.3, 0, 0], rightAnkle: [-3.61, 0.05, 0] }, 0, 0)),
+    kf("toy-soldier-m393", 3.93, "두 발 서기", pose({ spine: [2.33, 0, 0], chest: [1.81, 0, 0], neck: [-1.56, 0, 0], leftShoulder: [-18.06, -4.42, -0.22], leftElbow: [-5.59, 0, 0], rightShoulder: [4.74, 0.17, -11.03], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-31.51, 2.92, 0.83], rightKnee: [3.7, 0, 0], rightAnkle: [-2.89, 0.15, 0] }, 0, 0)),
+    kf("ts-6", 4.2, "두 발 서기", pose({ leftShoulder: [-2, 0, 10], leftElbow: [-8, 0, 0], rightShoulder: [-2, 0, -10], rightElbow: [-8, 0, 0], leftHip: [-2.6, -3.8, -0.1], leftKnee: [5, 0, 0], leftAnkle: [-2.5, -0.2, 0], rightHip: [-2.6, 3.8, 0.1], rightKnee: [5, 0, 0], rightAnkle: [-2.5, 0.2, 0] }, 0, 0)),
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/*  69) 발목 돌리기 — ankle-circle
+/*  40cm 스텝박스에 앉아(손은 박스 위) 오른다리를 앞으로 곧게 뻗어 띄운 채 발끝으로 위→앞→아래→뒤 큰 원 그리기 (정강이는 고정)
+/* ------------------------------------------------------------------ */
+const ANKLE_CIRCLE_PRESET: MotionClip = {
+  version: 1,
+  exerciseId: "ankle-circle",
+  name: "발목 돌리기",
+  duration: 4,
+  interpolation: "smooth",
+  prop: "step-box",
+  updatedAt: "2026-12-31T00:00:00.000Z",
+  keyframes: [
+    kf("anc-0", 0, "발끝 위", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [28, 0, 0] }, -0.43, 0)),
+    kf("anc-1", 0.5, "발끝 앞·옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [20, 0, 24] }, -0.43, 0)),
+    kf("anc-2", 1, "발끝 옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [0, 0, 34] }, -0.43, 0)),
+    kf("anc-3", 1.5, "발끝 아래·옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [-20, 0, 24] }, -0.43, 0)),
+    kf("anc-4", 2, "발끝 아래", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [-28, 0, 0] }, -0.43, 0)),
+    kf("anc-5", 2.5, "발끝 아래·옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [-20, 0, -24] }, -0.43, 0)),
+    kf("anc-6", 3, "발끝 옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [0, 0, -34] }, -0.43, 0)),
+    kf("anc-7", 3.5, "발끝 앞·옆", pose({ pelvis: [-5, 0, 0], spine: [5, 0, 0], neck: [4, 0, 0], leftShoulder: [30.1, 4.2, 8.7], leftElbow: [-58.3, 0, 0], rightShoulder: [30.1, -4.2, -8.7], rightElbow: [-58.3, 0, 0], leftHip: [-89.25, 0, 0], leftKnee: [95.1, 0, 0], leftAnkle: [-0.84, 8, 0], rightHip: [-84, 0, 0], rightAnkle: [20, 0, -24] }, -0.43, 0)),
+  ],
+};
+
+/** 기본 프리셋 69종 (운동 id 오름차순 아님 — 보관함 노출 순서: 기존 5종 → 1차 배치 16종 → 2차 배치 22종 → 3차 배치 26종) */
 export const MOTION_PRESETS: MotionClip[] = [
   BIRD_DOG_PRESET,
   SEATED_CALF_RAISE_PRESET,
@@ -2699,6 +3562,33 @@ export const MOTION_PRESETS: MotionClip[] = [
   MOUNTAIN_CLIMBER_PRESET,
   SIDE_PLANK_PRESET,
   DONKEY_KICK_PRESET,
+  // ── 3차 배치 26종 ──
+  BOX_SQUAT_TOUCH_PRESET,
+  SQUAT_JUMP_PRESET,
+  SINGLE_LEG_HIP_HINGE_PRESET,
+  HIP_AIRPLANE_PRESET,
+  LATERAL_LUNGE_PRESET,
+  CURTSY_LUNGE_PRESET,
+  ROTATIONAL_BACK_EXTENSION_PRESET,
+  HEEL_WALK_PRESET,
+  TOE_WALK_PRESET,
+  CLAMSHELL_PRESET,
+  DUMBBELL_FARMER_CARRY_PRESET,
+  SUITCASE_CARRY_PRESET,
+  DUMBBELL_SIDE_BEND_PRESET,
+  SIDE_PLANK_HIP_DIP_PRESET,
+  SUPERMAN_PRESET,
+  PLANK_UP_DOWN_PRESET,
+  REVERSE_CRUNCH_PRESET,
+  BICYCLE_CRUNCH_PRESET,
+  SIDE_LYING_LEG_LIFT_PRESET,
+  HIP_CIRCLE_PRESET,
+  HIGH_KNEES_PRESET,
+  CAT_COW_PRESET,
+  BUTT_KICK_PRESET,
+  ARM_CIRCLE_PRESET,
+  TOY_SOLDIER_PRESET,
+  ANKLE_CIRCLE_PRESET,
 ];
 
 export const MOTION_PRESET_EXERCISE_IDS: string[] = MOTION_PRESETS.map((p) => p.exerciseId);
