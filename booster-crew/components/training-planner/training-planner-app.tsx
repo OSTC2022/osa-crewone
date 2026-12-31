@@ -43,6 +43,7 @@ function makeDefaultInput(todayKst: string): PlannerInput {
     gender: 'male',
     heightCm: 175,
     weightKg: 70,
+    weightTier: 'general',
     strengthLevel: 3,
     muscleCondition: 'good',
     age: null,

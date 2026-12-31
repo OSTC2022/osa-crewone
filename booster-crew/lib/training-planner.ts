@@ -28,8 +28,10 @@ import {
   type LtRanges,
 } from '@/lib/vdot-hr-zones'
 import {
+  BMI_BODYFAT_NOTE,
   DAYS_PER_WEEK_VOLUME_FACTOR,
   DURATION_PHASE_SPLIT,
+  ELITE_SAFETY_NOTE,
   HEALTHY_BMI_FLOOR,
   ONESTEP_COACHING_RULES,
   PLANNER_DURATIONS,
@@ -38,18 +40,21 @@ import {
   PLANNER_SOURCE_SERIES,
   PLANNER_SOURCE_TOTALS,
   PLANNER_WEEKDAYS,
-  RUNNER_BMI_BAND,
+  PLANNER_WEIGHT_TIERS,
   peakWeeklyKmFor,
+  resolveWeightTier,
+  weightTierBandFor,
   type PlannerDurationKey,
   type PlannerGender,
   type PlannerGoalDistance,
   type PlannerMuscleCondition,
   type PlannerPhaseId,
   type PlannerStrengthLevel,
+  type PlannerWeightTier,
   type PlannerWeekday,
 } from '@/lib/training-planner-patterns'
 
-export type { PlannerDurationKey, PlannerGoalDistance, PlannerPhaseId, PlannerWeekday } from '@/lib/training-planner-patterns'
+export type { PlannerDurationKey, PlannerGoalDistance, PlannerPhaseId, PlannerWeightTier, PlannerWeekday } from '@/lib/training-planner-patterns'
 
 /* ------------------------------------------------------------------ */
 /*  입력 · 검증                                                         */
@@ -70,6 +75,11 @@ export type PlannerInput = {
   gender: PlannerGender
   heightCm: number
   weightKg: number
+  /**
+   * 체중 기준 수준(선택) — general(일반 건강) | competitive(기록형·서브3) | elite(엘리트·선수권).
+   *  · 없으면 기존과 동일한 general 로 하위호환된다.
+   */
+  weightTier?: PlannerWeightTier | null
   strengthLevel: PlannerStrengthLevel
   muscleCondition: PlannerMuscleCondition
   age?: number | null
@@ -228,6 +238,12 @@ export function validatePlannerInput(input: PlannerInput): PlannerValidation {
   if (!Number.isFinite(input.weightKg) || input.weightKg < 30 || input.weightKg > 200) {
     errors.push('체중은 30~200kg 사이로 입력해 주세요.')
   }
+  if (
+    input.weightTier != null &&
+    !['general', 'competitive', 'elite'].includes(String(input.weightTier))
+  ) {
+    errors.push('체중 기준 수준을 선택해 주세요.')
+  }
   if (![1, 2, 3, 4, 5].includes(Number(input.strengthLevel))) {
     errors.push('근력 상태를 선택해 주세요.')
   }
@@ -305,7 +321,20 @@ export type WeightAnalysis = {
   currentKg: number
   bmi: number
   bmiLabel: string
-  band: { lowBmi: number; highBmi: number; lowKg: number; highKg: number }
+  /** 체중 기준 수준 — general | competitive | elite (저장 플랜 하위호환: 없으면 general) */
+  tier: PlannerWeightTier
+  tierLabel: string
+  band: {
+    lowBmi: number
+    highBmi: number
+    lowKg: number
+    highKg: number
+    /** 참고 체지방률(%) 범위 */
+    bodyFatLow: number
+    bodyFatHigh: number
+    /** 감량을 유도하지 않는 안전 BMI 하한 (일반·기록형 18.5 / 엘리트 17.5) */
+    floor: number
+  }
   status: WeightStatus
   statusLabel: string
   targetKg: number
@@ -316,6 +345,13 @@ export type WeightAnalysis = {
   weeklyPaceGainSec: [number, number] | null
   timeGainSec: [number, number] | null
   paceGainNote: string
+  /** BMI와 체지방률을 함께 보라는 한 줄 안내 */
+  bmiBodyFatNote: string
+  /** 선택 입력한 체지방률(%)과 수준별 참고 범위 비교 (미입력 시 null) */
+  bodyFatPct: number | null
+  bodyFatNote: string | null
+  /** 엘리트·선수권 목표/권장 BMI가 18.5 미만일 때만 나오는 1줄 안전 안내 */
+  tierSafetyNote: string | null
   rationale: string[]
   warnings: string[]
   weeklyWeights: number[]
@@ -335,12 +371,29 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * clampNum(t, 0, 1)
 }
 
-function bmiLabelOf(bmi: number): string {
-  if (bmi < HEALTHY_BMI_FLOOR) return '저체중'
+function bmiLabelOf(bmi: number, floor = HEALTHY_BMI_FLOOR): string {
+  if (bmi < floor) return '저체중'
   if (bmi < 23) return '정상'
   if (bmi < 25) return '정상 상한'
   if (bmi < 30) return '과체중'
   return '고도 비만'
+}
+
+/**
+ * 목표 기록으로 체중 기준 수준을 제안한다(자동 적용하지 않고 선택 칩 옆에 제안만 표시).
+ *  · 목표 VDOT 60 이상(월드클래스급 · 풀 Sub 2:35 내외) → elite
+ *  · 목표 VDOT 50 이상(풀 Sub 3:00 · 하프 Sub 1:30 내외) → competitive
+ *  · 그 외 → general
+ */
+export function suggestWeightTierForGoal(goalDistance: PlannerGoalDistance, goalSeconds: number): PlannerWeightTier {
+  if (!Number.isFinite(goalSeconds) || goalSeconds <= 0) return 'general'
+  const dist = RACE_DISTANCES[goalDistance as RaceDistanceKey]
+  if (!dist) return 'general'
+  const vdot = vdotFromRace(dist.meters, goalSeconds)
+  if (!Number.isFinite(vdot) || vdot <= 0) return 'general'
+  if (vdot >= 60) return 'elite'
+  if (vdot >= 50) return 'competitive'
+  return 'general'
 }
 
 export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): WeightAnalysis {
@@ -348,9 +401,15 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
   const heightM = heightCm / 100
   const currentKg = input.weightKg
   const bmi = currentKg / (heightM * heightM)
-  const bandDef = RUNNER_BMI_BAND[input.gender]
+  const tier = resolveWeightTier(input.weightTier)
+  const tierDef = PLANNER_WEIGHT_TIERS[tier]
+  const tierLabel = tierDef.label
+  const bandDef = weightTierBandFor(tier, input.gender)
+  const floor = bandDef.floor
   const lowKg = round1(heightM * heightM * bandDef.low)
   const highKg = round1(heightM * heightM * bandDef.high)
+  // 엘리트(17.5)만 건강 하한 아래를 허용 — 일반·기록형은 18.5 유지
+  const minSafeFloor = floor
 
   const rationale: string[] = []
   const warnings: string[] = []
@@ -386,18 +445,18 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
   const targetKgRaw = currentKg
   let targetKg = currentKg
 
-  if (bmi < HEALTHY_BMI_FLOOR) {
+  if (bmi < minSafeFloor) {
     status = 'underweight'
     statusLabel = '저체중 — 감량 금지 · 체중 유지·근력 보강 권장'
     warnings.push(
-      `BMI ${bmi.toFixed(1)}로 저체중(18.5 미만)입니다. 감량을 유도하지 않으며, 에너지 부족은 부상·피로 누적의 원인이 됩니다.`,
+      `BMI ${bmi.toFixed(1)}로 저체중(${minSafeFloor} 미만)입니다. 감량을 유도하지 않으며, 에너지 부족은 부상·피로 누적의 원인이 됩니다.`,
     )
     rationale.push('저체중 구간에서는 감량 대신 체중 유지와 근력·근질 개선에 집중합니다.')
   } else if (currentKg <= highKg + 0.5) {
     status = 'maintain'
     statusLabel = '감량 불필요 — 유지 · 근질 개선 권장'
     rationale.push(
-      `현재 체중 ${currentKg}kg은 ${input.gender === 'male' ? '남성' : '여성'} 러너 적정 범위(${lowKg}~${highKg}kg, BMI ${bandDef.low}~${bandDef.high}) 이내입니다.`,
+      `현재 체중 ${currentKg}kg은 ${input.gender === 'male' ? '남성' : '여성'}『${tierLabel}』적정 범위(${lowKg}~${highKg}kg, BMI ${bandDef.low}~${bandDef.high}) 이내입니다.`,
     )
   } else {
     const candidateLoss = currentKg - highKg
@@ -422,7 +481,7 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
       statusLabel = `감량 권장 — ${recommendedLossKg}kg (월 약 ${round1(recommendedLossKg / Math.max(1, totalWeeks / 4.345))}kg)`
       targetKg = round1(currentKg - recommendedLossKg)
       rationale.push(
-        `현재 BMI ${bmi.toFixed(1)}로 러너 적정 상한(BMI ${bandDef.high} · ${highKg}kg)을 넘습니다. 적정 범위까지 ${candidateLoss.toFixed(1)}kg 여지가 있습니다.`,
+        `현재 BMI ${bmi.toFixed(1)}로『${tierLabel}』적정 상한(BMI ${bandDef.high} · ${highKg}kg)을 넘습니다. 적정 범위까지 ${candidateLoss.toFixed(1)}kg 여지가 있습니다.`,
       )
       rationale.push(
         `안전 상한(체중의 0.7%/주, 최대 0.5kg/주) × ${totalWeeks}주 = 최대 ${round1(capLoss)}kg, 상태 보정 후 주당 ${weeklyRateKg}kg → 권장 감량 ${recommendedLossKg}kg.`,
@@ -431,6 +490,27 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
     }
   }
   if (status !== 'loss' && status !== 'hold') targetKg = targetKgRaw
+
+  // 체지방률(선택 입력) — 수준별 참고 범위와 비교
+  const bodyFatPct =
+    input.bodyFatPct != null && Number(input.bodyFatPct) > 0 ? Number(input.bodyFatPct) : null
+  let bodyFatNote: string | null = null
+  if (bodyFatPct != null) {
+    const where =
+      bodyFatPct < bandDef.bodyFatLow
+        ? '참고 범위보다 낮음'
+        : bodyFatPct > bandDef.bodyFatHigh
+          ? '참고 범위보다 높음'
+          : '참고 범위 이내'
+    bodyFatNote = `입력 체지방률 ${bodyFatPct}% — ${tierLabel} 참고 범위(${bandDef.bodyFatLow}~${bandDef.bodyFatHigh}%) ${where}.`
+  }
+
+  // 엘리트·선수권에서 목표/권장 BMI가 18.5 미만일 때만 표시하는 1줄 안전 안내
+  const targetBmi = targetKg / (heightM * heightM)
+  const tierSafetyNote =
+    tier === 'elite' && (bandDef.low < HEALTHY_BMI_FLOOR || targetBmi < HEALTHY_BMI_FLOOR)
+      ? ELITE_SAFETY_NOTE
+      : null
 
   if (bmi >= 25) {
     warnings.push(
@@ -481,8 +561,18 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
     heightCm,
     currentKg,
     bmi: round1(bmi),
-    bmiLabel: bmiLabelOf(bmi),
-    band: { lowBmi: bandDef.low, highBmi: bandDef.high, lowKg, highKg },
+    bmiLabel: bmiLabelOf(bmi, minSafeFloor),
+    tier,
+    tierLabel,
+    band: {
+      lowBmi: bandDef.low,
+      highBmi: bandDef.high,
+      lowKg,
+      highKg,
+      bodyFatLow: bandDef.bodyFatLow,
+      bodyFatHigh: bandDef.bodyFatHigh,
+      floor,
+    },
     status,
     statusLabel,
     targetKg,
@@ -493,6 +583,10 @@ export function analyzeRunnerBody(input: PlannerInput, totalWeeks: number): Weig
     weeklyPaceGainSec,
     timeGainSec,
     paceGainNote,
+    bmiBodyFatNote: BMI_BODYFAT_NOTE,
+    bodyFatPct,
+    bodyFatNote,
+    tierSafetyNote,
     rationale,
     warnings,
     weeklyWeights,
@@ -2040,6 +2134,7 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     pointDays: normalizePointDays(rawInput.pointDays),
     currentDistance: rawInput.currentSeconds ? rawInput.currentDistance ?? null : null,
     currentSeconds: rawInput.currentSeconds ? Number(rawInput.currentSeconds) : null,
+    weightTier: resolveWeightTier(rawInput.weightTier),
     weeksOverride: normalizedWeeksOverride,
   }
 

@@ -64,6 +64,7 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) 
     gender: "male",
     heightCm: 175,
     weightKg: 65,
+    weightTier: "general",
     strengthLevel: 3,
     muscleCondition: "good",
     age: 40,

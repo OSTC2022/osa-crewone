@@ -1,10 +1,14 @@
-import { MUSCLE_CONDITION_LABELS, PLANNER_DURATIONS } from '@/lib/training-planner-patterns'
+import { MUSCLE_CONDITION_LABELS, PLANNER_DURATIONS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor } from '@/lib/training-planner-patterns'
 import { formatDurationLabel, formatKm, type TrainingPlan } from '@/lib/training-planner'
 
 /** 인쇄(PDF 저장) 전용 블록 — 화면에서는 숨기고 print 에서만 보인다 */
 export function PlannerPrintBlock({ plan }: { plan: TrainingPlan }) {
   const dur = PLANNER_DURATIONS[plan.input.duration]
   const w = plan.weight
+  const tier = resolveWeightTier(w.tier)
+  const tierBand = weightTierBandFor(tier, plan.input.gender)
+  const bodyFatLow = w.band.bodyFatLow ?? tierBand.bodyFatLow
+  const bodyFatHigh = w.band.bodyFatHigh ?? tierBand.bodyFatHigh
   return (
     <div data-print-only className="hidden text-[10.5px] leading-snug text-black">
       <div className="mb-2 border-b border-slate-300 pb-2">
@@ -17,7 +21,8 @@ export function PlannerPrintBlock({ plan }: { plan: TrainingPlan }) {
           {plan.vdot.currentVdot != null ? ` (시작 ${plan.vdot.startVdot.toFixed(1)} → 최종 ${plan.vdot.endVdot.toFixed(1)})` : ''}
         </p>
         <p className="text-[11px]">
-          체중 {w.currentKg}kg · BMI {w.bmi.toFixed(1)} · 적정 {w.band.lowKg}~{w.band.highKg}kg ·{' '}
+          체중 {w.currentKg}kg · BMI {w.bmi.toFixed(1)} · 적정 {w.band.lowKg.toFixed(1)}~{w.band.highKg.toFixed(1)}kg ({PLANNER_WEIGHT_TIERS[tier].label} · BMI{' '}
+          {w.band.lowBmi}~{w.band.highBmi} · 체지방 참고 {bodyFatLow}~{bodyFatHigh}%) ·{' '}
           {w.recommendedLossKg > 0 ? `권장 감량 −${w.recommendedLossKg}kg (목표 ${w.targetKg}kg, 주당 ${w.weeklyRateKg}kg)` : w.statusLabel}
           {' · '}최대심박수 {plan.hr.hrMax} bpm
         </p>
