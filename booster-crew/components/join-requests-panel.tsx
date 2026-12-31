@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { formatQuickPhone } from "@/lib/admin-quick-access";
+import { formatMessage } from "@/lib/i18n/messages";
 import type { PendingJoinItem } from "@/lib/join-requests";
 
 function fmtDate(iso: string): string {
@@ -24,6 +26,8 @@ type RowDecision = { action: "approve" | "reject"; done: boolean };
  */
 export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinItem[]; crewId?: string }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const jr = m.joinRequests;
   const [decided, setDecided] = useState<Record<string, RowDecision>>({});
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -54,7 +58,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "처리하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : jr.errProcess);
       }
       // 2) 성공 확정 — 체크 표시 유지 후 2.5초 뒤 행 정리
       setDecided((d) => ({ ...d, [key]: { action, done: true } }));
@@ -62,8 +66,8 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
         type: "ok",
         text:
           action === "approve"
-            ? `${item.name} 님의 가입을 승인했습니다.${data.autoApprovedCrew ? " 크루 개설도 정식 승인되었어요!" : ""}`
-            : `${item.name} 님의 가입을 거절했습니다.`,
+            ? formatMessage(data.autoApprovedCrew ? jr.approvedAuto : jr.approvedMsg, { name: item.name })
+            : formatMessage(jr.rejectedMsg, { name: item.name }),
       });
       const timer = window.setTimeout(() => {
         setHidden((h) => ({ ...h, [key]: true }));
@@ -78,7 +82,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
         delete next[key];
         return next;
       });
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "처리하지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : jr.errProcess });
     }
   }
 
@@ -88,17 +92,17 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
     <section id="join-requests" className="panel p-5" data-testid="join-requests-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-extrabold text-slate-900">
-          📥 가입 신청 관리{" "}
+          {jr.title}{" "}
           <span className="ml-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-700" data-testid="join-requests-count">
-            대기 {pendingCount}명
+            {formatMessage(jr.pendingCount, { count: pendingCount })}
           </span>
         </h2>
-        <span className="text-[11px] text-slate-400">크루장·운영진이 승인해야 정식 크루원이 됩니다</span>
+        <span className="text-[11px] text-slate-400">{jr.hint}</span>
       </div>
 
       {visibleRequests.length === 0 ? (
         <p className="mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-4 text-center text-[12.5px] text-slate-500">
-          {pendingCount === 0 && requests.length > 0 ? "대기 중인 가입 신청을 모두 처리했어요." : "지금 대기 중인 가입 신청이 없어요."}
+          {pendingCount === 0 && requests.length > 0 ? jr.allDone : jr.none}
         </p>
       ) : (
         <ul className="mt-3 space-y-2">
@@ -108,8 +112,8 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
             const pbParts = [
               req.pb5k ? `5K ${req.pb5k}` : null,
               req.pb10k ? `10K ${req.pb10k}` : null,
-              req.pbHalf ? `하프 ${req.pbHalf}` : null,
-              req.pbFull ? `풀 ${req.pbFull}` : null,
+              req.pbHalf ? formatMessage(jr.pbHalf, { time: req.pbHalf }) : null,
+              req.pbFull ? formatMessage(jr.pbFull, { time: req.pbFull }) : null,
             ].filter(Boolean);
             return (
               <li
@@ -128,17 +132,23 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[13.5px] font-extrabold text-slate-900">{req.name}</span>
                     <span className="rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500">
-                      {req.kind === "member" ? "코드로 가입 신청" : req.fromCrewName ? `${req.fromCrewName} → 이동 신청` : "크루 이동 신청"}
+                      {req.kind === "member"
+                        ? jr.kindCode
+                        : req.fromCrewName
+                          ? formatMessage(jr.kindMoveFrom, { crew: req.fromCrewName })
+                          : jr.kindMove}
                     </span>
-                    <span className="text-[11px] text-slate-400">신청일 {fmtDate(req.createdAt)}</span>
+                    <span className="text-[11px] text-slate-400">
+                      {formatMessage(jr.requestedAt, { date: fmtDate(req.createdAt) })}
+                    </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-500">
                     {formatQuickPhone(req.phone) ? <span>📞 {formatQuickPhone(req.phone)}</span> : null}
-                    {req.username ? <span>아이디 {req.username}</span> : null}
+                    {req.username ? <span>{formatMessage(jr.username, { username: req.username })}</span> : null}
                     {pbParts.length > 0 ? (
                       <span className="font-semibold text-slate-700">🏅 {pbParts.join(" · ")}</span>
                     ) : (
-                      <span className="text-slate-400">PB 미입력</span>
+                      <span className="text-slate-400">{jr.pbNone}</span>
                     )}
                   </div>
                   {req.message ? <p className="mt-1 text-[11.5px] text-slate-600">“{req.message}”</p> : null}
@@ -153,7 +163,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
                           : "border-rose-300 bg-rose-100 text-rose-700"
                       }`}
                     >
-                      {state.action === "approve" ? "✓ 승인됨" : "✕ 거절됨"}
+                      {state.action === "approve" ? jr.approvedBadge : jr.rejectedBadge}
                     </span>
                   ) : (
                     <>
@@ -163,7 +173,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
                         onClick={() => void decide(req, "approve")}
                         className="btn-primary !px-3.5 !py-2 !text-[12px] active:scale-95"
                       >
-                        승인
+                        {jr.approve}
                       </button>
                       <button
                         type="button"
@@ -171,7 +181,7 @@ export function JoinRequestsPanel({ requests, crewId }: { requests: PendingJoinI
                         onClick={() => void decide(req, "reject")}
                         className="rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-[12px] font-bold text-slate-600 transition hover:border-rose-200 hover:text-rose-600 active:scale-95"
                       >
-                        거절
+                        {jr.reject}
                       </button>
                     </>
                   )}

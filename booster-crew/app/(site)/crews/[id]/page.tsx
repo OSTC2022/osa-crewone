@@ -14,10 +14,13 @@ import { getCurrentSeason, getMembersByCrew, getSeasonLogs, getTeamsByCrew } fro
 import { getCrewRoomPreview } from "@/lib/room-data";
 import { categoryBadgeClass, formatKstShort, roomCategoryMeta } from "@/lib/room";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
+import { localizeRegionLabel } from "@/lib/i18n/labels";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { formatKoreanDate, formatShortDate } from "@/lib/kst";
 import {
   CATEGORY_EMOJI,
-  CATEGORY_LABELS,
+  categoryLabel,
   isActivityCategory,
   resolveRules,
   ruleChipLabels,
@@ -34,6 +37,8 @@ export default async function CrewPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const locale = await getRequestLocale();
+  const cp = getMessages(locale).crewPage;
   const db = getDb();
   // 크루 · 대표 시즌 · 세션을 병렬로 조회
   const [{ data: crewData }, current, session] = await Promise.all([
@@ -74,6 +79,14 @@ export default async function CrewPage({
   const rules = season ? resolveRules(season, entry) : null;
   const teamTotal = teamStats.reduce((sum, t) => sum + t.totalKm, 0);
   const topTwo = teamStats.slice(0, 2);
+  const rlabel = (region: string | null | undefined, city: string | null | undefined) =>
+    locale === "en" ? localizeRegionLabel(region, city, locale) : regionLabel(region, city);
+  const rentry = (entryItem: { region: string; regionCity: string | null; mainSpot: string | null }) =>
+    locale === "en"
+      ? [localizeRegionLabel(entryItem.region, entryItem.regionCity, locale), entryItem.mainSpot]
+          .filter(Boolean)
+          .join(" · ")
+      : regionEntryLabel(entryItem);
 
   return (
     <div className="space-y-5">
@@ -92,41 +105,41 @@ export default async function CrewPage({
               <span className="rounded-full px-2.5 py-1" style={{ background: `${crew.color}22`, color: crew.color }}>
                 {entry
                   ? seasonPhase === "ended"
-                    ? "지난 시즌 참전"
+                    ? cp.statusPastJoined
                     : seasonPhase === "scheduled"
-                      ? "이번 시즌 참전 예정"
-                      : "이번 시즌 참전 중"
+                      ? cp.statusUpcomingJoined
+                      : cp.statusActiveJoined
                   : seasonPhase === "ended"
-                    ? "지난 시즌 미참전"
-                    : "이번 시즌 미참전"}
+                    ? cp.statusPastNone
+                    : cp.statusNone}
               </span>
               <AutoRefresh />
             </div>
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
               {crew.name}
             </h1>
-            <p className="mt-1.5 text-[13px] text-slate-700">{crew.tagline ?? "러닝 크루"}</p>
+            <p className="mt-1.5 text-[13px] text-slate-700">{crew.tagline ?? cp.defaultTagline}</p>
             {season && (
               <p className="mt-2 text-[12px] text-slate-500">
-                {season.name} · {formatKoreanDate(season.start_date)} ~ {formatKoreanDate(season.end_date)}
+                {season.name} · {formatKoreanDate(season.start_date, locale)} ~ {formatKoreanDate(season.end_date, locale)}
               </p>
             )}
           </div>
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">총 누적</div>
+              <div className="text-[10px] font-semibold text-slate-500">{cp.statTotal}</div>
               <div className="mt-0.5 text-xl font-extrabold text-blue-600">{formatKm(stat.totalKm)}</div>
               <div className="text-[10px] text-slate-500">km</div>
             </div>
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">1인 평균</div>
+              <div className="text-[10px] font-semibold text-slate-500">{cp.statAvg}</div>
               <div className="mt-0.5 text-xl font-extrabold text-slate-900">{formatKm(stat.avgPerMemberKm)}</div>
               <div className="text-[10px] text-slate-500">km</div>
             </div>
             <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">크루원</div>
+              <div className="text-[10px] font-semibold text-slate-500">{cp.statMembers}</div>
               <div className="mt-0.5 text-xl font-extrabold text-slate-900">{stat.memberCount}</div>
-              <div className="text-[10px] text-slate-500">명</div>
+              <div className="text-[10px] text-slate-500">{cp.unitPeople}</div>
             </div>
           </div>
         </div>
@@ -134,9 +147,11 @@ export default async function CrewPage({
         {entry && stat.targetKm ? (
           <div className="relative mt-5">
             <div className="mb-1.5 flex items-center justify-between text-[12px]">
-              <span className="font-semibold text-slate-700">팀 목표 {formatKm(stat.targetKm)}km</span>
+              <span className="font-semibold text-slate-700">
+                {formatMessage(cp.teamGoal, { km: formatKm(stat.targetKm) })}
+              </span>
               <span className="font-extrabold text-blue-600">
-                {Math.round(stat.achievementPct ?? 0)}% 달성
+                {formatMessage(cp.achieved, { pct: Math.round(stat.achievementPct ?? 0) })}
               </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-sky-50">
@@ -150,18 +165,18 @@ export default async function CrewPage({
 
         {rules && (
           <div className="relative mt-4 flex flex-wrap gap-1.5">
-            {ruleChipLabels(rules).map((label) => (
+            {ruleChipLabels(rules, locale).map((label) => (
               <span key={label} className="chip">
                 {label.startsWith("인정 종목 ")
                   ? `인정 종목 ${label
                       .slice("인정 종목 ".length)
                       .split(" · ")
-                      .map((t) => (isActivityCategory(t) ? CATEGORY_LABELS[t] : t))
+                      .map((t) => (isActivityCategory(t) ? categoryLabel(t, locale) : t))
                       .join(" · ")}`
                   : label}
               </span>
             ))}
-            <span className="chip">시즌 점수에만 적용</span>
+            <span className="chip">{cp.ruleChipSeasonOnly}</span>
           </div>
         )}
       </section>
@@ -172,7 +187,7 @@ export default async function CrewPage({
           <span className="text-[11px] font-extrabold tracking-wide text-blue-600">CREW INTRO</span>
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-slate-800">
-              📍 {regionLabel(crew.region, crew.region_city)}
+              📍 {rlabel(crew.region, crew.region_city)}
             </span>
             {crewRegionEntries(crew)
               .slice(1)
@@ -180,10 +195,10 @@ export default async function CrewPage({
                 <span
                   key={`${r.region}-${r.regionCity ?? idx}`}
                   data-testid={`crew-intro-extra-region-${idx}`}
-                  title={regionEntryLabel(r)}
+                  title={rentry(r)}
                   className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-sky-100"
                 >
-                  📍 {regionLabel(r.region, r.regionCity)}
+                  📍 {rlabel(r.region, r.regionCity)}
                 </span>
               ))}
           </span>
@@ -193,25 +208,24 @@ export default async function CrewPage({
         </h2>
         {crew.tagline && <p className="mt-0.5 text-[13px] font-semibold text-slate-700">{crew.tagline}</p>}
         <p className={`mt-3 text-[13.5px] leading-[1.8] whitespace-pre-line text-slate-800 ${cardFontClass(crew.card_font_style)}`}>
-          {crew.description ?? "아직 크루 소개글이 등록되지 않았습니다."}
+          {crew.description ?? cp.introEmpty}
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-sky-100 pt-3.5 text-[12px] text-slate-500">
           <span>
-            📍 메인 활동 장소 <b className="font-semibold text-slate-800">{crew.main_spot ?? "미등록"}</b>
+            {cp.mainSpot} <b className="font-semibold text-slate-800">{crew.main_spot ?? cp.unset}</b>
             {crewRegionEntries(crew).length > 1 ? (
               <span className="ml-1 text-slate-500">
-                · 추가 {crewRegionEntries(crew)
-                  .slice(1)
-                  .map(regionEntryLabel)
-                  .join(" / ")}
+                {formatMessage(cp.extraRegions, {
+                  list: crewRegionEntries(crew).slice(1).map(rentry).join(" / "),
+                })}
               </span>
             ) : null}
           </span>
           <span>
-            🏃 정기런 <b className="font-semibold text-slate-800">{crew.regular_run_info ?? "미등록"}</b>
+            {cp.regularRun} <b className="font-semibold text-slate-800">{crew.regular_run_info ?? cp.unset}</b>
           </span>
           <span className="inline-flex flex-wrap items-center gap-2">
-            👥 크루원 <b className="font-semibold text-slate-800">{stat.memberCount}명</b>
+            {cp.membersLabel} <b className="font-semibold text-slate-800">{formatMessage(cp.membersCountUnit, { count: stat.memberCount })}</b>
             <MemberAvatarStack
               avatars={crewEntry?.memberAvatars ?? []}
               total={stat.memberCount}
@@ -220,7 +234,7 @@ export default async function CrewPage({
             />
           </span>
           <span>
-            📅 결성 <b className="font-semibold text-slate-800">{formatKoreanDate(crew.created_at.slice(0, 10))}</b>
+            {cp.founded} <b className="font-semibold text-slate-800">{formatKoreanDate(crew.created_at.slice(0, 10), locale)}</b>
           </span>
         </div>
       </section>
@@ -229,26 +243,28 @@ export default async function CrewPage({
       <section className="panel p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-[15px] font-extrabold text-slate-900">🏠 {crew.name} 크루방</h2>
+            <h2 className="text-[15px] font-extrabold text-slate-900">{formatMessage(cp.roomTitle, { name: crew.name })}</h2>
             <p className="mt-0.5 text-[12px] text-slate-500">
-              공지 · 정기런·번개 참석 · 훈련인증·자유 · 코스·대회 · 장비·질문
+              {cp.roomDesc}
             </p>
           </div>
           <Link href={`/crews/${crew.id}/room`} className="btn-primary !py-2 !text-[13px]">
-            크루방 들어가기 →
+            {cp.enterRoom}
           </Link>
         </div>
         {!isRoomMember ? (
           <p className="mt-3 rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-3 text-[12px] text-slate-700">
-            🔒 크루방은 <b className="text-slate-900">{crew.name}</b> 크루원 전용 공간입니다.{" "}
+            {cp.roomLockedPrefix}
+            <b className="text-slate-900">{crew.name}</b>
+            {cp.roomLockedSuffix}{" "}
             <Link href={`/login?next=${encodeURIComponent(`/crews/${crew.id}/room`)}`} className="font-bold text-blue-600 hover:underline">
-              로그인 · 크루 합류 후 이용 →
+              {cp.loginJoinLink}
             </Link>
           </p>
         ) : roomPreview.length > 0 ? (
           <ul className="mt-3 divide-y divide-sky-100">
             {roomPreview.map((p) => {
-              const meta = roomCategoryMeta(p.category);
+              const meta = roomCategoryMeta(p.category, locale);
               return (
                 <li key={p.id}>
                   <Link
@@ -271,19 +287,19 @@ export default async function CrewPage({
             })}
           </ul>
         ) : (
-          <p className="mt-3 text-[12px] text-slate-500">아직 글이 없습니다. 첫 글을 남겨 크루방을 열어 보세요.</p>
+          <p className="mt-3 text-[12px] text-slate-500">{cp.roomEmpty}</p>
         )}
       </section>
 
       {/* 크루 내부 팀전 */}
       <section className="panel p-5">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[15px] font-extrabold text-slate-900">⚔️ 크루 내부 팀전</h2>
-          <span className="text-[11px] text-slate-500">팀별 총 인정 거리</span>
+          <h2 className="text-[15px] font-extrabold text-slate-900">{cp.teamBattle}</h2>
+          <span className="text-[11px] text-slate-500">{cp.teamTotalNote}</span>
         </div>
         {teamStats.length === 0 ? (
           <p className="py-6 text-center text-[13px] text-slate-500">
-            아직 팀이 없습니다. 크루 관리 화면에서 팀을 만들고 크루원을 배정하세요.
+            {cp.noTeams}
           </p>
         ) : (
           <>
@@ -292,10 +308,10 @@ export default async function CrewPage({
                 <div className="mb-2 flex items-center justify-between text-[13px] font-bold">
                   <span style={{ color: topTwo[0].team.color }}>
                     {topTwo[0].totalKm > topTwo[1].totalKm
-                      ? `${topTwo[0].team.name} 리드 중 🏁`
+                      ? formatMessage(cp.leading, { team: topTwo[0].team.name })
                       : topTwo[0].totalKm === topTwo[1].totalKm && topTwo[0].totalKm > 0
-                        ? "동점! 팽팽한 승부"
-                        : `${topTwo[1].team.name} 리드 중 🏁`}
+                        ? cp.tied
+                        : formatMessage(cp.leading, { team: topTwo[1].team.name })}
                   </span>
                   <span className="text-slate-500">
                     {formatKm(topTwo[0].totalKm)}km vs {formatKm(topTwo[1].totalKm)}km
@@ -334,7 +350,11 @@ export default async function CrewPage({
                     <span className="ml-1 text-[12px] font-bold text-slate-500">km</span>
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500">
-                    팀원 {t.memberCount}명 · 1인 평균 {formatKm(t.avgPerMemberKm)}km · {t.runCount}회
+                    {formatMessage(cp.teamMembers, {
+                      count: t.memberCount,
+                      avg: formatKm(t.avgPerMemberKm),
+                      runs: t.runCount,
+                    })}
                   </div>
                 </div>
               ))}
@@ -346,9 +366,9 @@ export default async function CrewPage({
       <div className="grid gap-4 lg:grid-cols-5">
         {/* 크루원 랭킹 */}
         <section className="panel min-w-0 p-5 lg:col-span-2">
-          <h2 className="mb-3 text-[15px] font-extrabold text-slate-900">🥇 크루원 랭킹</h2>
+          <h2 className="mb-3 text-[15px] font-extrabold text-slate-900">{cp.memberRanking}</h2>
           {memberStats.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-slate-500">아직 크루원이 없습니다.</p>
+            <p className="py-6 text-center text-[13px] text-slate-500">{cp.noMembers}</p>
           ) : (
             <ol className="space-y-2.5">
               {memberStats.map((m, i) => {
@@ -371,7 +391,7 @@ export default async function CrewPage({
                         )}
                         {m.member.crew_role && m.member.crew_role !== "member" && (
                           <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] text-slate-700">
-                            {m.member.crew_role === "owner" ? "크루장" : "운영진"}
+                            {m.member.crew_role === "owner" ? cp.roleOwner : cp.roleAdmin}
                           </span>
                         )}
                       </div>
@@ -389,7 +409,7 @@ export default async function CrewPage({
                       <div className="font-mono text-[13px] font-bold text-blue-600">
                         {formatKm(m.totalKm)}km
                       </div>
-                      <div className="text-[10px] text-slate-500">{m.runCount}회</div>
+                      <div className="text-[10px] text-slate-500">{formatMessage(cp.runCount, { count: m.runCount })}</div>
                     </div>
                   </li>
                 );
@@ -400,10 +420,10 @@ export default async function CrewPage({
 
         {/* 최근 피드 */}
         <section className="panel min-w-0 p-5 lg:col-span-3">
-          <h2 className="mb-3 text-[15px] font-extrabold text-slate-900">🔥 최근 러닝 피드</h2>
+          <h2 className="mb-3 text-[15px] font-extrabold text-slate-900">{cp.recentFeed}</h2>
           {logs.length === 0 ? (
             <p className="py-8 text-center text-[13px] text-slate-500">
-              이번 시즌 기록이 아직 없습니다.
+              {cp.noLogs}
             </p>
           ) : (
             <ul className="divide-y divide-sky-100">
@@ -429,7 +449,7 @@ export default async function CrewPage({
                         {member ? (
                           <MemberNameButton memberId={member.id} name={member.name} className="font-bold text-slate-900" />
                         ) : (
-                          <span className="font-bold text-slate-900">크루원</span>
+                          <span className="font-bold text-slate-900">{cp.memberFallback}</span>
                         )}
                         {team && (
                           <span className="text-[11px]" style={{ color: team.color }}>
@@ -449,14 +469,12 @@ export default async function CrewPage({
                                     : "bg-amber-50 text-amber-600"
                           }`}
                         >
-                          {garmin ? "⌚ 가민 자동 인증" : suunto ? "⌚ 순토 자동 인증" : coros ? "⌚ 코로스 자동 인증" : fileUpload ? "📁 파일 업로드" : "✍️ 직접 입력"}
+                          {garmin ? cp.srcGarmin : suunto ? cp.srcSuunto : coros ? cp.srcCoros : fileUpload ? cp.srcFile : cp.srcManual}
                         </span>
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-slate-500">
                         {formatShortDate(log.activity_date)} ·{" "}
-                        {isActivityCategory(log.activity_type)
-                          ? CATEGORY_LABELS[log.activity_type]
-                          : log.activity_type}
+                        {categoryLabel(log.activity_type ?? null, locale)}
                         {log.duration_seconds ? ` · ${formatDuration(log.duration_seconds)}` : ""}
                         {log.memo ? ` · ${log.memo}` : ""}
                       </div>
@@ -467,7 +485,7 @@ export default async function CrewPage({
                       </div>
                       {log.season_counted_km != null && Number(log.distance_km) !== Number(log.season_counted_km) && (
                         <div className="text-[10px] text-slate-500">
-                          실제 {formatKm2(log.distance_km)}km
+                          {formatMessage(cp.actualKm, { km: formatKm2(log.distance_km) })}
                         </div>
                       )}
                     </div>

@@ -4,11 +4,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { JoinRequestsPanel } from "@/components/join-requests-panel";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import { MemberAvatar } from "@/components/member-avatar";
 import { attendanceDateLabel, shiftDateKey } from "@/lib/attendance";
 import { formatKm } from "@/lib/format";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import type { PendingJoinItem } from "@/lib/join-requests";
 
 /** 멤버 탭 출석 날짜 선택기 초기값 — 선택한 날짜(기본 오늘)의 정기런 행·출석 인정 크루원 id */
@@ -42,24 +44,24 @@ export type RoomMemberItem = {
   joinedAt: string;
 };
 
-function roleBadge(role: string) {
+function roleBadge(role: string, ma: Messages["crewMembers"]) {
   if (role === "owner") {
     return (
       <span className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-extrabold text-white">
-        👑 크루장
+        {ma.roleOwnerBadge}
       </span>
     );
   }
   if (role === "manager") {
     return (
       <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
-        운영진
+        {ma.roleManagerBadge}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
-      크루원
+      {ma.roleMemberBadge}
     </span>
   );
 }
@@ -98,6 +100,8 @@ export function CrewMembersPanel({
   attendanceInitial?: MemberAttendanceInitial;
 }) {
   const router = useRouter();
+  const { locale, m } = useI18n();
+  const ma = m.crewMembers;
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -137,11 +141,11 @@ export function CrewMembersPanel({
         dayId?: string | null;
         attendedMemberIds?: string[];
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "출석 현황을 불러오지 못했어요.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || ma.errLoadAttendance);
       setAttDayId(data.dayId ?? null);
       setAttendedIds(Array.isArray(data.attendedMemberIds) ? data.attendedMemberIds : []);
     } catch (err) {
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "출석 현황을 불러오지 못했어요." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errLoadAttendance });
       setAttDayId(null);
       setAttendedIds([]);
     } finally {
@@ -170,13 +174,13 @@ export function CrewMembersPanel({
         type: "ok",
         text:
           data.attended === true
-            ? `✅ ${m.name} 님 ${attendanceDateLabel(attDate)} 출석 — 불이 켜졌어요 (출석률·출석 랭킹 반영)`
-            : `${m.name} 님 ${attendanceDateLabel(attDate)} 출석을 꼈어요 (출석 제외)`,
+            ? formatMessage(ma.attOnMsg, { name: m.name, date: attendanceDateLabel(attDate, locale) })
+            : formatMessage(ma.attOffMsg, { name: m.name, date: attendanceDateLabel(attDate, locale) }),
       });
       router.refresh(); // 이번 달 출석 횟수 등 서버 집계 새로고침
     } catch (err) {
       setAttendedIds(prev); // 실패 시 롤백
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "출석을 처리하지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errAttendanceProcess });
     } finally {
       setAttBusyId(null);
     }
@@ -208,7 +212,7 @@ export function CrewMembersPanel({
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok !== true) {
-      throw new Error(typeof data.error === "string" ? data.error : "처리하지 못했습니다.");
+      throw new Error(typeof data.error === "string" ? data.error : ma.errProcess);
     }
     return data;
   }
@@ -220,10 +224,16 @@ export function CrewMembersPanel({
     setMsg(null);
     try {
       await postApi("/api/crew/roles", { action: "set-role", memberId: m.id, role, ...(crewId ? { crewId } : {}) }, `role-${m.id}`);
-      setMsg({ type: "ok", text: role === "manager" ? `${m.name} 님을 운영진으로 임명했습니다.` : `${m.name} 님의 운영진을 해제했습니다.` });
+      setMsg({
+        type: "ok",
+        text:
+          role === "manager"
+            ? formatMessage(ma.roleSetManagerMsg, { name: m.name })
+            : formatMessage(ma.roleSetMemberMsg, { name: m.name }),
+      });
     } catch (err) {
       setRoleOverrides((o) => ({ ...o, [m.id]: prev }));
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "처리하지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errProcess });
     } finally {
       setBusy(null);
     }
@@ -259,12 +269,15 @@ export function CrewMembersPanel({
         { action: "transfer", memberId: target.id, demoteTo: transferDemote, ...(crewId ? { crewId } : {}) },
         "transfer",
       );
-      const demoteLabel = transferDemote === "member" ? "일반 크루원" : "운영진";
+      const demoteLabel = transferDemote === "member" ? ma.demoteMember : ma.demoteManager;
       setMsg({
         type: "ok",
         text: isOwner
-          ? `${target.name} 님에게 크루장을 넘겼습니다.${transferDemote === "member" ? " 이제 일반 크루원입니다." : " 이제 운영진입니다."}`
-          : `${target.name} 님을 새 크루장으로 지정했습니다. 기존 크루장은 ${demoteLabel}(으)로 전환됐습니다.`,
+          ? formatMessage(
+              transferDemote === "member" ? ma.transferSelfMemberMsg : ma.transferSelfManagerMsg,
+              { name: target.name },
+            )
+          : formatMessage(ma.transferAdminMsg, { name: target.name, label: demoteLabel }),
       });
       router.refresh();
     } catch (err) {
@@ -274,7 +287,7 @@ export function CrewMembersPanel({
         if (isOwner) delete next[viewerId];
         return next;
       });
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "처리하지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errProcess });
     } finally {
       setBusy(null);
     }
@@ -289,14 +302,14 @@ export function CrewMembersPanel({
     setMsg(null);
     try {
       await postApi("/api/crew/members/remove", { memberId: target.id, ...(crewId ? { crewId } : {}) }, "remove");
-      setMsg({ type: "ok", text: `${target.name} 님을 크루에서 내보냈습니다.` });
+      setMsg({ type: "ok", text: formatMessage(ma.removeMsg, { name: target.name }) });
     } catch (err) {
       setRemovedIds((o) => {
         const next = { ...o };
         delete next[target.id];
         return next;
       });
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "처리하지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errProcess });
     } finally {
       setBusy(null);
     }
@@ -313,12 +326,12 @@ export function CrewMembersPanel({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "크루를 나가지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : ma.errLeave);
       }
       router.push("/home");
       router.refresh();
     } catch (err) {
-      setMsg({ type: "err", text: err instanceof Error ? err.message : "크루를 나가지 못했습니다." });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : ma.errLeave });
       setBusy(null);
     }
   }
@@ -331,20 +344,20 @@ export function CrewMembersPanel({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-[16px] font-extrabold text-slate-900" data-testid="room-member-count">
-              👥 크루 멤버 <span className="text-blue-600">{effectiveMembers.length}명</span>
+              {ma.membersTitle} <span className="text-blue-600">{formatMessage(ma.membersCount, { count: effectiveMembers.length })}</span>
             </h2>
             <p className="mt-0.5 text-[12px] text-slate-500">
-              이름을 누르면 프로필이 열립니다. 이번 달·누적 거리와 가민 연동까지 한눈에 보여요.
+              {ma.membersHint}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
             <input
               data-testid="member-search"
               className="field !py-2 !text-[12.5px]"
-              placeholder="🔎 크루원 이름 검색"
+              placeholder={ma.searchPlaceholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="크루원 검색"
+              aria-label={ma.searchAria}
             />
           </div>
         </div>
@@ -358,19 +371,21 @@ export function CrewMembersPanel({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[12px] font-extrabold text-slate-800">✅ 정기런 출석</span>
+                <span className="text-[12px] font-extrabold text-slate-800">{ma.attTitle}</span>
                 <span
                   className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-extrabold text-emerald-700"
                   data-testid="member-attendance-count"
                 >
-                  출석 <span className="tabular-nums">{attendedIds.length}</span>명 / {effectiveMembers.length}명
+                  {ma.attCountPrefix}
+                  <span className="tabular-nums">{attendedIds.length}</span>
+                  {formatMessage(ma.attCountSuffix, { total: effectiveMembers.length })}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="출석 날짜 선택">
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label={ma.attDateGroupAria}>
                 <button
                   type="button"
                   data-testid="member-attendance-prev"
-                  aria-label="이전 날짜"
+                  aria-label={ma.prevDateAria}
                   disabled={attLoading}
                   onClick={() => void changeAttendanceDate(shiftDateKey(attDate, -1))}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-white text-[12px] text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
@@ -381,17 +396,17 @@ export function CrewMembersPanel({
                   data-testid="member-attendance-date-label"
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-100 bg-white px-2 text-[12px] font-extrabold tabular-nums text-slate-800"
                 >
-                  📅 {attendanceDateLabel(attDate)}
+                  📅 {attendanceDateLabel(attDate, locale)}
                   {attDate === attendanceInitial.today ? (
                     <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">
-                      오늘
+                      {ma.todayBadge}
                     </span>
                   ) : null}
                 </span>
                 <button
                   type="button"
                   data-testid="member-attendance-next"
-                  aria-label="다음 날짜"
+                  aria-label={ma.nextDateAria}
                   disabled={attLoading || attDate >= attendanceInitial.today}
                   onClick={() => void changeAttendanceDate(shiftDateKey(attDate, 1))}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-white text-[12px] text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
@@ -401,7 +416,7 @@ export function CrewMembersPanel({
                 <input
                   type="date"
                   data-testid="member-attendance-date-input"
-                  aria-label="출석 날짜 직접 선택"
+                  aria-label={ma.attDateInputAria}
                   value={attDate}
                   max={attendanceInitial.today}
                   disabled={attLoading}
@@ -418,16 +433,14 @@ export function CrewMembersPanel({
                     onClick={() => void changeAttendanceDate(attendanceInitial.today)}
                     className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-white px-2 text-[11.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
                   >
-                    오늘
+                    {ma.todayBtn}
                   </button>
                 ) : null}
               </div>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed font-semibold text-slate-500">
-              {canManage
-                ? "각 크루원의 [출석] 버튼을 누르면 불이 켜지고 그 날짜 출석으로 인정돼요. 다시 누르면 꺼지며 출석에서 빠져요. 출석률·출석 랭킹에 함께 반영됩니다."
-                : "크루장·운영진이 선택한 날짜의 출석 현황이에요. 출석 체크는 크루장·운영진만 할 수 있어요."}
-              {attLoading ? <span className="ml-1.5 text-blue-700">불러오는 중…</span> : null}
+              {canManage ? ma.attManageHint : ma.attViewHint}
+              {attLoading ? <span className="ml-1.5 text-blue-700">{ma.attLoading}</span> : null}
             </p>
           </div>
         ) : null}
@@ -445,7 +458,7 @@ export function CrewMembersPanel({
 
         {filtered.length === 0 ? (
           <p className="mt-4 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-6 text-center text-[12.5px] text-slate-500">
-            {q ? `'${query.trim()}' 이름의 크루원이 없습니다.` : "아직 크루원이 없습니다."}
+            {q ? formatMessage(ma.emptySearch, { query: query.trim() }) : ma.emptyMembers}
           </p>
         ) : (
           <ul className="mt-4 space-y-2">
@@ -453,8 +466,8 @@ export function CrewMembersPanel({
               const pbText = [
                 m.pb5k ? `5K ${m.pb5k}` : null,
                 m.pb10k ? `10K ${m.pb10k}` : null,
-                m.pbHalf ? `하프 ${m.pbHalf}` : null,
-                m.pbFull ? `풀 ${m.pbFull}` : null,
+                m.pbHalf ? formatMessage(ma.pbHalf, { time: m.pbHalf }) : null,
+                m.pbFull ? formatMessage(ma.pbFull, { time: m.pbFull }) : null,
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -485,28 +498,31 @@ export function CrewMembersPanel({
                           showAvatar={false}
                           className="text-[13.5px] font-extrabold text-slate-900 hover:text-blue-700 hover:underline"
                         />
-                        {roleBadge(m.crewRole)}
+                        {roleBadge(m.crewRole, ma)}
                         {isSelf ? (
-                          <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">나</span>
+                          <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">{ma.meBadge}</span>
                         ) : null}
                         {m.garminConnected ? (
                           <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                            ⌚ 가민 연동
+                            {ma.garminConnected}
                           </span>
                         ) : null}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-500">
                         <span>
-                          이번 달 <b className="text-blue-700">{formatKm(m.monthlyKm)}km</b>
+                          {ma.thisMonthPrefix}
+                          <b className="text-blue-700">{formatKm(m.monthlyKm)}km</b>
                         </span>
                         <span>
-                          ✅ 출석 <b className="text-emerald-700">{m.attendanceCount ?? 0}회</b>
+                          {ma.attShortPrefix}
+                          <b className="text-emerald-700">{formatMessage(ma.attValue, { count: m.attendanceCount ?? 0 })}</b>
                         </span>
                         <span>
-                          누적 <b className="text-slate-800">{formatKm(m.totalKm)}km</b>
+                          {ma.totalPrefix}
+                          <b className="text-slate-800">{formatKm(m.totalKm)}km</b>
                         </span>
-                        {pbText ? <span className="text-slate-600">🏅 {pbText}</span> : <span className="text-slate-400">PB 미입력</span>}
-                        <span className="text-slate-400">가입 {fmtDate(m.joinedAt)}</span>
+                        {pbText ? <span className="text-slate-600">🏅 {pbText}</span> : <span className="text-slate-400">{ma.pbNone}</span>}
+                        <span className="text-slate-400">{formatMessage(ma.joinedAt, { date: fmtDate(m.joinedAt) })}</span>
                       </div>
                     </div>
                   </div>
@@ -518,7 +534,11 @@ export function CrewMembersPanel({
                           type="button"
                           role="switch"
                           aria-checked={attendedSet.has(m.id)}
-                          aria-label={`${m.name} 출석 ${attendedSet.has(m.id) ? "끄기" : "켜기"}`}
+                          aria-label={
+                            attendedSet.has(m.id)
+                              ? formatMessage(ma.attAriaOff, { name: m.name })
+                              : formatMessage(ma.attAriaOn, { name: m.name })
+                          }
                           data-testid={`member-attendance-toggle-${m.id}`}
                           data-attended={attendedSet.has(m.id) ? "true" : "false"}
                           disabled={attBusyId !== null || attLoading}
@@ -537,7 +557,9 @@ export function CrewMembersPanel({
                                 : "bg-slate-300"
                             }`}
                           />
-                          출석 {attBusyId === m.id ? "…" : attendedSet.has(m.id) ? "ON" : "OFF"}
+                          {formatMessage(ma.attBtn, {
+                            state: attBusyId === m.id ? "…" : attendedSet.has(m.id) ? "ON" : "OFF",
+                          })}
                         </button>
                       ) : (
                         <span
@@ -553,8 +575,8 @@ export function CrewMembersPanel({
                             aria-hidden
                             className={`h-2 w-2 rounded-full ${attendedSet.has(m.id) ? "bg-blue-500" : "bg-slate-300"}`}
                           />
-                          {attendedSet.has(m.id) ? "출석" : "미출석"}
-                          {isSelf ? " · 나" : ""}
+                          {attendedSet.has(m.id) ? ma.attStatePresent : ma.attStateAbsent}
+                          {isSelf ? ma.selfSuffix : ""}
                         </span>
                       )
                     ) : null}
@@ -566,18 +588,18 @@ export function CrewMembersPanel({
                         {canChangeRole ? (
                           <label className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-extrabold text-blue-700">
                             <span aria-hidden="true">🎖️</span>
-                            <span className="sr-only">{m.name} 직급 변경</span>
+                            <span className="sr-only">{formatMessage(ma.roleChange, { name: m.name })}</span>
                             <select
                               data-testid={`member-role-select-${m.id}`}
-                              aria-label={`${m.name} 직급 변경`}
+                              aria-label={formatMessage(ma.roleChange, { name: m.name })}
                               disabled={busy !== null}
                               value={m.crewRole === "manager" ? "manager" : "member"}
                               onChange={(e) => onRoleSelect(m, e.target.value)}
                               className="bg-transparent text-[11.5px] font-extrabold text-blue-700 outline-none disabled:opacity-50"
                             >
-                              <option value="member">크루원</option>
-                              <option value="manager">운영진</option>
-                              {canTransferOwner ? <option value="transfer">👑 크루장 위임…</option> : null}
+                              <option value="member">{ma.roleOptionMember}</option>
+                              <option value="manager">{ma.roleOptionManager}</option>
+                              {canTransferOwner ? <option value="transfer">{ma.roleOptionTransfer}</option> : null}
                             </select>
                           </label>
                         ) : null}
@@ -589,7 +611,7 @@ export function CrewMembersPanel({
                             onClick={() => setRemoveTarget({ id: m.id, name: m.name })}
                             className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-500 hover:border-rose-200 hover:text-rose-600"
                           >
-                            내보내기
+                            {ma.removeBtn}
                           </button>
                         ) : null}
                       </div>
@@ -604,12 +626,12 @@ export function CrewMembersPanel({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-sky-100 pt-3">
           <span className="text-[11.5px] text-slate-400">
             {isOwner
-              ? "크루장: 직급 변경·크루장 위임·내보내기 가능"
+              ? ma.footerOwner
               : canRoleManage
-                ? "플랫폼 총관리자: 직급 변경·크루장 위임·내보내기 가능"
+                ? ma.footerAdmin
                 : canManage
-                  ? "운영진: 일반 크루원 내보내기 가능"
-                  : "멤버 목록은 크루원 누구나 볼 수 있어요"}
+                  ? ma.footerManager
+                  : ma.footerViewer}
           </span>
           <button
             type="button"
@@ -617,7 +639,7 @@ export function CrewMembersPanel({
             onClick={() => setConfirmLeave(true)}
             className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[11.5px] font-bold text-rose-600 hover:bg-rose-50"
           >
-            크루 나가기
+            {ma.leaveCrew}
           </button>
         </div>
       </section>
@@ -629,12 +651,12 @@ export function CrewMembersPanel({
           if (!open) setTransferTarget(null);
         }}
         maxWidthClass="max-w-md"
-        title="👑 크루장 위임"
+        title={ma.transferTitle}
         description={
           transferTarget
             ? isOwner
-              ? `${transferTarget.name} 님에게 크루장을 넘기면 크루 정보·시즌·크루원·운영진 관리 권한이 ${transferTarget.name} 님에게 넘어갑니다.`
-              : `${transferTarget.name} 님을 새 크루장으로 지정합니다. 현재 크루장은 아래에서 고른 역할로 전환됩니다.`
+              ? formatMessage(ma.transferDescOwner, { name: transferTarget.name })
+              : formatMessage(ma.transferDescAdmin, { name: transferTarget.name })
             : undefined
         }
       >
@@ -648,7 +670,7 @@ export function CrewMembersPanel({
                 checked={transferDemote === "manager"}
                 onChange={() => setTransferDemote("manager")}
               />
-              {isOwner ? "넘긴 뒤 나는 운영진으로" : "현재 크루장 → 운영진"}
+              {isOwner ? ma.transferDemoteSelfManager : ma.transferDemoteCurManager}
             </label>
             <label className="flex items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2 text-[12.5px] font-bold text-slate-700">
               <input
@@ -658,12 +680,12 @@ export function CrewMembersPanel({
                 checked={transferDemote === "member"}
                 onChange={() => setTransferDemote("member")}
               />
-              {isOwner ? "넘긴 뒤 나는 일반 크루원으로" : "현재 크루장 → 일반 크루원"}
+              {isOwner ? ma.transferDemoteSelfMember : ma.transferDemoteCurMember}
             </label>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost !py-2 !text-[12.5px]" onClick={() => setTransferTarget(null)}>
-              취소
+              {ma.cancel}
             </button>
             <button
               type="button"
@@ -672,7 +694,7 @@ export function CrewMembersPanel({
               onClick={() => void confirmTransfer()}
               className="btn-primary !py-2 !text-[12.5px]"
             >
-              {busy === "transfer" ? "넘기는 중…" : "크루장 넘기기"}
+              {busy === "transfer" ? ma.transferring : ma.transferConfirm}
             </button>
           </div>
         </div>
@@ -685,12 +707,12 @@ export function CrewMembersPanel({
           if (!open) setRemoveTarget(null);
         }}
         maxWidthClass="max-w-md"
-        title="크루원 내보내기"
-        description={removeTarget ? `${removeTarget.name} 님을 이 크루에서 내보낼까요? 계정은 유지되고 무소속 회원이 됩니다.` : undefined}
+        title={ma.removeTitle}
+        description={removeTarget ? formatMessage(ma.removeDesc, { name: removeTarget.name }) : undefined}
       >
         <div className="flex justify-end gap-2" data-testid="room-remove-modal">
           <button type="button" className="btn-ghost !py-2 !text-[12.5px]" onClick={() => setRemoveTarget(null)}>
-            취소
+            {ma.cancel}
           </button>
           <button
             type="button"
@@ -699,7 +721,7 @@ export function CrewMembersPanel({
             onClick={() => void confirmRemove()}
             className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white hover:bg-rose-600 disabled:opacity-50"
           >
-            {busy === "remove" ? "내보내는 중…" : "내보내기"}
+            {busy === "remove" ? ma.removing : ma.removeBtn}
           </button>
         </div>
       </CrewModal>
@@ -711,20 +733,18 @@ export function CrewMembersPanel({
           if (!open) setConfirmLeave(false);
         }}
         maxWidthClass="max-w-md"
-        title="🚪 정말 크루를 나가시겠어요?"
-        description="나가면 이 크루의 크루방·훈련표·대회 일정을 볼 수 없게 됩니다."
+        title={ma.leaveTitle}
+        description={ma.leaveDesc}
       >
         <div className="space-y-3" data-testid="room-leave-modal">
           {viewerRole === "owner" ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] font-semibold text-amber-800">
-              {members.length > 1
-                ? "먼저 다른 크루원에게 크루장을 위임한 뒤 나갈 수 있습니다."
-                : "혼자 남은 크루장입니다. 나가면 이 크루의 데이터가 정리됩니다."}
+              {members.length > 1 ? ma.leaveOwnerWarn : ma.leaveOwnerAlone}
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost !py-2 !text-[12.5px]" onClick={() => setConfirmLeave(false)}>
-              취소
+              {ma.cancel}
             </button>
             <button
               type="button"
@@ -733,7 +753,7 @@ export function CrewMembersPanel({
               onClick={() => void leaveCrew()}
               className="rounded-xl bg-rose-500 px-4 py-2 text-[12.5px] font-extrabold text-white hover:bg-rose-600 disabled:opacity-50"
             >
-              {busy === "leave" ? "나가는 중…" : "크루 나가기"}
+              {busy === "leave" ? ma.leaving : ma.leaveCrew}
             </button>
           </div>
         </div>

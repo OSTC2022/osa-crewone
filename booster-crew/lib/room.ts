@@ -13,6 +13,18 @@ export const ROOM_CATEGORIES = [
 
 export type RoomCategory = (typeof ROOM_CATEGORIES)[number]["id"];
 
+/** 영문 표시용 게시판 말머리 — 기본(ko)은 ROOM_CATEGORIES 그대로 (KO 100% 무회귀) */
+export const ROOM_CATEGORIES_EN = [
+  { id: "notice", label: "Notice", icon: "📢", desc: "Crew notices · must-read" },
+  { id: "regular", label: "Regular run", icon: "🏃", desc: "Regular meetup time · place · RSVP" },
+  { id: "flash", label: "Flash run", icon: "⚡", desc: "Spontaneous flash run · meetup" },
+  { id: "training", label: "Check-in", icon: "🔥", desc: "Today's run check-in · reviews" },
+  { id: "free", label: "Free talk", icon: "💬", desc: "Running chat · tips · daily life" },
+  { id: "course", label: "Course", icon: "🗺️", desc: "Recommended courses · share routes" },
+  { id: "race", label: "Race", icon: "🏅", desc: "Race info · find running buddies" },
+  { id: "qna", label: "Q&A", icon: "❓", desc: "Shoes · gear · training Q&A" },
+] as const;
+
 export function isRoomCategory(value: unknown): value is RoomCategory {
   return ROOM_CATEGORIES.some((c) => c.id === value);
 }
@@ -22,11 +34,12 @@ export function isMeetupCategory(value: unknown): boolean {
   return value === "regular" || value === "flash";
 }
 
-export function roomCategoryMeta(id: string | null | undefined) {
+export function roomCategoryMeta(id: string | null | undefined, locale?: string | null) {
+  const list = locale === "en" ? ROOM_CATEGORIES_EN : ROOM_CATEGORIES;
   return (
-    ROOM_CATEGORIES.find((c) => c.id === id) ??
-    ROOM_CATEGORIES.find((c) => c.id === "free") ??
-    ROOM_CATEGORIES[0]
+    (list as readonly { id: string; label: string; icon: string; desc: string }[]).find((c) => c.id === id) ??
+    (list as readonly { id: string; label: string; icon: string; desc: string }[]).find((c) => c.id === "free") ??
+    list[0]
   );
 }
 
@@ -53,11 +66,27 @@ export function categoryBadgeClass(id: string): string {
   }
 }
 
-/** ISO(UTC) → 한국 시간 표시: 12.26 (토) 오전 8:00 */
-export function formatKstDateTime(iso: string | null | undefined): string {
+/** ISO(UTC) → 한국 시간 표시: 12.26 (토) 오전 8:00 (en: 12.26 (Sat) 8:00 AM) */
+export function formatKstDateTime(iso: string | null | undefined, locale?: string | null): string {
   if (!iso) return "-";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "-";
+  if (locale === "en") {
+    const enParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Seoul",
+      month: "numeric",
+      day: "numeric",
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).formatToParts(d);
+    const getEn = (t: string) => enParts.find((p) => p.type === t)?.value ?? "";
+    return `${getEn("month")}.${getEn("day")} (${getEn("weekday")}) ${getEn("hour")}:${getEn("minute")} ${getEn("dayPeriod")}`.replace(
+      /\s+/g,
+      " ",
+    );
+  }
   const parts = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",
     month: "numeric",

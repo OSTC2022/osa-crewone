@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { ImageUploader } from "@/components/image-uploader";
-import { ROOM_CATEGORIES, categoryBadgeClass, isMeetupCategory, isRoomCategory } from "@/lib/room";
+import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, categoryBadgeClass, isMeetupCategory, isRoomCategory } from "@/lib/room";
 
 type Initial = {
   category?: string;
@@ -41,8 +42,11 @@ export function PostForm({
   initial?: Initial;
 }) {
   const router = useRouter();
+  const { locale, m } = useI18n();
+  const pf = m.postForm;
   const base = `/crews/${crewId}/room`;
-  const categories = ROOM_CATEGORIES.filter((c) => c.id !== "notice" || canNotice);
+  const categoryList = locale === "en" ? ROOM_CATEGORIES_EN : ROOM_CATEGORIES;
+  const categories = categoryList.filter((c) => c.id !== "notice" || canNotice);
 
   const [category, setCategory] = useState<string>(
     initial?.category ?? (initialCategory && isRoomCategory(initialCategory) ? initialCategory : "training"),
@@ -85,13 +89,13 @@ export function PostForm({
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok || data.ok !== true) {
-        throw new Error(typeof data.error === "string" ? data.error : "저장하지 못했습니다.");
+        throw new Error(typeof data.error === "string" ? data.error : pf.errSave);
       }
       const post = data.post as { id: string };
       router.push(`${base}/${post.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "오류가 발생했습니다.");
+      setError(err instanceof Error ? err.message : pf.errGeneric);
       setBusy(false);
     }
   }
@@ -101,13 +105,13 @@ export function PostForm({
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
         <BackButton fallbackHref={base} testId="post-form-back" />
         <span className="rounded-full px-2.5 py-1" style={{ background: `${crewColor}22`, color: crewColor }}>
-          {mode === "edit" ? "글 수정" : "새 글 쓰기"}
+          {mode === "edit" ? pf.editBadge : pf.newBadge}
         </span>
       </div>
 
       <form onSubmit={onSubmit} className="panel space-y-4 p-5 sm:p-6">
         <div>
-          <span className="mb-2 block text-[12px] font-bold text-slate-700">게시판</span>
+          <span className="mb-2 block text-[12px] font-bold text-slate-700">{pf.boardLabel}</span>
           <div className="flex flex-wrap gap-2">
             {categories.map((c) => (
               <button
@@ -128,33 +132,33 @@ export function PostForm({
             ))}
           </div>
           <p className="mt-1.5 text-[11px] text-slate-500">
-            {ROOM_CATEGORIES.find((c) => c.id === category)?.desc}
+            {categoryList.find((c) => c.id === category)?.desc}
           </p>
         </div>
 
         <div>
           <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="post-title">
-            제목
+            {pf.titleLabel}
           </label>
           <input
             id="post-title"
             className="field"
             placeholder={
               category === "notice"
-                ? "예) 이번 주 크루 공지"
+                ? pf.phTitleNotice
                 : category === "regular"
-                  ? "예) 토요일 정기런 — 세교호수공원 8K"
+                  ? pf.phTitleRegular
                   : category === "flash"
-                    ? "예) 오늘 저녁 번개 5K"
+                    ? pf.phTitleFlash
                     : category === "course"
-                      ? "예) 한강 왕복 10K 코스 추천"
+                      ? pf.phTitleCourse
                       : category === "race"
-                        ? "예) 3월 마라톤 대회 같이 나가실 분"
+                        ? pf.phTitleRace
                         : category === "qna"
-                          ? "예) 초보 러닝화 추천 부탁드립니다"
+                          ? pf.phTitleQna
                           : category === "training"
-                            ? "예) 오늘 아침 10K 훈련 인증"
-                            : "제목을 입력하세요"
+                            ? pf.phTitleTraining
+                            : pf.phTitleDefault
             }
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -166,12 +170,12 @@ export function PostForm({
         {isMeetup && (
           <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
             <div className="text-[12px] font-extrabold text-emerald-700">
-              {category === "flash" ? "⚡ 번개 모임 정보" : "🏃 정기런 모임 정보"}
+              {category === "flash" ? pf.meetupFlash : pf.meetupRegular}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-700" htmlFor="meetup-at">
-                  모임 일시 (한국 시간)
+                  {pf.meetupAt}
                 </label>
                 <input
                   id="meetup-at"
@@ -184,7 +188,7 @@ export function PostForm({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-700" htmlFor="meetup-capacity">
-                  정원 (명, 비우면 제한 없음)
+                  {pf.capacityLabel}
                 </label>
                 <input
                   id="meetup-capacity"
@@ -192,31 +196,31 @@ export function PostForm({
                   min="1"
                   max="500"
                   className="field"
-                  placeholder="예) 20"
+                  placeholder={pf.capacityPh}
                   value={meetupCapacity}
                   onChange={(e) => setMeetupCapacity(e.target.value)}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-700" htmlFor="meetup-place">
-                  집결 장소
+                  {pf.placeLabel}
                 </label>
                 <input
                   id="meetup-place"
                   className="field"
-                  placeholder="예) 세교호수공원 주차장 앞"
+                  placeholder={pf.placePh}
                   value={meetupPlace}
                   onChange={(e) => setMeetupPlace(e.target.value)}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-700" htmlFor="meetup-pace">
-                  페이스 그룹
+                  {pf.paceLabel}
                 </label>
                 <input
                   id="meetup-pace"
                   className="field"
-                  placeholder="예) 5:30~6:30/km 자유"
+                  placeholder={pf.pacePh}
                   value={meetupPace}
                   onChange={(e) => setMeetupPace(e.target.value)}
                 />
@@ -228,7 +232,7 @@ export function PostForm({
         {category === "course" && (
           <div>
             <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="course-km">
-              코스 거리 (km, 선택)
+              {pf.courseKmLabel}
             </label>
             <input
               id="course-km"
@@ -236,7 +240,7 @@ export function PostForm({
               step="0.1"
               min="0.1"
               className="field !w-40"
-              placeholder="예) 10"
+              placeholder={pf.courseKmPh}
               value={courseKm}
               onChange={(e) => setCourseKm(e.target.value)}
             />
@@ -245,12 +249,12 @@ export function PostForm({
 
         <div>
           <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="post-content">
-            내용
+            {pf.contentLabel}
           </label>
           <textarea
             id="post-content"
             className="field min-h-40"
-            placeholder="내용을 입력하세요 (유튜브 주소를 넣으면 본문에 자동 미리보기로 보여요)"
+            placeholder={pf.contentPh}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             maxLength={5000}
@@ -270,7 +274,7 @@ export function PostForm({
               disabled={category === "notice"}
               onChange={(e) => setPinned(e.target.checked)}
             />
-            📌 상단 고정 (공지는 자동 고정 · 운영진만 가능)
+            {pf.pinLabel}
           </label>
         )}
 
@@ -282,10 +286,10 @@ export function PostForm({
 
         <div className="flex justify-end gap-2">
           <Link href={mode === "edit" && postId ? `${base}/${postId}` : base} className="btn-ghost">
-            취소
+            {pf.cancel}
           </Link>
           <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? "저장 중…" : mode === "edit" ? "수정 저장" : "글 올리기"}
+            {busy ? pf.saving : mode === "edit" ? pf.saveEdit : pf.submit}
           </button>
         </div>
       </form>

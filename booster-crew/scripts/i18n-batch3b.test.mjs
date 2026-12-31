@@ -9,6 +9,23 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { registerHooks } from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@/")) {
+      const base = path.join(root, specifier.slice(2));
+      for (const ext of ["", ".ts", ".tsx", "/index.ts"]) {
+        if (existsSync(base + ext)) return { url: pathToFileURL(base + ext).href, shortCircuit: true };
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
 import { KO, EN } from "../lib/i18n/messages.ts";
 import {
@@ -20,6 +37,7 @@ import {
   localizeVdotLowSampleBadge,
   localizeVo2MaxDate,
 } from "../lib/i18n/labels.ts";
+import { attendanceDateLabel } from "../lib/attendance.ts";
 import {
   DEFAULT_SESSION_TAB,
   SESSION_TABS,
@@ -35,7 +53,24 @@ import {
   getSessionTabs,
 } from "../lib/vdot-hr-zones.ts";
 
-const BATCH3B_NAMESPACES = ["pace"];
+const { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, formatKstDateTime, roomCategoryMeta } = await import("../lib/room.ts");
+const { categoryLabel, ruleChipLabels } = await import("../lib/rules.ts");
+
+const BATCH3B_NAMESPACES = [
+  "pace",
+  "crewGate",
+  "crewRoomPage",
+  "crewPage",
+  "crewMembers",
+  "roomHeader",
+  "roomBoard",
+  "roomPostAdmin",
+  "postForm",
+  "postDetail",
+  "joinRequests",
+  "roomCover",
+  "roomHeroFlip",
+];
 
 const HANGUL = /[\uAC00-\uD7A3]/;
 
@@ -200,4 +235,36 @@ test("/pace 라벨 매핑 — 가민 활동명·VDOT 레벨·표본 부족 배�
   assert.equal(localizeVo2MaxDate("2026-12-14", "en"), "Dec 14");
   const labels = formatRunDateLabelsEn(1797000000, 9 * 3600, "2026-12-31");
   assert.ok(!HANGUL.test(labels.dateLabel + labels.shortDateLabel));
+});
+
+test("크루방 말머리·시각·출석 날짜 라벨 영문 매핑 (ko 무회귀)", () => {
+  assert.equal(roomCategoryMeta("notice").label, "공지");
+  assert.equal(roomCategoryMeta("notice", "ko").desc, "크루 공지 · 필독");
+  assert.equal(roomCategoryMeta("notice", "en").label, "Notice");
+  assert.equal(roomCategoryMeta("regular", "en").label, "Regular run");
+  assert.equal(roomCategoryMeta("unknown-id", "en").label, "Free talk");
+  assert.equal(ROOM_CATEGORIES.length, ROOM_CATEGORIES_EN.length);
+  assert.deepEqual(
+    ROOM_CATEGORIES.map((c) => c.id),
+    ROOM_CATEGORIES_EN.map((c) => c.id),
+  );
+  const iso = "2026-12-26T08:30:00.000Z"; // 17:30 KST
+  assert.equal(formatKstDateTime(iso), "12.26 (토) 오후 5:30");
+  const en = formatKstDateTime(iso, "en");
+  assert.ok(!HANGUL.test(en), en);
+  assert.match(en, /12\.26 \(Sat\) 5:30 PM/);
+  assert.equal(attendanceDateLabel("2026-12-26"), "12/26 (토)");
+  assert.equal(attendanceDateLabel("2026-12-26", "en"), "12/26 (Sat)");
+});
+
+test("시즌 룰 칩·활동 종목 라벨 영문 (ko 무회귀)", () => {
+  const rules = { allowedTypes: ["OUTDOOR_RUN", "TREADMILL_RUN"], minDistanceKm: 3, dailyMaxKm: 20, weekendBonusMultiplier: 2 };
+  const ko = ruleChipLabels(rules);
+  assert.deepEqual(ko, ["인정 종목 OUTDOOR_RUN · TREADMILL_RUN", "최소 거리 3km", "일일 최대 인정 20km", "주말 2배 보너스"]);
+  const en = ruleChipLabels(rules, "en");
+  assert.deepEqual(en, ["Allowed types Outdoor run · Treadmill", "Min distance 3 km", "Daily max 20 km", "Weekend bonus 2×"]);
+  assert.ok(en.every((label) => !HANGUL.test(label)));
+  assert.equal(categoryLabel("OUTDOOR_RUN"), "야외 러닝");
+  assert.equal(categoryLabel("OUTDOOR_RUN", "en"), "Outdoor run");
+  assert.equal(categoryLabel(null, "en"), "Run");
 });

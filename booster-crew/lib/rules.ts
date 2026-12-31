@@ -1,6 +1,8 @@
 import {
   ACTIVITY_CATEGORIES,
+  ruleChipLabels as ruleChipLabelsBase,
   type ActivityCategory,
+  type RuleConfig,
   isActivityCategory,
 } from "@/lib/rules-core";
 
@@ -14,7 +16,6 @@ export {
   parseRuleNumber,
   resolveRules,
   round2,
-  ruleChipLabels,
   toRuleConfig,
   type ActivityCategory,
   type RuleConfig,
@@ -22,8 +23,17 @@ export {
   type RuleEvaluation,
 } from "@/lib/rules-core";
 
-export function categoryLabel(value: string | null | undefined): string {
+/** 활동 종목 영문 라벨 — ko 는 기존 한국어 그대로 */
+export const CATEGORY_LABELS_EN: Record<ActivityCategory, string> = {
+  OUTDOOR_RUN: "Outdoor run",
+  TREADMILL_RUN: "Treadmill",
+  TRAIL_RUN: "Trail run",
+  TRACK_RUN: "Track run",
+};
+
+export function categoryLabel(value: string | null | undefined, locale?: string | null): string {
   if (isActivityCategory(value)) {
+    if (locale === "en") return CATEGORY_LABELS_EN[value];
     const labels: Record<ActivityCategory, string> = {
       OUTDOOR_RUN: "야외 러닝",
       TREADMILL_RUN: "트레드밀",
@@ -32,7 +42,22 @@ export function categoryLabel(value: string | null | undefined): string {
     };
     return labels[value];
   }
-  return "러닝";
+  return locale === "en" ? "Run" : "러닝";
+}
+
+/** 시즌 룰 칩 라벨 — ko 는 기존 규칙 그대로, en 은 종목 라벨까지 영문으로 */
+export function ruleChipLabels(rules: RuleConfig, locale?: string | null): string[] {
+  if (locale !== "en") return ruleChipLabelsBase(rules);
+  const types =
+    rules.allowedTypes.length > 0
+      ? rules.allowedTypes.map((t) => (isActivityCategory(t) ? CATEGORY_LABELS_EN[t] : t)).join(" · ")
+      : "None";
+  return [
+    `Allowed types ${types}`,
+    rules.minDistanceKm > 0 ? `Min distance ${rules.minDistanceKm} km` : "No minimum distance",
+    rules.dailyMaxKm !== null ? `Daily max ${rules.dailyMaxKm} km` : "No daily cap",
+    rules.weekendBonusMultiplier > 1 ? `Weekend bonus ${rules.weekendBonusMultiplier}×` : "No weekend bonus",
+  ];
 }
 
 function normalizeToken(value: string | null | undefined): string {
