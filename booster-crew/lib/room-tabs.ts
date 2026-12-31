@@ -2,7 +2,8 @@
  * 크루방 상단 탭 순서 — 서버 사이드바/크루방/크루 관리 공용
  *  · crews.room_tab_order (jsonb) 에 저장
  *  · 기본값은 월간 랭킹(ranking)이 첫 화면
- *  · 출석체크(attendance)는 기본적으로 멤버(members) 바로 오른쪽
+ *  · 출석은 별도 탭 없이 '멤버(members)' 화면의 날짜 선택기 + 출석 토글로 관리한다
+ *    — 예전에 저장된 room_tab_order 에 남은 "attendance" 는 정규화할 때 버린다
  *  · 크루 관리(/crew) 탭은 운영진·크루장에게 항상 우측 끝 고정이므로 순서 배열에 넣지 않는다.
  */
 export const ROOM_TAB_KEYS = [
@@ -14,7 +15,6 @@ export const ROOM_TAB_KEYS = [
   "votes",
   "challenge",
   "members",
-  "attendance",
   "mileage",
 ] as const;
 
@@ -35,7 +35,6 @@ export const DEFAULT_ROOM_TAB_ORDER: RoomTabKey[] = [
   "votes",
   "challenge",
   "members",
-  "attendance",
   "mileage",
 ];
 
@@ -82,19 +81,11 @@ export function normalizeRoomTabOrder(raw: unknown): RoomTabKey[] {
       seen.add("votes");
     }
   }
-  // 누락된 탭 보충: attendance 는 멤버 바로 오른쪽에 우선 삽입
-  if (!seen.has("attendance")) {
+  // 누락된 탭 보충: mileage 는 멤버 바로 오른쪽에 우선 삽입 (기존 크루도 탭 추가 시 같은 자리)
+  if (!seen.has("mileage")) {
     const membersIdx = out.indexOf("members");
     if (membersIdx >= 0) {
-      out.splice(membersIdx + 1, 0, "attendance");
-      seen.add("attendance");
-    }
-  }
-  // 누락된 탭 보충: mileage 는 출석체크 바로 오른쪽에 우선 삽입 (기존 크루도 탭 추가 시 같은 자리)
-  if (!seen.has("mileage")) {
-    const attendanceIdx = out.indexOf("attendance");
-    if (attendanceIdx >= 0) {
-      out.splice(attendanceIdx + 1, 0, "mileage");
+      out.splice(membersIdx + 1, 0, "mileage");
       seen.add("mileage");
     }
   }
@@ -122,8 +113,6 @@ export function roomTabLabel(key: RoomTabKey, memberCount?: number): string {
       return "🔥 챌린지";
     case "members":
       return memberCount !== undefined ? `👥 멤버 (${memberCount}명)` : "👥 멤버";
-    case "attendance":
-      return "✅ 출석체크";
     case "mileage":
       return "📊 마일리지";
   }
@@ -148,8 +137,6 @@ export function roomTabHref(crewId: string, key: RoomTabKey): string {
       return `/crews/${crewId}/challenge`;
     case "members":
       return `/crews/${crewId}/room?tab=members`;
-    case "attendance":
-      return `/crews/${crewId}/room?tab=attendance`;
     case "mileage":
       return `/crews/${crewId}/room?tab=mileage`;
   }
@@ -164,6 +151,5 @@ export const ROOM_TAB_SHORT_LABEL: Record<RoomTabKey, string> = {
   votes: "투표",
   challenge: "챌린지",
   members: "멤버",
-  attendance: "출석체크",
   mileage: "마일리지",
 };

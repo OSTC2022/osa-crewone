@@ -7,8 +7,21 @@ import { CrewModal } from "@/components/crew-modal";
 import { JoinRequestsPanel } from "@/components/join-requests-panel";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import { MemberAvatar } from "@/components/member-avatar";
+import { attendanceDateLabel, shiftDateKey } from "@/lib/attendance";
 import { formatKm } from "@/lib/format";
 import type { PendingJoinItem } from "@/lib/join-requests";
+
+/** 멤버 탭 출석 날짜 선택기 초기값 — 선택한 날짜(기본 오늘)의 정기런 행·출석 인정 크루원 id */
+export type MemberAttendanceInitial = {
+  /** 선택한 날짜 YYYY-MM-DD (기본 오늘, KST) */
+  date: string;
+  /** 오늘(YST) — 다음 날짜 이동 제한·오늘 배지 기준 */
+  today: string;
+  /** 그 날짜 훈련표 정기런 행 id (없으면 null — 출석을 누르면 만들어짐) */
+  dayId: string | null;
+  /** 그 날짜 출석 인정 크루원 id 목록 */
+  attendedMemberIds: string[];
+};
 
 export type RoomMemberItem = {
   id: string;
@@ -68,6 +81,7 @@ export function CrewMembersPanel({
   canManage,
   canAssignRoles,
   viewerIsAdmin = false,
+  attendanceInitial,
 }: {
   /** 보고 있는 크루 id — 크루 나가기 시 해당 크루 소속만 나가도록 */
   crewId?: string;
@@ -80,6 +94,8 @@ export function CrewMembersPanel({
   canAssignRoles?: boolean;
   /** 플랫폼 총괄 관리자 — 크루장이 아니어도 크루장 위임(지정) 가능 */
   viewerIsAdmin?: boolean;
+  /** 멤버 탭 출석 날짜 선택기·토글 초기 상태 (날짜 기본 오늘) */
+  attendanceInitial?: MemberAttendanceInitial;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -92,6 +108,79 @@ export function CrewMembersPanel({
   // 낙관적 UI 오버라이드 — 역할 변경·내보내기를 서버 새로고침 없이 즉시 반영(실패 시 롤백)
   const [roleOverrides, setRoleOverrides] = useState<Record<string, string>>({});
   const [removedIds, setRemovedIds] = useState<Record<string, boolean>>({});
+  // 멤버 탭 출석 — 선택한 날짜(기본 오늘)의 출석 불 켜짐/꺼짐 상태
+  const attToday = attendanceInitial?.today ?? "";
+  const [attDate, setAttDate] = useState(attendanceInitial?.date ?? attToday);
+  const [attDayId, setAttDayId] = useState<string | null>(attendanceInitial?.dayId ?? null);
+  const [attendedIds, setAttendedIds] = useState<string[]>(attendanceInitial?.attendedMemberIds ?? []);
+  const [attLoading, setAttLoading] = useState(false);
+  const [attBusyId, setAttBusyId] = useState<string | null>(null);
+  const attendedSet = new Set(attendedIds);
+
+  /** 출석 날짜 이동 (◀ ▶ · 날짜 입력 · 오늘) — `/api/crew/attendance` 로 그 날짜 출석 상태를 불러온다 */
+  async function changeAttendanceDate(nextRaw: string) {
+    const next = /^\d{4}-\d{2}-\d{2}$/.test(nextRaw) ? nextRaw : attToday;
+    if (!next || next === attDate || attLoading) return;
+    if (attToday && next > attToday) return; // 미래 날짜는 선택하지 않는다
+    if (!crewId) return;
+    setAttDate(next);
+    setAttLoading(true);
+    setMsg(null);
+    try {
+      const res = await fetch(
+        `/api/crew/attendance?crewId=${encodeURIComponent(crewId)}&date=${encodeURIComponent(next)}`,
+        { cache: "no-store" },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        dayId?: string | null;
+        attendedMemberIds?: string[];
+      };
+      if (!res.ok || data.ok !== true) throw new Error(data.error || "출석 현황을 불러오지 못했어요.");
+      setAttDayId(data.dayId ?? null);
+      setAttendedIds(Array.isArray(data.attendedMemberIds) ? data.attendedMemberIds : []);
+    } catch (err) {
+      setMsg({ type: "err", text: err instanceof Error ? err.message : "출석 현황을 불러오지 못했어요." });
+      setAttDayId(null);
+      setAttendedIds([]);
+    } finally {
+      setAttLoading(false);
+    }
+  }
+
+  /** 출석 불 켜기/끄기 (크루장·운영진) — 누르는 즉시 낙관적 반영 후 서버 toggle-date-attendance */
+  async function toggleMemberAttendance(m: RoomMemberItem) {
+    if (!canManage || attBusyId || attLoading || !crewId) return;
+    const prev = attendedIds;
+    const wasAttended = prev.includes(m.id);
+    setAttBusyId(m.id);
+    setMsg(null);
+    setAttendedIds(wasAttended ? prev.filter((id) => id !== m.id) : [...prev, m.id]);
+    try {
+      const data = await postApi(
+        "/api/crew/training",
+        { crewId, action: "toggle-date-attendance", date: attDate, memberId: m.id },
+        `att-${m.id}`,
+      );
+      const nextIds = Array.isArray(data.attendedMemberIds) ? (data.attendedMemberIds as string[]) : [];
+      setAttendedIds(nextIds);
+      if (typeof data.dayId === "string") setAttDayId(data.dayId);
+      setMsg({
+        type: "ok",
+        text:
+          data.attended === true
+            ? `✅ ${m.name} 님 ${attendanceDateLabel(attDate)} 출석 — 불이 켜졌어요 (출석률·출석 랭킹 반영)`
+            : `${m.name} 님 ${attendanceDateLabel(attDate)} 출석을 꼈어요 (출석 제외)`,
+      });
+      router.refresh(); // 이번 달 출석 횟수 등 서버 집계 새로고침
+    } catch (err) {
+      setAttendedIds(prev); // 실패 시 롤백
+      setMsg({ type: "err", text: err instanceof Error ? err.message : "출석을 처리하지 못했습니다." });
+    } finally {
+      setAttBusyId(null);
+    }
+  }
 
   const isOwner = viewerRole === "owner";
   const canRoleManage = canAssignRoles ?? isOwner;
@@ -260,6 +349,89 @@ export function CrewMembersPanel({
           </div>
         </div>
 
+        {attendanceInitial ? (
+          <div
+            className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/50 px-3 py-2.5"
+            data-testid="member-attendance-bar"
+            data-date={attDate}
+            data-day-id={attDayId ?? ""}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[12px] font-extrabold text-slate-800">✅ 정기런 출석</span>
+                <span
+                  className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-extrabold text-emerald-700"
+                  data-testid="member-attendance-count"
+                >
+                  출석 <span className="tabular-nums">{attendedIds.length}</span>명 / {effectiveMembers.length}명
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="출석 날짜 선택">
+                <button
+                  type="button"
+                  data-testid="member-attendance-prev"
+                  aria-label="이전 날짜"
+                  disabled={attLoading}
+                  onClick={() => void changeAttendanceDate(shiftDateKey(attDate, -1))}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-white text-[12px] text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
+                >
+                  ◀
+                </button>
+                <span
+                  data-testid="member-attendance-date-label"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-100 bg-white px-2 text-[12px] font-extrabold tabular-nums text-slate-800"
+                >
+                  📅 {attendanceDateLabel(attDate)}
+                  {attDate === attendanceInitial.today ? (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] leading-none font-extrabold text-white">
+                      오늘
+                    </span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  data-testid="member-attendance-next"
+                  aria-label="다음 날짜"
+                  disabled={attLoading || attDate >= attendanceInitial.today}
+                  onClick={() => void changeAttendanceDate(shiftDateKey(attDate, 1))}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200 bg-white text-[12px] text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
+                >
+                  ▶
+                </button>
+                <input
+                  type="date"
+                  data-testid="member-attendance-date-input"
+                  aria-label="출석 날짜 직접 선택"
+                  value={attDate}
+                  max={attendanceInitial.today}
+                  disabled={attLoading}
+                  onChange={(e) => {
+                    if (e.target.value) void changeAttendanceDate(e.target.value);
+                  }}
+                  className="h-8 rounded-lg border border-sky-200 bg-white px-2 text-[12px] font-bold tabular-nums text-slate-700"
+                />
+                {attDate !== attendanceInitial.today ? (
+                  <button
+                    type="button"
+                    data-testid="member-attendance-today"
+                    disabled={attLoading}
+                    onClick={() => void changeAttendanceDate(attendanceInitial.today)}
+                    className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-white px-2 text-[11.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                  >
+                    오늘
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed font-semibold text-slate-500">
+              {canManage
+                ? "각 크루원의 [출석] 버튼을 누르면 불이 켜지고 그 날짜 출석으로 인정돼요. 다시 누르면 꺼지며 출석에서 빠져요. 출석률·출석 랭킹에 함께 반영됩니다."
+                : "크루장·운영진이 선택한 날짜의 출석 현황이에요. 출석 체크는 크루장·운영진만 할 수 있어요."}
+              {attLoading ? <span className="ml-1.5 text-blue-700">불러오는 중…</span> : null}
+            </p>
+          </div>
+        ) : null}
+
         {msg ? (
           <p
             data-testid="members-panel-message"
@@ -339,42 +511,90 @@ export function CrewMembersPanel({
                     </div>
                   </div>
 
-                  {canChangeRole || canRemove ? (
-                    <div
-                      className="flex shrink-0 flex-wrap items-center gap-1.5"
-                      data-testid={`member-role-actions-${m.id}`}
-                    >
-                      {canChangeRole ? (
-                        <label className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-extrabold text-blue-700">
-                          <span aria-hidden="true">🎖️</span>
-                          <span className="sr-only">{m.name} 직급 변경</span>
-                          <select
-                            data-testid={`member-role-select-${m.id}`}
-                            aria-label={`${m.name} 직급 변경`}
-                            disabled={busy !== null}
-                            value={m.crewRole === "manager" ? "manager" : "member"}
-                            onChange={(e) => onRoleSelect(m, e.target.value)}
-                            className="bg-transparent text-[11.5px] font-extrabold text-blue-700 outline-none disabled:opacity-50"
-                          >
-                            <option value="member">크루원</option>
-                            <option value="manager">운영진</option>
-                            {canTransferOwner ? <option value="transfer">👑 크루장 위임…</option> : null}
-                          </select>
-                        </label>
-                      ) : null}
-                      {canRemove ? (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {attendanceInitial ? (
+                      canManage ? (
                         <button
                           type="button"
-                          data-testid={`room-remove-member-${m.id}`}
-                          disabled={busy !== null}
-                          onClick={() => setRemoveTarget({ id: m.id, name: m.name })}
-                          className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-500 hover:border-rose-200 hover:text-rose-600"
+                          role="switch"
+                          aria-checked={attendedSet.has(m.id)}
+                          aria-label={`${m.name} 출석 ${attendedSet.has(m.id) ? "끄기" : "켜기"}`}
+                          data-testid={`member-attendance-toggle-${m.id}`}
+                          data-attended={attendedSet.has(m.id) ? "true" : "false"}
+                          disabled={attBusyId !== null || attLoading}
+                          onClick={() => void toggleMemberAttendance(m)}
+                          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 disabled:opacity-60 ${
+                            attendedSet.has(m.id)
+                              ? "border-blue-500 bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_6px_16px_-8px_rgba(37,99,235,0.85)]"
+                              : "border-slate-200 bg-slate-100 text-slate-500 hover:border-sky-300 hover:text-blue-700"
+                          }`}
                         >
-                          내보내기
+                          <span
+                            aria-hidden
+                            className={`h-2 w-2 rounded-full ${
+                              attendedSet.has(m.id)
+                                ? "bg-emerald-300 shadow-[0_0_8px_2px_rgba(110,231,183,0.95)]"
+                                : "bg-slate-300"
+                            }`}
+                          />
+                          출석 {attBusyId === m.id ? "…" : attendedSet.has(m.id) ? "ON" : "OFF"}
                         </button>
-                      ) : null}
-                    </div>
-                  ) : null}
+                      ) : (
+                        <span
+                          data-testid={`member-attendance-state-${m.id}`}
+                          data-attended={attendedSet.has(m.id) ? "true" : "false"}
+                          className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-extrabold whitespace-nowrap ${
+                            attendedSet.has(m.id)
+                              ? "border-blue-300 bg-blue-50 text-blue-700"
+                              : "border-slate-200 bg-slate-50 text-slate-400"
+                          }`}
+                        >
+                          <span
+                            aria-hidden
+                            className={`h-2 w-2 rounded-full ${attendedSet.has(m.id) ? "bg-blue-500" : "bg-slate-300"}`}
+                          />
+                          {attendedSet.has(m.id) ? "출석" : "미출석"}
+                          {isSelf ? " · 나" : ""}
+                        </span>
+                      )
+                    ) : null}
+                    {canChangeRole || canRemove ? (
+                      <div
+                        className="flex flex-wrap items-center gap-1.5"
+                        data-testid={`member-role-actions-${m.id}`}
+                      >
+                        {canChangeRole ? (
+                          <label className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-extrabold text-blue-700">
+                            <span aria-hidden="true">🎖️</span>
+                            <span className="sr-only">{m.name} 직급 변경</span>
+                            <select
+                              data-testid={`member-role-select-${m.id}`}
+                              aria-label={`${m.name} 직급 변경`}
+                              disabled={busy !== null}
+                              value={m.crewRole === "manager" ? "manager" : "member"}
+                              onChange={(e) => onRoleSelect(m, e.target.value)}
+                              className="bg-transparent text-[11.5px] font-extrabold text-blue-700 outline-none disabled:opacity-50"
+                            >
+                              <option value="member">크루원</option>
+                              <option value="manager">운영진</option>
+                              {canTransferOwner ? <option value="transfer">👑 크루장 위임…</option> : null}
+                            </select>
+                          </label>
+                        ) : null}
+                        {canRemove ? (
+                          <button
+                            type="button"
+                            data-testid={`room-remove-member-${m.id}`}
+                            disabled={busy !== null}
+                            onClick={() => setRemoveTarget({ id: m.id, name: m.name })}
+                            className="rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-500 hover:border-rose-200 hover:text-rose-600"
+                          >
+                            내보내기
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}

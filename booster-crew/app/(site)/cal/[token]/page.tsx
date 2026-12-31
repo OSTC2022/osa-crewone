@@ -11,6 +11,7 @@ import { resolveCrewCalendarShareByToken } from "@/lib/crew-calendar-share";
 import { loadPublicRsvpWeek } from "@/lib/crew-rsvp-server";
 import { isCalendarMonthKey } from "@/lib/crew-events";
 import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
+import { isDateKey } from "@/lib/kst";
 import {
   SITE_LOCALE,
   SITE_NAME,
@@ -29,7 +30,7 @@ const getShared = cache(async (token: string) => resolveCrewCalendarShareByToken
 
 type PageProps = {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; date?: string; event?: string }>;
 };
 
 /** 카톡·문자 미리보기 — `[크루명] 크루 캘린더` */
@@ -93,7 +94,10 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
   const found = await getShared(token);
   if (!found) notFound();
   const { crew, share } = found;
-  const monthParam = isCalendarMonthKey(sp.month) ? sp.month : null;
+  // 딥링크 — ?date=YYYY-MM-DD 로 그 날을 바로 선택, 달이 없으면 그 날의 달을 연다 (?event= 는 그 일정 카드로 스크롤)
+  const selectedDate = isDateKey(sp.date) ? sp.date : null;
+  const monthParam = isCalendarMonthKey(sp.month) ? sp.month : (selectedDate ? selectedDate.slice(0, 7) : null);
+  const focusEventId = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
   const crewLite = { id: crew.id, card_customization: crew.card_customization, name: crew.name };
 
   const [initialMonth, rsvpWeek] = await Promise.all([
@@ -108,7 +112,12 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
     approvedScoped && (isCrewAdmin(approvedScoped.member) || isPlatformAdmin(approvedScoped.member)),
   );
 
-  const loginHref = `/login?next=${encodeURIComponent(`/crews/${crew.id}/calendar`)}`;
+  // 크루원이 공유 링크로 들어왔을 때 같은 날짜의 크루방 캘린더(참여 버튼 있음)로 바로 이어지게
+  const deepParams = new URLSearchParams();
+  if (monthParam) deepParams.set("month", monthParam);
+  if (selectedDate) deepParams.set("date", selectedDate);
+  const roomCalendarHref = `/crews/${crew.id}/calendar${deepParams.toString() ? `?${deepParams.toString()}` : ""}`;
+  const loginHref = `/login?next=${encodeURIComponent(roomCalendarHref)}`;
 
   return (
     <div className="space-y-4" data-testid="shared-calendar-page">
@@ -127,7 +136,7 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
         </div>
         {session ? (
           <Link
-            href={`/crews/${crew.id}/calendar`}
+            href={roomCalendarHref}
             data-testid="shared-calendar-room-link"
             className="btn-primary !h-9 !px-3.5 !py-0 !text-[12.5px]"
           >
@@ -161,6 +170,8 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
         initialDdaySetting={{ enabled: false, sourceType: "auto" }}
         initialDday={null}
         publicToken={token}
+        initialSelectedDate={selectedDate}
+        initialFocusEventId={focusEventId}
       />
 
       {!session ? <PublicGrowthCta variant="calendar" crewId={crew.id} crewName={crew.name} /> : null}

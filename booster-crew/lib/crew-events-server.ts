@@ -15,6 +15,7 @@ import {
   parseCrewDdaySetting,
   resolveCrewDday,
   type CrewCalendarEventItem,
+  type CrewCalendarMember,
   type CrewCalendarMonth,
   type CrewCalendarRaceItem,
   type CrewCalendarRaceParticipant,
@@ -25,6 +26,12 @@ import {
   type CrewEventRecurrence,
   type CrewGuestRsvp,
 } from "@/lib/crew-events";
+import {
+  buildParticipationState,
+  sortMembersByRole,
+  type ParticipationAttendanceRow,
+  type ParticipationSignupRow,
+} from "@/lib/crew-attendance-sync";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import {
   hasRecurringRegularRun,
@@ -33,6 +40,7 @@ import {
   regularRunHeadline,
 } from "@/lib/crew-regular-run";
 import { loadAllCrewRegularRunSchedules, loadCrewRegularRunSchedule } from "@/lib/crew-regular-run-server";
+import { getCrewApprovedMembers } from "@/lib/crew-memberships";
 import { getMembersByCrew } from "@/lib/data";
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
 import { sharedSignupHasCrewColumn } from "@/lib/shared-marathon-data";
@@ -277,10 +285,11 @@ async function loadCrewRaceItems(
 export async function loadCrewCalendarMonth(
   crew: Pick<CrewRow, "id" | "card_customization"> & { name?: string | null },
   rawMonthKey: string | null | undefined,
-  opts?: { canManage?: boolean; publicView?: boolean },
+  opts?: { canManage?: boolean; publicView?: boolean; viewerMemberId?: string | null },
 ): Promise<CrewCalendarMonth> {
   const db = getDb();
   const publicView = opts?.publicView === true;
+  const viewerMemberId = publicView ? null : (opts?.viewerMemberId ?? null);
   const todayKey = todayKstDateKey();
   const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonthKey ?? "") ? (rawMonthKey as string) : todayKey.slice(0, 7);
   const { start: from, end: to } = monthRangeOf(monthKey);
@@ -312,6 +321,66 @@ export async function loadCrewCalendarMonth(
 
   const races = publicView ? [] : await loadCrewRaceItems(crew.id, members, { from, to });
   const memberNameById = new Map(members.map((m) => [m.id, m.name]));
+
+  /* ── 정기런 참여·출석 상태 (크루원 캘린더 전용) ──
+   *   · 훈련표 정기런 행(crew_training_days.is_regular_run) 하나를 훈련표·캘린더·출석체크가 같이 본다
+   *   · 참여 신청(crew_training_signups) · 출석 인정(crew_attendance_records.status='attended')을 day_id 로 묶어 계산
+   *   · 공개 캘린더(publicView)에는 내보내지 않는다 */
+  type RegularRow = {
+    id: string;
+    schedule_date: string;
+    training_summary: string | null;
+    training_time: string | null;
+    location_label: string | null;
+    target_distance: string | null;
+  };
+  const regularRows = (regularRes.data ?? []) as RegularRow[];
+  const regularDayIdByDate = new Map<string, string>();
+  for (const row of regularRows) {
+    const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+    if (dateKey) regularDayIdByDate.set(dateKey, row.id);
+  }
+  let signupRows: ParticipationSignupRow[] = [];
+  let attendanceRows: ParticipationAttendanceRow[] = [];
+  let calendarMembers: CrewCalendarMember[] = [];
+  if (!publicView) {
+    const regularDayIds = regularRows.map((row) => row.id);
+    const [signupsRes, attendanceRes, approvedMembers] = await Promise.all([
+      regularDayIds.length > 0
+        ? db
+            .from("crew_training_signups")
+            .select("crew_id, day_id, member_id")
+            .eq("crew_id", crew.id)
+            .in("day_id", regularDayIds)
+        : Promise.resolve({ data: [] as ParticipationSignupRow[], error: null }),
+      regularDayIds.length > 0
+        ? db
+            .from("crew_attendance_records")
+            .select("crew_id, schedule_id, member_id, status")
+            .eq("crew_id", crew.id)
+            .eq("status", "attended")
+            .in("schedule_id", regularDayIds)
+        : Promise.resolve({ data: [] as ParticipationAttendanceRow[], error: null }),
+      viewerMemberId ? getCrewApprovedMembers(crew.id).catch(() => []) : Promise.resolve([]),
+    ]);
+    if (signupsRes.error) console.error("[crew-events] month regular signups", signupsRes.error.message);
+    if (attendanceRes.error) console.error("[crew-events] month regular attendance", attendanceRes.error.message);
+    signupRows = (signupsRes.data ?? []) as ParticipationSignupRow[];
+    attendanceRows = (attendanceRes.data ?? []) as ParticipationAttendanceRow[];
+    if (viewerMemberId) {
+      calendarMembers = sortMembersByRole(
+        approvedMembers.map((m) => ({ id: m.id, name: m.name, crew_role: m.crew_role ?? "member" })),
+      );
+    }
+  }
+  const participationForDay = (dayId: string | null) =>
+    buildParticipationState({
+      crewId: crew.id,
+      dayId,
+      viewerMemberId,
+      signups: signupRows,
+      attendance: attendanceRows,
+    });
 
   // 공개 캘린더 비로그인 참여 체크(RSVP) 명단 — 크루원 화면에서만 일정·정기런 카드에 붙여 보여 준다(056 migration)
   const guestRsvpsByKey = new Map<string, CrewGuestRsvp[]>();
@@ -380,31 +449,40 @@ export async function loadCrewCalendarMonth(
         createdBy: publicView ? null : row.created_by ?? null,
         createdByName: publicView || !row.created_by ? null : memberNameById.get(row.created_by) ?? null,
         guestRsvps: publicView ? [] : guestRsvpsByKey.get(`event:${row.id}:${dateKey}`) ?? [],
+        // 정기런 체크된 일정은 그 날짜의 훈련표 정기런 행과 이어 참여·출석 상태를 그대로 보여 준다(행이 없으면 dayId null)
+        participation:
+          !publicView && row.is_regular_run === true
+            ? participationForDay(regularDayIdByDate.get(dateKey) ?? null)
+            : null,
       });
     }
   }
   events.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.title.localeCompare(b.title, "ko"));
 
-  type RegularRow = {
-    id: string;
-    schedule_date: string;
-    training_summary: string | null;
-    training_time: string | null;
-    location_label: string | null;
-    target_distance: string | null;
-  };
-  const regularRuns: CrewCalendarRegularItem[] = ((regularRes.data ?? []) as RegularRow[]).map((row) => {
-    const dateKey = String(row.schedule_date ?? "").slice(0, 10);
-    return {
-      id: row.id,
-      dateKey,
-      summary: (row.training_summary ?? "").trim(),
-      time: (row.training_time ?? "").trim() || null,
-      location: (row.location_label ?? "").trim() || null,
-      targetDistance: (row.target_distance ?? "").trim() || null,
-      guestRsvps: publicView ? [] : guestRsvpsByKey.get(`regular:${row.id}:${dateKey}`) ?? [],
-    };
-  });
+  // 같은 날 정기런 일정(crew_events.is_regular_run)이 있으면 훈련표 정기런 카드와 중복 표시하지 않는다 (크루원 캘린더에서만)
+  //  · 그 일정 카드가 같은 정기런 행의 참여·출석 상태를 그대로 보여 주므로 참여 버튼도 그쪽에 있다
+  const regularRunEventDates = new Set(
+    publicView ? [] : events.filter((ev) => ev.isRegularRun).map((ev) => ev.dateKey),
+  );
+
+  const regularRuns: CrewCalendarRegularItem[] = regularRows
+    .filter((row) => {
+      const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+      return publicView || !regularRunEventDates.has(dateKey);
+    })
+    .map((row) => {
+      const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+      return {
+        id: row.id,
+        dateKey,
+        summary: (row.training_summary ?? "").trim(),
+        time: (row.training_time ?? "").trim() || null,
+        location: (row.location_label ?? "").trim() || null,
+        targetDistance: (row.target_distance ?? "").trim() || null,
+        guestRsvps: publicView ? [] : guestRsvpsByKey.get(`regular:${row.id}:${dateKey}`) ?? [],
+        participation: publicView ? undefined : participationForDay(row.id),
+      };
+    });
 
   // 매주 정기런 고정 — 조회 시점 가상 전개. 이미 실제 정기런 행이나 '정기런' 크루 일정이 있는 날은 두 번 띄우지 않는다
   const regularRunSchedule = regularRunLoad.schedule;
@@ -446,6 +524,7 @@ export async function loadCrewCalendarMonth(
     pinnedEventId,
     canManage: opts?.canManage === true,
     publicView,
+    members: publicView ? [] : calendarMembers,
   };
 }
 

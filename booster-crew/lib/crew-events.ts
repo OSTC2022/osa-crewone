@@ -14,6 +14,7 @@
  *      - 과거 날짜는 자동 숨김 · enabled === false 면 숨김
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey } from "@/lib/kst";
+import type { CalendarParticipationState } from "@/lib/crew-attendance-sync";
 
 export const CREW_EVENT_TYPES = [
   { id: "정모", label: "정모", dotClass: "bg-blue-600", chipClass: "border-blue-200 bg-blue-50 text-blue-700" },
@@ -311,6 +312,15 @@ export type CrewCalendarEventItem = {
   createdBy: string | null;
   /** 공개 캘린더(/cal/{token}) 비로그인 참여 체크 명단(닉네임만) — 크루원 캘린더에서만 채운다 */
   guestRsvps: CrewGuestRsvp[];
+  /** 정기런 일정 참여·출석 상태 — 크루원 캘린더(로그인)에서만 채운다 */
+  participation?: CalendarParticipationState | null;
+};
+
+/** 크루원 캘린더 출석 관리 체크리스트용 승인 크루원 (공개 캘린더에는 내보내지 않는다) */
+export type CrewCalendarMember = {
+  id: string;
+  name: string;
+  crew_role: string;
 };
 
 /** 공개 캘린더 비로그인 간편 참여 체크 1건 — 닉네임만(개인정보 없음) */
@@ -349,6 +359,8 @@ export type CrewCalendarRegularItem = {
   projected?: boolean;
   /** 공개 캘린더 비로그인 참여 체크 명단(닉네임만) — 크루원 캘린더에서만 채운다 */
   guestRsvps: CrewGuestRsvp[];
+  /** 정기런 참여·출석 상태 (훈련표 정기런 행 id = 이 항목 id) — 크루원 캘린더에서만 채운다 */
+  participation?: CalendarParticipationState;
 };
 
 export type CrewCalendarMonth = {
@@ -365,6 +377,8 @@ export type CrewCalendarMonth = {
   canManage: boolean;
   /** 공개 공유 링크(/cal/{token}) 화면 — 개인정보·대회 참가자 없이 일정과 정기런만 */
   publicView?: boolean;
+  /** 크루원 캘린더 출석 관리 체크리스트용 승인 크루원 목록 (크루원 캘린더에서만) */
+  members?: CrewCalendarMember[];
 };
 
 export type CrewCalendarDayCell = {

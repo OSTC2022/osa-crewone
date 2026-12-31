@@ -2,10 +2,10 @@ import { after } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
 import { getSession, sessionMemberForCrew } from "@/lib/auth";
+import { assessTrainingActionAccess } from "@/lib/crew-attendance-sync";
 import {
   deleteTrainingPlace,
   deleteTrainingSnapshot,
-  isCrewManager,
   loadTrainingWeekBundle,
   saveRegularRunSchedule,
   saveRegularRunWeekOverride,
@@ -15,6 +15,9 @@ import {
   skipRegularRunWeek,
   staffAddTrainingSignup,
   staffRemoveTrainingSignup,
+  toggleDateAttendance,
+  toggleEventAttendance,
+  toggleEventRegularRunSignup,
   toggleTrainingAttendance,
   toggleTrainingSignup,
   toggleTrainingSignupByDate,
@@ -35,6 +38,25 @@ async function requireCrewSession(crewId: string) {
     return { error: jsonError("이 크루의 크루원만 이용할 수 있습니다.", 403) } as const;
   }
   return { session, crew: scoped.membership.crew, member: scoped.member } as const;
+}
+
+/**
+ * 요청 접근 판정 — 401(로그인 안 함) · 403(다른 크루·일반 크루원의 운영진 전용 액션) · 400(모르는 액션).
+ *  · 판정 규칙은 lib/crew-attendance-sync.ts 의 assessTrainingActionAccess 하나로 통일 (단위 테스트와 같은 기준).
+ *  · 회원의 crew_id·crew_role 은 요청한 크루 기준으로 덮어쓴 세션 회원(sessionMemberForCrew)에서만 읽는다 — 다른 크루 권한으로 이 크루를 건드릴 수 없다.
+ */
+async function authorizeCrewAction(crewId: string, action: string) {
+  const session = await getSession();
+  const scoped = session && crewId ? sessionMemberForCrew(session, crewId) : null;
+  const approvedScoped = scoped && (scoped.membership.joinStatus ?? "approved") === "approved" ? scoped : null;
+  const access = assessTrainingActionAccess({
+    hasSession: Boolean(session),
+    member: approvedScoped?.member ?? null,
+    crewId,
+    action,
+  });
+  if (!access.ok) return { error: jsonError(access.error, access.status) } as const;
+  return { session, crew: approvedScoped?.membership.crew, member: approvedScoped!.member, manager: access.manager } as const;
 }
 
 async function resolveCrew(crewId: string): Promise<CrewRow | null> {
@@ -62,7 +84,8 @@ export async function POST(request: Request) {
   const body = await readJsonBody(request);
   const crewId = str(body.crewId);
   const action = str(body.action);
-  const auth = await requireCrewSession(crewId);
+  // 접근 판정 — 401/403/400 (운영진 전용 액션은 managerOnly, 판정 기준은 lib/crew-attendance-sync.ts)
+  const auth = await authorizeCrewAction(crewId, action);
   if ("error" in auth) return auth.error;
   const { member } = auth;
 
@@ -70,23 +93,6 @@ export async function POST(request: Request) {
   if (!crew) return jsonError("크루를 찾을 수 없습니다.", 404);
 
   const weekParam = str(body.weekStart) || null;
-  const managerOnlyActions = new Set([
-    "save-week",
-    "save-place",
-    "update-place",
-    "delete-place",
-    "save-template",
-    "delete-snapshot",
-    "save-regular-run",
-    "save-regular-run-week",
-    "skip-regular-run-week",
-    "staff-add-signup",
-    "staff-remove-signup",
-    "toggle-attendance",
-  ]);
-  if (managerOnlyActions.has(action) && !isCrewManager(member)) {
-    return jsonError("크루장·운영진만 훈련표를 수정할 수 있습니다.", 403);
-  }
 
   switch (action) {
     case "save-week": {
@@ -123,6 +129,7 @@ export async function POST(request: Request) {
         signupCount: result.signupCount,
         signups: result.signups,
         ...("dayId" in result ? { dayId: result.dayId } : {}),
+        ...("attendedMemberIds" in result ? { attendedMemberIds: result.attendedMemberIds } : {}),
       });
     }
     case "save-regular-run": {
@@ -153,6 +160,39 @@ export async function POST(request: Request) {
       if (!result.ok) return jsonError(result.error);
       const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
       return jsonOk({ bundle });
+    }
+    case "toggle-event-signup": {
+      // 캘린더 정기런 일정(crew_events.is_regular_run)에서 바로 참여/취소 — 그 날짜 훈련표 정기런 행으로 이어 자동 출석
+      const eventId = str(body.eventId);
+      const occurrenceDate = str(body.occurrenceDate);
+      if (!eventId || !occurrenceDate) return jsonError("참여할 정기런 일정을 선택해 주세요.");
+      const result = await toggleEventRegularRunSignup(crewId, member, eventId, occurrenceDate);
+      if (!result.ok) return jsonError(result.error);
+      return jsonOk({
+        dayId: result.dayId,
+        signedUp: result.signedUp,
+        signupCount: result.signupCount,
+        signups: result.signups,
+        attendedMemberIds: result.attendedMemberIds,
+      });
+    }
+    case "toggle-event-attendance": {
+      const eventId = str(body.eventId);
+      const occurrenceDate = str(body.occurrenceDate);
+      const targetMemberId = str(body.memberId);
+      if (!eventId || !occurrenceDate || !targetMemberId) return jsonError("출석을 인정할 크루원을 선택해 주세요.");
+      const result = await toggleEventAttendance(crewId, member, eventId, occurrenceDate, targetMemberId);
+      if (!result.ok) return jsonError(result.error);
+      return jsonOk({ dayId: result.dayId, attended: result.attended, attendedMemberIds: result.attendedMemberIds });
+    }
+    case "toggle-date-attendance": {
+      // 멤버 탭 날짜 선택기 — 선택한 날짜(YYYY-MM-DD)에 크루원 출석 추가/제외 (운영진 전용 · authorizeCrewAction 판정)
+      const date = str(body.date);
+      const targetMemberId = str(body.memberId);
+      if (!date || !targetMemberId) return jsonError("출석을 인정할 크루원을 선택해 주세요.");
+      const result = await toggleDateAttendance(crewId, member, date, targetMemberId);
+      if (!result.ok) return jsonError(result.error);
+      return jsonOk({ dayId: result.dayId, attended: result.attended, attendedMemberIds: result.attendedMemberIds });
     }
     case "staff-add-signup": {
       const dayId = str(body.dayId);

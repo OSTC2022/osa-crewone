@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { CrewModal } from "@/components/crew-modal";
+import { ShareLinkButton } from "@/components/share-link-button";
 import {
   CREW_VOTE_DESCRIPTION_MAX,
   CREW_VOTE_OPTION_LABEL_MAX,
@@ -13,6 +14,7 @@ import {
   formatVoteDeadline,
   type CrewVoteItem,
 } from "@/lib/crew-votes";
+import { buildVoteShareUrl, clientShareOrigin } from "@/lib/share-links";
 
 type VoteForm = {
   title: string;
@@ -49,9 +51,12 @@ type VotesResponse = { ok?: boolean; error?: string; votes?: CrewVoteItem[] };
 export function CrewVoteBoard({
   crewId,
   initialVotes,
+  focusVoteId = null,
 }: {
   crewId: string;
   initialVotes: CrewVoteItem[];
+  /** 딥링크 — ?vote={투표 id} 그 투표 카드로 스크롤·강조 */
+  focusVoteId?: string | null;
 }) {
   const [votes, setVotes] = useState<CrewVoteItem[]>(initialVotes);
   const [form, setForm] = useState<VoteForm | null>(null);
@@ -70,6 +75,23 @@ export function CrewVoteBoard({
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // 딥링크(?vote=) — 그 투표 카드로 스크롤
+  useEffect(() => {
+    if (!focusVoteId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="crew-vote-${focusVoteId}"]`);
+      if (el && "scrollIntoView" in el) {
+        (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [focusVoteId]);
+
+  /** 투표 카톡용 직링크 — 목록 /crews/{id}/votes · 개별 투표 ?vote={id} */
+  function voteShareUrl(voteId?: string | null): string {
+    return buildVoteShareUrl(clientShareOrigin(), { crewId, voteId: voteId ?? null });
+  }
 
   function showToast(text: string) {
     setToast(text);
@@ -273,14 +295,23 @@ export function CrewVoteBoard({
               질문을 올리고 투표하세요 · 결과는 바로 반영됩니다 (복수 선택·마감 설정 가능)
             </p>
           </div>
-          <button
-            type="button"
-            data-testid="vote-create-open"
-            onClick={openCreate}
-            className="btn-primary !h-9 shrink-0 !px-3 !py-0 !text-[12px] whitespace-nowrap"
-          >
-            + 투표 만들기
-          </button>
+          <div className="relative flex shrink-0 flex-wrap items-center gap-1.5">
+            <ShareLinkButton
+              testId="vote-share-copy"
+              url={voteShareUrl(focusVoteId)}
+              label="🔗 링크 복사"
+              title="크루 투표 카톡용 링크 복사"
+              className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+            />
+            <button
+              type="button"
+              data-testid="vote-create-open"
+              onClick={openCreate}
+              className="btn-primary !h-9 shrink-0 !px-3 !py-0 !text-[12px] whitespace-nowrap"
+            >
+              + 투표 만들기
+            </button>
+          </div>
         </div>
         <p className="relative mt-2 text-[10.5px] font-semibold text-slate-400" data-testid="crew-votes-count">
           총 {votes.length}개 투표 · 진행 중 {openCount}개
@@ -303,7 +334,12 @@ export function CrewVoteBoard({
             const isActionBusy = actionBusyId === vote.id;
             const optionsLocked = vote.isClosed || isVoting;
             return (
-              <li key={vote.id} data-testid={`crew-vote-${vote.id}`} className="panel p-4 sm:p-5">
+              <li
+                key={vote.id}
+                data-testid={`crew-vote-${vote.id}`}
+                data-focus={focusVoteId === vote.id ? "true" : undefined}
+                className={`panel p-4 sm:p-5 ${focusVoteId === vote.id ? "ring-2 ring-blue-400" : ""}`}
+              >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     data-testid={`vote-status-${vote.id}`}
@@ -424,8 +460,16 @@ export function CrewVoteBoard({
                     {vote.totalVoters}명 참여
                     {vote.isClosed ? "" : isVoting ? " · 저장 중…" : " · 눌러서 투표 · 다시 누르면 변경"}
                   </span>
-                  {vote.canManage ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ShareLinkButton
+                      testId={`vote-share-${vote.id}`}
+                      url={voteShareUrl(vote.id)}
+                      label="🔗 링크"
+                      title="이 투표 링크 복사 — 카톡에 붙여 넣으면 바로 이 투표로 열려요"
+                      className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                    />
+                    {vote.canManage ? (
+                      <>
                       <button
                         type="button"
                         data-testid={`vote-close-toggle-${vote.id}`}
@@ -446,8 +490,9 @@ export function CrewVoteBoard({
                       >
                         삭제
                       </button>
-                    </div>
-                  ) : null}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               </li>
             );

@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { CrewTrainingBoard } from "@/components/crew-training-board";
 import { getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
 import { loadTrainingWeekBundle } from "@/lib/crew-training-data";
+import { getMondayKeyForDateKey, normalizeDateKey } from "@/lib/training-shared";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 
@@ -16,10 +17,13 @@ export default async function CrewTrainingPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ week?: string; editDate?: string }>;
+  searchParams: Promise<{ week?: string; editDate?: string; date?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
+  // 딥링크 — ?date=YYYY-MM-DD 면 그 날짜가 속한 주를 열고 그 날 카드로 바로 스크롤·강조
+  const focusDate = normalizeDateKey(sp.date);
+  const weekParam = normalizeDateKey(sp.week) ?? (focusDate ? getMondayKeyForDateKey(focusDate) : null);
   const db = getDb();
   // 크루 정보와 로그인 세션을 병렬 조회
   const [{ data: crewData }, session] = await Promise.all([
@@ -61,11 +65,11 @@ export default async function CrewTrainingPage({
   }
 
   const viewer = scoped.member;
-  const bundle = await loadTrainingWeekBundle(crew, viewer, sp.week ?? null);
+  const bundle = await loadTrainingWeekBundle(crew, viewer, weekParam);
 
   return (
     <div className="space-y-5">
-      <CrewTrainingBoard initialBundle={bundle} initialEditDate={sp.editDate ?? null} />
+      <CrewTrainingBoard initialBundle={bundle} initialEditDate={sp.editDate ?? null} focusDate={focusDate} />
     </div>
   );
 }

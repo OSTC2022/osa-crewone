@@ -1,4 +1,11 @@
 import { todayKstDateKey } from "@/lib/kst";
+import {
+  canRemoveAttendanceOnSignupCancel,
+  planAutoAttendanceOnSignup,
+  planManagerAttendanceToggle,
+  type AttendanceRecordLike,
+} from "@/lib/crew-attendance-sync";
+import { expandCrewEventRecurrence, isCrewEventRecurrence } from "@/lib/crew-events";
 import { getCrewApprovedMembers, isApprovedMemberOfCrew } from "@/lib/crew-memberships";
 import {
   decideRegularRunDay,
@@ -118,8 +125,25 @@ async function fetchDaySignups(crewId: string, dayId: string): Promise<TrainingS
   return ((data ?? []) as SignupJoinRow[]).map(signupView);
 }
 
+/** 이 정기런 일정의 출석 인정 크루원 id 목록 (status='attended' · crew_id 격리) */
+async function fetchDayAttendanceIds(crewId: string, dayId: string): Promise<string[]> {
+  const db = getDb();
+  const { data, error } = await db
+    .from("crew_attendance_records")
+    .select("member_id")
+    .eq("crew_id", crewId)
+    .eq("schedule_id", dayId)
+    .eq("status", "attended");
+  if (error) {
+    console.error("[crew-training] fetchDayAttendanceIds", error.message);
+    return [];
+  }
+  return Array.from(new Set(((data ?? []) as { member_id: string }[]).map((r) => r.member_id)));
+}
+
 /**
  * 정기런 참여 신청 → 자동 출석 인정 (source = 'rsvp').
+ *  · 판정 규칙은 lib/crew-attendance-sync.ts 의 planAutoAttendanceOnSignup 한곳에서 한다
  *  · 이미 기록이 있으면 그대로 둔다 — 운영진이 출석 취소(status 'absent')한 기록이 참여 버튼 때문에 되살아나지 않게.
  */
 async function acceptRsvpAttendance(crewId: string, day: CrewTrainingDayRow, memberId: string): Promise<void> {
@@ -127,7 +151,8 @@ async function acceptRsvpAttendance(crewId: string, day: CrewTrainingDayRow, mem
   const db = getDb();
   const { data: existing, error } = await db
     .from("crew_attendance_records")
-    .select("id")
+    .select("id, status")
+    .eq("crew_id", crewId)
     .eq("schedule_id", day.id)
     .eq("member_id", memberId)
     .maybeSingle();
@@ -135,34 +160,44 @@ async function acceptRsvpAttendance(crewId: string, day: CrewTrainingDayRow, mem
     console.error("[crew-training] rsvp attendance lookup", error.message);
     return;
   }
-  if (existing?.id) return;
-  const { error: insertError } = await db.from("crew_attendance_records").insert({
-    crew_id: crewId,
-    schedule_id: day.id,
-    member_id: memberId,
-    status: "attended",
-    attended_date: String(day.schedule_date).slice(0, 10),
-    source: "rsvp",
-    approved_by: null,
-    approved_at: new Date().toISOString(),
+  const plan = planAutoAttendanceOnSignup({
+    crewId,
+    day,
+    memberId,
+    existing: (existing as { id?: string; status?: string } | null) ?? null,
+    nowIso: new Date().toISOString(),
   });
+  if (plan.kind !== "insert") return;
+  const { error: insertError } = await db.from("crew_attendance_records").insert(plan.record);
   if (insertError && insertError.code !== "23505") {
     console.error("[crew-training] rsvp attendance insert", insertError.message);
   }
 }
 
-/** 참여 취소 → 참여 신청으로 자동 인정된 출석만 정리 (운영진 수동 인정·취소는 유지) */
+/** 참여 취소 → 참여 신청으로 자동 인정된 출석만 정리 (운영진 수동 인정·취소는 유지 · 다른 크루·회원 기록 불변) */
 async function withdrawRsvpAttendance(crewId: string, dayId: string, memberId: string): Promise<void> {
   const db = getDb();
-  const { error } = await db
+  const { data, error } = await db
+    .from("crew_attendance_records")
+    .select("id, crew_id, schedule_id, member_id, status, source")
+    .eq("crew_id", crewId)
+    .eq("schedule_id", dayId)
+    .eq("member_id", memberId);
+  if (error) {
+    console.error("[crew-training] rsvp attendance lookup for withdraw", error.message);
+    return;
+  }
+  const removableIds = ((data ?? []) as AttendanceRecordLike[])
+    .filter((record) => canRemoveAttendanceOnSignupCancel({ record, crewId, dayId, memberId }))
+    .map((record) => String(record.id ?? ""))
+    .filter(Boolean);
+  if (removableIds.length === 0) return;
+  const { error: deleteError } = await db
     .from("crew_attendance_records")
     .delete()
     .eq("crew_id", crewId)
-    .eq("schedule_id", dayId)
-    .eq("member_id", memberId)
-    .eq("status", "attended")
-    .eq("source", "rsvp");
-  if (error) console.error("[crew-training] rsvp attendance delete", error.message);
+    .in("id", removableIds);
+  if (deleteError) console.error("[crew-training] rsvp attendance delete", deleteError.message);
 }
 
 export async function loadTrainingWeekBundle(
@@ -603,12 +638,14 @@ export async function saveTrainingWeek(
   return { ok: true, weekStart };
 }
 
-/** 크루원 본인 참여/참여 취소 토글 */
+/** 크루원 본인 참여/참여 취소 토글 — 정기런이면 자동 출석 인정·제거까지 같은 트랜잭션 흐름으로 처리 */
 export async function toggleTrainingSignup(
   crewId: string,
   actor: CrewMemberRow,
   dayId: string,
-): Promise<TrainingResult<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[] }>> {
+): Promise<
+  TrainingResult<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[]; attendedMemberIds: string[] }>
+> {
   if (actor.crew_id !== crewId) return { ok: false, error: "이 크루의 크루원만 참여할 수 있습니다." };
   const db = getDb();
   const { data: dayData, error: dayError } = await db
@@ -634,7 +671,8 @@ export async function toggleTrainingSignup(
     // 참여 취소 → 참여 신청으로 자동 인정된 출석도 정리 (운영진이 손으로 인정·취소한 기록은 유지)
     await withdrawRsvpAttendance(crewId, day.id, actor.id);
     const signups = await fetchDaySignups(crewId, day.id);
-    return { ok: true, signedUp: false, signupCount: signups.length, signups };
+    const attendedMemberIds = await fetchDayAttendanceIds(crewId, day.id);
+    return { ok: true, signedUp: false, signupCount: signups.length, signups, attendedMemberIds };
   }
 
   const { error: insertError } = await db.from("crew_training_signups").insert({
@@ -651,7 +689,8 @@ export async function toggleTrainingSignup(
   // 정기런 날 참여 신청 → 자동 출석 인정
   await acceptRsvpAttendance(crewId, day, actor.id);
   const signups = await fetchDaySignups(crewId, day.id);
-  return { ok: true, signedUp: true, signupCount: signups.length, signups };
+  const attendedMemberIds = await fetchDayAttendanceIds(crewId, day.id);
+  return { ok: true, signedUp: true, signupCount: signups.length, signups, attendedMemberIds };
 }
 
 /* ─────────────────────────── 매주 정기런 고정 (주간 반복) ─────────────────────────── */
@@ -1234,10 +1273,12 @@ export function trainingDateLabel(dateKey: string | null | undefined): string | 
 }
 
 /**
- * 정기런 출석 인정/취소 토글 (크루장·운영진) — 참여자 명단·출석체크 탭에서 원클릭.
- *  · 출석 중이면 '출석 취소' → status 'absent' + source 'manual' 로 남긴다.
+ * 정기런 출석 인정/취소 토글 (크루장·운영진) — 참여자 명단·출석 관리 체크리스트·출석체크 탭에서 원클릭.
+ *  · 판정 규칙은 lib/crew-attendance-sync.ts 의 planManagerAttendanceToggle 한곳에서 한다
+ *  · 출석 중이면 '출석 제외' → status 'absent' + source 'manual' 로 남긴다.
  *    (참여 신청이 남아 있어도 자동(rsvp) 출석이 다시 살아나지 않는다는 표시)
- *  · 결석 처리된 기록을 다시 누르면 '출석 복구' → status 'attended' + source 'manual'.
+ *  · 결석 처리된 기록을 다시 누르면 '출석 추가' → status 'attended' + source 'manual'.
+ *  · 참여 신청을 안 누른 크루원도 새 기록을 만들어 출석 추가할 수 있다 (못 누르고 온 크루원 반영).
  */
 export async function toggleTrainingAttendance(
   crewId: string,
@@ -1245,9 +1286,6 @@ export async function toggleTrainingAttendance(
   dayId: string,
   memberId: string,
 ): Promise<TrainingResult<{ attended: boolean; attendedMemberIds: string[] }>> {
-  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
-    return { ok: false, error: "크루장·운영진만 출석을 인정할 수 있습니다." };
-  }
   const db = getDb();
   const { data: dayData } = await db
     .from("crew_training_days")
@@ -1255,47 +1293,40 @@ export async function toggleTrainingAttendance(
     .eq("id", dayId)
     .eq("crew_id", crewId)
     .maybeSingle();
-  if (!dayData) return { ok: false, error: "훈련 일정을 찾을 수 없습니다." };
-  const day = dayData as CrewTrainingDayRow;
-  if (!day.is_regular_run) return { ok: false, error: "정기런으로 설정된 일정에서만 출석을 인정할 수 있습니다." };
+  const day = (dayData as CrewTrainingDayRow | null) ?? null;
+  const memberApproved = day ? await isApprovedMemberOfCrew(memberId, crewId) : false;
+  const { data: existing } = day
+    ? await db
+        .from("crew_attendance_records")
+        .select("id, status")
+        .eq("crew_id", crewId)
+        .eq("schedule_id", day.id)
+        .eq("member_id", memberId)
+        .maybeSingle()
+    : { data: null };
 
-  if (!(await isApprovedMemberOfCrew(memberId, crewId))) {
-    return { ok: false, error: "크루원을 찾을 수 없습니다." };
-  }
+  const plan = planManagerAttendanceToggle({
+    crewId,
+    actor,
+    day,
+    memberId,
+    memberIsApproved: memberApproved,
+    existing: (existing as { id?: string; status?: string } | null) ?? null,
+    nowIso: new Date().toISOString(),
+  });
+  if (plan.kind === "error") return { ok: false, error: plan.error };
 
-  const { data: existing } = await db
-    .from("crew_attendance_records")
-    .select("id, status")
-    .eq("schedule_id", day.id)
-    .eq("member_id", memberId)
-    .maybeSingle();
-
-  const now = new Date().toISOString();
   let attended: boolean;
-  if (existing?.id) {
-    const attendedNow = existing.status !== "attended";
+  if (plan.kind === "update") {
     const { error } = await db
       .from("crew_attendance_records")
-      .update({
-        status: attendedNow ? "attended" : "absent",
-        source: "manual",
-        approved_by: actor.id,
-        approved_at: now,
-      })
-      .eq("id", existing.id);
-    if (error) return { ok: false, error: attendedNow ? "출석 복구에 실패했습니다." : "출석 취소에 실패했습니다." };
-    attended = attendedNow;
+      .update(plan.patch)
+      .eq("id", plan.id)
+      .eq("crew_id", crewId);
+    if (error) return { ok: false, error: plan.attended ? "출석 복구에 실패했습니다." : "출석 취소에 실패했습니다." };
+    attended = plan.attended;
   } else {
-    const { error } = await db.from("crew_attendance_records").insert({
-      crew_id: crewId,
-      schedule_id: day.id,
-      member_id: memberId,
-      status: "attended",
-      attended_date: String(day.schedule_date).slice(0, 10),
-      source: "manual",
-      approved_by: actor.id,
-      approved_at: now,
-    });
+    const { error } = await db.from("crew_attendance_records").insert(plan.record);
     if (error && error.code !== "23505") {
       console.error("[crew-training] attendance insert", error.message);
       return { ok: false, error: "출석 인정에 실패했습니다." };
@@ -1303,13 +1334,200 @@ export async function toggleTrainingAttendance(
     attended = true;
   }
 
-  const { data: rows } = await db
-    .from("crew_attendance_records")
-    .select("member_id")
-    .eq("schedule_id", day.id)
-    .eq("status", "attended");
-  const attendedMemberIds = Array.from(
-    new Set(((rows ?? []) as { member_id: string }[]).map((r) => r.member_id)),
-  );
+  const attendedMemberIds = day ? await fetchDayAttendanceIds(crewId, day.id) : [];
   return { ok: true, attended, attendedMemberIds };
+}
+
+/* ─────────────────────────── 캘린더 정기런 일정(crew_events) ↔ 정기런 참여·출석 ─────────────────────────── */
+
+/** YYYY-MM-DD → 주간 훈련표 weekday 번호 (0=월 … 6=일) */
+function weekdayIndexFromDateKey(dateKey: string): number {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return (dow + 6) % 7;
+}
+
+/**
+ * 캘린더 정기런 일정(crew_events.is_regular_run)에 참여·출석하려면 그 날짜의 훈련표 정기런 행(crew_training_days)이 필요하다.
+ *  · 그 날짜 실제 행이 이미 있으면 그대로 쓴다 (정기런이 아니거나 숨김이면 참여 불가 안내)
+ *  · 없으면 그 일정의 제목·시간·장소로 정기런 행을 하나 만들어 훈련표·캘린더·출석이 같은 행을 본다
+ *    (새 SQL 없음 — 기존 crew_training_days 테이블 그대로, (crew_id, schedule_date) 유니크로 중복 생성 방지)
+ */
+async function ensureRegularRunDayForEvent(
+  crewId: string,
+  eventId: string,
+  occurrenceDate: string,
+): Promise<{ ok: true; day: CrewTrainingDayRow } | { ok: false; error: string }> {
+  const db = getDb();
+  const dateKey = normalizeDateKey(occurrenceDate);
+  if (!dateKey) return { ok: false, error: "참여할 날짜를 확인해 주세요." };
+  const { data: eventData } = await db
+    .from("crew_events")
+    .select("id, crew_id, title, event_date, start_time, location, recurrence, recurrence_until, is_regular_run")
+    .eq("id", eventId)
+    .eq("crew_id", crewId)
+    .maybeSingle();
+  if (!eventData) return { ok: false, error: "일정을 찾을 수 없습니다." };
+  const ev = eventData as {
+    id: string;
+    crew_id: string;
+    title: string;
+    event_date: string;
+    start_time: string | null;
+    location: string | null;
+    recurrence?: string | null;
+    recurrence_until?: string | null;
+    is_regular_run?: boolean | null;
+  };
+  if (ev.is_regular_run !== true) return { ok: false, error: "정기런으로 표시된 일정에서만 참여할 수 있습니다." };
+  const start = String(ev.event_date ?? "").slice(0, 10);
+  const recurrence = isCrewEventRecurrence(ev.recurrence) ? ev.recurrence : "none";
+  const until = ev.recurrence_until ? String(ev.recurrence_until).slice(0, 10) : null;
+  const dates = expandCrewEventRecurrence(start, recurrence, until, dateKey, dateKey);
+  if (dates.length === 0) return { ok: false, error: "이 날짜에는 정기런 일정이 없어요." };
+
+  const findDay = async (): Promise<CrewTrainingDayRow | null> => {
+    const { data } = await db
+      .from("crew_training_days")
+      .select("*")
+      .eq("crew_id", crewId)
+      .eq("schedule_date", dateKey)
+      .maybeSingle();
+    return (data as CrewTrainingDayRow | null) ?? null;
+  };
+  const ensureUsable = (row: CrewTrainingDayRow | null): { ok: true; day: CrewTrainingDayRow } | { ok: false; error: string } => {
+    if (!row) return { ok: false, error: "정기런 일정을 준비하지 못했습니다." };
+    if (row.is_regular_run !== true || row.is_hidden === true) {
+      return { ok: false, error: "이 날짜 훈련표에는 정기런이 아니어서 참여할 수 없어요." };
+    }
+    return { ok: true, day: row };
+  };
+
+  const existingDay = await findDay();
+  if (existingDay) return ensureUsable(existingDay);
+
+  const title = (ev.title ?? "").trim() || "정기런";
+  const { error: insertError } = await db.from("crew_training_days").insert({
+    crew_id: crewId,
+    schedule_date: dateKey,
+    weekday: weekdayIndexFromDateKey(dateKey),
+    training_summary: title.slice(0, 200),
+    training_time: (ev.start_time ?? "").trim() || null,
+    location_label: (ev.location ?? "").trim(),
+    is_hidden: false,
+    is_regular_run: true,
+  });
+  if (insertError && insertError.code !== "23505") {
+    console.error("[crew-training] ensure regular run day insert", insertError.message);
+    return { ok: false, error: "정기런 일정을 준비하지 못했습니다." };
+  }
+  return ensureUsable(await findDay());
+}
+
+/** 캘린더 정기런 일정에서 바로 참여/참여 취소 — 그 날짜 정기런 행으로 이어 자동 출석까지 처리 */
+export async function toggleEventRegularRunSignup(
+  crewId: string,
+  actor: CrewMemberRow,
+  eventId: string,
+  occurrenceDate: string,
+): Promise<
+  TrainingResult<{ dayId: string; signedUp: boolean; signupCount: number; signups: TrainingSignup[]; attendedMemberIds: string[] }>
+> {
+  if (actor.crew_id !== crewId) return { ok: false, error: "이 크루의 크루원만 참여할 수 있습니다." };
+  const ensured = await ensureRegularRunDayForEvent(crewId, eventId, occurrenceDate);
+  if (!ensured.ok) return { ok: false, error: ensured.error };
+  const result = await toggleTrainingSignup(crewId, actor, ensured.day.id);
+  if (!result.ok) return { ok: false, error: result.error };
+  return {
+    ok: true,
+    dayId: ensured.day.id,
+    signedUp: result.signedUp,
+    signupCount: result.signupCount,
+    signups: result.signups,
+    attendedMemberIds: result.attendedMemberIds,
+  };
+}
+
+/** 캘린더 정기런 일정에서 운영진 출석 추가/제외 */
+export async function toggleEventAttendance(
+  crewId: string,
+  actor: CrewMemberRow,
+  eventId: string,
+  occurrenceDate: string,
+  memberId: string,
+): Promise<TrainingResult<{ dayId: string; attended: boolean; attendedMemberIds: string[] }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 출석을 인정할 수 있습니다." };
+  }
+  const ensured = await ensureRegularRunDayForEvent(crewId, eventId, occurrenceDate);
+  if (!ensured.ok) return { ok: false, error: ensured.error };
+  const result = await toggleTrainingAttendance(crewId, actor, ensured.day.id, memberId);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, dayId: ensured.day.id, attended: result.attended, attendedMemberIds: result.attendedMemberIds };
+}
+
+/* ─────────────────────────── 멤버 탭 출석 토글 (날짜 선택) ─────────────────────────── */
+
+/**
+ * 멤버 탭 출석 토글 — 날짜를 고르면 그 날짜의 정기런 행(crew_training_days)을 찾고, 없으면 정기런으로 하나 만든다.
+ *  · 출석은 항상 정기런 행(schedule_id)에 붙고, 출석률·출석 랭킹·이달 출석 지표가 모두 이 레코드를 본다
+ *  · 이미 그 날짜 훈련 행이 있는데 정기런 표시가 아니면 출석을 누른 날이므로 정기런으로 표시한다(숨김 행은 거부)
+ *  · 운영진만 가능 · crew_id 격리 · 새 SQL 없음
+ */
+export async function toggleDateAttendance(
+  crewId: string,
+  actor: CrewMemberRow,
+  dateInput: string,
+  memberId: string,
+): Promise<TrainingResult<{ dayId: string; attended: boolean; attendedMemberIds: string[] }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 출석을 인정할 수 있습니다." };
+  }
+  const dateKey = normalizeDateKey(dateInput);
+  if (!dateKey) return { ok: false, error: "출석 날짜를 확인해 주세요." };
+  const db = getDb();
+  const findDay = async (): Promise<CrewTrainingDayRow | null> => {
+    const { data } = await db
+      .from("crew_training_days")
+      .select("*")
+      .eq("crew_id", crewId)
+      .eq("schedule_date", dateKey)
+      .maybeSingle();
+    return (data as CrewTrainingDayRow | null) ?? null;
+  };
+  let day = await findDay();
+  if (day && day.is_hidden === true) {
+    return { ok: false, error: "숨김 처리된 날짜예요. 다른 날짜를 선택해 주세요." };
+  }
+  if (day && day.is_regular_run !== true) {
+    const { error } = await db
+      .from("crew_training_days")
+      .update({ is_regular_run: true, updated_at: new Date().toISOString() })
+      .eq("id", day.id)
+      .eq("crew_id", crewId);
+    if (error) {
+      console.error("[crew-training] date attendance mark regular", error.message);
+      return { ok: false, error: "출석을 처리하지 못했습니다." };
+    }
+    day = { ...day, is_regular_run: true };
+  }
+  if (!day) {
+    const { error } = await db.from("crew_training_days").insert({
+      crew_id: crewId,
+      schedule_date: dateKey,
+      weekday: weekdayIndexFromDateKey(dateKey),
+      training_summary: "정기런",
+      is_hidden: false,
+      is_regular_run: true,
+    });
+    if (error && error.code !== "23505") {
+      console.error("[crew-training] date attendance insert day", error.message);
+      return { ok: false, error: "출석을 처리하지 못했습니다." };
+    }
+    day = await findDay();
+    if (!day) return { ok: false, error: "출석을 처리하지 못했습니다." };
+  }
+  const result = await toggleTrainingAttendance(crewId, actor, day.id, memberId);
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, dayId: day.id, attended: result.attended, attendedMemberIds: result.attendedMemberIds };
 }

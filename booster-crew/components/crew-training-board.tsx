@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
 import {
@@ -9,6 +9,8 @@ import {
   RegularRunSettingsModal,
   type RegularRunModalRequest,
 } from "@/components/crew-regular-run-editor";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { buildAttendanceChecklist } from "@/lib/crew-attendance-sync";
 import {
   hasRecurringRegularRun,
   isRegularRunScheduledOn,
@@ -16,6 +18,7 @@ import {
   type CrewRegularRunSchedule,
 } from "@/lib/crew-regular-run";
 import { formatKstDateTime } from "@/lib/kst";
+import { buildTrainingShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   TRAINING_WEEKDAY_LABELS,
   addDays,
@@ -37,13 +40,10 @@ import {
 
 type Message = { type: "ok" | "err"; text: string } | null;
 
-/** 모바일(Web Share API 지원 기기) 여부 — 서버 렌더 false / 클라이언트에서 navigator.share 확인 */
-const subscribeNoop = () => () => {};
-function getCanNativeShare(): boolean {
-  return typeof navigator !== "undefined" && typeof navigator.share === "function";
-}
-function getCanNativeShareServer(): boolean {
-  return false;
+function roleBadgeLabel(role: string): string | null {
+  if (role === "owner") return "크루장";
+  if (role === "manager") return "운영진";
+  return null;
 }
 
 type DeleteTarget =
@@ -157,6 +157,7 @@ export function CrewTrainingBoard({
   guestLoginHref,
   weekHrefBase,
   initialEditDate,
+  focusDate = null,
 }: {
   initialBundle: TrainingWeekBundle;
   /** 비로그인 공개 미리보기 — 참여 토글 대신 로그인 후 참여 링크를 보여 준다 */
@@ -165,6 +166,8 @@ export function CrewTrainingBoard({
   weekHrefBase?: string;
   /** 캘린더에서 「수정」으로 들어올 때 — 그 날짜(YYYY-MM-DD)의 정기런 수정 모달을 바로 연다 */
   initialEditDate?: string | null;
+  /** 딥링크 — ?date=YYYY-MM-DD 그 날 카드로 바로 스크롤·강조 */
+  focusDate?: string | null;
 }) {
   const crewId = initialBundle.crewId;
   const isGuest = Boolean(guestLoginHref);
@@ -181,6 +184,7 @@ export function CrewTrainingBoard({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const [participantDayId, setParticipantDayId] = useState<string | null>(null);
+  const [attendanceDayId, setAttendanceDayId] = useState<string | null>(null);
   const [staffMemberId, setStaffMemberId] = useState("");
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -190,7 +194,6 @@ export function CrewTrainingBoard({
   const [openEditorDay, setOpenEditorDay] = useState<TrainingWeekday | null>(null);
   // 앞면(크루원 화면 · 참여) ↔ 뒷면(운영진 편집) 카드 전환 — 운영진만 ↻ 편집 버튼으로 뒤집는다
   const [view, setView] = useState<"front" | "back">("front");
-  const canNativeShare = useSyncExternalStore(subscribeNoop, getCanNativeShare, getCanNativeShareServer);
   const [libraryOpen, setLibraryOpen] = useState(false);
   // 저장된 훈련 아코디언 내부 탭 — 장소 · 훈련 세트 · 지난 주간
   const [libraryTab, setLibraryTab] = useState<"places" | "templates" | "weeks">("places");
@@ -220,56 +223,14 @@ export function CrewTrainingBoard({
     toastTimerRef.current = setTimeout(() => setToast(null), 2400);
   }
 
-  /** 주간 훈련표 공유 링크 — 현재 보고 있는 크루 + 주차의 짧은 직행 링크 (/t/{crewCode}/{weekStart}) */
-  function trainingShareUrl(): string {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    if (bundle.crewCode) return `${origin}/t/${encodeURIComponent(bundle.crewCode)}/${bundle.weekStart}`;
-    return `${origin}/crews/${bundle.crewId}/training?week=${bundle.weekStart}`;
-  }
-
-  async function shareTrainingLink() {
-    const url = trainingShareUrl();
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    if (!copied) {
-      try {
-        const area = document.createElement("textarea");
-        area.value = url;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        copied = document.execCommand("copy");
-        document.body.removeChild(area);
-      } catch {
-        copied = false;
-      }
-    }
-    showToast(
-      copied
-        ? "링크를 복사했어요 · 단톡방에 바로 붙여넣으세요!"
-        : "클립보드 복사가 막혔어요 · 주소창의 링크를 복사해 주세요.",
-      copied ? "ok" : "err",
-    );
-  }
-
-  async function nativeShareTrainingLink() {
-    try {
-      await navigator.share({
-        title: `${bundle.crewName} ${bundle.weekLabel} 주간 훈련표`,
-        text: "눌러서 일정 확인하고 정기런 참여하기",
-        url: trainingShareUrl(),
-      });
-    } catch {
-      // 공유 시트를 닫은 경우 등 — 무시
-    }
+  /** 주간 훈련표 공유 링크 — 크루 + 주차(+ 특정 날짜) 직행 링크. 카톡 공지용이라 항상 공식 주소(crewone.co.kr) 기준 */
+  function trainingShareUrl(date?: string | null): string {
+    return buildTrainingShareUrl(clientShareOrigin(), {
+      crewCode: bundle.crewCode,
+      crewId: bundle.crewId,
+      weekStart: bundle.weekStart,
+      date: date ?? null,
+    });
   }
 
   const canEdit = bundle.canEdit;
@@ -771,6 +732,33 @@ export function CrewTrainingBoard({
     (day) => day.id !== null || isTrainingDayVotable(day) || Boolean(day.regular_run_skipped),
   );
   const mySignedCount = visibleDays.filter((d) => d.is_signed_up).length;
+
+  // 딥링크(?date=YYYY-MM-DD) — 그 날 카드로 스크롤하고 강조한다
+  const focusWeekday: TrainingWeekday | null = useMemo(() => {
+    if (!focusDate) return null;
+    const hit = bundle.days.find((d) => d.schedule_date === focusDate);
+    return hit ? hit.weekday : null;
+  }, [focusDate, bundle.days]);
+  useEffect(() => {
+    if (focusWeekday === null) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="view-day-${focusWeekday}"]`);
+      if (el && "scrollIntoView" in el) {
+        (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [focusWeekday]);
+
+  // 출석 관리 체크리스트 모달 (운영진) — 못 누르고 온 크루원 출석 추가 · 안 온 크루원 출석 제외
+  const attendanceDay = attendanceDayId ? bundle.days.find((d) => d.id === attendanceDayId) ?? null : null;
+  const attendanceChecklist = attendanceDay
+    ? buildAttendanceChecklist({
+        members: bundle.members,
+        signedUpMemberIds: attendanceDay.signups.map((s) => s.member_id),
+        attendedMemberIds: attendanceDay.attended_member_ids,
+      })
+    : [];
   // 저장된 장소 [장소만 넣기] 대상 요일 — 직접 고른 요일이 없으면 현재 펼쳐진 요일(없으면 월요일)
   const libraryTargetDay: TrainingWeekday = placeTargetDay ?? openEditorDay ?? 0;
 
@@ -905,28 +893,21 @@ export function CrewTrainingBoard({
           </div>
         </div>
 
-        {/* 공유 링크 — 이 크루·이 주차 직행 링크 복사(모두) · 모바일 공유 시트(지원 기기) */}
+        {/* 공유 링크 — 이 크루·이 주차 직행 링크 복사(모두) · 모바일 공유 시트(지원 기기) — 공용 ShareLinkButton */}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-sky-50 pt-2.5">
-          <button
-            type="button"
-            data-testid="training-share-button"
-            className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
+          <ShareLinkButton
+            testId="training-share-button"
+            url={trainingShareUrl()}
+            label="🔗 링크 복사"
             title="이 크루·이 주차 주간 훈련표 링크 복사"
-            onClick={() => void shareTrainingLink()}
-          >
-            🔗 공유 링크
-          </button>
-          {canNativeShare ? (
-            <button
-              type="button"
-              data-testid="training-share-native-button"
-              className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
-              title="공유 시트로 보내기"
-              onClick={() => void nativeShareTrainingLink()}
-            >
-              📤 공유 시트
-            </button>
-          ) : null}
+            nativeShare
+            nativeTestId="training-share-native-button"
+            nativeLabel="📤 공유 시트"
+            shareTitle={`${bundle.crewName} ${bundle.weekLabel} 주간 훈련표`}
+            shareText="눌러서 일정 확인하고 정기런 참여하기"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+            nativeClassName="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
+          />
           <span className="ml-auto text-[10.5px] font-bold text-slate-400" aria-live="polite">
             {loadingWeek ? (
               <span data-testid="training-week-loading" className="text-blue-700">
@@ -1386,7 +1367,10 @@ export function CrewTrainingBoard({
                 <div
                   key={`day-${day.weekday}`}
                   data-testid={`view-day-${day.weekday}`}
-                  className={`panel overflow-hidden !p-0 ${day.is_regular_run ? "border-emerald-200" : ""}`}
+                  data-focused={focusWeekday === day.weekday ? "true" : undefined}
+                  className={`panel overflow-hidden !p-0 ${focusWeekday === day.weekday ? "ring-2 ring-blue-400 " : ""}${
+                    day.is_regular_run ? "border-emerald-200" : ""
+                  }`}
                 >
                   <div className="flex items-center gap-2 px-2.5 py-2">
                     <button
@@ -1509,7 +1493,16 @@ export function CrewTrainingBoard({
                         ) : null}
                       </span>
                     </button>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
+                      <ShareLinkButton
+                        testId={`day-share-${day.weekday}`}
+                        url={trainingShareUrl(day.schedule_date)}
+                        label="🔗"
+                        title={`${day.weekday_label}요일(${day.schedule_date ?? ""}) 카톡용 링크 복사`}
+                        shareTitle={`${bundle.crewName} ${day.schedule_date_label ?? bundle.weekLabel} 주간 훈련표`}
+                        shareText="눌러서 일정 확인하고 정기런 참여하기"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-[13px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                      />
                       {isGuest && guestLoginHref ? (
                         <Link
                           href={guestLoginHref}
@@ -1544,6 +1537,21 @@ export function CrewTrainingBoard({
                       ) : null}
                     </div>
                   </div>
+                  {canEdit && day.is_regular_run && day.id ? (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-emerald-100/70 bg-emerald-50/30 px-2.5 py-1.5">
+                      <span className="text-[10.5px] font-bold text-emerald-700">
+                        참여 신청 = 자동 출석 · 못 누르고 온 크루원은 [출석 관리]에서 추가
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`attendance-manage-open-${day.weekday}`}
+                        onClick={() => setAttendanceDayId(day.id)}
+                        className="inline-flex h-7 shrink-0 items-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+                      >
+                        👥 출석 관리
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               );
             })
@@ -1924,6 +1932,101 @@ export function CrewTrainingBoard({
           </div>
         </div>
       ) : null}
+      {/* 출석 관리 체크리스트 모달 (크루장·운영진) — 참여 신청을 안 누른 크루원까지 전원: 출석 추가 / 출석 제외 */}
+      <CrewModal
+        open={attendanceDay != null}
+        onOpenChange={(open) => {
+          if (!open) setAttendanceDayId(null);
+        }}
+        title={attendanceDay ? `✅ 출석 관리 · ${attendanceDay.weekday_label}요일 정기런` : "✅ 출석 관리"}
+        description={
+          attendanceDay
+            ? `${attendanceDay.schedule_date_label ?? ""}${formatTrainingTimesLabel(attendanceDay.training_time) ? ` · ${formatTrainingTimesLabel(attendanceDay.training_time)}` : ""} · 참여 신청은 자동 출석 인정 — 못 누르고 온 크루원은 [출석 추가], 안 온 크루원은 [출석 제외]를 누르세요.`
+            : undefined
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {attendanceDay ? (
+          <div className="space-y-3" data-testid="training-attendance-modal">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="training-attendance-summary">
+              <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
+                👥 참여 신청 {attendanceDay.signup_count}명
+              </span>
+              <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                ✅ 출석 {attendanceDay.attended_member_ids.length}명
+              </span>
+              <span className="rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-slate-600">
+                크루원 {bundle.members.length}명
+              </span>
+            </div>
+            {attendanceChecklist.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500">
+                출석을 관리할 크루원이 없어요.
+              </p>
+            ) : (
+              <ul className="max-h-[340px] space-y-1.5 overflow-y-auto" data-testid="training-attendance-list">
+                {attendanceChecklist.map((row) => {
+                  const role = roleBadgeLabel(row.crewRole);
+                  const busyRow = busy === `attendance-${attendanceDay.id}-${row.memberId}`;
+                  return (
+                    <li
+                      key={row.memberId}
+                      data-testid={`training-attendance-row-${row.memberId}`}
+                      data-attended={row.attended ? "true" : "false"}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                        row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
+                          {role ? (
+                            <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                              {role}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] font-bold text-slate-500">{row.label}</p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`training-attendance-toggle-${row.memberId}`}
+                        data-next-action={row.nextAction}
+                        disabled={busy !== null}
+                        aria-label={row.attended ? `${row.name} 출석 제외` : `${row.name} 출석 추가`}
+                        onClick={() => void toggleAttendance(attendanceDay, row.memberId)}
+                        className={`h-8 shrink-0 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
+                          row.attended
+                            ? "border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
+                            : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
+                        }`}
+                      >
+                        {busyRow ? "처리 중…" : row.attended ? "출석 제외" : "출석 추가"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {message?.type === "err" ? (
+              <p role="alert" data-testid="training-attendance-error" className="text-[11.5px] font-bold text-rose-600">
+                {message.text}
+              </p>
+            ) : null}
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                data-testid="training-attendance-close"
+                onClick={() => setAttendanceDayId(null)}
+                className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </CrewModal>
+
       {/* 참여자 명단 모달 */}
       <CrewModal
         open={participantDay != null}

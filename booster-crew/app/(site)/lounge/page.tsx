@@ -26,10 +26,13 @@ type LoungeTab = "crews" | "marathon" | "feed";
 export default async function LoungePage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string; tab?: string; page?: string; crew?: string }>;
+  searchParams: Promise<{ category?: string; q?: string; tab?: string; page?: string; crew?: string; event?: string }>;
 }) {
   const sp = await searchParams;
   const tab: LoungeTab = sp.tab === "marathon" ? "marathon" : sp.tab === "feed" ? "feed" : "crews";
+  // 대회 일정 딥링크 — ?event={대회 id} 그 대회 카드로 바로 스크롤·강조
+  const focusMarathonEventId =
+    typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
   const category = isLoungeCategory(sp.category) ? sp.category : null;
   const q = (sp.q ?? "").trim();
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
@@ -114,7 +117,7 @@ export default async function LoungePage({
       ) : null}
 
       {tab === "marathon" && marathonBundle ? (
-        <SharedMarathonBoard initialBundle={marathonBundle} />
+        <SharedMarathonBoard initialBundle={marathonBundle} focusEventId={focusMarathonEventId} />
       ) : null}
 
       {tab === "feed" ? (

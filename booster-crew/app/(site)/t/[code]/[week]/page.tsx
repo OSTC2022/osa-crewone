@@ -84,10 +84,14 @@ export async function generateMetadata({
  */
 export default async function SharedTrainingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ code: string; week: string }>;
+  searchParams?: Promise<{ date?: string }>;
 }) {
   const sp = await params;
+  const query = searchParams ? await searchParams : {};
+  const focusDate = normalizeDateKey(query.date);
   const crew = await findCrewByInviteCode(sp.code);
   if (!crew) notFound();
   const code = (crew.invite_code ?? "").toUpperCase();
@@ -120,7 +124,7 @@ export default async function SharedTrainingPage({
           </Link>
           <span className="text-[12px] font-bold text-slate-500">{crew.name} 주간 훈련표 공유 링크</span>
         </div>
-        <CrewTrainingBoard initialBundle={bundle} weekHrefBase={weekHrefBase} />
+        <CrewTrainingBoard initialBundle={bundle} weekHrefBase={weekHrefBase} focusDate={focusDate} />
       </div>
     );
   }
@@ -170,7 +174,12 @@ export default async function SharedTrainingPage({
           🔑 로그인하고 참여하기
         </Link>
       </div>
-      <CrewTrainingBoard initialBundle={previewBundle} guestLoginHref={loginHref} weekHrefBase={weekHrefBase} />
+      <CrewTrainingBoard
+        initialBundle={previewBundle}
+        guestLoginHref={loginHref}
+        weekHrefBase={weekHrefBase}
+        focusDate={focusDate}
+      />
     </div>
   );
 }
