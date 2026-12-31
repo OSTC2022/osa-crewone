@@ -9,9 +9,6 @@ import {
   isPlatformAdmin,
   sessionMemberForCrew,
 } from "@/lib/auth";
-import { attendanceDateLabel, isDateKeyInRange, resolveAttendancePeriod } from "@/lib/attendance";
-import { CrewAttendancePanel, type AttendanceMemberItem, type AttendanceRunItem } from "@/components/crew-attendance-panel";
-import { CrewAttendanceStats, type AttendanceStatsRow } from "@/components/crew-attendance-stats";
 import { CrewMileagePanel, type CrewMileageMemberItem } from "@/components/crew-mileage-panel";
 import { AttendanceRankingCard, MileageRankingCard } from "@/components/crew-ranking-cards";
 import { RankingCarousel } from "@/components/ranking-carousel";
@@ -23,6 +20,9 @@ import { CrewMembersPanel, type RoomMemberItem } from "@/components/crew-members
 import { HChipStrip } from "@/components/h-scroll-chips";
 import { RoomBoardList } from "@/components/room-board-list";
 import { RoomUnifiedHeader } from "@/components/room-unified-header";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { buildBoardShareUrl } from "@/lib/share-links";
+import { SITE_URL } from "@/lib/site-brand";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
 import { getCrewDirectory, type CrewDirectoryEntry } from "@/lib/crew-directory";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
@@ -30,7 +30,7 @@ import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/cr
 import { parseCardCustomization } from "@/lib/card-custom";
 import { getMembersByCrew } from "@/lib/data";
 import { getPendingJoinRequestCount, getPendingJoinRequests } from "@/lib/join-requests";
-import { todayKstDateKey } from "@/lib/kst";
+import { isDateKey, todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { ROOM_CATEGORIES, isRoomCategory } from "@/lib/room";
@@ -179,6 +179,8 @@ export default async function CrewRoomPage({
   if (activeTab === "challenge") redirect(`/crews/${crew.id}/challenge`);
 
   const base = `/crews/${crew.id}/room`;
+  // 옛 출석체크 탭 링크(?tab=attendance)는 멤버 탭으로 — 출석 관리는 멤버 목록의 출석 토글이 메인 동선
+  if (sp.tab === "attendance") redirect(`${base}?tab=members`);
   const viewerId = viewerMember.id;
   const currentMonthKey = todayKstDateKey().slice(0, 7);
   const viewerRole = viewerMember.crew_role ?? "member";
@@ -464,211 +466,15 @@ export default async function CrewRoomPage({
     );
   }
 
-  /* ─────────────────────────────── 출석체크 탭 ─────────────────────────────── */
-  if (activeTab === "attendance") {
-    const today = todayKstDateKey();
-    const mode = sp.mode === "quarter" ? "quarter" : "month";
-    const period = resolveAttendancePeriod(mode, sp.att, today);
-
-    const [directory, membersList, recentRunsRes, periodRunsRes, attendanceRes, hero, crewBadgeTask] = await Promise.all([
-      getCrewDirectory(),
-      getMembersByCrew(crew.id),
-      db
-        .from("crew_training_days")
-        .select("id, schedule_date, weekday, training_summary, training_time, location_label, target_distance, target_pace")
-        .eq("crew_id", crew.id)
-        .eq("is_regular_run", true)
-        .lte("schedule_date", today)
-        .order("schedule_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(8),
-      db
-        .from("crew_training_days")
-        .select("id, schedule_date")
-        .eq("crew_id", crew.id)
-        .eq("is_regular_run", true)
-        .eq("is_hidden", false)
-        .gte("schedule_date", period.start)
-        .lte("schedule_date", period.end),
-      db
-        .from("crew_attendance_records")
-        .select("schedule_id, member_id, attended_date, status")
-        .eq("crew_id", crew.id)
-        .eq("status", "attended")
-        .limit(5000),
-      loadRoomHeroExtras(crew),
-      loadCrewBadges(db, crew),
-    ]);
-    if (recentRunsRes.error) console.error("[room-attendance] recent runs", recentRunsRes.error.message);
-    if (periodRunsRes.error) console.error("[room-attendance] period runs", periodRunsRes.error.message);
-    if (attendanceRes.error) console.error("[room-attendance] attendance", attendanceRes.error.message);
-
-    type RegularDayRow = {
-      id: string;
-      schedule_date: string;
-      training_summary?: string | null;
-      training_time?: string | null;
-      location_label?: string | null;
-      target_distance?: string | null;
-    };
-    const recentRuns = (recentRunsRes.data as RegularDayRow[] | null) ?? [];
-    const runIds = recentRuns.map((r) => r.id);
-    let signups: { day_id: string; member_id: string }[] = [];
-    if (runIds.length > 0) {
-      const { data: signupData, error: signupError } = await db
-        .from("crew_training_signups")
-        .select("day_id, member_id")
-        .eq("crew_id", crew.id)
-        .in("day_id", runIds);
-      if (signupError) console.error("[room-attendance] signups", signupError.message);
-      signups = (signupData as { day_id: string; member_id: string }[] | null) ?? [];
-    }
-    const attendanceRows =
-      (attendanceRes.data as { schedule_id: string; member_id: string; attended_date: string }[] | null) ?? [];
-    const runIdSet = new Set(runIds);
-    const attendedByRun = new Map<string, string[]>();
-    for (const row of attendanceRows) {
-      if (!runIdSet.has(row.schedule_id)) continue;
-      const list = attendedByRun.get(row.schedule_id) ?? [];
-      if (!list.includes(row.member_id)) list.push(row.member_id);
-      attendedByRun.set(row.schedule_id, list);
-    }
-    const signedUpByRun = new Map<string, string[]>();
-    for (const s of signups) {
-      const list = signedUpByRun.get(s.day_id) ?? [];
-      if (!list.includes(s.member_id)) list.push(s.member_id);
-      signedUpByRun.set(s.day_id, list);
-    }
-    const runItems: AttendanceRunItem[] = recentRuns.map((r) => {
-      const dateKey = String(r.schedule_date).slice(0, 10);
-      return {
-        id: r.id,
-        dateKey,
-        dateLabel: attendanceDateLabel(dateKey),
-        weekdayLabel: "",
-        summary: (r.training_summary ?? "").trim(),
-        time: r.training_time ?? null,
-        location: (r.location_label ?? "").trim() || null,
-        targetDistance: (r.target_distance ?? "").trim() || null,
-        attendedMemberIds: attendedByRun.get(r.id) ?? [],
-        signedUpMemberIds: signedUpByRun.get(r.id) ?? [],
-      };
-    });
-    const attendanceMembers: AttendanceMemberItem[] = membersList.map((m) => ({
-      id: m.id,
-      name: m.name,
-      role: m.crew_role ?? "member",
-      avatarUrl: m.avatar_url ?? null,
-    }));
-
-    // 기간(월/분기) 출석 통계 계산 — 크루장·운영진 대시보드
-    const periodRuns = (periodRunsRes.data as { id: string; schedule_date: string }[] | null) ?? [];
-    const periodRunIds = new Set(periodRuns.map((r) => r.id));
-    const periodRunCount = periodRunIds.size;
-    const memberIdSet = new Set(membersList.map((m) => m.id));
-    const attendedCountByMember = new Map<string, number>();
-    const lastAttendedByMember = new Map<string, string>();
-    for (const row of attendanceRows) {
-      if (!periodRunIds.has(row.schedule_id)) continue;
-      if (!memberIdSet.has(row.member_id)) continue;
-      attendedCountByMember.set(row.member_id, (attendedCountByMember.get(row.member_id) ?? 0) + 1);
-      const d = String(row.attended_date ?? "").slice(0, 10);
-      if (d && isDateKeyInRange(d, period.start, period.end)) {
-        const prev = lastAttendedByMember.get(row.member_id);
-        if (!prev || d > prev) lastAttendedByMember.set(row.member_id, d);
-      }
-    }
-    const statRows: AttendanceStatsRow[] = membersList.map((m) => {
-      const attended = attendedCountByMember.get(m.id) ?? 0;
-      return {
-        id: m.id,
-        name: m.name,
-        role: m.crew_role ?? "member",
-        avatarUrl: m.avatar_url ?? null,
-        attended,
-        total: periodRunCount,
-        rate: periodRunCount > 0 ? Math.round((attended / periodRunCount) * 100) : 0,
-        lastAttended: lastAttendedByMember.get(m.id) ?? null,
-      };
-    });
-    const totalAttendance = statRows.reduce((sum, r) => sum + r.attended, 0);
-    const avgRate =
-      periodRunCount > 0 && membersList.length > 0
-        ? Math.round((totalAttendance / (periodRunCount * membersList.length)) * 100)
-        : 0;
-    const topRow =
-      [...statRows].sort((a, b) => b.attended - a.attended || a.name.localeCompare(b.name, "ko"))[0] ?? null;
-    const topAttender = topRow && topRow.attended > 0 ? { name: topRow.name, count: topRow.attended } : null;
-    const crewEntryRaw = directory.entries.find((e) => e.id === crew.id) ?? null;
-    // ⚙ 카드 꾸미기·크루원 공개 범위·월간 목표는 TTL 디렉터리 캐시 대신 이 요청의 최신 crews 행 값으로 덮어써 저장 직후 즉시 반영
-    const crewEntry = withFreshCrewOverrides(crewEntryRaw, crew);
-
-    return (
-      <div className="space-y-5">
-        {crewEntry ? (
-          <RoomUnifiedHeader
-            entry={crewEntry}
-            crew={{
-              id: crew.id,
-              name: crew.name,
-              invite_code: crew.invite_code,
-              approval_status: crew.approval_status,
-            }}
-            windowDays={directory.windowDays}
-            pending={(crew.approval_status ?? "approved") !== "approved"}
-            hero={hero}
-            crewBadges={crewBadgeTask.badges}
-            crewBadgeStats={crewBadgeTask.stats}
-            canManage={canManage}
-            isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
-          />
-        ) : null}
-        <CrewAttendancePanel
-          crewId={crew.id}
-          canManage={canManage}
-          viewerId={viewerId}
-          viewerName={viewerMember.name}
-          todayKey={today}
-          runs={runItems}
-          members={attendanceMembers}
-        />
-        {canManage ? (
-          <CrewAttendanceStats
-            baseUrl={base}
-            mode={period.mode}
-            periodKey={period.key}
-            periodLabel={period.label}
-            otherMode={period.mode === "month" ? "quarter" : "month"}
-            otherModeKey={period.otherModeKey}
-            prevKey={period.prevKey}
-            nextKey={period.nextKey}
-            canNext={period.canNext}
-            regularRunCount={periodRunCount}
-            memberCount={membersList.length}
-            avgRate={avgRate}
-            totalAttendance={totalAttendance}
-            topAttender={topAttender}
-            rows={statRows}
-          />
-        ) : (
-          <div
-            data-testid="attendance-stats-locked"
-            className="rounded-2xl border border-sky-100 bg-white px-4 py-5 text-center text-[12px] font-semibold text-slate-500"
-          >
-            📊 월별·분기별 출석 통계 대시보드는 <b className="text-slate-700">크루장·운영진</b>만 볼 수 있어요.
-          </div>
-        )}
-      </div>
-    );
-  }
-
   /* ─────────────────────────────── 멤버 탭 ─────────────────────────────── */
   if (activeTab === "members") {
     const { start: monthStart, end: monthEnd } = monthRange(currentMonthKey);
+    // 멤버 탭 출석 토글 — 상단 날짜 선택기(기본 오늘 · ?att=YYYY-MM-DD) 기준 그 날짜 정기런 출석 상태
+    const attendanceDate = isDateKey(sp.att) ? sp.att : todayKstDateKey();
     // 단순 크루 마일리지 — 이 크루 승인 크루원의 기록을 크루원 기준으로 집계(2개 크루 가입 시 양쪽 반영)
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, pendingRequests, logsRes, attendanceRes, connsRes, hero, crewBadgeTask] = await Promise.all([
+    const [directory, pendingRequests, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, attDayRes] = await Promise.all([
       getCrewDirectory(),
       canManage ? getPendingJoinRequests(crew.id) : Promise.resolve([]),
       memberIds.length > 0
@@ -692,7 +498,31 @@ export default async function CrewRoomPage({
         : Promise.resolve({ data: [] as { member_id: string }[], error: null }),
       loadRoomHeroExtras(crew),
       loadCrewBadges(db, crew),
+      // 선택한 출석 날짜의 훈련표 정기런 행 (crew_id · schedule_date 격리)
+      db
+        .from("crew_training_days")
+        .select("id, is_regular_run, is_hidden")
+        .eq("crew_id", crew.id)
+        .eq("schedule_date", attendanceDate)
+        .maybeSingle(),
     ]);
+    if (attDayRes.error) console.error("[room-members] attendance day", attDayRes.error.message);
+    const attDayRow = (attDayRes.data as { id: string; is_regular_run?: boolean | null; is_hidden?: boolean | null } | null) ?? null;
+    const attendanceDayId =
+      attDayRow && attDayRow.is_regular_run === true && attDayRow.is_hidden !== true ? attDayRow.id : null;
+    let initialAttendedMemberIds: string[] = [];
+    if (attendanceDayId) {
+      const { data: attRows, error: attRowsError } = await db
+        .from("crew_attendance_records")
+        .select("member_id")
+        .eq("crew_id", crew.id)
+        .eq("schedule_id", attendanceDayId)
+        .eq("status", "attended");
+      if (attRowsError) console.error("[room-members] attendance day rows", attRowsError.message);
+      initialAttendedMemberIds = Array.from(
+        new Set(((attRows ?? []) as { member_id: string }[]).map((r) => r.member_id)),
+      );
+    }
     const allLogsRes =
       memberIds.length > 0
         ? await db
@@ -765,6 +595,12 @@ export default async function CrewRoomPage({
           canManage={canManage}
           canAssignRoles={canAssignRoles}
           viewerIsAdmin={viewerMember.platform_role === "admin"}
+          attendanceInitial={{
+            date: attendanceDate,
+            today: todayKstDateKey(),
+            dayId: attendanceDayId,
+            attendedMemberIds: initialAttendedMemberIds,
+          }}
         />
       </div>
     );
@@ -865,6 +701,15 @@ export default async function CrewRoomPage({
 
         <div className="flex items-center justify-between gap-2">
           <BoardViewSwitch testIdPrefix="room" />
+          <ShareLinkButton
+            testId="board-share-copy"
+            url={buildBoardShareUrl(SITE_URL, { crewId: crew.id })}
+            label="🔗 링크 복사"
+            title="크루 게시판 카톡용 링크 복사"
+            shareTitle={`${crew.name} 게시판`}
+            shareText="눌러서 게시판 글 확인하기"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+          />
         </div>
 
         <form action={base} method="get" className="flex items-center gap-1.5">

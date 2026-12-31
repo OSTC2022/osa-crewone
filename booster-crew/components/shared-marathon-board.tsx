@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { buildMarathonShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   SHARED_DISTANCE_FILTERS,
   SHARED_MARATHON_REGIONS,
@@ -339,7 +341,14 @@ function ParticipantsModal({
   );
 }
 
-export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMarathonBundle }) {
+export function SharedMarathonBoard({
+  initialBundle,
+  focusEventId = null,
+}: {
+  initialBundle: SharedMarathonBundle;
+  /** 딥링크 — ?event={대회 id} 그 대회 카드로 스크롤·강조 */
+  focusEventId?: string | null;
+}) {
   const bundle = initialBundle;
   const [events, setEvents] = useState<SharedMarathonEventView[]>(initialBundle.events);
   const [busy, setBusy] = useState<string | null>(null);
@@ -348,7 +357,8 @@ export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMa
   const [regionFilter, setRegionFilter] = useState("전체");
   const [distanceFilter, setDistanceFilter] = useState("all");
   const [myOnly, setMyOnly] = useState(false);
-  const [includePast, setIncludePast] = useState(false);
+  // 딥링크로 들어온 대회가 이미 지난 대회여도 보이도록 — 지난 대회 포함으로 시작
+  const [includePast, setIncludePast] = useState(Boolean(focusEventId));
   const [participantEventId, setParticipantEventId] = useState<string | null>(null);
   const [distancePicker, setDistancePicker] = useState<{ eventId: string; mode: "join" | "edit" } | null>(null);
   const [pickerScope, setPickerScope] = useState<string>(SHARED_SCOPE_SQUARE_VALUE);
@@ -385,6 +395,27 @@ export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMa
   const participantEvent = participantEventId ? events.find((e) => e.id === participantEventId) ?? null : null;
   const distanceEvent = distancePicker ? events.find((e) => e.id === distancePicker.eventId) ?? null : null;
   const cancelEvent = cancelEventId ? events.find((e) => e.id === cancelEventId) ?? null : null;
+
+  // 딥링크(?event=) — 그 대회 카드로 스크롤
+  useEffect(() => {
+    if (!focusEventId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="shared-marathon-event-${focusEventId}"]`);
+      if (el && "scrollIntoView" in el) {
+        (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [focusEventId]);
+
+  /** 대회 일정 카톡용 직링크 — 크루방 /crews/{id}/marathon?event= · 광장 /lounge?tab=marathon&event= */
+  function marathonShareUrl(eventId?: string | null): string {
+    return buildMarathonShareUrl(clientShareOrigin(), {
+      mode: isCrewMode ? "crew" : "lounge",
+      crewId: bundle.crewId ?? bundle.viewerCrewId,
+      eventId: eventId ?? null,
+    });
+  }
 
   function patchEvent(eventId: string, patch: Partial<SharedMarathonEventView>) {
     setEvents((prev) =>
@@ -670,6 +701,15 @@ export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMa
                 ⭐ 우리 크루 고정 <b className="text-amber-700">{crewPinnedCount}</b>개
               </span>
             ) : null}
+            <ShareLinkButton
+              testId="marathon-share-copy"
+              url={marathonShareUrl(focusEventId)}
+              label="🔗 링크 복사"
+              title="대회 일정 카톡용 링크 복사"
+              shareTitle={isCrewMode ? `${bundle.crewName ?? "크루"} 대회 일정` : "전국 마라톤 대회 일정"}
+              shareText="눌러서 대회 일정 확인하고 참여하기"
+              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+            />
             <Link
               href="/live"
               data-testid="shared-marathon-live-link"
@@ -807,7 +847,10 @@ export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMa
               <div
                 key={event.id}
                 data-testid={`shared-marathon-event-${event.id}`}
-                className={`panel p-4 ${event.is_crew_pinned ? "border-amber-300 bg-amber-50/30" : ""}`}
+                data-focus={focusEventId === event.id ? "true" : undefined}
+                className={`panel p-4 ${focusEventId === event.id ? "ring-2 ring-blue-400 " : ""}${
+                  event.is_crew_pinned ? "border-amber-300 bg-amber-50/30" : ""
+                }`}
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                   <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -957,6 +1000,14 @@ export function SharedMarathonBoard({ initialBundle }: { initialBundle: SharedMa
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
+                    <ShareLinkButton
+                      testId={`shared-marathon-share-${event.id}`}
+                      url={marathonShareUrl(event.id)}
+                      label="🔗 링크"
+                      title="이 대회 링크 복사 — 카톡에 붙여 넣으면 바로 이 대회로 열려요"
+                      shareTitle={event.title}
+                      className="rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                    />
                     {bundle.isLoggedIn ? (
                       <button
                         type="button"

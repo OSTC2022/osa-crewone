@@ -7,6 +7,8 @@ import { useBoardViewMode } from "@/components/board-view-mode";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import { PinOrderButtons } from "@/components/pin-order-buttons";
 import { RoomPostAdminActions } from "@/components/room-post-admin-actions";
+import { ShareLinkButton } from "@/components/share-link-button";
+import { buildBoardShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   categoryBadgeClass,
   formatKstDateTime,
@@ -56,6 +58,21 @@ function PostNumber({ pinned, number }: { pinned: boolean; number: number }) {
   );
 }
 
+function PostShareButton({ url, postId, className }: { url: string; postId: string; className?: string }) {
+  return (
+    <ShareLinkButton
+      testId={`room-post-share-${postId}`}
+      url={url}
+      label="🔗"
+      title="이 글 카톡용 링크 복사 — 붙여 넣으면 바로 이 글로 열려요"
+      className={
+        className ??
+        "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-100 bg-white text-[12px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+      }
+    />
+  );
+}
+
 function PostAuthor({
   post,
   className = "",
@@ -100,6 +117,9 @@ export function RoomBoardList({
   viewerId?: string | null;
 }) {
   const viewMode = useBoardViewMode();
+  // 카톡 공지용 게시글 직링크 — /crews/{id}/room/{postId} (공식 주소 기준)
+  const boardShareUrl = (postId?: string | null) =>
+    buildBoardShareUrl(clientShareOrigin(), { crewId, postId: postId ?? null });
   // 낙관적 차단 — 차단 성공 즉시 해당 회원의 글을 목록에서 사라지게 한다
   const [hiddenAuthors, setHiddenAuthors] = useState<string[]>([]);
   const onBlocked = (authorId: string) =>
@@ -182,13 +202,16 @@ export function RoomBoardList({
                         </span>
                       </td>
                       <td className="px-3 py-2.5 align-middle">
-                        <Link
-                          href={`${base}/${post.id}`}
-                          className="flex flex-wrap items-center gap-1 text-[13.5px] font-extrabold text-slate-900 hover:text-blue-700 hover:underline"
-                        >
-                          {post.title}
-                          <PostExtras post={post} />
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Link
+                            href={`${base}/${post.id}`}
+                            className="flex flex-wrap items-center gap-1 text-[13.5px] font-extrabold text-slate-900 hover:text-blue-700 hover:underline"
+                          >
+                            {post.title}
+                            <PostExtras post={post} />
+                          </Link>
+                          <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-right align-middle">
                         <PostAuthor post={post} className="justify-end" />
@@ -232,13 +255,16 @@ export function RoomBoardList({
                         </span>
                       </td>
                       <td className="px-3 py-2.5">
-                        <Link
-                          href={`${base}/${post.id}`}
-                          className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-slate-900 hover:text-blue-700 hover:underline"
-                        >
-                          {post.title}
-                          <PostExtras post={post} />
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Link
+                            href={`${base}/${post.id}`}
+                            className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                          >
+                            {post.title}
+                            <PostExtras post={post} />
+                          </Link>
+                          <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-right">
                         <PostAuthor post={post} className="justify-end" />
@@ -292,7 +318,8 @@ export function RoomBoardList({
                           {post.title}
                           <PostExtras post={post} />
                         </Link>
-                        <div className="-mt-1 -mr-1 shrink-0">
+                        <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
+                          <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
                           <RoomPostAdminActions
                             postId={post.id}
                             pinned={post.pinned}
@@ -347,7 +374,8 @@ export function RoomBoardList({
                             <PostExtras post={post} />
                           </div>
                         </Link>
-                        <div className="-mt-1 -mr-1 shrink-0">
+                        <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
+                          <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
                           <RoomPostAdminActions
                             postId={post.id}
                             pinned={post.pinned}
@@ -440,6 +468,7 @@ export function RoomBoardList({
                     </Link>
                   </div>
                   <div className="-mt-1 -mr-1 flex shrink-0 flex-col items-end gap-1.5">
+                    <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
                     <RoomPostAdminActions
                       postId={post.id}
                       pinned={post.pinned}

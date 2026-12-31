@@ -16,8 +16,17 @@ export const metadata: Metadata = { title: "크루 투표" };
  *  · 서버에서 투표 목록(선택지별 득표·투표자·내 선택)을 먼저 그려 첫 화면 깜빡임이 없다
  *  · 투표하기·만들기·마감·삭제는 /api/crew/votes ... 에서 갱신 후 최신 목록으로 교체
  */
-export default async function CrewVotesPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CrewVotesPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ vote?: string }>;
+}) {
   const { id } = await params;
+  const sp = await searchParams;
+  // 딥링크 — ?vote={투표 id} 그 투표 카드로 바로 스크롤·강조
+  const focusVoteId = typeof sp.vote === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.vote) ? sp.vote : null;
   const db = getDb();
   const [{ data: crewData }, session] = await Promise.all([
     db.from("crews").select("*").eq("id", id).maybeSingle(),
@@ -66,7 +75,7 @@ export default async function CrewVotesPage({ params }: { params: Promise<{ id: 
 
   return (
     <div className="space-y-5">
-      <CrewVoteBoard crewId={crew.id} initialVotes={votes} />
+      <CrewVoteBoard crewId={crew.id} initialVotes={votes} focusVoteId={focusVoteId} />
     </div>
   );
 }

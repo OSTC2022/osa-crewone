@@ -11,8 +11,17 @@ import type { CrewRow } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "대회 일정" };
 
-export default async function CrewMarathonPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CrewMarathonPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ event?: string }>;
+}) {
   const { id } = await params;
+  const sp = await searchParams;
+  // 딥링크 — ?event={대회 id} 그 대회 카드로 바로 스크롤·강조
+  const focusEventId = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
   const db = getDb();
   // 크루 정보와 로그인 세션을 병렬 조회
   const [{ data: crewData }, session] = await Promise.all([
@@ -69,7 +78,7 @@ export default async function CrewMarathonPage({ params }: { params: Promise<{ i
 
   return (
     <div className="space-y-5">
-      <SharedMarathonBoard initialBundle={bundle} />
+      <SharedMarathonBoard initialBundle={bundle} focusEventId={focusEventId} />
     </div>
   );
 }

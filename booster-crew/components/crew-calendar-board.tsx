@@ -7,6 +7,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { CrewModal } from "@/components/crew-modal";
 import { MemberAvatar } from "@/components/member-avatar";
+import { ShareLinkButton } from "@/components/share-link-button";
+import {
+  buildAttendanceChecklist,
+  type CalendarParticipationState,
+} from "@/lib/crew-attendance-sync";
+import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CALENDAR_WEEKDAY_LABELS,
   CREW_EVENT_LOCATION_MAX,
@@ -25,13 +31,14 @@ import {
   type CrewCalendarEventItem,
   type CrewCalendarMonth,
   type CrewCalendarRaceItem,
+  type CrewCalendarRegularItem,
   type CrewDday,
   type CrewDdaySetting,
   type CrewEventRecurrence,
   type CrewEventType,
   type CrewGuestRsvp,
 } from "@/lib/crew-events";
-import { formatShortDate, weekdayOfDateKey } from "@/lib/kst";
+import { formatShortDate, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import { getMondayKeyForDateKey } from "@/lib/training-shared";
 
 type EventForm = {
@@ -78,30 +85,30 @@ function emptyForm(dateKey: string): EventForm {
   };
 }
 
-/** 클립보드 복사 — navigator.clipboard 실패 시 textarea + execCommand 폴백(구형·삼성 인터넷) */
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* 폴백으로 시도 */
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
+function emptyParticipation(dayId: string | null): CalendarParticipationState {
+  return {
+    dayId,
+    signupCount: 0,
+    isSignedUp: false,
+    signedUpMemberIds: [],
+    attendedMemberIds: [],
+    attendedCount: 0,
+  };
 }
+
+function roleBadgeLabel(role: string): string | null {
+  if (role === "owner") return "크루장";
+  if (role === "manager") return "운영진";
+  return null;
+}
+
+type AttendanceManageTarget = {
+  kind: "regular" | "event";
+  /** regular = 훈련표 정기런 행 id, event = 크루 일정(crew_events) id */
+  id: string;
+  dateKey: string;
+  title: string;
+};
 
 /**
  * 크루방 캘린더 — 월간 달력(좌우 스와이프 · < > · 오늘) + 선택 날짜 일정/참가 크루원 패널
@@ -122,6 +129,8 @@ export function CrewCalendarBoard({
   initialShareRsvpEnabled = true,
   canManageShare,
   publicToken,
+  initialSelectedDate = null,
+  initialFocusEventId = null,
 }: {
   initialMonth: CrewCalendarMonth;
   initialDdaySetting: CrewDdaySetting;
@@ -134,6 +143,10 @@ export function CrewCalendarBoard({
   canManageShare?: boolean;
   /** 공개 공유 링크(/cal/{token}) 모드 */
   publicToken?: string;
+  /** 딥링크 — ?date=YYYY-MM-DD 로 바로 선택할 날짜 */
+  initialSelectedDate?: string | null;
+  /** 딥링크 — ?event={일정 id} 로 포커스할 일정 */
+  initialFocusEventId?: string | null;
 }) {
   const router = useRouter();
   const crewId = initialMonth.crewId;
@@ -149,8 +162,16 @@ export function CrewCalendarBoard({
   const [shareBusy, setShareBusy] = useState(false);
   const [rsvpToggleBusy, setRsvpToggleBusy] = useState(false);
   const [rsvpDeleting, setRsvpDeleting] = useState<string | null>(null);
+  const [joinBusy, setJoinBusy] = useState<string | null>(null);
+  const [attendanceTarget, setAttendanceTarget] = useState<AttendanceManageTarget | null>(null);
+  const [attendanceBusy, setAttendanceBusy] = useState<string | null>(null);
+  const [attendanceError, setAttendanceError] = useState<string | null>(null);
+  const [focusEventId] = useState<string | null>(initialFocusEventId);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const { todayKey, monthKey, events, races, regularRuns } = initialMonth;
+    if (initialSelectedDate && isDateKey(initialSelectedDate) && initialSelectedDate.slice(0, 7) === monthKey) {
+      return initialSelectedDate;
+    }
     if (todayKey.startsWith(monthKey)) return todayKey;
     const firstWithItem = [...events.map((e) => e.dateKey), ...races.map((r) => r.dateKey), ...regularRuns.map((r) => r.dateKey)]
       .filter((d) => d.startsWith(monthKey))
@@ -396,39 +417,263 @@ export function CrewCalendarBoard({
     });
   }
 
-  /* ── 로그인 없이 보는 캘린더 공유 링크 ── */
-  async function copyShareLink() {
-    if (shareBusy || isPublicView) return;
-    setShareBusy(true);
-    try {
-      let token = shareToken;
-      if (!token) {
-        const res = await fetch("/api/crew/calendar-share", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ crewId }),
-        });
-        const data = (await res.json().catch(() => null)) as
-          | { ok?: boolean; error?: string; share?: { token?: string } }
-          | null;
-        if (!res.ok || !data || data.ok !== true || !data.share?.token) {
-          throw new Error(data?.error || "캘린더 공유 링크를 만들지 못했어요.");
-        }
-        token = data.share.token;
-        setShareToken(token);
+  /* ── 딥링크(?event=) — 그 일정 카드로 스크롤 ── */
+  useEffect(() => {
+    if (!focusEventId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="calendar-event-item-${focusEventId}"]`);
+      if (el && "scrollIntoView" in el) {
+        (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
       }
-      const url = `${window.location.origin}/cal/${token}`;
-      const copied = await copyTextToClipboard(url);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [focusEventId]);
+
+  /* ── 로그인 없이 보는 캘린더 공유 링크 (없으면 발급 후 재사용) ── */
+  async function ensureShareToken(): Promise<string | null> {
+    if (shareToken) return shareToken;
+    try {
+      const res = await fetch("/api/crew/calendar-share", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ crewId }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; share?: { token?: string } }
+        | null;
+      if (!res.ok || !data || data.ok !== true || !data.share?.token) return null;
+      setShareToken(data.share.token);
+      return data.share.token;
+    } catch {
+      return null;
+    }
+  }
+
+  const shareOrigin = clientShareOrigin();
+
+  /** 딥링크 — 특정 날짜/일정 공유 URL (공개 캘린더 토큰 기준) */
+  function calendarDeepUrl(token: string | null, opts?: { date?: string | null; eventId?: string | null }): string {
+    return buildCalendarShareUrl(shareOrigin, {
+      token,
+      crewId,
+      month: month.monthKey,
+      date: opts?.date ?? selectedDate,
+      eventId: opts?.eventId ?? null,
+    });
+  }
+
+  /** 캘린더 공유 토큰을 준비한 뒤 딥링크 URL 반환 (ShareLinkButton.beforeUrl) */
+  async function deepUrlWithToken(opts?: { date?: string | null; eventId?: string | null }): Promise<string | null> {
+    const token = isPublicView ? publicToken ?? null : await ensureShareToken();
+    if (!token) return null;
+    return calendarDeepUrl(token, opts);
+  }
+
+  /* ── 정기런 참여 ↔ 출석 상태 반영 (훈련표 정기런 행 · 정기런 일정 카드 공통) ── */
+  function applyParticipationState(input: {
+    dayId?: string | null;
+    dateKey: string;
+    eventId?: string | null;
+    signedUp?: boolean;
+    signupCount?: number;
+    signedUpMemberIds?: string[];
+    attendedMemberIds?: string[];
+  }) {
+    const merge = (base: CalendarParticipationState, fallbackDayId: string | null): CalendarParticipationState => {
+      const attended = input.attendedMemberIds ?? base.attendedMemberIds;
+      return {
+        dayId: input.dayId ?? base.dayId ?? fallbackDayId,
+        signupCount: input.signupCount ?? base.signupCount,
+        isSignedUp: input.signedUp ?? base.isSignedUp,
+        signedUpMemberIds: input.signedUpMemberIds ?? base.signedUpMemberIds,
+        attendedMemberIds: attended,
+        attendedCount: attended.length,
+      };
+    };
+    setMonth((prev) => ({
+      ...prev,
+      regularRuns: prev.regularRuns.map((run) => {
+        const hit =
+          (input.dayId != null && run.id === input.dayId) ||
+          (run.dateKey === input.dateKey && run.participation?.dayId != null && run.participation.dayId === input.dayId);
+        if (!hit) return run;
+        return { ...run, participation: merge(run.participation ?? emptyParticipation(run.id), run.id) };
+      }),
+      events: prev.events.map((ev) => {
+        if (!ev.isRegularRun) return ev;
+        const isTarget = Boolean(input.eventId && ev.id === input.eventId && ev.dateKey === input.dateKey);
+        const sameDayRow = input.dayId != null && ev.participation?.dayId === input.dayId;
+        const sameDateNoRow =
+          ev.dateKey === input.dateKey && input.eventId != null && (ev.participation?.dayId ?? null) === null;
+        if (!isTarget && !sameDayRow && !sameDateNoRow) return ev;
+        return { ...ev, participation: merge(ev.participation ?? emptyParticipation(null), null) };
+      }),
+    }));
+  }
+
+  async function toggleRegularSignup(run: CrewCalendarRegularItem) {
+    if (joinBusy) return;
+    setJoinBusy(`regular:${run.id}`);
+    // 매주 정기런 가상 전개 날(projected)은 아직 훈련표 행이 없다 — 날짜(scheduleDate)로 참여하면 서버가 그 날짜 행을 처음 만든다
+    const projected = run.projected === true || run.id.startsWith("recurring:");
+    try {
+      const res = await fetch("/api/crew/training", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          projected
+            ? { crewId, action: "toggle-signup", scheduleDate: run.dateKey }
+            : { crewId, action: "toggle-signup", dayId: run.id },
+        ),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        dayId?: string;
+        signedUp?: boolean;
+        signupCount?: number;
+        signups?: { member_id: string }[];
+        attendedMemberIds?: string[];
+      } | null;
+      if (!res.ok || !data || data.ok !== true) throw new Error(data?.error || "참여 신청을 처리하지 못했어요.");
+      const signedUp = data.signedUp === true;
+      if (projected) {
+        // 실제 정기런 행이 새로 만들어졌으니 달력(참여·출석 상태)을 최신으로 다시 불러온다
+        await loadMonth(month.monthKey, { keepSelection: true });
+      } else {
+        applyParticipationState({
+          dayId: data.dayId ?? run.id,
+          dateKey: run.dateKey,
+          signedUp,
+          signupCount: data.signupCount ?? 0,
+          signedUpMemberIds: (data.signups ?? []).map((s) => s.member_id),
+          attendedMemberIds: data.attendedMemberIds ?? [],
+        });
+      }
       showToast(
-        copied
-          ? "캘린더 공유 링크를 복사했어요 · 로그인 없이 볼 수 있어요!"
-          : `링크가 준비됐어요 · 복사가 막혔으면 주소창에서 복사해 주세요: ${url}`,
+        signedUp
+          ? "🏃 정기런 참여 완료 · 이 날짜 출석으로 자동 인정돼요!"
+          : "정기런 참여를 취소했어요 · 출석 인정도 함께 빠집니다.",
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "캘린더 공유 링크를 만들지 못했어요.");
+      showToast(err instanceof Error ? err.message : "참여 신청을 처리하지 못했어요.");
     } finally {
-      setShareBusy(false);
+      setJoinBusy(null);
+    }
+  }
+
+  async function toggleEventSignup(ev: CrewCalendarEventItem) {
+    if (joinBusy) return;
+    setJoinBusy(`event:${ev.id}:${ev.dateKey}`);
+    try {
+      const res = await fetch("/api/crew/training", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ crewId, action: "toggle-event-signup", eventId: ev.id, occurrenceDate: ev.dateKey }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        dayId?: string;
+        signedUp?: boolean;
+        signupCount?: number;
+        signups?: { member_id: string }[];
+        attendedMemberIds?: string[];
+      } | null;
+      if (!res.ok || !data || data.ok !== true) throw new Error(data?.error || "참여 신청을 처리하지 못했어요.");
+      const signedUp = data.signedUp === true;
+      applyParticipationState({
+        dayId: data.dayId ?? null,
+        dateKey: ev.dateKey,
+        eventId: ev.id,
+        signedUp,
+        signupCount: data.signupCount ?? 0,
+        signedUpMemberIds: (data.signups ?? []).map((s) => s.member_id),
+        attendedMemberIds: data.attendedMemberIds ?? [],
+      });
+      showToast(
+        signedUp
+          ? "🏃 정기런 참여 완료 · 이 날짜 출석으로 자동 인정돼요!"
+          : "정기런 참여를 취소했어요 · 출석 인정도 함께 빠집니다.",
+      );
+      // 그 날짜 훈련표 정기런 행이 새로 만들어졌을 수 있어 달력(참여·출석 상태)을 최신으로 다시 불러온다
+      await loadMonth(month.monthKey, { keepSelection: true });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "참여 신청을 처리하지 못했어요.");
+    } finally {
+      setJoinBusy(null);
+    }
+  }
+
+  /* ── 출석 관리 체크리스트 (크루장·운영진) — 못 누르고 온 크루원 출석 추가 · 안 온 크루원 출석 제외 ── */
+  const attendanceParticipation =
+    attendanceTarget == null
+      ? null
+      : attendanceTarget.kind === "regular"
+        ? month.regularRuns.find((r) => r.id === attendanceTarget.id)?.participation ?? null
+        : month.events.find((e) => e.id === attendanceTarget.id && e.dateKey === attendanceTarget.dateKey)?.participation ?? null;
+  const attendanceChecklist = attendanceTarget
+    ? buildAttendanceChecklist({
+        members: month.members ?? [],
+        signedUpMemberIds: attendanceParticipation?.signedUpMemberIds ?? [],
+        attendedMemberIds: attendanceParticipation?.attendedMemberIds ?? [],
+      })
+    : [];
+  const attendanceMemberCount = (month.members ?? []).length;
+
+  async function toggleCalendarAttendance(memberId: string) {
+    const target = attendanceTarget;
+    if (!target || attendanceBusy) return;
+    setAttendanceBusy(memberId);
+    setAttendanceError(null);
+    try {
+      // 매주 정기런 가상 전개 날(projected)은 훈련표 행이 없다 — 날짜(date)로 출석 관리하면 서버가 그 날짜 정기런 행을 만든다
+      const projectedRegular =
+        target.kind === "regular" &&
+        (target.id.startsWith("recurring:") ||
+          month.regularRuns.find((r) => r.id === target.id)?.projected === true);
+      const payload = projectedRegular
+        ? { crewId, action: "toggle-date-attendance", date: target.dateKey, memberId }
+        : target.kind === "regular"
+          ? { crewId, action: "toggle-attendance", dayId: target.id, memberId }
+          : { crewId, action: "toggle-event-attendance", eventId: target.id, occurrenceDate: target.dateKey, memberId };
+      const res = await fetch("/api/crew/training", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        attended?: boolean;
+        attendedMemberIds?: string[];
+        dayId?: string;
+      } | null;
+      if (!res.ok || !data || data.ok !== true) throw new Error(data?.error || "출석을 처리하지 못했어요.");
+      if (projectedRegular) {
+        // 새로 만들어진 실제 정기런 행으로 대상 id 를 바꾸고 달력을 다시 불러온다
+        if (data.dayId) {
+          const newDayId = data.dayId;
+          setAttendanceTarget((prev) => (prev ? { ...prev, id: newDayId } : prev));
+        }
+        await loadMonth(month.monthKey, { keepSelection: true });
+      } else {
+        applyParticipationState({
+          dayId: data.dayId ?? (target.kind === "regular" ? target.id : null),
+          dateKey: target.dateKey,
+          eventId: target.kind === "event" ? target.id : null,
+          attendedMemberIds: data.attendedMemberIds ?? [],
+        });
+      }
+      showToast(data.attended ? "✅ 출석을 추가했어요." : "출석에서 제외했어요.");
+    } catch (err) {
+      setAttendanceError(err instanceof Error ? err.message : "출석을 처리하지 못했어요.");
+    } finally {
+      setAttendanceBusy(null);
     }
   }
 
@@ -657,6 +902,93 @@ export function CrewCalendarBoard({
     );
   }
 
+  /** 정기런 참여 줄 — 크루원 캘린더에서만: 참여/참여 취소 버튼 · 링크 복사 · 운영진 출석 관리 */
+  function renderRegularParticipationRow({
+    kind,
+    id,
+    dateKey,
+    title,
+    participation,
+  }: {
+    kind: "regular" | "event";
+    id: string;
+    dateKey: string;
+    title: string;
+    participation?: CalendarParticipationState | null;
+  }) {
+    const p = participation ?? emptyParticipation(kind === "regular" ? id : null);
+    const signedUp = p.isSignedUp;
+    const busyKey = kind === "regular" ? `regular:${id}` : `event:${id}:${dateKey}`;
+    const testIdBase = kind === "regular" ? "calendar-regular" : "calendar-event-regular";
+    return (
+      <div
+        className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-100/70 pt-2.5"
+        data-testid={`${testIdBase}-participation-${id}`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-extrabold">
+          <span
+            data-testid={`${testIdBase}-signup-count-${id}`}
+            className={p.signupCount > 0 ? "text-blue-700" : "text-slate-400"}
+          >
+            👥 참여 {p.signupCount}명
+          </span>
+          <span
+            data-testid={`${testIdBase}-attended-count-${id}`}
+            className={p.attendedCount > 0 ? "text-emerald-700" : "text-slate-400"}
+          >
+            ✅ 출석 {p.attendedCount}명
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid={`${testIdBase}-join-${id}`}
+            data-signed-up={signedUp ? "true" : "false"}
+            aria-pressed={signedUp}
+            disabled={joinBusy !== null}
+            onClick={() => {
+              if (kind === "regular") {
+                const run = month.regularRuns.find((r) => r.id === id);
+                if (run) void toggleRegularSignup(run);
+              } else {
+                const ev = month.events.find((e) => e.id === id && e.dateKey === dateKey);
+                if (ev) void toggleEventSignup(ev);
+              }
+            }}
+            className={`inline-flex h-8 shrink-0 items-center justify-center rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 disabled:opacity-50 ${
+              signedUp
+                ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
+                : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
+            }`}
+          >
+            {joinBusy === busyKey ? "처리 중…" : signedUp ? "참여 취소" : "🏃 정기런 참여"}
+          </button>
+          <ShareLinkButton
+            testId={`${testIdBase}-share-${id}`}
+            url={calendarDeepUrl(shareToken, { date: dateKey, eventId: kind === "event" ? id : null })}
+            beforeUrl={() => deepUrlWithToken({ date: dateKey, eventId: kind === "event" ? id : null })}
+            label="🔗 링크"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+            title="이 정기런 링크 복사 — 카톡에 붙여 넣으면 바로 이 날짜로 열려요"
+          />
+          {canManage ? (
+            <button
+              type="button"
+              data-testid={`${testIdBase}-attendance-manage-${id}`}
+              onClick={() => {
+                setAttendanceError(null);
+                setAttendanceTarget({ kind, id, dateKey, title });
+              }}
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+            >
+              👥 출석 관리
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4" data-testid="crew-calendar-page" data-month={month.monthKey}>
       {/* 캘린더 헤더 — 월 이동 · 오늘 · 일정 추가 */}
@@ -715,16 +1047,14 @@ export function CrewCalendarBoard({
             </button>
             {!isPublicView ? (
               <>
-                <button
-                  type="button"
-                  data-testid="calendar-share-copy"
-                  disabled={shareBusy}
-                  onClick={() => void copyShareLink()}
-                  title="로그인 없이 볼 수 있는 캘린더 공유 링크 복사"
-                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-                >
-                  🔗 {shareBusy ? "준비 중…" : "링크 복사"}
-                </button>
+                <ShareLinkButton
+                  testId="calendar-share-copy"
+                  url={calendarDeepUrl(shareToken, {})}
+                  beforeUrl={() => deepUrlWithToken({})}
+                  label="🔗 링크 복사"
+                  title="이 달·선택한 날짜의 캘린더 링크 복사 — 로그인 없이 볼 수 있어요"
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+                />
                 {shareToken && canDisableShare ? (
                   <>
                     <button
@@ -947,7 +1277,10 @@ export function CrewCalendarBoard({
                   data-occurrence-date={ev.dateKey}
                   data-regular-run={ev.isRegularRun ? "true" : "false"}
                   data-recurrence={ev.recurrence}
-                  className={`rounded-2xl border px-3.5 py-3 ${ev.isRegularRun ? "border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "border-sky-100 bg-white"}`}
+                  data-focus={focusEventId === ev.id ? "true" : undefined}
+                  className={`rounded-2xl border px-3.5 py-3 ${focusEventId === ev.id ? "ring-2 ring-blue-400 " : ""}${
+                    ev.isRegularRun ? "border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "border-sky-100 bg-white"
+                  }`}
                 >
                   <div className="flex flex-wrap items-start gap-2">
                     <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${meta.chipClass}`}>
@@ -999,8 +1332,28 @@ export function CrewCalendarBoard({
                     </div>
                   </div>
                   {renderGuestRsvps(ev.guestRsvps, `calendar-event-rsvps-${ev.id}-${ev.dateKey}`)}
-                  {canManage ? (
-                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
+                  {!isPublicView && ev.isRegularRun
+                    ? renderRegularParticipationRow({
+                        kind: "event",
+                        id: ev.id,
+                        dateKey: ev.dateKey,
+                        title: ev.title,
+                        participation: ev.participation,
+                      })
+                    : null}
+                  <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
+                    {ev.isRegularRun ? null : (
+                      <ShareLinkButton
+                        testId={`calendar-event-share-${ev.id}-${ev.dateKey}`}
+                        url={calendarDeepUrl(isPublicView ? publicToken ?? null : shareToken, { date: ev.dateKey, eventId: ev.id })}
+                        beforeUrl={() => deepUrlWithToken({ date: ev.dateKey, eventId: ev.id })}
+                        label="🔗 링크"
+                        className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                        title="이 일정 링크 복사 — 카톡에 붙여 넣으면 바로 이 일정으로 열려요"
+                      />
+                    )}
+                    {canManage ? (
+                      <>
                       <button
                         type="button"
                         data-testid={`calendar-event-pin-${ev.id}`}
@@ -1033,8 +1386,9 @@ export function CrewCalendarBoard({
                       >
                         삭제
                       </button>
-                    </div>
-                  ) : null}
+                      </>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -1157,6 +1511,15 @@ export function CrewCalendarBoard({
                   </div>
                 </div>
                 {renderGuestRsvps(run.guestRsvps, `calendar-regular-rsvps-${run.id}-${run.dateKey}`)}
+                {!isPublicView
+                  ? renderRegularParticipationRow({
+                      kind: "regular",
+                      id: run.id,
+                      dateKey: run.dateKey,
+                      title: run.summary || "정기런",
+                      participation: run.participation,
+                    })
+                  : null}
                 {canManage && !isPublicView ? (
                   <div className="mt-2.5 flex justify-end border-t border-emerald-100/70 pt-2.5">
                     <Link
@@ -1449,6 +1812,106 @@ export function CrewCalendarBoard({
         testIdPrefix="calendar-event-delete"
         onConfirm={() => void confirmDelete()}
       />
+
+      {/* 출석 관리 체크리스트 모달 — 크루장·운영진: 못 누르고 온 크루원 출석 추가 / 안 온 크루원 출석 제외 */}
+      <CrewModal
+        open={attendanceTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAttendanceTarget(null);
+            setAttendanceError(null);
+          }
+        }}
+        title={attendanceTarget ? `✅ 출석 관리 · ${attendanceTarget.title}` : "✅ 출석 관리"}
+        description={
+          attendanceTarget
+            ? `${dateHeading(attendanceTarget.dateKey)} · 참여 신청은 자동 출석 인정 — 못 누르고 온 크루원은 [출석 추가], 안 온 크루원은 [출석 제외]를 누르세요.`
+            : undefined
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {attendanceTarget ? (
+          <div className="space-y-3" data-testid="calendar-attendance-modal">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="calendar-attendance-summary">
+              <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
+                👥 참여 신청 {attendanceParticipation?.signupCount ?? 0}명
+              </span>
+              <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                ✅ 출석 {attendanceParticipation?.attendedCount ?? 0}명
+              </span>
+              <span className="rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-slate-600">
+                크루원 {attendanceMemberCount}명
+              </span>
+            </div>
+            {attendanceChecklist.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500">
+                출석을 관리할 크루원 목록을 불러오지 못했어요.
+              </p>
+            ) : (
+              <ul className="max-h-[340px] space-y-1.5 overflow-y-auto" data-testid="calendar-attendance-list">
+                {attendanceChecklist.map((row) => {
+                  const role = roleBadgeLabel(row.crewRole);
+                  const busy = attendanceBusy === row.memberId;
+                  return (
+                    <li
+                      key={row.memberId}
+                      data-testid={`calendar-attendance-row-${row.memberId}`}
+                      data-attended={row.attended ? "true" : "false"}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                        row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
+                          {role ? (
+                            <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                              {role}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] font-bold text-slate-500">{row.label}</p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`calendar-attendance-toggle-${row.memberId}`}
+                        data-next-action={row.nextAction}
+                        disabled={attendanceBusy !== null}
+                        aria-label={row.attended ? `${row.name} 출석 제외` : `${row.name} 출석 추가`}
+                        onClick={() => void toggleCalendarAttendance(row.memberId)}
+                        className={`h-8 shrink-0 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
+                          row.attended
+                            ? "border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
+                            : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
+                        }`}
+                      >
+                        {busy ? "처리 중…" : row.attended ? "출석 제외" : "출석 추가"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {attendanceError ? (
+              <p role="alert" data-testid="calendar-attendance-error" className="text-[11.5px] font-bold text-rose-600">
+                {attendanceError}
+              </p>
+            ) : null}
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAttendanceTarget(null);
+                  setAttendanceError(null);
+                }}
+                className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </CrewModal>
 
       {toast ? (
         <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4" role="status" aria-live="polite">

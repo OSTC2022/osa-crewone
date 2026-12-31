@@ -75,7 +75,10 @@ export async function GET(request: Request) {
   const canManage = isCrewAdmin(managed.member) || isPlatformAdmin(managed.member);
 
   const [monthData, ddayContext] = await Promise.all([
-    loadCrewCalendarMonth(managed.crew, isCalendarMonthKey(month) ? month : null, { canManage }),
+    loadCrewCalendarMonth(managed.crew, isCalendarMonthKey(month) ? month : null, {
+      canManage,
+      viewerMemberId: managed.member.id,
+    }),
     loadCrewDdayContext(managed.crew),
   ]);
   return jsonOk({
@@ -270,7 +273,7 @@ export async function POST(request: Request) {
 
   const updatedCrew = { id: crew.id, card_customization: nextCustomization };
   const [monthData, ctx] = await Promise.all([
-    loadCrewCalendarMonth(updatedCrew, eventDate.slice(0, 7), { canManage: true }),
+    loadCrewCalendarMonth(updatedCrew, eventDate.slice(0, 7), { canManage: true, viewerMemberId: member.id }),
     loadCrewDdayContext(updatedCrew),
   ]);
   revalidateCrewCards(crew.id);
@@ -355,7 +358,10 @@ export async function DELETE(request: Request) {
 
   const updatedCrew = { id: crew.id, card_customization: nextCustomization };
   const [monthData, ctx] = await Promise.all([
-    loadCrewCalendarMonth(updatedCrew, String(row.event_date ?? "").slice(0, 7), { canManage: true }),
+    loadCrewCalendarMonth(updatedCrew, String(row.event_date ?? "").slice(0, 7), {
+      canManage: true,
+      viewerMemberId: member.id,
+    }),
     loadCrewDdayContext(updatedCrew),
   ]);
   revalidateCrewCards(crew.id);

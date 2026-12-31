@@ -8,6 +8,7 @@ import { getCrewCalendarShare } from "@/lib/crew-calendar-share";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import { isCalendarMonthKey, parseCrewDdaySetting } from "@/lib/crew-events";
 import { loadCrewCalendarMonth, loadCrewDdayContext } from "@/lib/crew-events-server";
+import { isDateKey } from "@/lib/kst";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 
@@ -25,7 +26,7 @@ export default async function CrewCalendarPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; date?: string; event?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -36,7 +37,10 @@ export default async function CrewCalendarPage({
   ]);
   if (!crewData) notFound();
   const crew = crewData as CrewRow;
-  const monthParam = isCalendarMonthKey(sp.month) ? sp.month : null;
+  // 딥링크 — ?date=YYYY-MM-DD 로 그 날을 바로 선택, 달이 없으면 그 날의 달을 연다 (?event= 는 그 일정 카드로 스크롤)
+  const selectedDate = isDateKey(sp.date) ? sp.date : null;
+  const monthParam = isCalendarMonthKey(sp.month) ? sp.month : (selectedDate ? selectedDate.slice(0, 7) : null);
+  const focusEventId = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
 
   if (!session) redirect(`/login?next=${encodeURIComponent(`/crews/${crew.id}/calendar`)}`);
   if (isPendingCrewMember(session) && session.crew?.id === crew.id) redirect("/home");
@@ -77,7 +81,7 @@ export default async function CrewCalendarPage({
   const ddaySetting = parseCrewDdaySetting(parseCrewCardCustomization(crew.card_customization).ddaySetting);
 
   const [initialMonth, ddayContext, share] = await Promise.all([
-    loadCrewCalendarMonth(crew, monthParam, { canManage }),
+    loadCrewCalendarMonth(crew, monthParam, { canManage, viewerMemberId: viewer.id }),
     loadCrewDdayContext(crew),
     getCrewCalendarShare(crew.id),
   ]);
@@ -91,6 +95,8 @@ export default async function CrewCalendarPage({
         initialShareToken={share?.token ?? null}
         initialShareRsvpEnabled={share?.rsvpEnabled ?? true}
         canManageShare={canManage}
+        initialSelectedDate={selectedDate}
+        initialFocusEventId={focusEventId}
       />
     </div>
   );
