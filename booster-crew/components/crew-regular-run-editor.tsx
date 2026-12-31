@@ -206,7 +206,20 @@ function RegularRunModalBody({
     return base.weekdays;
   })();
   const seedTime = seed ? (formatTrainingTimesLabel(seed.training_time).split(" · ")[0] ?? "") : "";
-  const [enabled, setEnabled] = useState(seed ? true : base.enabled);
+  // 처음 설정하는 크루는 「매주 정기런 자동 표시」를 켜진 상태로 시작한다 (이미 저장된 설정이 있으면 그 값을 그대로)
+  const hasStoredConfig = Boolean(
+    base.enabled ||
+      base.weekdays.length > 0 ||
+      base.time ||
+      base.location ||
+      base.title ||
+      base.memo ||
+      base.trainingSummary.trim() ||
+      base.targetDistance ||
+      base.targetPace ||
+      base.repeatTraining,
+  );
+  const [enabled, setEnabled] = useState(seed || !hasStoredConfig ? true : base.enabled);
   const [weekdays, setWeekdays] = useState<TrainingWeekday[]>(initialWeekdays);
   const [time, setTime] = useState(seed && !base.time ? seedTime : (base.time ?? ""));
   const [location, setLocation] = useState(seed && !base.location ? seed.location_label : base.location);
