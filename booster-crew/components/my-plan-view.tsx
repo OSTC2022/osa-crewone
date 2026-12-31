@@ -15,7 +15,11 @@ import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
 import type { MotionClip } from "@/lib/strength-motion-types";
-import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
+import {
+  STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE,
+  canUseStrengthLibraryTools,
+  isStrengthImportLocked,
+} from "@/lib/strength-library-access";
 import {
   addStrengthImports,
   parseStrengthImports,
@@ -253,8 +257,11 @@ export function MyPlanView({
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
   const showStrength = plan.strengthIncluded === true || isAdmin;
-  // 영상 보관함 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
-  const showLibraryTools = showStrength && canUseStrengthLibraryTools(isAdmin);
+  // 영상 보관함 링크 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
+  const canUseLibraryTools = canUseStrengthLibraryTools(isAdmin);
+  const showLibraryTools = showStrength && canUseLibraryTools;
+  // 일반 회원: ＋ 보강운동 불러오기 버튼은 숨기지 않고 잠금(disabled · 회색) 상태로 보여 주며 안내 문구를 바꾼다
+  const importLocked = isStrengthImportLocked(isAdmin);
   // 자세 가이드 글 수정값 — 관리자가 저장·되돌리기 하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
   const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
   function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
@@ -445,6 +452,11 @@ export function MyPlanView({
   }
 
   const [importPickerDate, setImportPickerDate] = useState<string | null>(null);
+  // ＋ 보강운동 불러오기 — 관리자만 피커를 연다 (일반 회원 버튼은 disabled 이고 내부에서도 한 번 더 막는다)
+  function openImportPicker(dateKey: string) {
+    if (!canUseLibraryTools) return;
+    setImportPickerDate(dateKey);
+  }
 
   const completedSet = useMemo(() => new Set(completedDates), [completedDates]);
   const progress = useMemo(
@@ -981,20 +993,38 @@ export function MyPlanView({
                   </div>
                 </div>
               ) : null}
-              {showLibraryTools ? (
-                <button
-                  type="button"
-                  data-testid="my-plan-today-import-btn"
-                  onClick={() => setImportPickerDate(today)}
-                  className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
-                >
-                  ＋ 보강운동 불러오기
-                  {(importsByDate[today] ?? []).length > 0 ? (
-                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                      {(importsByDate[today] ?? []).length}개 담음
-                    </span>
+              {showStrength ? (
+                <div data-testid="my-plan-today-import">
+                  <button
+                    type="button"
+                    data-testid="my-plan-today-import-btn"
+                    data-locked={importLocked ? "1" : "0"}
+                    disabled={importLocked}
+                    aria-disabled={importLocked}
+                    onClick={() => openImportPicker(today)}
+                    className={
+                      "mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
+                      (importLocked
+                        ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+                        : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
+                    }
+                  >
+                    ＋ 보강운동 불러오기
+                    {!importLocked && (importsByDate[today] ?? []).length > 0 ? (
+                      <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                        {(importsByDate[today] ?? []).length}개 담음
+                      </span>
+                    ) : null}
+                  </button>
+                  {importLocked ? (
+                    <p
+                      data-testid="my-plan-today-import-lock"
+                      className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
+                    >
+                      {STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE}
+                    </p>
                   ) : null}
-                </button>
+                </div>
               ) : null}
             </div>
             ) : null}
@@ -1739,23 +1769,36 @@ export function MyPlanView({
                 ) : null}
               </div>
             ) : null}
-            {showLibraryTools ? (
+            {showStrength ? (
               <div className="mt-2" data-testid="my-plan-sheet-import">
                 <button
                   type="button"
                   data-testid="my-plan-sheet-import-btn"
-                  onClick={() => setImportPickerDate(selectedDate)}
-                  className="flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                  data-locked={importLocked ? "1" : "0"}
+                  disabled={importLocked}
+                  aria-disabled={importLocked}
+                  onClick={() => openImportPicker(selectedDate)}
+                  className={
+                    "flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
+                    (importLocked
+                      ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+                      : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
+                  }
                 >
                   ＋ 보강운동 불러오기
-                  {(importsByDate[selectedDate] ?? []).length > 0 ? (
+                  {!importLocked && (importsByDate[selectedDate] ?? []).length > 0 ? (
                     <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
                       {(importsByDate[selectedDate] ?? []).length}개 담음
                     </span>
                   ) : null}
                 </button>
-                <p className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400">
-                  영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요
+                <p
+                  data-testid="my-plan-sheet-import-note"
+                  className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
+                >
+                  {importLocked
+                    ? STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE
+                    : "영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요"}
                 </p>
               </div>
             ) : null}

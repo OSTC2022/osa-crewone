@@ -253,7 +253,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expectNoPageIssues(issues, "/strength");
   });
 
-  test("일반 회원 /my-plan/preview — 보관함 링크·＋ 보강운동 불러오기 숨김 · 스케줄에 뜬 운동 영상 모달은 정상 재생", async ({
+  test("일반 회원 /my-plan/preview — 보관함 링크 숨김 · ＋ 보강운동 불러오기 잠금(disabled·관리자 권한 필요) · 스케줄에 뜬 운동 영상 모달은 정상 재생", async ({
     page,
   }) => {
     await stubPlanApis(page);
@@ -262,17 +262,32 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
 
-    // 영상 보관함 링크 · 오늘의 루틴 불러오기 버튼은 비관리자에게 노출되지 않는다
+    // 영상 보관함 링크는 비관리자에게 노출되지 않는다
     await expect(page.locator('[data-testid="my-plan-video-library-link"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="my-plan-video-library-wrap"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="my-plan-today-import-btn"]')).toHaveCount(0);
 
-    // 날짜 상세 시트 — ＋ 보강운동 불러오기 버튼도 숨김
+    // 오늘의 루틴 불러오기 버튼 — 숨기지 않고 잠금(disabled) 상태로 보여 주며 관리자 권한 안내를 띄운다
+    const todayImportBtn = page.locator('[data-testid="my-plan-today-import-btn"]');
+    await expect(todayImportBtn).toBeVisible();
+    await expect(todayImportBtn).toBeDisabled();
+    await expect(todayImportBtn).toHaveAttribute("data-locked", "1");
+    await expect(page.locator('[data-testid="my-plan-today-import-lock"]')).toHaveText("🔒 관리자 권한 필요 (준비 중)");
+    // 비활성 버튼 — 강제로 눌러도 피커가 열리지 않는다
+    await todayImportBtn.click({ force: true });
+    await expect(page.locator('[data-testid="strength-picker-modal"]')).toHaveCount(0);
+
+    // 날짜 상세 시트 — ＋ 보강운동 불러오기 버튼도 잠금 · 안내 문구는 관리자 권한 안내로 교체
     await page.locator('[data-testid="plan-day-2026-12-28"]').click();
     const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
     await expect(sheet).toBeVisible();
-    await expect(page.locator('[data-testid="my-plan-sheet-import-btn"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="my-plan-sheet-import"]')).toHaveCount(0);
+    const sheetImportBtn = page.locator('[data-testid="my-plan-sheet-import-btn"]');
+    await expect(sheetImportBtn).toBeVisible();
+    await expect(sheetImportBtn).toBeDisabled();
+    await expect(sheetImportBtn).toHaveAttribute("data-locked", "1");
+    await expect(page.locator('[data-testid="my-plan-sheet-import-note"]')).toHaveText("🔒 관리자 권한 필요 (준비 중)");
+    await expect(sheet.locator('[data-testid="my-plan-sheet-import"]')).not.toContainText("영상 보관함에서");
+    await sheetImportBtn.click({ force: true });
+    await expect(page.locator('[data-testid="strength-picker-modal"]')).toHaveCount(0);
 
     // 본인 스케줄 루틴에 뜬 운동 — 4차 배치로 영상이 붙은 수건 집기(index 1) 영상 모달이 정상 재생된다
     const towelThumb = sheet.locator('[data-testid="strength-exercise-thumb-2026-12-28-1"] img');

@@ -193,6 +193,10 @@ test("보관함 접근 정책 — 비로그인·일반 회원은 차단, 관리�
   // 보관함 링크 · ＋ 보강운동 불러오기 피커는 관리자에게만
   assert.equal(access.canUseStrengthLibraryTools(true), true);
   assert.equal(access.canUseStrengthLibraryTools(false), false);
+  // 일반 회원에게는 ＋ 보강운동 불러오기 버튼을 숨기지 않고 잠금(disabled) 상태로 보여 준다
+  assert.equal(access.isStrengthImportLocked(false), true);
+  assert.equal(access.isStrengthImportLocked(true), false);
+  assert.equal(access.STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE, "🔒 관리자 권한 필요 (준비 중)");
   // 이 정책은 기존 isPlatformAdmin(member) 의 판별식(platform_role === 'admin')과 같다
   const isPlatformAdmin = (m) => Boolean(m && m.platform_role === "admin");
   assert.equal(isPlatformAdmin({ platform_role: "admin" }), true);
