@@ -126,6 +126,66 @@ test.describe("069 대회 설정 · 서브 대회 · 로드맵 (390×844)", () =
     await expectNoHorizontalOverflow(page, "10km + 서브 대회 2개");
     expectNoPageIssues(issues, "10km + 서브 대회 2개");
   });
+
+  test("대회 이름 연관검색 — 메인(직접 입력) · 서브 대회 이름 입력 → 공용 대회 드롭다운 → 탭하면 이름·날짜·종목 자동 채움", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/my-plan/preview?demo=10k-subs", { waitUntil: "networkidle" });
+    expect(res?.status(), "/my-plan/preview?demo=10k-subs HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await page.locator('[data-testid="race-setup-toggle"]').click();
+    await expect(page.locator('[data-testid="race-setup-form"]')).toBeVisible();
+
+    // ① 메인 대회 이름 직접 입력 — "서울" → 연관검색 목록 → 탭 → 이름·날짜 자동 채움
+    const mainName = page.locator('[data-testid="race-main-name"]');
+    await mainName.click();
+    await mainName.fill("서울");
+    await expect(page.locator('[data-testid="main-race-search-results"]')).toBeVisible();
+    await expect(page.locator('[data-testid="main-race-search-item-preview-race-1"]')).toContainText("2027 서울 국제마라톤");
+    await page.locator('[data-testid="main-race-search-item-preview-race-1"]').click();
+    await expect(mainName).toHaveValue("2027 서울 국제마라톤");
+    await expect(page.locator('[data-testid="race-main-date"]')).toHaveValue("2027-04-18");
+    await expect(page.locator('[data-testid="race-main-select"]')).toHaveValue("preview-race-1");
+    await expect(page.locator('[data-testid="main-race-search-results"]')).toHaveCount(0);
+
+    // 종목 자동 채움 — 풀코스를 골라 둔 상태에서 풀이 없는 하프 대회(동탄, half·10km)를 고르면 하프로 바뀐다
+    await page.locator('[data-testid="race-event-full"]').click();
+    await mainName.click();
+    await mainName.fill("동탄");
+    await expect(page.locator('[data-testid="main-race-search-item-preview-race-5"]')).toBeVisible();
+    await page.locator('[data-testid="main-race-search-item-preview-race-5"]').click();
+    await expect(mainName).toHaveValue("2027 동탄 하프마라톤");
+    await expect(page.locator('[data-testid="race-main-date"]')).toHaveValue("2027-03-07");
+    await expect(page.locator('[data-testid="race-event-half"]')).toHaveAttribute("aria-pressed", "true");
+
+    // ② 서브 대회 이름 — "수원경기"(공백 없이) → 공백 무시 일치 → 탭 → 이름·날짜·종목(10km) 자동 채움
+    await page.locator('[data-testid="add-subrace"]').click();
+    const subName = page.locator('[data-testid="subrace-name-2"]');
+    await subName.click();
+    await subName.fill("수원경기");
+    await expect(page.locator('[data-testid="subrace-2-search-results"]')).toBeVisible();
+    await expect(page.locator('[data-testid="subrace-2-search-item-preview-race-4"]')).toContainText("2027 수원 경기 10km 마라톤");
+    await page.locator('[data-testid="subrace-2-search-item-preview-race-4"]').click();
+    await expect(subName).toHaveValue("2027 수원 경기 10km 마라톤");
+    await expect(page.locator('[data-testid="subrace-date-2"]')).toHaveValue("2027-02-21");
+    await expect(page.locator('[data-testid="subrace-distance-2"]')).toHaveValue("10k");
+    await expect(page.locator('[data-testid="subrace-2-search-results"]')).toHaveCount(0);
+
+    // ③ 서브 대회 — 메인 대회(2027-03-07) 이후 대회(부산 2027-05-16)는 목록에 없다 → 직접 입력 유지
+    await subName.click();
+    await subName.fill("부산");
+    await expect(page.locator('[data-testid="subrace-2-search-empty"]')).toBeVisible();
+    await expect(page.locator('[data-testid="subrace-2-search-item-preview-race-6"]')).toHaveCount(0);
+    await subName.fill("직접 입력 대회");
+    await subName.press("Escape");
+    await page.locator('[data-testid="subrace-date-2"]').fill("2027-02-28");
+    await expect(subName).toHaveValue("직접 입력 대회");
+    await expect(page.locator('[data-testid="subrace-date-2"]')).toHaveValue("2027-02-28");
+
+    await expectNoHorizontalOverflow(page, "대회 이름 연관검색");
+    expectNoPageIssues(issues, "대회 이름 연관검색");
+  });
 });
 
 

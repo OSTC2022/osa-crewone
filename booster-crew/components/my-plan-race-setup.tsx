@@ -3,6 +3,13 @@
 import { useMemo, useState } from "react";
 
 import {
+  formatRaceDistanceLabels,
+  mainEventForDistances,
+  searchRaceOptions,
+  subDistanceForDistances,
+  type RaceSearchFilters,
+} from "@/lib/race-autocomplete";
+import {
   MAX_SUB_RACES,
   RACE_SETUP_EVENT_OPTIONS,
   SUB_RACE_DISTANCES,
@@ -45,13 +52,125 @@ function shortDate(dateKey: string): string {
 }
 
 function eventFromRaceDistances(distances: string[], current: RaceSetupEvent): RaceSetupEvent {
-  const set = new Set(distances.map((d) => String(d).toLowerCase()));
-  const has = (ev: RaceSetupEvent) => (ev === "10k" ? set.has("10km") || set.has("10k") : set.has(ev));
-  if (has(current)) return current;
-  if (set.has("full")) return "full";
-  if (set.has("half")) return "half";
-  if (set.has("10km") || set.has("10k")) return "10k";
-  return current;
+  return mainEventForDistances(distances, current) ?? current;
+}
+
+/**
+ * 공용 대회 이름 입력칸 + 연관검색 드롭다운 — 메인 대회(직접 입력) · 서브 대회 이름칸 공용.
+ *  · 입력하면 공용 대회 목록에서 공백 무시 부분 일치로 최대 8개를 입력칸 바로 아래에 보여 준다.
+ *  · 항목을 탭하면 onPick 으로 대회명·날짜·종목을 채운다(목록에 없으면 지금처럼 자유 입력).
+ */
+function RaceSearchField({
+  idPrefix,
+  inputTestId,
+  ariaLabel,
+  value,
+  placeholder,
+  inputClassName,
+  wrapperClassName,
+  options,
+  filters,
+  emptyWhenQuery,
+  emptyWhenBlank,
+  onChange,
+  onPick,
+}: {
+  idPrefix: string;
+  inputTestId: string;
+  ariaLabel: string;
+  value: string;
+  placeholder: string;
+  inputClassName: string;
+  wrapperClassName?: string;
+  options: RaceOptionLite[];
+  filters: RaceSearchFilters;
+  emptyWhenQuery: string;
+  emptyWhenBlank: string;
+  onChange: (name: string) => void;
+  onPick: (race: RaceOptionLite) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = `${idPrefix}-search-results`;
+  const results = open ? searchRaceOptions(options, value, filters) : [];
+  const hasQuery = value.trim().length > 0;
+
+  return (
+    <div className={"relative min-w-0 " + (wrapperClassName ?? "")}>
+      <input
+        type="text"
+        data-testid={inputTestId}
+        aria-label={ariaLabel}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        autoComplete="off"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        className={inputClassName}
+      />
+      {open ? (
+        <div
+          id={listId}
+          data-testid={listId}
+          role="listbox"
+          aria-label="공용 대회 이름 연관검색"
+          className="absolute inset-x-0 top-full z-40 mt-1 max-h-[236px] overflow-y-auto rounded-xl border border-sky-200 bg-white shadow-[0_14px_30px_-14px_rgba(15,23,42,0.35)]"
+        >
+          {results.length > 0 ? (
+            <ul className="divide-y divide-sky-50">
+              {results.map((r) => {
+                const distLabel = formatRaceDistanceLabels(r.distances);
+                return (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected="false"
+                      data-testid={`${idPrefix}-search-item-${r.id}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        onPick(r);
+                        setOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors hover:bg-sky-50"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] leading-snug font-extrabold text-slate-800">{r.title}</span>
+                        <span className="mt-0.5 block truncate text-[10px] leading-none font-bold text-slate-400">
+                          {[r.region, distLabel].filter(Boolean).join(" · ") || "지역·종목 정보 없음"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right text-[10.5px] leading-none font-extrabold tabular-nums text-blue-600">
+                        {r.date.replace(/-/g, ".")}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p data-testid={`${idPrefix}-search-empty`} className="px-3 py-2 text-[11px] leading-snug font-semibold text-slate-400">
+              {hasQuery ? emptyWhenQuery : emptyWhenBlank}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -316,14 +435,19 @@ export function MyPlanRaceSetup({
               ))}
             </select>
             <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <input
-                type="text"
-                data-testid="race-main-name"
-                aria-label="메인 대회 이름"
+              <RaceSearchField
+                idPrefix="main-race"
+                inputTestId="race-main-name"
+                ariaLabel="메인 대회 이름 (연관검색)"
                 value={mainName}
-                onChange={(e) => setMainName(e.target.value)}
                 placeholder="대회 이름 (예: 부산 러닝 페스티벌)"
-                className="h-10 w-full min-w-0 rounded-xl border border-sky-200 bg-white px-2.5 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400"
+                inputClassName="h-10 w-full min-w-0 rounded-xl border border-sky-200 bg-white px-2.5 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400"
+                options={raceOptions}
+                filters={{ mode: "main" }}
+                emptyWhenQuery="연관검색 결과가 없어요 — 대회 이름·날짜를 직접 입력해도 됩니다."
+                emptyWhenBlank="다가오는 공용 대회가 없어요 — 직접 입력해 주세요."
+                onChange={(name) => setMainName(name)}
+                onPick={(race) => pickRace(race.id)}
               />
               <input
                 type="date"
@@ -336,7 +460,8 @@ export function MyPlanRaceSetup({
             </div>
             <p className="mt-1 text-[10px] leading-snug font-semibold text-slate-400">
               {selectedRace ? "공용 대회 일정에서 골랐어요. " : ""}
-              날짜를 바꾸면 오늘부터 대회일(4~26주)에 맞춰 기간·테이퍼를 새로 잡아요.
+              대회 이름을 입력하면 공용 대회 연관검색이 뜨고, 고르면 날짜·종목까지 채워져요. 날짜를 바꾸면 오늘부터 대회일(4~26주)에
+              맞춰 기간·테이퍼를 새로 잡아요.
             </p>
           </div>
 
@@ -359,7 +484,7 @@ export function MyPlanRaceSetup({
             {subs.length === 0 ? (
               <p className="mt-1.5 rounded-xl bg-sky-50/70 px-2.5 py-2 text-[10.5px] leading-snug font-semibold text-slate-500">
                 중간 점검 대회를 넣으면 그 주는 서브 대회로 대체되고, 직전 1~3일 미니 테이퍼 · 직후 1~2일 회복 조깅이 자동으로
-                들어가요.
+                들어가요. 대회 이름을 입력하면 공용 대회 연관검색이 뜨고, 고르면 이름·날짜·종목이 자동으로 채워져요.
               </p>
             ) : (
               <ul className="mt-1.5 space-y-2">
@@ -373,14 +498,32 @@ export function MyPlanRaceSetup({
                       <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white">
                         서브 {i + 1}
                       </span>
-                      <input
-                        type="text"
-                        data-testid={`subrace-name-${i}`}
-                        aria-label={`서브 대회 ${i + 1} 이름`}
+                      <RaceSearchField
+                        idPrefix={`subrace-${i}`}
+                        inputTestId={`subrace-name-${i}`}
+                        ariaLabel={`서브 대회 ${i + 1} 이름 (연관검색)`}
                         value={sub.name}
-                        onChange={(e) => patchSub(i, { name: e.target.value })}
                         placeholder="대회 이름 (예: 신년 10km)"
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-sky-200 bg-white px-2 text-[12px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400"
+                        wrapperClassName="flex-1"
+                        inputClassName="h-9 w-full min-w-0 rounded-lg border border-sky-200 bg-white px-2 text-[12px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400"
+                        options={raceOptions}
+                        filters={{
+                          mode: "sub",
+                          mainDate,
+                          mainRaceId,
+                          mainName,
+                          excludeDates: subs.filter((other, j) => j !== i && other.date).map((other) => other.date),
+                        }}
+                        emptyWhenQuery="메인 대회 전에 맞는 공용 대회가 없어요 — 이름·날짜를 직접 입력해 주세요."
+                        emptyWhenBlank="메인 대회 전에 열리는 공용 대회가 없어요 — 직접 입력해 주세요."
+                        onChange={(name) => patchSub(i, { name })}
+                        onPick={(race) =>
+                          patchSub(i, {
+                            name: race.title,
+                            date: race.date,
+                            distance: subDistanceForDistances(race.distances),
+                          })
+                        }
                       />
                       <button
                         type="button"

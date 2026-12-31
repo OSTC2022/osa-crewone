@@ -34,6 +34,10 @@ const PREVIEW_RACE_OPTIONS: RaceOptionLite[] = [
   { id: "preview-race-1", title: "2027 서울 국제마라톤", date: "2027-04-18", region: "서울", distances: ["full", "10km"] },
   { id: "preview-race-2", title: "2027 봄 하프마라톤", date: "2027-03-28", region: "경기", distances: ["half", "10km"] },
   { id: "preview-race-3", title: "2027 신년 10km 레이스", date: "2027-01-17", region: "서울", distances: ["10km"] },
+  // 연관검색 E2E 용 — 「수원경기」 공백 무시 일치 · 메인 대회 이후(부산) 필터 확인
+  { id: "preview-race-4", title: "2027 수원 경기 10km 마라톤", date: "2027-02-21", region: "경기 수원", distances: ["10km", "5km"] },
+  { id: "preview-race-5", title: "2027 동탄 하프마라톤", date: "2027-03-07", region: "경기 화성", distances: ["half", "10km"] },
+  { id: "preview-race-6", title: "2027 부산 국제마라톤", date: "2027-05-16", region: "부산", distances: ["full"] },
 ];
 
 const PREVIEW_DEMO_RACE_SETUP: RaceSetupRequest = {
