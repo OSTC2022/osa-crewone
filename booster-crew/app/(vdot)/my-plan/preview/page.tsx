@@ -5,7 +5,7 @@ import { MyPlanView } from "@/components/my-plan-view";
 import { buildMemberAssignedPlan, type AssignedPlanRow } from "@/lib/assigned-training-plans";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
-import { buildTrainingPlan, type PlannerInput } from "@/lib/training-planner";
+import { addDaysKey, buildTrainingPlan, type PlannerInput } from "@/lib/training-planner";
 import { applyMemberRaceSetup, normalizeRaceSetupRequest, type RaceSetupRequest } from "@/lib/training-plan-race-setup";
 import type { RaceOptionLite } from "@/components/my-plan-race-setup";
 
@@ -25,6 +25,9 @@ export const metadata: Metadata = {
  *    기본은 일반 회원 화면(보관함 링크·불러오기 숨김 · 루틴 영상 모달만)을 결정론적으로 보여 준다.
  *  · 066 — 미리보기의 현재 시각은 PREVIEW_TODAY 12:00 KST 로 고정한다. 일반 회원은 토요일 18:00 KST
  *    공개 게이트로 1주차만 열리고(다음 주는 잠김 · 월간 달력 숨김), 관리자는 전체 17주차와 월간 달력을 본다.
+ *  · 엘리트 코칭 엔진 2단계 — `?ankle=1` 이면 plan_json.eliteStrengthMode = true(⚡ 발목 탄성·짧은 접지 루틴)로 배정된
+ *    상태를 재현한다(기본 OFF). `&week=6` 을 같이 주면 플랜 시작일을 그 주차만큼 당겨 「오늘」이 그 주차가 된다
+ *    (도입 1~2주 이후 정상 처방·테이퍼 해제 등을 390px 로 검증하기 위한 QA 용).
  */
 const PREVIEW_TODAY = "2026-12-28";
 /** 2026-12-28 12:00 KST = 2026-12-28 03:00 UTC — 2주차 공개(2027-01-02 18:00 KST) 전 */
@@ -51,7 +54,9 @@ const PREVIEW_DEMO_RACE_SETUP: RaceSetupRequest = {
   ],
 };
 
-function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) {
+function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false, ankleOn = false, ankleWeek?: number) {
+  const weekShift = ankleOn && ankleWeek != null && ankleWeek >= 1 ? Math.round(ankleWeek) : 1;
+  const previewStartDate = weekShift > 1 ? addDaysKey(PREVIEW_TODAY, -(weekShift - 1) * 7) : PREVIEW_TODAY;
   const input: PlannerInput = {
     athleteName: "테스트회원",
     goalDistance: "full",
@@ -71,12 +76,14 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) 
     bodyFatPct: null,
     maxHr: null,
     duration: "4m",
-    startDate: PREVIEW_TODAY,
+    startDate: previewStartDate,
   };
   let plan = buildTrainingPlan(input);
   // 070 — 미리보기 기본은 「러닝 + 근력·보강운동 포함」 배정을 재현한다(기존 E2E 유지).
   //       ?strength=off 이면 「러닝만」 배정(근력·보강운동 숨김)을 재현한다.
   plan.strengthIncluded = !strengthOff;
+  // 엘리트 코칭 엔진 2단계 — ?ankle=1 이면 ⚡ 엘리트 탄력·발목 강성 모드 ON(러닝만이면 무시).
+  plan.eliteStrengthMode = ankleOn && !strengthOff;
   let lastWeek = plan.weeks[plan.weeks.length - 1];
   let row: AssignedPlanRow = {
     id: "preview-plan",
@@ -86,7 +93,7 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) 
     goal_event: "full",
     goal_time_sec: 3 * 3600 + 30 * 60,
     weeks: plan.weeksCount,
-    start_date: PREVIEW_TODAY,
+    start_date: previewStartDate,
     race_date: lastWeek.endDate,
     plan_json: plan,
     completed_dates: [],
@@ -130,12 +137,14 @@ function buildPreviewPlan(isAdmin: boolean, demo?: string, strengthOff = false) 
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string; ankle?: string; week?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
   const isAdmin = sp.admin === "1";
-  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off");
+  const ankleWeekRaw = Number(sp.week);
+  const ankleWeek = Number.isInteger(ankleWeekRaw) && ankleWeekRaw >= 1 && ankleWeekRaw <= 26 ? ankleWeekRaw : undefined;
+  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek);
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },

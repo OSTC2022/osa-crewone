@@ -15,6 +15,7 @@ import {
   type TrainingPlan,
 } from '@/lib/training-planner'
 import { buildEliteNutritionSummary } from '@/lib/elite-nutrition-periodization'
+import { buildAnkleStiffnessSummary } from '@/lib/elite-ankle-stiffness'
 import { Card, CardTitle } from './planner-ui'
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -37,12 +38,15 @@ export function PlannerOverview({
   plan,
   totalPeriod,
   showEliteNutrition = false,
+  showEliteStrength = false,
 }: {
   plan: TrainingPlan
   /** 주간 공개 모드에서 plan.weeks 가 공개 주차만 담긴 때 — 전체 기간 표시용 */
   totalPeriod?: { startDate: string; endDate: string; weeksCount: number }
   /** 총관리자 플래너(/pace/planner) 전용 — 영양·체성분 주기화 요약 블록(회원 화면·가이드 탭에서는 숨김) */
   showEliteNutrition?: boolean
+  /** 총관리자 플래너(/pace/planner) 전용 — ⚡ 엘리트 탄력·발목 강성 모드 주간 배치 요약(회원 화면·가이드 탭에서는 숨김) */
+  showEliteStrength?: boolean
 }) {
   const [showPrinciples, setShowPrinciples] = useState(false)
   const dur = PLANNER_DURATIONS[plan.input.duration]
@@ -57,6 +61,22 @@ export function PlannerOverview({
         totalWeeks: totalPeriod?.weeksCount ?? plan.weeksCount,
       })
     : null
+  // 엘리트 코칭 엔진 2단계 — 모드 ON 일 때만 주간 배치 요약(3축 처방·안전 기준·근거)을 총관리자 화면에 보여 준다
+  const eliteStrength =
+    showEliteStrength && plan.eliteStrengthMode === true
+      ? buildAnkleStiffnessSummary({
+          weeks: plan.weeks.map((wk) => ({
+            index: wk.index,
+            phase: wk.phase,
+            days: wk.days.map((d) => ({ date: d.date, kind: d.kind, isRace: d.isRace })),
+          })),
+          totalWeeks: totalPeriod?.weeksCount ?? plan.weeksCount,
+          tier: resolveWeightTier(w.tier),
+          muscleCondition: plan.input.muscleCondition,
+        })
+      : null
+  const ankleHeldByMuscle =
+    plan.input.muscleCondition === 'recovering' || plan.input.muscleCondition === 'sore'
   // 저장된 기존 플랜(수준·체지방 범위 필드 없음)은 일반 건강 기준으로 하위호환 표시
   const weightTier = resolveWeightTier(w.tier)
   const weightTierLabel = PLANNER_WEIGHT_TIERS[weightTier].label
@@ -385,6 +405,78 @@ export function PlannerOverview({
           </Card>
         </div>
       </div>
+
+      {/* 총관리자 전용 — ⚡ 엘리트 탄력·발목 강성 모드 주간 배치 요약 (회원 화면·가이드 탭에서는 숨김) */}
+      {eliteStrength ? (
+        <Card className="p-3 sm:p-4" dataTestId="planner-ankle-summary">
+          <CardTitle
+            title="⚡ 엘리트 탄력·발목 강성 모드 — 주간 배치 요약"
+            hint="아킬레스·발목 강성 & 짧은 접지시간(GCT) — 총관리자 화면 전용 요약"
+            right={
+              <span
+                data-testid="planner-ankle-tier-badge"
+                className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] font-bold text-blue-700"
+              >
+                {eliteStrength.tierLabel} · {eliteStrength.protocolLabel}
+              </span>
+            }
+          />
+          <p
+            data-testid="planner-ankle-schedule"
+            className="mt-2 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11.5px] leading-snug font-extrabold break-keep text-slate-800"
+          >
+            주간 배치 — {eliteStrength.scheduleLabel}
+          </p>
+          <ol data-testid="planner-ankle-axes" className="mt-2 space-y-1.5">
+            {eliteStrength.axes.map((ax, i) => (
+              <li
+                key={ax.id}
+                className="flex items-start gap-2 rounded-xl border border-sky-100 bg-sky-50/40 px-2.5 py-1.5"
+              >
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[9.5px] font-bold text-white">
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11.5px] leading-tight font-extrabold text-slate-800">{ax.title}</p>
+                  <p className="mt-0.5 text-[10.5px] leading-snug break-keep text-slate-600">{ax.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p
+            data-testid="planner-ankle-progression"
+            className="mt-2 text-[10.5px] leading-relaxed font-semibold break-keep text-slate-500"
+          >
+            · {eliteStrength.progressionNote}
+            <br />· {eliteStrength.phaseRail}
+          </p>
+          {ankleHeldByMuscle ? (
+            <p
+              data-testid="planner-ankle-held-note"
+              className="mt-1.5 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug font-bold break-keep text-amber-800"
+            >
+              현재 근육·부상 상태(통증 주의·복귀) — 이 플랜은 탄력 모드 미적용(회복 루틴만). 상태가 좋아지면 모드를 다시 켜세요.
+            </p>
+          ) : null}
+          <ul
+            data-testid="planner-ankle-safety"
+            className="mt-2 space-y-1 rounded-xl border border-blue-100 bg-white px-2.5 py-1.5"
+          >
+            {eliteStrength.safety.map((s) => (
+              <li key={s.level} className="text-[10.5px] leading-snug break-keep text-slate-600">
+                <b className="text-slate-800">{s.label}</b> — {s.criteria}
+                <br />→ {s.action}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[10.5px] leading-relaxed font-semibold break-keep text-slate-500">
+            {eliteStrength.safetyNote}
+          </p>
+          <p data-testid="planner-ankle-evidence" className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+            근거: {eliteStrength.evidence}
+          </p>
+        </Card>
+      ) : null}
 
       {/* 페이스 + 심박 */}
       <Card className="p-3 sm:p-4" dataTestId="pace-card">

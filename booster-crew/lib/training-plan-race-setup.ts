@@ -467,6 +467,8 @@ export function applyMemberRaceSetup(args: {
 
   // 070 — 대회 설정으로 다시 짤 때도 관리자가 배정한 「보강운동 포함」 표시는 그대로 유지한다
   if (plan.strengthIncluded !== undefined) rebuilt.strengthIncluded = plan.strengthIncluded;
+  // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드 표시도 그대로 유지한다
+  if (plan.eliteStrengthMode !== undefined) rebuilt.eliteStrengthMode = plan.eliteStrengthMode;
   const setup: PlanRaceSetup = {
     version: 1,
     event: request.event,

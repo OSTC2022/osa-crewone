@@ -475,6 +475,50 @@ export function PlannerForm({
                 ))}
               </div>
             </div>
+
+            {/* 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(기본 OFF · competitive/elite 선택 시 안내 강조) */}
+            <div className="flex flex-col gap-1.5" data-testid="planner-elite-strength-group">
+              <FieldLabel>엘리트 탄력 · 발목 강성</FieldLabel>
+              <label
+                data-testid="planner-elite-strength-mode"
+                className={
+                  'flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition ' +
+                  (draft.eliteStrengthMode === true
+                    ? 'border-blue-500 bg-blue-50/80 ring-1 ring-blue-300'
+                    : weightTier === 'general'
+                      ? 'border-sky-100 bg-white hover:bg-sky-50/60'
+                      : 'border-amber-300 bg-amber-50/70 hover:bg-amber-50')
+                }
+              >
+                <input
+                  type="checkbox"
+                  data-testid="planner-elite-strength-mode-checkbox"
+                  checked={draft.eliteStrengthMode === true}
+                  onChange={(e) => onPatch({ eliteStrengthMode: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[12px] leading-tight font-extrabold text-slate-900">
+                    ⚡ 엘리트 탄력·발목 강성 모드
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+                    주 2회 · 최소 48시간 간격 — 등척성 카프 홀드 · 저접지 플라이오 · 전방 회복 드릴
+                  </span>
+                  <span
+                    data-testid="planner-elite-strength-hint"
+                    className={
+                      'mt-1 block text-[10.5px] leading-snug font-bold break-keep ' +
+                      (weightTier === 'general' ? 'text-slate-500' : 'text-amber-800')
+                    }
+                  >
+                    {weightTier === 'general'
+                      ? '일반 건강 — 기본형(양발 포고 홉 · 맨몸 등척성)으로 동작 난이도가 자동 조정됩니다.'
+                      : '기록형·엘리트 권장 — 아킬레스·발목 강성과 짧은 접지시간을 함께 올립니다.'}{' '}
+                    「러닝 + 근력·보강운동」으로 배정하면 회원 화면에 발목 탄성 루틴이 표시됩니다.
+                  </span>
+                </span>
+              </label>
+            </div>
           </div>
         </Block>
       </div>

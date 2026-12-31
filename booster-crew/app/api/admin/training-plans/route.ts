@@ -74,7 +74,13 @@ export async function POST(request: Request) {
   // 070 — 「러닝 + 근력·보강운동 포함」 선택(기본 false = 러닝만 · 회원 화면에서 근력·보강운동 숨김)
   const includeRaw =
     body.includeStrength ?? body.include_strength ?? planObj.includeStrength ?? planObj.include_strength;
-  const normalized = normalizeAssignPlanPayload({ ...planObj, includeStrength: includeRaw });
+  // 엘리트 코칭 엔진 2단계 — ⚡ 엘리트 탄력·발목 강성 모드(러닝 + 근력·보강운동일 때만 유효)
+  const eliteRaw =
+    body.eliteStrengthMode ??
+    body.elite_strength_mode ??
+    planObj.eliteStrengthMode ??
+    planObj.elite_strength_mode;
+  const normalized = normalizeAssignPlanPayload({ ...planObj, includeStrength: includeRaw, eliteStrengthMode: eliteRaw });
   if (!normalized.ok) return jsonError(normalized.error, 400);
 
   const deliveryRaw = body.deliveryMode ?? body.delivery_mode ?? planObj.deliveryMode ?? planObj.delivery_mode;
@@ -96,6 +102,7 @@ export async function POST(request: Request) {
     deliveryMode: delivery.deliveryMode,
     releasedUntilWeek: delivery.releasedUntilWeek,
     includeStrength: normalized.value.includeStrength,
+    eliteStrengthMode: normalized.value.eliteStrengthMode,
   });
 }
 
