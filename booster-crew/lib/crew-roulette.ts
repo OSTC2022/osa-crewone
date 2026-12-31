@@ -873,6 +873,23 @@ export function appendRouletteHistory(
   );
 }
 
+/**
+ * 이력에서 entryId 1건만 정확히 제거 (원본 불변 · 다른 항목과 순서는 그대로)
+ *  · 해당 id 가 없으면 removed = null, entries 는 원본과 같은 목록을 돌려준다
+ *  · 배열이 비어도 빈 배열을 그대로 돌려준다 (호출부가 { entries: [] } 로 저장)
+ */
+export function removeRouletteHistoryEntry(
+  entries: RouletteHistoryEntry[],
+  entryId: string,
+): { entries: RouletteHistoryEntry[]; removed: RouletteHistoryEntry | null } {
+  const list = entries ?? [];
+  const id = typeof entryId === "string" ? entryId.trim() : "";
+  if (!id) return { entries: [...list], removed: null };
+  const removed = list.find((e) => e && e.id === id) ?? null;
+  if (!removed) return { entries: [...list], removed: null };
+  return { entries: list.filter((e) => e && e.id !== id), removed };
+}
+
 /** 같은 기간·같은 종목의 당첨 이력 (최신순 · 룰렛·1등 지급 모두) */
 export function winnersInPeriod(
   entries: RouletteHistoryEntry[],
