@@ -972,7 +972,7 @@ function PoseGuideSlide({
                   : "bg-blue-600 text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
               }
             >
-              {addedToRoutine ? st.addedBadge : (addToRoutineLabel ?? st.addDefault)}
+              {addedToRoutine ? st.addedToRoutineBadge : (addToRoutineLabel ?? st.addDefault)}
             </button>
           ) : null}
           {onToggleDone ? (

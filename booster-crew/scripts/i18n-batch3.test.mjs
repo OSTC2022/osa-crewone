@@ -20,6 +20,7 @@ import {
   localizeWeekday,
 } from "../lib/i18n/labels.ts";
 import { detectBrowserGuide } from "../lib/push-browser-guide.ts";
+import { roomTabLabel, roomTabShortLabel } from "../lib/room-tabs.ts";
 
 const BATCH3_NAMESPACES = [
   "guides",
@@ -29,6 +30,7 @@ const BATCH3_NAMESPACES = [
   "myCard",
   "pbCard",
   "strength",
+  "crewRoom",
 ];
 
 function placeholders(value) {
@@ -120,4 +122,13 @@ test("푸시 브라우저 안내 영문 문구 (locale: en) · 기본은 기존 
   const desktop = detectBrowserGuide("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", { locale: "en" });
   assert.equal(desktop.id, "desktop");
   assert.ok(!/[\uAC00-\uD7A3]/.test(desktop.summary + desktop.steps.join(" ")));
+});
+
+test("크루방 탭 라벨 영문 매핑 (ko 는 원문 유지)", () => {
+  assert.equal(roomTabLabel("ranking", undefined, "ko"), "🏅 크루방");
+  assert.equal(roomTabLabel("ranking", undefined, "en"), "🏅 Crew room");
+  assert.equal(roomTabLabel("members", 12, "en"), "👥 Members (12)");
+  assert.equal(roomTabLabel("members", 12), "👥 멤버 (12명)");
+  assert.equal(roomTabShortLabel("training", "en"), "Training");
+  assert.equal(roomTabShortLabel("training"), "주간 훈련표");
 });
