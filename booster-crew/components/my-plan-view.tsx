@@ -9,6 +9,7 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
+import { TrainingSessionSteps } from "@/components/training-session-steps";
 import { AnkleStiffnessCard } from "@/components/ankle-stiffness-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
@@ -2286,15 +2287,13 @@ export function MyPlanView({
                             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5"
                             style={{ touchAction: "pan-y" }}
                           >
+                            {/* 실행 방법 — /home 이번 주 스케줄 팝업과 같은 공용 컴포넌트(단계별 색상 카드 · 페이스 칩 · 📖 용어 박스) */}
                             {card.day.main.length > 0 ? (
-                              <ul className="mt-3 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
-                                {card.day.main.map((line, i) => (
-                                  <li key={i} className="flex gap-1.5">
-                                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
-                                    <span className="min-w-0 break-keep">{line}</span>
-                                  </li>
-                                ))}
-                              </ul>
+                              <TrainingSessionSteps
+                                lines={card.day.main}
+                                testIdPrefix={`my-plan-day-${card.dateKey}-main`}
+                                className="mt-3"
+                              />
                             ) : null}
 
                             <div className="mt-3 flex flex-wrap gap-1.5">

@@ -540,12 +540,12 @@ test("아코디언 UI — 훈련일 행 탭으로 펼침(aria-expanded·▾) · 
   assert.ok(src.includes("function WeeklyDayDetail("), "상세 패널 컴포넌트");
   assert.ok(src.includes("home-weekly-modal-pace-"), "🎯 목표 페이스 박스");
   assert.ok(src.includes("t.modalPaceTitle") && src.includes("day.paceText"), "paceText 표시");
-  assert.ok(src.includes("home-weekly-modal-steps-"), "실행 방법 목록");
-  assert.ok(src.includes("day.main"), "main 표시");
-  assert.ok(src.includes("splitStepLine") && src.includes("STEP_LINE_RE"), "1️⃣~5️⃣ 단계 줄 강조");
-  assert.ok(src.includes('line.startsWith("📖")'), "📖 용어 설명 줄 분리");
-  assert.ok(src.includes("home-weekly-modal-glossary-") && src.includes("t.modalGlossaryTitle"), "용어 설명 연한 박스");
-  assert.ok(src.includes("glossaryParts"), "용어·설명 분리");
+  // 실행 방법 + 📖 용어 설명은 /my-plan 날짜 상세와 같은 공용 컴포넌트로 렌더한다
+  assert.ok(src.includes('import { TrainingSessionSteps } from "@/components/training-session-steps"'), "공용 실행 방법 컴포넌트 import");
+  assert.ok(src.includes("<TrainingSessionSteps") && src.includes("lines={mainLines}"), "공용 컴포넌트로 main 렌더");
+  assert.ok(src.includes("testIdPrefix={`home-weekly-modal-${dateKey}`}"), "공용 컴포넌트 testId 접두사");
+  assert.ok(src.includes("glossaryTitle={t.modalGlossaryTitle}"), "📖 용어 설명 제목");
+  assert.ok(src.includes("t.modalStepsTitle"), "실행 방법 섹션 제목");
   assert.ok(src.includes("home-weekly-modal-note-") && src.includes("day.note") && src.includes("t.modalNoteTitle"), "코칭 메모");
   assert.ok(src.includes("home-weekly-modal-duration-") && src.includes("day.durationMin") && src.includes("formatPlanDurationLabel"), "예상 시간");
   assert.ok(src.includes("formatPlanKm(day.distanceKm)"), "거리 칩");

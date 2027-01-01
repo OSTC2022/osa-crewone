@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { planKindStyle } from "@/components/assigned-plan-kind";
 import { CrewModal } from "@/components/crew-modal";
 import { HomeRaceCard, HomeRaceDetailModal } from "@/components/home-race-list";
+import { TrainingSessionSteps } from "@/components/training-session-steps";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatPlanDurationLabel, formatPlanKm, formatWeeklyReleaseLabel } from "@/lib/assigned-training-plans";
 import type { HomeRaceItem } from "@/lib/home-races";
@@ -292,31 +293,6 @@ function WeeklyScheduleCard({
   );
 }
 
-/** 실행 방법(main) 한 줄 — "1️⃣ 워밍업: …" 처럼 번호 단계면 번호·단계 이름을 굵게 나눠 보여 준다 */
-const STEP_LINE_RE = /^([1-5]\uFE0F?\u20E3)\s*([^:]{1,14}):\s*([\s\S]+)$/;
-
-function splitStepLine(line: string): { badge: string; label: string; body: string } | null {
-  const match = STEP_LINE_RE.exec(line);
-  if (!match) return null;
-  const label = match[2].trim();
-  const body = match[3].trim();
-  if (!label || !body) return null;
-  return { badge: match[1], label, body };
-}
-
-/** 「📖 용어 설명 — E(Easy) 페이스: …」 줄을 용어 · 설명으로 나눈다 */
-function glossaryParts(line: string): { term: string; desc: string } {
-  const stripped = line
-    .replace(/^📖\s*/, "")
-    .replace(/^(용어 설명|Glossary)\s*[—–-]\s*/i, "")
-    .trim();
-  const idx = stripped.indexOf(":");
-  if (idx > 0 && idx <= 48) {
-    return { term: stripped.slice(0, idx).trim(), desc: stripped.slice(idx + 1).trim() };
-  }
-  return { term: "", desc: stripped };
-}
-
 /** 이 훈련일에 펼쳐서 보여 줄 상세가 있는지 — 옛 플랜처럼 상세가 없으면 아코디언을 만들지 않는다 */
 function hasDayDetail(day: HomeWeeklyDayModel): boolean {
   if (day.isRest) return false;
@@ -347,8 +323,9 @@ function initialExpandedDate(weekly: HomeWeeklyScheduleModel, focusDate: string 
 }
 
 /**
- * 펼쳐진 요일 상세 — 🎯 목표 페이스 · 실행 방법(1️⃣~5️⃣) · 📖 용어 설명 · 코칭 메모
- *  · 390px 모바일 입문자 가독성 우선: 제목 → 연한 박스 → 줄바꿈 그대로
+ * 펼쳐진 요일 상세 — 🎯 목표 페이스 · 거리/예상 시간/심박 칩 · 실행 방법 · 코칭 메모
+ *  · 실행 방법(1️⃣~5️⃣ 단계 카드 · 페이스 미니 칩 · 📖 용어 설명 박스)은 /my-plan 날짜 상세와 같은
+ *    공용 컴포넌트(TrainingSessionSteps)로 렌더해 두 화면이 완전히 같다.
  */
 function WeeklyDayDetail({
   day,
@@ -361,9 +338,7 @@ function WeeklyDayDetail({
 }) {
   const { m, locale } = useI18n();
   const t = m.homeSchedule;
-  const lines = Array.isArray(day.main) ? day.main : [];
-  const glossaryLines = lines.filter((line) => line.startsWith("📖"));
-  const actionLines = lines.filter((line) => !line.startsWith("📖"));
+  const mainLines = Array.isArray(day.main) ? day.main : [];
 
   return (
     <div
@@ -415,60 +390,16 @@ function WeeklyDayDetail({
         ) : null}
       </div>
 
-      {/* 실행 방법 — 1️⃣~5️⃣ 단계 · 옛 플랜은 짧은 문장 그대로 한 줄씩 */}
-      {actionLines.length > 0 ? (
+      {/* 실행 방법 — 1️⃣~5️⃣ 단계 카드 · 페이스 미니 칩 · 📖 용어 설명 (/my-plan 날짜 상세와 공용 컴포넌트) */}
+      {mainLines.length > 0 ? (
         <div className="mt-2.5">
           <p className="text-[10.5px] leading-none font-extrabold tracking-tight text-slate-500">{t.modalStepsTitle}</p>
-          <ul data-testid={`home-weekly-modal-steps-${dateKey}`} className="mt-1.5 space-y-1">
-            {actionLines.map((line, i) => {
-              const step = splitStepLine(line);
-              return (
-                <li
-                  key={i}
-                  className="flex gap-1.5 rounded-lg bg-white/85 px-2.5 py-1.5 text-[12px] leading-relaxed text-slate-700 ring-1 ring-slate-100"
-                >
-                  {step ? (
-                    <span className="min-w-0 break-keep">
-                      <span className="font-extrabold text-sky-700">
-                        {step.badge} {step.label}
-                      </span>
-                      <span className="text-slate-600"> — {step.body}</span>
-                    </span>
-                  ) : (
-                    <>
-                      <span aria-hidden="true" className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-sky-400" />
-                      <span className="min-w-0 break-keep">{line}</span>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : null}
-
-      {/* 📖 용어 설명 — 살짝 구분된 연한 박스 */}
-      {glossaryLines.length > 0 ? (
-        <div
-          data-testid={`home-weekly-modal-glossary-${dateKey}`}
-          className="mt-2 rounded-xl border border-sky-100 bg-sky-50/80 px-3 py-2"
-        >
-          <p className="flex items-center gap-1 text-[10.5px] leading-none font-extrabold text-sky-700">
-            <span aria-hidden="true">📖</span>
-            {t.modalGlossaryTitle}
-          </p>
-          <ul className="mt-1.5 space-y-1">
-            {glossaryLines.map((line, i) => {
-              const g = glossaryParts(line);
-              return (
-                <li key={i} className="text-[11.5px] leading-relaxed break-keep text-slate-600">
-                  {g.term ? <span className="font-bold text-slate-800">{g.term}</span> : null}
-                  {g.term ? " — " : null}
-                  {g.desc}
-                </li>
-              );
-            })}
-          </ul>
+          <TrainingSessionSteps
+            lines={mainLines}
+            testIdPrefix={`home-weekly-modal-${dateKey}`}
+            glossaryTitle={t.modalGlossaryTitle}
+            className="mt-1.5"
+          />
         </div>
       ) : null}
 
