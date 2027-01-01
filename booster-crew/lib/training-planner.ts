@@ -3696,6 +3696,7 @@ function buildFullQuality(ctx: WeekCtx, phase: PlannerPhaseId, targetKm: number)
 
   if (tier === 'competitive') {
     if (phase === 'base') {
+      if (cycle === 0) return buildStrideJogSession(ctx, targetKm)
       if (cycle === 1) {
         return buildContinuousBlock({
           ctx,
