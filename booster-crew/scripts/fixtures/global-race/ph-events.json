@@ -1,0 +1,267 @@
+[
+ {
+  "slug": "ayala-philippine-marathon-2027",
+  "rest": {
+   "id": 85334,
+   "date": "2026-11-01T16:52:06",
+   "modified": "2026-12-09T09:22:06",
+   "slug": "ayala-philippine-marathon-2027",
+   "link": "https://www.pinoyfitness.com/event/ayala-philippine-marathon-2027/",
+   "title": {
+    "rendered": "Ayala Philippine Marathon 2027"
+   },
+   "content": {
+    "rendered": "<p>The Ayala Philippine Marathon returns for its second edition on April 4, 2027, in Makati City! Part of the Philippine Marathon Majors, the event brings together elite athletes and recreational runners for an exciting celebration of Filipino distance running.</p>\n<p>Registration Fees (Early Bird):<br />\n&#8211; 42KM – ₱2,600<br />\n&#8211; 21KM – ₱2,200<br />\n&#8211; 10KM – ₱1,600<br />\n&#8211; 5KM – ₱1,400</p>\n",
+    "protected": false
+   },
+   "excerpt": {
+    "rendered": "<p>Ayala Triangle Gardens · 5K,10K,21K,42K · RUNRIO</p>\n",
+    "protected": false
+   }
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "Event",
+   "name": "Ayala Philippine Marathon 2027",
+   "url": "https://www.pinoyfitness.com/event/ayala-philippine-marathon-2027/",
+   "description": "Ayala Triangle Gardens · 5K,10K,21K,42K · RUNRIO",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "startDate": "2027-04-04",
+   "location": {
+    "@type": "Place",
+    "name": "Ayala Triangle Gardens",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "MAKATI",
+     "addressRegion": "METRO-MANILA",
+     "addressCountry": "PH"
+    }
+   },
+   "image": [
+    "https://www.pinoyfitness.com/wp-content/uploads/2026/11/ayala-philippine-marathon-2027-poster.webp"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "url": "https://raceroster.com/events/2027/167164/ayala-philippine-marathon-2027",
+    "availability": "https://schema.org/InStock"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "RUNRIO"
+   }
+  }
+ },
+ {
+  "slug": "run-in-clark-leg-1-2027",
+  "rest": {
+   "id": 85723,
+   "date": "2026-12-21T08:52:06",
+   "modified": "2026-12-21T08:52:06",
+   "slug": "run-in-clark-leg-1-2027",
+   "link": "https://www.pinoyfitness.com/event/run-in-clark-leg-1-2027/",
+   "title": {
+    "rendered": "RUN IN CLARK (LEG 1) 2027"
+   },
+   "content": {
+    "rendered": "<p>RUN IN CLARK LEG 1 &#8211; March 14, 2027</p>\n",
+    "protected": false
+   },
+   "excerpt": {
+    "rendered": "<p>Clark · 5K,10K,21K · Speedstar Sports</p>\n",
+    "protected": false
+   }
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "Event",
+   "name": "RUN IN CLARK (LEG 1) 2027",
+   "url": "https://www.pinoyfitness.com/event/run-in-clark-leg-1-2027/",
+   "description": "Clark · 5K,10K,21K · Speedstar Sports",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "startDate": "2027-03-14",
+   "location": {
+    "@type": "Place",
+    "name": "Clark",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "ANGELES-CITY",
+     "addressRegion": "PAMPANGA",
+     "addressCountry": "PH"
+    }
+   },
+   "image": [
+    "https://www.pinoyfitness.com/wp-content/uploads/2026/12/CLARK-CCM-2027-poster.webp"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "url": "https://www.facebook.com/ClarkCityMarathon",
+    "availability": "https://schema.org/InStock"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Speedstar Sports"
+   }
+  }
+ },
+ {
+  "slug": "pinoy-fitness-earth-virtual-challenge-2027",
+  "rest": {
+   "id": 85403,
+   "date": "2026-11-10T15:26:21",
+   "modified": "2026-11-21T15:35:43",
+   "slug": "pinoy-fitness-earth-virtual-challenge-2027",
+   "link": "https://www.pinoyfitness.com/event/pinoy-fitness-earth-virtual-challenge-2027/",
+   "title": {
+    "rendered": "Pinoy Fitness EARTH Virtual Challenge (2027)"
+   },
+   "content": {
+    "rendered": "<p><a href=\"https://app.pinoy.fit/event/28794293\"><img loading=\"lazy\" decoding=\"async\" class=\"aligncenter wp-image-85495 size-full\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2.webp\" alt=\"\" width=\"1919\" height=\"417\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2.webp 1919w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-720x156.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-1440x313.webp 1440w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-768x167.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-1536x334.webp 1536w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-696x151.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/Register-Now-V2-1068x232.webp 1068w\" sizes=\"auto, (max-width: 1919px) 100vw, 1919px\" /></a></p>\n<p>3 Months. One Goal. Make It Count.</p>\n<p>Give your new year a goal to work toward. Join the Pinoy Fitness EARTH Virtual Challenge and accumulate 75K, 125K, 250K, 375K or 500K from January 1 to March 31, 2027.</p>\n<p>Run or walk anywhere, at your own pace and around your schedule. Build your distance across multiple activities throughout the three months. Every recorded kilometer brings you closer to your chosen goal.</p>\n<p>Whether you’re starting a fitness habit, getting back into running or giving your regular runs a purpose, EARTH gives you a reason to keep showing up and an achievement to celebrate.</p>\n<p><strong>How It Works</strong><br />\n1. Choose your target distance and registration package in PF Mobile.<br />\n2. Record your runs or walks during the challenge period and log your activities in the app.<br />\n3. Accumulate your chosen distance by March 31, 2027, to earn the finisher rewards included in your package.</p>\n<p><strong>Early Bird Rates:</strong> Until December 31, 2026<br />\n&#8211; Medal Only: ₱695<br />\n&#8211; Medal + Shirt: ₱1,195<br />\n&#8211; Medal + 2 Shirts: ₱1,695<br />\n&#8211; Digital Only: ₱295<br />\n&#8211; Shirt Only (Green): ₱695<br />\n&#8211; Shirt Only (Black): ₱695<br />\n&#8211; 2 Shirts Only (Green and Black): P1,195</p>\n<p><strong>Regular Rates:</strong> From January 1, 2027<br />\n&#8211; Medal Only: ₱795<br />\n&#8211; Medal + Shirt: ₱1,295<br />\n&#8211; Medal + 2 Shirts: ₱1,795<br />\n&#8211; Digital Only: ₱295<br />\n&#8211; Shirt Only (Green): ₱795<br />\n&#8211; Shirt Only (Black): ₱795<br />\n&#8211; 2 Shirts Only (Green and Black): P1,295</p>\n<p>Delivery: Add ₱100 for packages with physical rewards. Nationwide Philippine delivery is available.</p>\n<div id='gallery-1' class='gallery galleryid-85403 gallery-columns-2 gallery-size-medium'><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS.webp 1080w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_FINISHER_MEDAL.webp 1080w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-COLORED.webp 1080w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_SHIRT-BLACK.webp 1080w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure>\n\t\t</div>\n\n<p><img loading=\"lazy\" decoding=\"async\" class=\"aligncenter size-full wp-image-85497\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart.webp\" alt=\"\" width=\"1920\" height=\"817\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart.webp 1920w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-720x306.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-1440x613.webp 1440w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-768x327.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-1536x654.webp 1536w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-987x420.webp 987w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-696x296.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-size-chart-1068x454.webp 1068w\" sizes=\"auto, (max-width: 1920px) 100vw, 1920px\" /></p>\n<p><strong>PF EARTH 2027 ACTUAL MEDAL:</strong></p>\n<p><img loading=\"lazy\" decoding=\"async\" class=\"aligncenter size-full wp-image-85496\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2.webp\" alt=\"\" width=\"1500\" height=\"1875\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2.webp 1500w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-720x900.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-1440x1800.webp 1440w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-768x960.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-1229x1536.webp 1229w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-336x420.webp 336w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-696x870.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/earth-actual-medal-v2-1068x1335.webp 1068w\" sizes=\"auto, (max-width: 1500px) 100vw, 1500px\" /></p>\n<p><strong>COLLECT ALL 4 MEDALS in 2027:</strong></p>\n<p><img loading=\"lazy\" decoding=\"async\" class=\"alignnone size-full wp-image-85492\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS.webp\" alt=\"\" width=\"1500\" height=\"798\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS.webp 1500w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-720x383.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-1440x766.webp 1440w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-768x409.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-789x420.webp 789w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-696x370.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VC_BANNER_MEDALS-1068x568.webp 1068w\" sizes=\"auto, (max-width: 1500px) 100vw, 1500px\" /></p>\n<p><strong>PF VC 2027 &#8211; YEAR END SHIRT:</strong> (OPTIONAL ADDON for those who completes the entire series)</p>\n<p><img loading=\"lazy\" decoding=\"async\" class=\"alignnone size-full wp-image-85491\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5.webp\" alt=\"\" width=\"1080\" height=\"1350\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5.webp 1080w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5-720x900.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5-768x960.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5-336x420.webp 336w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5-696x870.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_CONQUERED_SHIRT-4.5-1068x1335.webp 1068w\" sizes=\"auto, (max-width: 1080px) 100vw, 1080px\" /></p>\n<div id='gallery-2' class='gallery galleryid-85403 gallery-columns-2 gallery-size-medium'><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1500K-YearEndShirt.webp 1254w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-1000K-YearEndShirt.webp 1254w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-500K-YearEndShirt.webp 1254w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure><figure class='gallery-item'>\n\t\t\t<div class='gallery-icon landscape'>\n\t\t\t\t<a href='https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt.webp'><img loading=\"lazy\" decoding=\"async\" width=\"720\" height=\"720\" src=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-720x720.webp\" class=\"attachment-medium size-medium\" alt=\"\" srcset=\"https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-720x720.webp 720w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-150x150.webp 150w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-768x768.webp 768w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-420x420.webp 420w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-696x696.webp 696w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt-1068x1068.webp 1068w, https://www.pinoyfitness.com/wp-content/uploads/2026/11/VC2027-300K-YearEndShirt.webp 1254w\" sizes=\"auto, (max-width: 720px) 100vw, 720px\" /></a>\n\t\t\t</div></figure>\n\t\t</div>\n\n<p>Conquer all 4 ELEMENTS in 2027 to avail of this optional ADD-ON YEAR END SHIRT, available in 300K, 500K, 1000K, 1500K and 2000K total year distance.</p>\n<p><strong>Important Dates and Details</strong><br />\n&#8211; Challenge period: January 1 to March 31, 2027<br />\n&#8211; FREE medal engraving until January 15, 2027<br />\n&#8211; Physical finisher rewards will be shipped four weeks after the challenge ends on March 31, 2027<br />\n&#8211; International participants are welcome. Delivery requires a valid Philippine address.</p>\n<p>Choose your distance. Build your consistency. Make your first quarter count.</p>\n",
+    "protected": false
+   },
+   "excerpt": {
+    "rendered": "<p>Anywhere · 75K,125K,250K,375K,500K · PF</p>\n",
+    "protected": false
+   }
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "Event",
+   "name": "Pinoy Fitness EARTH Virtual Challenge (2027)",
+   "url": "https://www.pinoyfitness.com/event/pinoy-fitness-earth-virtual-challenge-2027/",
+   "description": "Anywhere · 75K,125K,250K,375K,500K · PF",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "startDate": "2027-01-01",
+   "location": {
+    "@type": "Place",
+    "name": "Anywhere",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "VIRTUAL",
+     "addressRegion": "PH",
+     "addressCountry": "PH"
+    }
+   },
+   "image": [
+    "https://www.pinoyfitness.com/wp-content/uploads/2026/11/PF_VIRTUAL_CHALLENGE_EARTH_ENTITLEMENTS_4.5.webp"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "url": "https://app.pinoy.fit/event/28794293",
+    "availability": "https://schema.org/InStock"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "PF"
+   }
+  }
+ },
+ {
+  "slug": "all-out-hybrid-race-2027",
+  "rest": {
+   "id": 85729,
+   "date": "2026-12-21T19:53:02",
+   "modified": "2026-12-21T19:53:02",
+   "slug": "all-out-hybrid-race-2027",
+   "link": "https://www.pinoyfitness.com/event/all-out-hybrid-race-2027/",
+   "title": {
+    "rendered": "All Out Hybrid Race 2027"
+   },
+   "content": {
+    "rendered": "<p>Registration Fees:<br />\nSOLO &#8211; P4488 | P3938<br />\nDUO &#8211; P7296 | 6956<br />\nRELAY &#8211; P10464 | 9744</p>\n",
+    "protected": false
+   },
+   "excerpt": {
+    "rendered": "<p>SMX Convention Center · Solo,Duo,Relay · All Out Events</p>\n",
+    "protected": false
+   }
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "Event",
+   "name": "All Out Hybrid Race 2027",
+   "url": "https://www.pinoyfitness.com/event/all-out-hybrid-race-2027/",
+   "description": "SMX Convention Center · Solo,Duo,Relay · All Out Events",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "startDate": "2027-03-21",
+   "location": {
+    "@type": "Place",
+    "name": "SMX Convention Center",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "PASAY",
+     "addressRegion": "METRO-MANILA",
+     "addressCountry": "PH"
+    }
+   },
+   "image": [
+    "https://cdn.itemhound.com/files/fd806/all-out-hybrid-race-2027/20261218032636979-1797564396355_0_AOH_WEB_KV.webp"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "url": "https://allouthybridrace.myruntime.com/",
+    "availability": "https://schema.org/InStock"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "All Out Events"
+   }
+  }
+ },
+ {
+  "slug": "recycle-run-2027",
+  "rest": {
+   "id": 85529,
+   "date": "2026-11-24T17:22:06",
+   "modified": "2026-12-11T21:22:05",
+   "slug": "recycle-run-2027",
+   "link": "https://www.pinoyfitness.com/event/recycle-run-2027/",
+   "title": {
+    "rendered": "Recycle Run 2027"
+   },
+   "content": {
+    "rendered": "<p>RECYCLE RUN 2027</p>\n<p>Registration Fee:<br />\nP349</p>\n",
+    "protected": false
+   },
+   "excerpt": {
+    "rendered": "<p>Clark Parade Grounds · 3K,5K,10K,16K,21K · Smoke10 Events</p>\n",
+    "protected": false
+   }
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "Event",
+   "name": "Recycle Run 2027",
+   "url": "https://www.pinoyfitness.com/event/recycle-run-2027/",
+   "description": "Clark Parade Grounds · 3K,5K,10K,16K,21K · Smoke10 Events",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "startDate": "2027-01-03",
+   "location": {
+    "@type": "Place",
+    "name": "Clark Parade Grounds",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "ANGELES-CITY",
+     "addressRegion": "PAMPANGA",
+     "addressCountry": "PH"
+    }
+   },
+   "image": [
+    "https://cdn.itemhound.com/files/caee4/recycle-run-2027/20261124071536323-1795504536070_0_poster.webp"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "url": "https://smoke10events.myruntime.com/register/recycle-run-2027",
+    "availability": "https://schema.org/InStock"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Smoke10 Events"
+   }
+  }
+ }
+]

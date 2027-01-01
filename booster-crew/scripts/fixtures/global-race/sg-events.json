@@ -1,0 +1,341 @@
+[
+ {
+  "slug": "2xu-compression-run-2027",
+  "rest": {
+   "id": 39282,
+   "date": "2026-10-07T13:07:08",
+   "modified": "2026-10-07T13:22:46",
+   "slug": "2xu-compression-run-2027",
+   "link": "https://www.runsociety.com/race/2xu-compression-run-2027/",
+   "title": {
+    "rendered": "2XU Compression Run 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\">The 2XU Compression Run returns to Singapore on Sunday, 21 March 2027, with the start and finish once again at the F1 Pit Building. Flag-off is in the early morning, and the event runs from 4:00AM to 10:00AM.</p>\n\n\n\n<p class=\"wp-block-paragraph\">Runners can choose from three distances: the 21.1KM half marathon, the 10KM and the 5KM. Half marathon runners are placed in start pens A to E according to their estimated finishing time, and anyone aiming for a podium spot must register for Pen A, since prizes are decided on gun time.</p>\n\n\n\n<p class=\"wp-block-paragraph\">Every finisher across all three categories receives a 2XU singlet, a 2XU oversized tee, a finisher medal, a tote bag, a race bib and race timing. 21.1KM finishers also take home a dedicated finisher tee.</p>\n\n\n\n<p class=\"wp-block-paragraph\">Past participants of any edition from 2019 to 2026 can sign up at the loyalty rate, and early bird pricing is available for a limited period. Registration is now open at <a href=\"https://2xurun.com/registration/\" target=\"_blank\" rel=\"noopener\">2xurun.com</a>.</p>\n",
+    "protected": false
+   },
+   "ecountry": [
+    739
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "2XU Compression Run 2027",
+   "sport": "Running",
+   "startDate": "2027-03-21T04:00:00+08:00",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/2xu-compression-run-2027/",
+   "endDate": "2027-03-21T10:00:00+08:00",
+   "location": {
+    "@type": "Place",
+    "name": "F1 Pit Building",
+    "address": {
+     "@type": "PostalAddress",
+     "streetAddress": "1 Republic Blvd, Singapore 038975",
+     "addressLocality": "Singapore",
+     "addressCountry": "Singapore"
+    }
+   },
+   "image": "https://www.runsociety.com/wp-content/uploads/2026/10/2xu-compression-run-2027-cover.jpg",
+   "description": "The 2XU Compression Run returns to Singapore on Sunday, 21 March 2027, with the start and finish once again at the F1 Pit Building. Flag-off is in the early morning, and the event runs from 4:00AM to 10:00AM. Runners can…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://2xurun.com",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-10-07T05:07:08+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "2XU Compression Run 2027",
+    "url": "https://2xurun.com"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "2XU Compression Run 2027"
+   }
+  }
+ },
+ {
+  "slug": "total-defence-challenge-2027",
+  "rest": {
+   "id": 39359,
+   "date": "2026-12-15T20:41:15",
+   "modified": "2026-12-15T20:55:19",
+   "slug": "total-defence-challenge-2027",
+   "link": "https://www.runsociety.com/race/total-defence-challenge-2027/",
+   "title": {
+    "rendered": "Total Defence Challenge 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\"><strong>Total Defence Challenge 2027</strong> starts on Total Defence Day, 15 February. Walk, jog, run or cycle anywhere in the world until 31 March. Cover 8.5 km across the 45 days to finish, or aim for 85 km to mark 85 years since the fall of Singapore in 1942.</p>\n\n\n\n<h2 class=\"wp-block-heading\">How to clock your kilometres</h2>\n\n\n\n<p class=\"wp-block-paragraph\">Enter one open category and choose your own route. Record each activity with a fitness app or watch, then upload a screenshot manually. Four 2 km walks and a final 500 m will get you to the finish. Your progress lights up ten milestones on a map of Singapore’s history.</p>\n\n\n\n<h2 class=\"wp-block-heading\">What’s included in your entry?</h2>\n\n\n\n<p class=\"wp-block-paragraph\">Every entry includes the event tee, digital badges to earn and a personalised e-certificate once you finish. The Legacy 85 commemorative medal is an optional purchase.</p>\n\n\n\n<p class=\"wp-block-paragraph\"><a href=\"https://islanddefence.com/\" target=\"_blank\" rel=\"noopener\">Play Total Island Defence free</a> with Captain Steady. Race entrants get extra challenges including Steady Sprint, Hydration Station and a ten-level Race Chapter. Your game score and race distance are tracked separately.</p>\n\n\n\n<p class=\"wp-block-paragraph\"><a href=\"https://totaldefencechallenge.com/register\" target=\"_blank\" rel=\"noopener\">Register for Total Defence Challenge 2027</a> by 11.59 pm on 28 February 2027, subject to availability.</p>\n",
+    "protected": false
+   },
+   "ecountry": [
+    739
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "Total Defence Challenge 2027",
+   "sport": "Running",
+   "startDate": "2027-02-15",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OnlineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/total-defence-challenge-2027/",
+   "endDate": "2027-03-31",
+   "location": {
+    "@type": "VirtualLocation",
+    "url": "https://totaldefencechallenge.com/"
+   },
+   "image": "https://www.runsociety.com/wp-content/uploads/2026/12/d180ef3d1e83c68c.webp",
+   "description": "Total Defence Challenge 2027 starts on Total Defence Day, 15 February. Walk, jog, run or cycle anywhere in the world until 31 March. Cover 8.5 km across the 45 days to finish, or aim for 85 km to mark 85…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://totaldefencechallenge.com/",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-12-15T12:41:15+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Total Defence Challenge 2027",
+    "url": "https://totaldefencechallenge.com/"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "Total Defence Challenge 2027"
+   }
+  }
+ },
+ {
+  "slug": "tampines-lunar-run-2027",
+  "rest": {
+   "id": 39356,
+   "date": "2026-12-15T12:28:33",
+   "modified": "2026-12-15T12:28:34",
+   "slug": "tampines-lunar-run-2027",
+   "link": "https://www.runsociety.com/race/tampines-lunar-run-2027/",
+   "title": {
+    "rendered": "Tampines Lunar Run 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\">Join the Tampines Lunar Run at Bedok Reservoir Park, near the Floating Deck, on Sunday, 31 January 2027. The 8.6 km fun run starts at 7.30 am and the 4.3 km walk or jog at 7.40 am. Entry is listed at S$16. OnePA lists 27 December 2026 as the registration closing date; check the organiser’s listing for places.</p>\n",
+    "protected": false
+   },
+   "ecountry": [
+    739
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "Tampines Lunar Run 2027",
+   "sport": "Running",
+   "startDate": "2027-01-31T07:30:00+08:00",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/tampines-lunar-run-2027/",
+   "endDate": "2027-01-31T10:30:00+08:00",
+   "location": {
+    "@type": "Place",
+    "name": "Bedok Reservoir Park (near the Floating Deck)",
+    "address": {
+     "@type": "PostalAddress",
+     "streetAddress": "Bedok Reservoir Park, Singapore",
+     "addressLocality": "Singapore",
+     "addressCountry": "Singapore"
+    }
+   },
+   "description": "Join the Tampines Lunar Run at Bedok Reservoir Park, near the Floating Deck, on Sunday, 31 January 2027. The 8.6 km fun run starts at 7.30 am and the 4.3 km walk or jog at 7.40 am. Entry is listed…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://www.onepa.gov.sg/events/tampines-central-csn-x-tampines-boulevard-csn-lunar-run-2027-year-of-the-goat-19371545",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-12-15T04:28:33+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Tampines Lunar Run 2027",
+    "url": "https://www.onepa.gov.sg/events/tampines-central-csn-x-tampines-boulevard-csn-lunar-run-2027-year-of-the-goat-19371545"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "Tampines Lunar Run 2027"
+   }
+  }
+ },
+ {
+  "slug": "woodlands-new-year-run-2027",
+  "rest": {
+   "id": 39353,
+   "date": "2026-12-15T12:27:43",
+   "modified": "2026-12-15T12:27:44",
+   "slug": "woodlands-new-year-run-2027",
+   "link": "https://www.runsociety.com/race/woodlands-new-year-run-2027/",
+   "title": {
+    "rendered": "Woodlands New Year Run 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\">Start the year with a 6 km or 10 km community run from Woodlands Galaxy CC on Sunday, 3 January 2027. Both distances start at 7.30 am, with reporting at the multipurpose hall at 6.45 am. Check OnePA for registration details and availability.</p>\n",
+    "protected": false
+   },
+   "ecountry": [
+    739
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "Woodlands New Year Run 2027",
+   "sport": "Running",
+   "startDate": "2027-01-03T07:30:00+08:00",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/woodlands-new-year-run-2027/",
+   "endDate": "2027-01-03T10:30:00+08:00",
+   "location": {
+    "@type": "Place",
+    "name": "Woodlands Galaxy CC",
+    "address": {
+     "@type": "PostalAddress",
+     "streetAddress": "31 Woodlands Avenue 6, Singapore 738991",
+     "addressLocality": "Singapore",
+     "addressCountry": "Singapore"
+    }
+   },
+   "description": "Start the year with a 6 km or 10 km community run from Woodlands Galaxy CC on Sunday, 3 January 2027. Both distances start at 7.30 am, with reporting at the multipurpose hall at 6.45 am. Check OnePA for registration…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://www.onepa.gov.sg/events/csn-new-year-run-2027-03-jan-2027-sun-92643827",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-12-15T04:27:43+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Woodlands New Year Run 2027",
+    "url": "https://www.onepa.gov.sg/events/csn-new-year-run-2027-03-jan-2027-sun-92643827"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "Woodlands New Year Run 2027"
+   }
+  }
+ },
+ {
+  "slug": "reykjavik-marathon-2027",
+  "rest": {
+   "id": 39342,
+   "date": "2026-12-09T19:59:39",
+   "modified": "2026-12-09T20:00:03",
+   "slug": "reykjavik-marathon-2027",
+   "link": "https://www.runsociety.com/race/reykjavik-marathon-2027/",
+   "title": {
+    "rendered": "Íslandsbanki Reykjavík Marathon 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\">Run a single big loop of Iceland&#8217;s capital, from the Ægisíða seafront and the Grandi harbour to the Elliðaárdalur salmon valley, finishing on Geirsgata in downtown Reykjavik. The Íslandsbanki Reykjavík Marathon is the country&#8217;s biggest running event, held since 1984 and run on the same day as Reykjavik&#8217;s Culture Night festival.</p>\n\n\n\n<p class=\"wp-block-paragraph\"><strong>Race day is Saturday 21 August 2027.</strong> The marathon and half marathon start at 08:15 for competition tickets and 08:45 for general tickets from Sæmundargata, outside the University of Iceland. The 10km starts at 09:30 and 10:00. Race packs are collected at the Expo on the Thursday and Friday before the race.</p>\n\n\n\n<p class=\"wp-block-paragraph\">Every entry includes a finisher&#8217;s medal, pacers and one free entry to Reykjavik&#8217;s geothermal pools on race day. Read our full guide: <a href=\"https://www.runsociety.com/races/reykjavik-marathon-2027/\">Reykjavik Marathon 2027: course, fees, weather and travel tips</a>.</p>\n\n\n",
+    "protected": false
+   },
+   "ecountry": [
+    2456
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "Íslandsbanki Reykjavík Marathon 2027",
+   "sport": "Running",
+   "startDate": "2027-08-21T08:15:00+08:00",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/reykjavik-marathon-2027/",
+   "endDate": "2027-08-21T15:30:00+08:00",
+   "location": {
+    "@type": "Place",
+    "name": "Sæmundargata, University of Iceland",
+    "address": {
+     "@type": "PostalAddress",
+     "streetAddress": "Sæmundargata, 102 Reykjavík, Iceland",
+     "addressLocality": "Reykjavik",
+     "addressCountry": "Iceland"
+    }
+   },
+   "image": "https://www.runsociety.com/wp-content/uploads/2026/12/reykjavik-marathon-2027-runners-downtown.jpg",
+   "description": "Run a single big loop of Iceland's capital, from the Ægisíða seafront and the Grandi harbour to the Elliðaárdalur salmon valley, finishing on Geirsgata in downtown Reykjavik. The Íslandsbanki Reykjavík Marathon is the country's biggest running event, held since 1984…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://www.rmi.is/en",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-12-09T11:59:39+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "Íslandsbanki Reykjavík Marathon 2027",
+    "url": "https://www.rmi.is/en"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "Íslandsbanki Reykjavík Marathon 2027"
+   }
+  }
+ },
+ {
+  "slug": "tcs-sydney-marathon-presented-by-asics-2027",
+  "rest": {
+   "id": 39266,
+   "date": "2026-09-26T12:55:09",
+   "modified": "2026-10-19T12:38:40",
+   "slug": "tcs-sydney-marathon-presented-by-asics-2027",
+   "link": "https://www.runsociety.com/race/tcs-sydney-marathon-presented-by-asics-2027/",
+   "title": {
+    "rendered": "TCS Sydney Marathon presented by ASICS 2027"
+   },
+   "content": {
+    "rendered": "\n<p class=\"wp-block-paragraph\">Cross the Sydney Harbour Bridge and finish at the Sydney Opera House. The TCS Sydney Marathon, presented by ASICS, is one of the Abbott World Marathon Majors and the only one in the Southern Hemisphere — about eight hours from Singapore and Kuala Lumpur, run in cool late-winter conditions.</p>\n\n\n\n<p class=\"wp-block-paragraph\"><strong>Ballot closed – results 3 November.</strong> The 2027 ballot ran from 29 September to 19 October 2026 and is now closed. Results will be emailed on 3 November 2026, and the entry fee is charged only to runners whose names are drawn.</p>\n\n\n\n<p class=\"wp-block-paragraph\">Race day is Sunday 29 August 2027, flagging off at 6:30am from Miller Street, North Sydney.</p>\n",
+    "protected": false
+   },
+   "ecountry": [
+    885
+   ]
+  },
+  "ld": {
+   "@context": "https://schema.org",
+   "@type": "SportsEvent",
+   "name": "TCS Sydney Marathon presented by ASICS 2027",
+   "sport": "Running",
+   "startDate": "2027-08-29T06:30:00+08:00",
+   "eventStatus": "https://schema.org/EventScheduled",
+   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+   "url": "https://www.runsociety.com/race/tcs-sydney-marathon-presented-by-asics-2027/",
+   "endDate": "2027-08-29T09:30:00+08:00",
+   "location": {
+    "@type": "Place",
+    "name": "Miller Street, North Sydney",
+    "address": {
+     "@type": "PostalAddress",
+     "addressLocality": "Sydney",
+     "addressCountry": "Australia"
+    }
+   },
+   "image": "https://www.runsociety.com/wp-content/uploads/2026/09/tcs-sydney-marathon-2027-harbour-bridge-opera-house.jpg",
+   "description": "Cross the Sydney Harbour Bridge and finish at the Sydney Opera House. The TCS Sydney Marathon, presented by ASICS, is one of the Abbott World Marathon Majors and the only one in the Southern Hemisphere — about eight hours from…",
+   "offers": {
+    "@type": "Offer",
+    "url": "https://www.tcssydneymarathon.com/",
+    "availability": "https://schema.org/InStock",
+    "validFrom": "2026-09-26T04:55:09+00:00"
+   },
+   "organizer": {
+    "@type": "Organization",
+    "name": "TCS Sydney Marathon presented by ASICS 2027",
+    "url": "https://www.tcssydneymarathon.com/"
+   },
+   "performer": {
+    "@type": "PerformingGroup",
+    "name": "TCS Sydney Marathon presented by ASICS 2027"
+   }
+  }
+ }
+]

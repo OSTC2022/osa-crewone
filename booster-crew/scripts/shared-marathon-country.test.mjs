@@ -19,8 +19,10 @@ import {
   isSharedMarathonCountry,
   isSharedMarathonCountryEmpty,
   normalizeSharedMarathonCountry,
+  normalizeSharedRaceTitleKey,
   resolveSharedMarathonPlatform,
   sharedMarathonCountryFields,
+  sharedRaceTitleKeysMatch,
   shouldShowSharedMarathonRegionFilter,
 } from "../lib/shared-marathon-country.ts";
 
@@ -195,4 +197,54 @@ test("시드 중복 제거 — 같은 source_key 또는 같은 접수 URL 이 DB
     filterUnlistedSeedEvents([{ source_key: null, registration_url: null }], [{ source_key: "X:1", registration_url: null }]).length,
     1,
   );
+});
+
+test("시드 중복 제거(제목+날짜) — 접수 URL 이 달라도 같은 국가·같은 날·제목 유사면 시드를 숨긴다 (2XU · TDC)", () => {
+  const dbEvents = [
+    {
+      source_key: "SG:runsociety:2xu-compression-run-2027",
+      registration_url: "https://2xurun.com/registration/",
+      country: "SG",
+      event_date: "2027-03-21",
+      title: "2XU Compression Run 2027",
+    },
+    {
+      source_key: "SG:runsociety:total-defence-challenge-2027",
+      registration_url: "https://totaldefencechallenge.com/register",
+      country: "SG",
+      event_date: "2027-02-15",
+      title: "Total Defence Challenge 2027",
+    },
+  ];
+  const seeds = [
+    {
+      source_key: "SG:justrunlah-connect:2xu-compression-run-singapore-2027",
+      registration_url: "https://connect.justrunlah.com/event/2xu-compression-run-singapore-2027/",
+      country: "SG",
+      event_date: "2027-03-21",
+      title: "2XU Compression Run Singapore 2027",
+    },
+    {
+      source_key: "SG:official:total-defence-challenge-2027",
+      registration_url: "https://totaldefencechallenge.com/",
+      country: "SG",
+      event_date: "2027-02-15",
+      title: "Total Defence Challenge 2027",
+    },
+    {
+      source_key: "SG:official:tour-de-care-2027",
+      registration_url: "https://www.tourdecare.sg/",
+      country: "SG",
+      event_date: "2027-01-17",
+      title: "Tour de Care 2027",
+    },
+  ];
+  const picked = filterUnlistedSeedEvents(dbEvents, seeds).map((s) => s.source_key);
+  assert.deepEqual(picked, ["SG:official:tour-de-care-2027"], "2XU(제목 유사) · TDC(제목 일치) 시드는 숨고, 겹치지 않는 Tour de Care 는 남는다");
+  // 날짜·국가가 하나라도 다르면 같은 제목이어도 숨기지 않는다
+  const otherDaySeed = { ...seeds[0], source_key: "X:other-day", event_date: "2027-03-22" };
+  const otherCountrySeed = { ...seeds[0], source_key: "X:other-country", country: "MY" };
+  assert.equal(filterUnlistedSeedEvents(dbEvents, [otherDaySeed, otherCountrySeed]).length, 2);
+  assert.equal(normalizeSharedRaceTitleKey("2XU Compression Run Singapore 2027"), "2xucompressionrunsingapore");
+  assert.equal(sharedRaceTitleKeysMatch("2xucompressionrun", "2xucompressionrunsingapore"), true);
 });
