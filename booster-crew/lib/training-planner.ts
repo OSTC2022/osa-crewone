@@ -27,6 +27,7 @@ import {
   type HrZone,
   type LtRanges,
 } from '@/lib/vdot-hr-zones'
+import { formatMessage, getMessages } from '@/lib/i18n/messages'
 import {
   BMI_BODYFAT_NOTE,
   DAYS_PER_WEEK_VOLUME_FACTOR,
@@ -221,63 +222,64 @@ export function normalizePointDays(days: PlannerWeekday[] | null | undefined): P
   return ['목', '일']
 }
 
-export function validatePlannerInput(input: PlannerInput): PlannerValidation {
+export function validatePlannerInput(input: PlannerInput, locale?: string | null): PlannerValidation {
+  const t = getMessages(locale).plannerValidate
   const errors: string[] = []
-  if (!PLANNER_GOAL_DISTANCES[input.goalDistance]) errors.push('목표 종목을 선택해 주세요.')
+  if (!PLANNER_GOAL_DISTANCES[input.goalDistance]) errors.push(t.errGoalDistance)
   const goalCheck = validateRaceInput(input.goalDistance as RaceDistanceKey, Number(input.goalSeconds))
-  if (!goalCheck.ok) errors.push(`목표 기록: ${goalCheck.message}`)
+  if (!goalCheck.ok) errors.push(formatMessage(t.goalTimePrefix, { msg: goalCheck.message }))
 
   if (input.currentSeconds != null && Number(input.currentSeconds) > 0) {
-    if (!input.currentDistance) errors.push('현재 기록을 입력하려면 종목도 함께 선택해 주세요.')
+    if (!input.currentDistance) errors.push(t.errCurrentDistance)
     else {
       const currentCheck = validateRaceInput(
         input.currentDistance as RaceDistanceKey,
         Number(input.currentSeconds),
       )
-      if (!currentCheck.ok) errors.push(`현재 기록: ${currentCheck.message}`)
+      if (!currentCheck.ok) errors.push(formatMessage(t.currentTimePrefix, { msg: currentCheck.message }))
     }
   }
 
   if (!Number.isFinite(input.heightCm) || input.heightCm < 120 || input.heightCm > 220) {
-    errors.push('키는 120~220cm 사이로 입력해 주세요.')
+    errors.push(t.errHeight)
   }
   if (!Number.isFinite(input.weightKg) || input.weightKg < 30 || input.weightKg > 200) {
-    errors.push('체중은 30~200kg 사이로 입력해 주세요.')
+    errors.push(t.errWeight)
   }
   if (
     input.weightTier != null &&
     !['general', 'competitive', 'elite'].includes(String(input.weightTier))
   ) {
-    errors.push('체중 기준 수준을 선택해 주세요.')
+    errors.push(t.errWeightTier)
   }
   if (![1, 2, 3, 4, 5].includes(Number(input.strengthLevel))) {
-    errors.push('근력 상태를 선택해 주세요.')
+    errors.push(t.errStrengthLevel)
   }
   if (!['good', 'fatigued', 'sore', 'recovering'].includes(input.muscleCondition)) {
-    errors.push('근육·부상 상태를 선택해 주세요.')
+    errors.push(t.errMuscleCondition)
   }
   if (!Number.isInteger(input.daysPerWeek) || input.daysPerWeek < 3 || input.daysPerWeek > 6) {
-    errors.push('주당 훈련 일수는 3~6일로 선택해 주세요.')
+    errors.push(t.errDaysPerWeek)
   }
-  if (!PLANNER_DURATIONS[input.duration]) errors.push('훈련 기간을 선택해 주세요.')
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate ?? '')) errors.push('시작일을 확인해 주세요.')
+  if (!PLANNER_DURATIONS[input.duration]) errors.push(t.errDuration)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate ?? '')) errors.push(t.errStartDate)
   if (input.weeksOverride != null) {
     const w = Number(input.weeksOverride)
     if (!Number.isInteger(w) || w < MIN_PLAN_WEEKS || w > MAX_PLAN_WEEKS) {
-      errors.push(`훈련 주수는 ${MIN_PLAN_WEEKS}~${MAX_PLAN_WEEKS}주 사이로 선택해 주세요.`)
+      errors.push(formatMessage(t.errWeeksRange, { min: MIN_PLAN_WEEKS, max: MAX_PLAN_WEEKS }))
     }
   }
   if (input.age != null && input.age !== undefined && Number(input.age) > 0) {
-    if (input.age < 10 || input.age > 90) errors.push('나이는 10~90세 사이로 입력해 주세요.')
+    if (input.age < 10 || input.age > 90) errors.push(t.errAge)
   }
   if (input.bodyFatPct != null && Number(input.bodyFatPct) > 0) {
-    if (input.bodyFatPct < 3 || input.bodyFatPct > 60) errors.push('체지방률은 3~60% 사이로 입력해 주세요.')
+    if (input.bodyFatPct < 3 || input.bodyFatPct > 60) errors.push(t.errBodyFat)
   }
   if (input.maxHr != null && Number(input.maxHr) > 0) {
-    if (input.maxHr < 140 || input.maxHr > 210) errors.push('최대심박수는 140~210 사이로 입력해 주세요.')
+    if (input.maxHr < 140 || input.maxHr > 210) errors.push(t.errMaxHr)
   }
   if (input.weeklyKm != null && Number(input.weeklyKm) > 0) {
-    if (input.weeklyKm < 5 || input.weeklyKm > 250) errors.push('현재 주간 마일리지는 5~250km 사이로 입력해 주세요.')
+    if (input.weeklyKm < 5 || input.weeklyKm > 250) errors.push(t.errWeeklyKm)
   }
   return errors.length === 0 ? { ok: true, errors: [] } : { ok: false, errors }
 }

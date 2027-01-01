@@ -8,6 +8,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { getMessages } from "@/lib/i18n/messages";
+
 import {
   buildAdminAssignedPlanDetail,
   buildAdminAssignedPlanSummary,
@@ -339,10 +341,12 @@ export async function markMyPlanSeen(
   db: SupabaseClient,
   memberId: string,
   todayKst: string,
+  locale?: string | null,
 ): Promise<MarkPlanSeenResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
-  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKst)) return { ok: false, status: 400, error: "날짜 형식이 올바르지 않습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errNoCurrentPlan };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKst)) return { ok: false, status: 400, error: t.errInvalidDate };
   const seenAt = new Date().toISOString();
   const { error } = await db
     .from("assigned_training_plans")
@@ -352,13 +356,13 @@ export async function markMyPlanSeen(
     .eq("status", "active");
   if (error) {
     if (isMissingAssignedPlanTableError(error)) {
-      return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+      return { ok: false, status: 404, error: t.errNoCurrentPlan };
     }
     if (isMissingSeenColumnError(error)) {
-      return { ok: false, status: 503, error: "훈련 알림 DB(065)가 아직 적용되지 않았습니다." };
+      return { ok: false, status: 503, error: t.errSeenDbMissing };
     }
     console.error("[assigned-plans] mark seen", error.message);
-    return { ok: false, status: 500, error: "읽음 상태를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errSaveSeenFailed };
   }
   return { ok: true, seenAt, seenDate: todayKst };
 }
@@ -370,14 +374,16 @@ export async function toggleMyPlanCompletedDate(
   dateKey: string,
   todayKst: string,
   opts?: MemberReleaseGateOptions,
+  locale?: string | null,
 ): Promise<CheckToggleServerResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
-  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errNoCurrentPlan };
   const key = String(dateKey ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return { ok: false, status: 400, error: "날짜 형식이 올바르지 않습니다." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return { ok: false, status: 400, error: t.errInvalidDate };
   const start = String(row.start_date).slice(0, 10);
   const race = String(row.race_date).slice(0, 10);
-  if (key < start || key > race) return { ok: false, status: 400, error: "이 훈련 기간의 날짜가 아닙니다." };
+  if (key < start || key > race) return { ok: false, status: 400, error: t.errDateOutOfPlan };
 
   // 066 — 일반 회원은 실제 공개 범위(토요일 18:00 KST 게이트 + 코치 수동 발행) 밖의 날짜는 체크할 수 없다
   if (!opts?.isAdmin) {
@@ -390,7 +396,7 @@ export async function toggleMyPlanCompletedDate(
       });
       const targetWeek = findWeekNumberForDate(rawPlan.weeks, key);
       if (targetWeek != null && targetWeek > prepared.release.releasedUntilWeek) {
-        return { ok: false, status: 403, error: "아직 공개되지 않은 주차예요. 토요일 저녁 18:00에 공개돼요." };
+        return { ok: false, status: 403, error: t.errWeekLocked };
       }
     }
   }
@@ -406,10 +412,10 @@ export async function toggleMyPlanCompletedDate(
     .eq("status", "active");
   if (error) {
     if (isMissingAssignedPlanTableError(error)) {
-      return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+      return { ok: false, status: 404, error: t.errNoCurrentPlan };
     }
     console.error("[assigned-plans] toggle completed_dates", error.message);
-    return { ok: false, status: 500, error: "완료 체크를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errSaveCompleteFailed };
   }
   const progress = computePlanProgress({ start_date: start, race_date: race }, next);
   return { ok: true, completedDates: next, completed: next.includes(key), progress };
@@ -485,7 +491,9 @@ async function buildMemberCrewMap(
 export async function loadAdminAssignedPlans(
   db: SupabaseClient,
   todayKst: string,
+  locale?: string | null,
 ): Promise<{ tableReady: boolean; plans: AdminAssignedPlanSummary[] }> {
+  const t = getMessages(locale).assignedPlanServer;
   try {
     let rawData: unknown = null;
     let error: DbError = null;
@@ -554,12 +562,12 @@ export async function loadAdminAssignedPlans(
       buildAdminAssignedPlanSummary(
         row,
         {
-          memberName: peopleMap.get(row.member_id)?.name ?? "(알 수 없는 회원)",
+          memberName: peopleMap.get(row.member_id)?.name ?? t.unknownMember,
           memberCrews: memberCrewMap.get(row.member_id) ?? [],
           assignedByName: row.assigned_by ? (peopleMap.get(row.assigned_by)?.name ?? null) : null,
         },
         todayKst,
-        { weeklySignalsByWeek: row.weekly_signals },
+        { weeklySignalsByWeek: row.weekly_signals, locale },
       ),
     );
     return { tableReady: true, plans };
@@ -762,13 +770,15 @@ export async function saveMemberRaceSetup(
   memberId: string,
   todayKst: string,
   rawBody: unknown,
+  locale?: string | null,
 ): Promise<SaveMemberRaceSetupResult> {
-  if (!memberId) return { ok: false, status: 401, error: "로그인이 필요합니다." };
+  const t = getMessages(locale).assignedPlanServer;
+  if (!memberId) return { ok: false, status: 401, error: t.errLoginRequired };
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
-  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errNoCurrentPlan };
   const rawPlan = parseAssignedPlanJson(row.plan_json);
-  if (!rawPlan) return { ok: false, status: 422, error: "저장된 훈련 스케줄을 읽을 수 없어 대회 설정을 바꾸지 못했어요." };
-  const normalized = normalizeRaceSetupRequest(rawBody, { today: todayKst });
+  if (!rawPlan) return { ok: false, status: 422, error: t.errScheduleUnreadable };
+  const normalized = normalizeRaceSetupRequest(rawBody, { today: todayKst, locale });
   if (!normalized.ok) return { ok: false, status: 400, error: normalized.error };
   const nowIso = new Date().toISOString();
   const res = applyMemberRaceSetup({
@@ -782,6 +792,7 @@ export async function saveMemberRaceSetup(
     today: todayKst,
     nowIso,
     updatedBy: "member",
+    locale,
   });
   if (!res.ok) return { ok: false, status: 400, error: res.error };
 
@@ -804,10 +815,10 @@ export async function saveMemberRaceSetup(
     .eq("status", "active");
   if (error) {
     if (isMissingAssignedPlanTableError(error)) {
-      return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+      return { ok: false, status: 404, error: t.errNoCurrentPlan };
     }
     console.error("[assigned-plans] saveMemberRaceSetup", error.message);
-    return { ok: false, status: 500, error: "대회 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errSaveRaceFailed };
   }
   return {
     ok: true,
@@ -843,10 +854,12 @@ export async function createAssignedPlans(
   rawMemberIds: unknown,
   plan: NormalizedAssignPlan,
   rawDeliveryMode?: unknown,
+  locale?: string | null,
 ): Promise<CreateAssignedPlansResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const memberIds = normalizeMemberIds(rawMemberIds);
-  if (memberIds.length === 0) return { ok: false, status: 400, error: "배정할 회원을 한 명 이상 선택해 주세요." };
-  if (memberIds.length > 300) return { ok: false, status: 400, error: "한 번에 배정할 수 있는 회원 수를 초과했습니다." };
+  if (memberIds.length === 0) return { ok: false, status: 400, error: t.errChooseMembers };
+  if (memberIds.length > 300) return { ok: false, status: 400, error: t.errTooManyMembers };
   const delivery = resolveAssignDelivery(rawDeliveryMode, plan.weeks);
 
   const { data: memberRows, error: memberError } = await db
@@ -855,11 +868,11 @@ export async function createAssignedPlans(
     .in("id", memberIds);
   if (memberError) {
     console.error("[assigned-plans] assign members lookup", memberError.message);
-    return { ok: false, status: 500, error: "회원 정보를 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadMembers };
   }
   const members = (memberRows as { id: string; name: string }[] | null) ?? [];
   if (members.length !== memberIds.length) {
-    return { ok: false, status: 400, error: "선택한 회원 중 찾을 수 없는 회원이 있습니다. 새로고침 후 다시 선택해 주세요." };
+    return { ok: false, status: 400, error: t.errMembersNotFound };
   }
   const memberNameMap = new Map(members.map((m) => [m.id, m.name]));
 
@@ -871,14 +884,14 @@ export async function createAssignedPlans(
     .eq("status", "active");
   if (existingError) {
     if (isMissingAssignedPlanTableError(existingError)) {
-      return { ok: false, status: 503, error: "맞춤 훈련 DB(062)가 아직 적용되지 않았습니다." };
+      return { ok: false, status: 503, error: t.errAssignedDbMissing };
     }
     console.error("[assigned-plans] existing active lookup", existingError.message);
-    return { ok: false, status: 500, error: "기존 배정 훈련을 확인하지 못했습니다." };
+    return { ok: false, status: 500, error: t.errCheckExistingFailed };
   }
   const replaced = ((existingActive as { id: string; member_id: string; title: string }[] | null) ?? []).map((r) => ({
     memberId: r.member_id,
-    memberName: memberNameMap.get(r.member_id) ?? "(알 수 없는 회원)",
+    memberName: memberNameMap.get(r.member_id) ?? t.unknownMember,
     title: r.title,
   }));
 
@@ -890,7 +903,7 @@ export async function createAssignedPlans(
       .eq("status", "active");
     if (archiveError) {
       console.error("[assigned-plans] archive previous active", archiveError.message);
-      return { ok: false, status: 500, error: "기존 활성 훈련을 정리하지 못했습니다." };
+      return { ok: false, status: 500, error: t.errCleanupActiveFailed };
     }
   }
 
@@ -964,12 +977,12 @@ export async function createAssignedPlans(
   }
   if (insertError) {
     console.error("[assigned-plans] insert assigned plans", insertError.message);
-    return { ok: false, status: 500, error: "배정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errAssignSaveFailed };
   }
   const created = ((inserted as { id: string; member_id: string }[] | null) ?? []).map((r) => ({
     id: r.id,
     memberId: r.member_id,
-    memberName: memberNameMap.get(r.member_id) ?? "(알 수 없는 회원)",
+    memberName: memberNameMap.get(r.member_id) ?? t.unknownMember,
   }));
   return { ok: true, created, replaced };
 }
@@ -983,20 +996,22 @@ export async function updateAssignedPlanStatus(
   db: SupabaseClient,
   id: string,
   nextStatus: AssignedPlanStatus,
+  locale?: string | null,
 ): Promise<UpdateAssignedPlanResult> {
-  if (!id) return { ok: false, status: 400, error: "변경할 배정 훈련을 찾을 수 없습니다." };
+  const t = getMessages(locale).assignedPlanServer;
+  if (!id) return { ok: false, status: 400, error: t.errNothingToChange };
   const { data, error } = await db
     .from("assigned_training_plans")
     .select("id, member_id, status")
     .eq("id", id)
     .maybeSingle();
   if (error) {
-    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: t.errPlanNotFound };
     console.error("[assigned-plans] status lookup", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadPlanFailed };
   }
   const row = data as { id: string; member_id: string; status: AssignedPlanStatus } | null;
-  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errPlanNotFound };
   if (row.status === nextStatus) return { ok: true, id, status: nextStatus };
 
   if (nextStatus === "active") {
@@ -1009,13 +1024,13 @@ export async function updateAssignedPlanStatus(
       .limit(1);
     if (otherError) {
       console.error("[assigned-plans] other active check", otherError.message);
-      return { ok: false, status: 500, error: "활성 플랜을 확인하지 못했습니다." };
+      return { ok: false, status: 500, error: t.errCheckActive };
     }
     if (((otherActive as { id: string }[] | null) ?? []).length > 0) {
       return {
         ok: false,
         status: 409,
-        error: "이 회원에게 이미 활성 상태인 맞춤 훈련이 있습니다. 기존 플랜을 중지·삭제한 뒤 다시 시도해 주세요.",
+        error: t.errAlreadyActivePlan,
       };
     }
   }
@@ -1038,7 +1053,7 @@ export async function updateAssignedPlanStatus(
       if (!retry.error) return { ok: true, id, status: nextStatus };
     }
     console.error("[assigned-plans] status update", updateError.message);
-    return { ok: false, status: 500, error: "상태를 변경하지 못했습니다." };
+    return { ok: false, status: 500, error: t.errStatusChangeFailed };
   }
   return { ok: true, id, status: nextStatus };
 }
@@ -1064,23 +1079,25 @@ export async function loadAdminAssignedPlanDetail(
   db: SupabaseClient,
   id: string,
   todayKst: string,
+  locale?: string | null,
 ): Promise<AdminAssignedPlanDetailResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const planId = String(id ?? "").trim();
   if (!ASSIGNED_PLAN_UUID_RE.test(planId)) {
-    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    return { ok: false, status: 404, error: t.errPlanNotFound };
   }
   const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
   if (error) {
     if (isMissingAssignedPlanTableError(error)) {
-      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+      return { ok: false, status: 404, error: t.errPlanNotFound };
     }
     console.error("[assigned-plans] admin detail lookup", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadPlanFailed };
   }
   const row = (data as AssignedPlanRow | null) ?? null;
-  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errPlanNotFound };
 
-  let memberName = "(알 수 없는 회원)";
+  let memberName = t.unknownMember;
   let memberCrews: string[] = [];
   let assignedByName: string | null = null;
   try {
@@ -1110,7 +1127,7 @@ export async function loadAdminAssignedPlanDetail(
 
   return {
     ok: true,
-    plan: buildAdminAssignedPlanDetail(row, { memberName, memberCrews, assignedByName }, todayKst),
+    plan: buildAdminAssignedPlanDetail(row, { memberName, memberCrews, assignedByName }, todayKst, locale),
   };
 }
 
@@ -1144,10 +1161,12 @@ export async function updateAssignedPlanContent(
   db: SupabaseClient,
   id: string,
   rawBody: unknown,
+  locale?: string | null,
 ): Promise<UpdateAssignedPlanContentResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const planId = String(id ?? "").trim();
   if (!ASSIGNED_PLAN_UUID_RE.test(planId)) {
-    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    return { ok: false, status: 404, error: t.errPlanNotFound };
   }
   const body =
     rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
@@ -1166,10 +1185,10 @@ export async function updateAssignedPlanContent(
     .maybeSingle();
   if (error) {
     if (isMissingAssignedPlanTableError(error)) {
-      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+      return { ok: false, status: 404, error: t.errPlanNotFound };
     }
     console.error("[assigned-plans] edit lookup", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadPlanFailed };
   }
   const existing =
     (data as
@@ -1178,7 +1197,7 @@ export async function updateAssignedPlanContent(
           "id" | "member_id" | "title" | "goal_event" | "goal_time_sec" | "weeks" | "start_date" | "race_date" | "plan_json" | "completed_dates" | "status"
         >
       | null) ?? null;
-  if (!existing) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  if (!existing) return { ok: false, status: 404, error: t.errPlanNotFound };
 
   const existingPlan = parseAssignedPlanJson(existing.plan_json);
   const includeRaw =
@@ -1200,7 +1219,7 @@ export async function updateAssignedPlanContent(
   else eliteStrengthMode = existingPlan?.eliteStrengthMode === true;
   eliteStrengthMode = includeStrength && eliteStrengthMode;
 
-  const normalized = normalizeAssignPlanPayload({ ...payload, includeStrength, eliteStrengthMode });
+  const normalized = normalizeAssignPlanPayload({ ...payload, includeStrength, eliteStrengthMode }, locale);
   if (!normalized.ok) return { ok: false, status: 400, error: normalized.error };
 
   const mergedPlan = mergeEditedPlanJson(existing.plan_json, normalized.value.planJson, {
@@ -1224,13 +1243,13 @@ export async function updateAssignedPlanContent(
     .select("id");
   if (updateError) {
     if (isMissingAssignedPlanTableError(updateError)) {
-      return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+      return { ok: false, status: 404, error: t.errPlanNotFound };
     }
     console.error("[assigned-plans] edit update", updateError.message);
-    return { ok: false, status: 500, error: "수정 내용을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errSaveEditFailed };
   }
   if (!updated || (updated as { id: string }[]).length === 0) {
-    return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    return { ok: false, status: 404, error: t.errPlanNotFound };
   }
 
   const preservedCompletedDates = normalizeCompletedDates(
@@ -1254,16 +1273,17 @@ export async function updateAssignedPlanContent(
 }
 
 /** 관리자 배정 삭제 — 기록 완전 삭제(하드 삭제) */
-export async function deleteAssignedPlan(db: SupabaseClient, id: string): Promise<DeleteAssignedPlanResult> {
-  if (!id) return { ok: false, status: 400, error: "삭제할 배정 훈련을 찾을 수 없습니다." };
+export async function deleteAssignedPlan(db: SupabaseClient, id: string, locale?: string | null): Promise<DeleteAssignedPlanResult> {
+  const t = getMessages(locale).assignedPlanServer;
+  if (!id) return { ok: false, status: 400, error: t.errNothingToDelete };
   const { data, error } = await db.from("assigned_training_plans").delete().eq("id", id).select("id");
   if (error) {
-    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: t.errPlanNotFound };
     console.error("[assigned-plans] delete", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 삭제하지 못했습니다." };
+    return { ok: false, status: 500, error: t.errDeleteFailed };
   }
   if (!data || (data as { id: string }[]).length === 0) {
-    return { ok: false, status: 404, error: "이미 삭제된 배정 훈련입니다." };
+    return { ok: false, status: 404, error: t.errAlreadyDeleted };
   }
   return { ok: true, deletedId: id };
 }
@@ -1290,11 +1310,13 @@ export async function saveMemberWeekFeedback(
   input: { weekNumber?: number | null; condition: MemberCondition; memo?: string | null; signals?: RedsSignals | null },
   todayKst: string,
   opts?: MemberReleaseGateOptions,
+  locale?: string | null,
 ): Promise<SaveMemberFeedbackResult> {
+  const t = getMessages(locale).assignedPlanServer;
   const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
-  if (!row) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errNoCurrentPlan };
   const rawPlan = parseAssignedPlanJson(row.plan_json);
-  if (!rawPlan) return { ok: false, status: 404, error: "현재 배정된 맞춤 훈련이 없습니다." };
+  if (!rawPlan) return { ok: false, status: 404, error: t.errNoCurrentPlan };
 
   const reviews = await loadPlanReviews(db, row.id);
   const prepared = prepareMemberPlanForDate(rawPlan, row, reviews, todayKst, {
@@ -1303,15 +1325,15 @@ export async function saveMemberWeekFeedback(
   });
   const target = Number.isInteger(input.weekNumber) ? Number(input.weekNumber) : prepared.todayWeekNumber;
   if (target == null || target < 1 || target > prepared.release.totalWeeks) {
-    return { ok: false, status: 400, error: prepared.todayWeekNumber == null ? "훈련 기간이 아니에요." : "이번 주차 정보를 찾을 수 없습니다." };
+    return { ok: false, status: 400, error: prepared.todayWeekNumber == null ? t.errNotTrainingPeriod : t.errWeekInfoMissing };
   }
   if (prepared.release.deliveryMode === "weekly" && target > prepared.release.releasedUntilWeek) {
-    return { ok: false, status: 403, error: "아직 공개되지 않은 주차에는 피드백을 보낼 수 없어요." };
+    return { ok: false, status: 403, error: t.errWeekLockedFeedback };
   }
   const week = rawPlan.weeks[target - 1];
-  if (!week) return { ok: false, status: 400, error: "이번 주차 정보를 찾을 수 없습니다." };
+  if (!week) return { ok: false, status: 400, error: t.errWeekInfoMissing };
   if (String(week.startDate).slice(0, 10) > todayKst) {
-    return { ok: false, status: 400, error: "훈련이 시작된 주차부터 피드백을 보낼 수 있어요." };
+    return { ok: false, status: 400, error: t.errFeedbackNotStarted };
   }
 
   const memo = typeof input.memo === "string" ? input.memo.trim().slice(0, 300) || null : null;
@@ -1328,10 +1350,10 @@ export async function saveMemberWeekFeedback(
   );
   if (error) {
     if (isMissingWeekReviewTableError(error)) {
-      return { ok: false, status: 503, error: "주간 피드백 DB(063)가 아직 적용되지 않았습니다." };
+      return { ok: false, status: 503, error: t.errFeedbackDbMissing };
     }
     console.error("[assigned-plans] saveMemberWeekFeedback", error.message);
-    return { ok: false, status: 500, error: "피드백을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    return { ok: false, status: 500, error: t.errSaveFeedbackFailed };
   }
 
   // 엘리트 코칭 엔진 3단계 — 주간 피드백 신호 4종을 plan_json 루트 weeklySignalsByWeek[주차] 에 저장.
@@ -1549,18 +1571,20 @@ export async function loadAdminWeeklyReview(
   planId: string,
   weekParam: number | null,
   todayKst: string,
+  locale?: string | null,
 ): Promise<AdminWeeklyReviewResult> {
-  if (!planId) return { ok: false, status: 400, error: "배정 훈련을 찾을 수 없습니다." };
+  const t = getMessages(locale).assignedPlanServer;
+  if (!planId) return { ok: false, status: 400, error: t.errFindPlanFailed };
   const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
   if (error) {
-    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: t.errPlanNotFound };
     console.error("[assigned-plans] weekly review plan lookup", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadPlanFailed };
   }
   const row = (data as AssignedPlanRow | null) ?? null;
-  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errPlanNotFound };
   const plan = parseAssignedPlanJson(row.plan_json);
-  if (!plan) return { ok: false, status: 422, error: "저장된 훈련 스케줄 형식이 올바르지 않습니다." };
+  if (!plan) return { ok: false, status: 422, error: t.errInvalidSavedSchedule };
 
   const totalWeeks = plan.weeks.length;
   const release = resolvePlanRelease(row, totalWeeks);
@@ -1622,7 +1646,7 @@ export async function loadAdminWeeklyReview(
     };
   }
 
-  let memberName = "(알 수 없는 회원)";
+  let memberName = t.unknownMember;
   try {
     const { data: m } = await db.from("crew_members").select("name").eq("id", row.member_id).maybeSingle();
     if (m && (m as { name?: string }).name) memberName = String((m as { name: string }).name);
@@ -1706,20 +1730,22 @@ export async function publishAdminWeeklyWeek(
   adminId: string,
   body: Record<string, unknown>,
   todayKst: string,
+  locale?: string | null,
 ): Promise<PublishWeeklyResult> {
+  const t = getMessages(locale).assignedPlanServer;
   void todayKst;
   const planId = String(body.planId ?? body.plan_id ?? "").trim();
-  if (!planId) return { ok: false, status: 400, error: "배정 훈련을 찾을 수 없습니다." };
+  if (!planId) return { ok: false, status: 400, error: t.errFindPlanFailed };
   const { data, error } = await db.from("assigned_training_plans").select("*").eq("id", planId).maybeSingle();
   if (error) {
-    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: t.errPlanNotFound };
     console.error("[assigned-plans] publish plan lookup", error.message);
-    return { ok: false, status: 500, error: "배정 훈련을 불러오지 못했습니다." };
+    return { ok: false, status: 500, error: t.errLoadPlanFailed };
   }
   const row = (data as AssignedPlanRow | null) ?? null;
-  if (!row) return { ok: false, status: 404, error: "배정된 훈련을 찾을 수 없습니다." };
+  if (!row) return { ok: false, status: 404, error: t.errPlanNotFound };
   const plan = parseAssignedPlanJson(row.plan_json);
-  if (!plan) return { ok: false, status: 422, error: "저장된 훈련 스케줄 형식이 올바르지 않습니다." };
+  if (!plan) return { ok: false, status: 422, error: t.errInvalidSavedSchedule };
 
   const totalWeeks = plan.weeks.length;
   const currentRelease = resolvePlanRelease(row, totalWeeks);
@@ -1729,7 +1755,7 @@ export async function publishAdminWeeklyWeek(
   let nextMode: PlanDeliveryMode = currentRelease.deliveryMode;
   if (rawMode !== undefined && rawMode !== null && rawMode !== "") {
     const m = String(rawMode).trim().toLowerCase();
-    if (m !== "weekly" && m !== "full") return { ok: false, status: 400, error: "공개 방식이 올바르지 않습니다." };
+    if (m !== "weekly" && m !== "full") return { ok: false, status: 400, error: t.errInvalidDeliveryMode };
     nextMode = m;
   }
 
@@ -1740,7 +1766,7 @@ export async function publishAdminWeeklyWeek(
   // 공개 방식 전환만 (주차 발행 없이)
   if (!hasWeek) {
     if (rawMode === undefined || rawMode === null || rawMode === "") {
-      return { ok: false, status: 400, error: "발행할 주차를 선택해 주세요." };
+      return { ok: false, status: 400, error: t.errChoosePublishWeek };
     }
     // 전체 공개 → 1주씩 공개로 되돌리면 오늘(KST)이 속한 주차까지만 공개 상태로 맞춘다
     const todayWeek = weekNumberContainingDate(plan.weeks, todayKst) ?? 1;
@@ -1770,10 +1796,10 @@ export async function publishAdminWeeklyWeek(
     }
     if (upErr) {
       if (isMissingDeliveryColumnError(upErr)) {
-        return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
+        return { ok: false, status: 503, error: t.errWeeklyDbMissing };
       }
       console.error("[assigned-plans] delivery mode update", upErr.message);
-      return { ok: false, status: 500, error: "공개 방식을 바꾸지 못했습니다." };
+      return { ok: false, status: 500, error: t.errChangeDeliveryFailed };
     }
     return {
       ok: true,
@@ -1787,7 +1813,7 @@ export async function publishAdminWeeklyWeek(
   }
 
   if (!Number.isInteger(weekNumber) || weekNumber < 1 || weekNumber > totalWeeks) {
-    return { ok: false, status: 400, error: "발행할 주차가 올바르지 않습니다." };
+    return { ok: false, status: 400, error: t.errInvalidPublishWeek };
   }
   const targetWeek = plan.weeks[weekNumber - 1];
 
@@ -1795,7 +1821,7 @@ export async function publishAdminWeeklyWeek(
   if (body.adjustedDays !== undefined && body.adjustedDays !== null) {
     const normalized = normalizeAdjustedDays(body.adjustedDays);
     if (!normalized || !adjustedDaysMatchWeek(normalized, targetWeek.days)) {
-      return { ok: false, status: 400, error: "조정 일정이 해당 주차 날짜와 맞지 않습니다." };
+      return { ok: false, status: 400, error: t.errAdjustedMismatch };
     }
     days = normalized;
   }
@@ -1803,10 +1829,10 @@ export async function publishAdminWeeklyWeek(
   let adjustmentKind = normalizeAdjustmentKind(body.adjustmentKind ?? body.adjustment_kind);
   if (!adjustmentKind) {
     if (days) adjustmentKind = "custom";
-    else return { ok: false, status: 400, error: "조정 종류를 선택해 주세요." };
+    else return { ok: false, status: 400, error: t.errChooseAdjustKind };
   }
   if (!days && (adjustmentKind === "reduce_15" || adjustmentKind === "reduce_25_recovery" || adjustmentKind === "boost_5" || adjustmentKind === "custom")) {
-    return { ok: false, status: 400, error: "조정된 7일 일정이 함께 필요합니다." };
+    return { ok: false, status: 400, error: t.errAdjustedDaysRequired };
   }
 
   const coachNote = typeof body.coachNote === "string" || typeof body.coach_note === "string"
@@ -1827,10 +1853,10 @@ export async function publishAdminWeeklyWeek(
   );
   if (upsertError) {
     if (isMissingWeekReviewTableError(upsertError)) {
-      return { ok: false, status: 503, error: "주간 코칭 DB(063)가 아직 적용되지 않았습니다." };
+      return { ok: false, status: 503, error: t.errCoachingDbMissing };
     }
     console.error("[assigned-plans] publish upsert review", upsertError.message);
-    return { ok: false, status: 500, error: "다음 주 발행을 저장하지 못했습니다." };
+    return { ok: false, status: 500, error: t.errSavePublishFailed };
   }
 
   const nextReleased =
@@ -1865,10 +1891,10 @@ export async function publishAdminWeeklyWeek(
       }
     }
     if (isMissingDeliveryColumnError(upErr)) {
-      return { ok: false, status: 503, error: "주간 공개 DB(063)가 아직 적용되지 않았습니다." };
+      return { ok: false, status: 503, error: t.errWeeklyDbMissing };
     }
     console.error("[assigned-plans] publish release update", upErr.message);
-    return { ok: false, status: 500, error: "공개 주차를 갱신하지 못했습니다." };
+    return { ok: false, status: 500, error: t.errUpdateReleaseFailed };
   }
 
   return {

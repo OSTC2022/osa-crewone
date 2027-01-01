@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import type { AdminWeeklyReviewPayload } from "@/lib/assigned-training-plans-server";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import {
-  ADJUSTMENT_KIND_DESCRIPTIONS,
-  ADJUSTMENT_KIND_LABELS,
   ADJUSTMENT_PRESETS,
-  MEMBER_CONDITION_LABELS,
   buildAdjustedDays,
   formatCompletionLine,
   formatGarminSummary,
@@ -18,9 +17,6 @@ import {
 import {
   DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS,
   STRENGTH_CATEGORIES,
-  STRENGTH_CATEGORY_LABELS,
-  STRENGTH_CATEGORY_PICKER_LABELS,
-  STRENGTH_PHASE_LABELS,
   defaultStrengthPlanForDay,
   makeDefaultItem,
   normalizeStrengthPlan,
@@ -35,6 +31,7 @@ import { REDS_SIGNAL_DEFS, countRedsSignals } from "@/lib/elite-reds-brake";
 type EditableDay = PlannerDay & { strength_plan?: PlannedStrengthItem[] | null };
 
 const WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"];
+const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const CONDITION_STYLES: Record<MemberCondition, string> = {
   good: "border-emerald-200 bg-emerald-50 text-emerald-700",
@@ -52,11 +49,11 @@ function formatShortDate(dateKey: string): string {
   return `${Number(m)}/${Number(d)}`;
 }
 
-function formatIsoKst(iso: string | null): string | null {
+function formatIsoKst(iso: string | null, locale = "ko"): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat("ko-KR", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "ko-KR", {
     timeZone: "Asia/Seoul",
     month: "numeric",
     day: "numeric",
@@ -64,6 +61,20 @@ function formatIsoKst(iso: string | null): string | null {
     minute: "2-digit",
     hour12: false,
   }).format(d);
+}
+
+/** 영문 가민 실적 한 줄 — KO 는 기존 formatGarminSummary 를 그대로 쓴다 */
+function localizedGarminLine(
+  summary: AdminWeeklyReviewPayload["garmin"] | null | undefined,
+  t: Messages["weeklyReview"],
+  locale: string,
+): string | null {
+  if (locale !== "en") return formatGarminSummary(summary);
+  if (!summary || summary.status !== "ok" || summary.runCount <= 0) return null;
+  const parts = [formatMessage(t.garminRuns, { n: summary.runCount }), `${round1(summary.totalKm)}km`];
+  if (summary.avgPaceLabel) parts.push(formatMessage(t.garminAvgPace, { pace: summary.avgPaceLabel }));
+  if (summary.avgHr) parts.push(formatMessage(t.garminAvgHr, { hr: summary.avgHr }));
+  return parts.join(" · ");
 }
 
 /**
@@ -85,6 +96,8 @@ export function WeeklyReviewModal({
   onClose: () => void;
   onPublished: (message: string) => void;
 }) {
+  const { m, locale } = useI18n();
+  const t = m.weeklyReview;
   const [data, setData] = useState<AdminWeeklyReviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -135,7 +148,7 @@ export function WeeklyReviewModal({
       setHiddenIds(effectiveHidden);
       const res = await fetch(`/api/admin/training-plans/weekly?${qs.toString()}`, { cache: "no-store" });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; data?: AdminWeeklyReviewPayload };
-      if (!res.ok || json.ok !== true || !json.data) throw new Error(json.error || "주간 리뷰를 불러오지 못했습니다.");
+      if (!res.ok || json.ok !== true || !json.data) throw new Error(json.error || t.loadError);
       const payload = json.data;
       setData(payload);
       if (payload.nextWeek) {
@@ -165,11 +178,11 @@ export function WeeklyReviewModal({
         setCoachNote("");
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "주간 리뷰를 불러오지 못했습니다.");
+      setLoadError(err instanceof Error ? err.message : t.loadError);
     } finally {
       setLoading(false);
     }
-  }, [planId]);
+  }, [planId, t]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -206,7 +219,7 @@ export function WeeklyReviewModal({
   const draftTotal = round1(days.reduce((sum, d) => sum + (Number.isFinite(Number(d.distanceKm)) ? Number(d.distanceKm) : 0), 0));
   const volumeDiff = originalTotal > 0 ? Math.round(((draftTotal - originalTotal) / originalTotal) * 100) : 0;
 
-  const garminLine = data ? formatGarminSummary(data.garmin) : null;
+  const garminLine = data ? localizedGarminLine(data.garmin, t, locale) : null;
 
   function applyPreset(next: RecommendedAdjustmentKind) {
     if (!nextWeek || !data) return;
@@ -254,13 +267,13 @@ export function WeeklyReviewModal({
   function addCustomExercise(dateKey: string) {
     const name = customForm.name.trim();
     if (!name) {
-      setSubmitError("직접 추가할 운동 이름을 적어 주세요.");
+      setSubmitError(t.errorCustomName);
       return;
     }
     const sets = Math.min(10, Math.max(1, Number(customForm.sets) || 2));
     const restSec = Math.min(300, Math.max(0, Number(customForm.restSec) || 45));
     const reps = customForm.reps.trim() || "10회";
-    const bodyPart = customForm.bodyPart.trim() || STRENGTH_CATEGORY_LABELS[customForm.category];
+    const bodyPart = customForm.bodyPart.trim() || t.strengthCategory[customForm.category];
     const item: PlannedStrengthItem = {
       exerciseId: null,
       name: name.slice(0, 80),
@@ -290,10 +303,10 @@ export function WeeklyReviewModal({
         body: JSON.stringify({ planId, deliveryMode: nextMode }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || json.ok !== true) throw new Error(json.error || "공개 방식을 바꾸지 못했습니다.");
+      if (!res.ok || json.ok !== true) throw new Error(json.error || t.errorMode);
       await load(weekOverride);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "공개 방식을 바꾸지 못했습니다.");
+      setSubmitError(err instanceof Error ? err.message : t.errorMode);
     } finally {
       setModeBusy(false);
     }
@@ -302,7 +315,7 @@ export function WeeklyReviewModal({
   async function publish() {
     if (!nextWeek || busy) return;
     if (kind === "boost_5" && nextWeek.isTaper) {
-      setSubmitError("테이퍼 주간에는 증량할 수 없어요.");
+      setSubmitError(t.errorTaperBoost);
       return;
     }
     setBusy(true);
@@ -321,10 +334,10 @@ export function WeeklyReviewModal({
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; releasedUntilWeek?: number };
-      if (!res.ok || json.ok !== true) throw new Error(json.error || "다음 주 발행에 실패했습니다.");
-      onPublished(`✅ ${nextWeek.weekNumber}주차 공개 완료 · 1~${json.releasedUntilWeek ?? nextWeek.weekNumber}주차 공개 중`);
+      if (!res.ok || json.ok !== true) throw new Error(json.error || t.errorPublish);
+      onPublished(formatMessage(t.publishedToast, { week: nextWeek.weekNumber, released: json.releasedUntilWeek ?? nextWeek.weekNumber }));
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "다음 주 발행에 실패했습니다.");
+      setSubmitError(err instanceof Error ? err.message : t.errorPublish);
     } finally {
       setBusy(false);
     }
@@ -338,7 +351,7 @@ export function WeeklyReviewModal({
       className="fixed inset-0 z-[170] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="주간 피드백 · 다음 주 발행"
+      aria-label={t.title}
       onClick={() => {
         if (!busy) onClose();
       }}
@@ -352,7 +365,7 @@ export function WeeklyReviewModal({
         <div className="border-b border-sky-100 bg-gradient-to-r from-sky-50 to-white px-4 py-3.5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-[16px] font-extrabold text-slate-900">주간 피드백 · 다음 주 발행</h2>
+              <h2 className="text-[16px] font-extrabold text-slate-900">{t.title}</h2>
               {data ? (
                 <p className="mt-0.5 text-[11.5px] leading-snug font-semibold text-slate-500">
                   <span className="text-slate-800">{data.plan.memberName}</span> · {data.plan.title}
@@ -362,7 +375,7 @@ export function WeeklyReviewModal({
             <button
               type="button"
               data-testid="weekly-modal-close"
-              aria-label="닫기"
+              aria-label={t.closeAria}
               disabled={busy}
               onClick={onClose}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[14px] font-bold text-slate-500 hover:bg-slate-50 disabled:opacity-50"
@@ -377,23 +390,23 @@ export function WeeklyReviewModal({
                 className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-blue-700"
               >
                 {data.plan.deliveryMode === "weekly"
-                  ? `1~${data.plan.releasedUntilWeek}주차 공개 중 / 총 ${data.plan.totalWeeks}주차`
-                  : `전체 공개 · 총 ${data.plan.totalWeeks}주차`}
+                  ? formatMessage(t.releaseWeekly, { released: data.plan.releasedUntilWeek, total: data.plan.totalWeeks })
+                  : formatMessage(t.releaseFull, { total: data.plan.totalWeeks })}
               </span>
               <span className="rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] leading-none font-bold text-sky-700">
-                {data.reviewWeek.weekNumber}주차 리뷰 · {data.reviewWeek.phaseName}
+                {formatMessage(t.reviewMeta, { week: data.reviewWeek.weekNumber, phase: data.reviewWeek.phaseName })}
               </span>
               <select
                 data-testid="weekly-week-select"
-                aria-label="리뷰할 주차"
+                aria-label={t.weekSelectAria}
                 value={data.reviewWeek.weekNumber}
                 onChange={(e) => setWeekOverride(Number(e.target.value))}
                 className="ml-auto h-7 rounded-lg border border-sky-200 bg-white px-1.5 text-[11px] font-bold text-slate-700"
               >
                 {data.weeks.map((w) => (
                   <option key={w.index} value={w.index}>
-                    {w.index}주차 · {formatShortDate(w.startDate)}~{formatShortDate(w.endDate)}
-                    {w.isReleased ? "" : " (미공개)"}
+                    {formatMessage(t.weekOption, { index: w.index, start: formatShortDate(w.startDate), end: formatShortDate(w.endDate) })}
+                    {w.isReleased ? "" : t.unreleased}
                   </option>
                 ))}
               </select>
@@ -404,10 +417,10 @@ export function WeeklyReviewModal({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5" data-testid="weekly-modal-body">
           {loading ? (
-            <p className="py-10 text-center text-[12.5px] font-semibold text-slate-400">주간 리뷰를 불러오는 중…</p>
+            <p className="py-10 text-center text-[12.5px] font-semibold text-slate-400">{t.loading}</p>
           ) : loadError || !data ? (
             <p data-testid="weekly-load-error" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12px] font-semibold text-rose-700">
-              {loadError || "주간 리뷰를 불러오지 못했습니다."}
+              {loadError || t.loadError}
             </p>
           ) : (
             <div className="space-y-3.5">
@@ -416,39 +429,41 @@ export function WeeklyReviewModal({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {/* 완료율 */}
                   <div className="rounded-xl border border-sky-100 bg-white p-2.5">
-                    <p className="text-[10.5px] font-extrabold text-sky-700">이번 주 완료율</p>
+                    <p className="text-[10.5px] font-extrabold text-sky-700">{t.completionTitle}</p>
                     <div className="mt-1 flex items-end gap-2">
                       <span data-testid="weekly-completion-percent" className="text-[24px] leading-none font-extrabold text-slate-900 tabular-nums">
                         {data.completion.percent}%
                       </span>
                       <span className="pb-0.5 text-[11px] font-bold text-slate-500">
-                        {formatCompletionLine(data.completion)}
+                        {locale === "en"
+                          ? formatMessage(t.completionLine, { done: data.completion.completedCount, total: data.completion.scheduledCount, percent: data.completion.percent })
+                          : formatCompletionLine(data.completion)}
                       </span>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100">
                       <div className="h-full rounded-full bg-blue-500" style={{ width: `${data.completion.percent}%` }} />
                     </div>
                     {data.reviewWeek.isAdjusted ? (
-                      <p className="mt-1 text-[10px] font-semibold text-slate-400">조정본 일정 기준으로 계산했어요.</p>
+                      <p className="mt-1 text-[10px] font-semibold text-slate-400">{t.adjustedNote}</p>
                     ) : null}
                   </div>
 
                   {/* 회원 컨디션 */}
                   <div className="rounded-xl border border-sky-100 bg-white p-2.5" data-testid="weekly-feedback">
-                    <p className="text-[10.5px] font-extrabold text-sky-700">회원 컨디션 · 한 줄 메모</p>
+                    <p className="text-[10.5px] font-extrabold text-sky-700">{t.condTitle}</p>
                     {condition ? (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span className={`rounded-full border px-2 py-0.5 text-[11px] leading-none font-extrabold ${CONDITION_STYLES[condition]}`}>
-                          {MEMBER_CONDITION_LABELS[condition]}
+                          {m.myPlan.condLabels[condition]}
                         </span>
                         {data.feedback.submittedAt ? (
                           <span className="text-[10px] font-semibold text-slate-400">
-                            {formatIsoKst(data.feedback.submittedAt)} 제출
+                            {formatMessage(t.submittedAt, { at: formatIsoKst(data.feedback.submittedAt, locale) ?? "" })}
                           </span>
                         ) : null}
                       </div>
                     ) : (
-                      <p className="mt-1.5 text-[11.5px] font-semibold text-slate-400">아직 회원 피드백이 없어요.</p>
+                      <p className="mt-1.5 text-[11.5px] font-semibold text-slate-400">{t.noFeedback}</p>
                     )}
                     {data.feedback.memo ? (
                       <p className="mt-1.5 rounded-lg bg-slate-50 px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-700">
@@ -461,10 +476,12 @@ export function WeeklyReviewModal({
                         data-testid="weekly-feedback-signals"
                         className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-snug font-bold break-keep text-amber-900"
                       >
-                        RED-S 신호 {countRedsSignals(data.feedback.signals)}개 —{" "}
-                        {REDS_SIGNAL_DEFS.filter((d) => data.feedback.signals?.[d.key])
-                          .map((d) => d.adminLabel)
-                          .join(" · ")}
+                        {formatMessage(t.redsSignals, {
+                          n: countRedsSignals(data.feedback.signals),
+                          labels: REDS_SIGNAL_DEFS.filter((d) => data.feedback.signals?.[d.key])
+                            .map((d) => (locale === "en" ? d.adminLabelEn : d.adminLabel))
+                            .join(" · "),
+                        })}
                       </p>
                     ) : null}
                   </div>
@@ -472,7 +489,7 @@ export function WeeklyReviewModal({
 
                 {/* 가민 실적 — 미연동·0건이면 정직하게 미표시 안내 */}
                 <div className="mt-2 rounded-xl border border-sky-100 bg-white px-2.5 py-2" data-testid="weekly-garmin">
-                  <p className="text-[10.5px] font-extrabold text-sky-700">가민 실적 대조</p>
+                  <p className="text-[10.5px] font-extrabold text-sky-700">{t.garminTitle}</p>
                   {garminLine ? (
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-700 tabular-nums">
                       <span data-testid="weekly-garmin-line" className="rounded-lg bg-sky-50 px-2 py-1 text-sky-800">
@@ -484,11 +501,11 @@ export function WeeklyReviewModal({
                     </div>
                   ) : data.garmin.status === "no_runs" ? (
                     <p data-testid="weekly-garmin-empty" className="mt-1 text-[11.5px] font-semibold text-slate-400">
-                      가민 연동됨 · 이번 주 러닝 기록 0건 — 실적은 표시하지 않아요.
+                      {t.garminNoRuns}
                     </p>
                   ) : (
                     <p data-testid="weekly-garmin-empty" className="mt-1 text-[11.5px] font-semibold text-slate-400">
-                      가민 미연동 회원 — 실적 대조는 표시하지 않아요.
+                      {t.garminNotLinked}
                     </p>
                   )}
                 </div>
@@ -496,7 +513,7 @@ export function WeeklyReviewModal({
 
               {!nextWeek || !data.recommendation ? (
                 <p className="rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-4 text-center text-[12px] font-bold text-slate-500" data-testid="weekly-last-week">
-                  마지막 주차예요 — 다음 주 일정은 없습니다.
+                  {t.lastWeek}
                 </p>
               ) : (
                 <>
@@ -504,13 +521,13 @@ export function WeeklyReviewModal({
                   <section className="rounded-2xl border border-blue-100 bg-blue-50/40 p-3" data-testid="weekly-recommendation">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
-                        자동 조정 추천
+                        {t.autoRecommend}
                       </span>
                       <span className="text-[12.5px] font-extrabold text-slate-900">
                         {data.recommendation.recommendedLabel}
                       </span>
                       <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10.5px] leading-none font-bold text-blue-700 tabular-nums">
-                        다음 주 {originalTotal}km → {data.recommendation.draftTotalKm}km
+                        {formatMessage(t.nextDraftKm, { from: originalTotal, to: data.recommendation.draftTotalKm })}
                       </span>
                     </div>
                     <p className="mt-1.5 text-[11.5px] leading-relaxed font-semibold text-slate-600">
@@ -528,7 +545,7 @@ export function WeeklyReviewModal({
                             data-testid={`weekly-preset-${preset}`}
                             aria-pressed={active}
                             disabled={isBoostBlocked}
-                            title={isBoostBlocked ? "테이퍼 주간은 증량하지 않아요" : ADJUSTMENT_KIND_DESCRIPTIONS[preset]}
+                            title={isBoostBlocked ? t.taperBoostBlockedTitle : t.adjustDescs[preset]}
                             onClick={() => applyPreset(preset)}
                             className={
                               "rounded-xl border px-2.5 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 " +
@@ -538,17 +555,17 @@ export function WeeklyReviewModal({
                             }
                           >
                             <span className="block text-[12px] font-extrabold text-slate-900">
-                              {ADJUSTMENT_KIND_LABELS[preset]}
+                              {t.adjustLabels[preset]}
                             </span>
                             <span className="mt-0.5 block text-[9.5px] leading-snug font-semibold text-slate-500">
-                              {isBoostBlocked ? "테이퍼 주간은 증량 없음" : ADJUSTMENT_KIND_DESCRIPTIONS[preset]}
+                              {isBoostBlocked ? t.taperBoostBlocked : t.adjustDescs[preset]}
                             </span>
                           </button>
                         );
                       })}
                     </div>
                     {kind === "custom" ? (
-                      <p className="mt-1.5 text-[10.5px] font-bold text-amber-700">✏️ 직접 조정한 일정으로 발행해요.</p>
+                      <p className="mt-1.5 text-[10.5px] font-bold text-amber-700">{t.customNotice}</p>
                     ) : null}
                   </section>
 
@@ -556,16 +573,15 @@ export function WeeklyReviewModal({
                   <section data-testid="weekly-days">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <h3 className="text-[13px] font-extrabold text-slate-900">
-                        {nextWeek.weekNumber}주차 일정 편집 · {STRENGTH_PHASE_LABELS[phaseGroup]} 단계 · {nextWeek.startDate} ~ {nextWeek.endDate}
+                        {formatMessage(t.daysHeading, { week: nextWeek.weekNumber, phase: t.strengthPhase[phaseGroup], start: nextWeek.startDate, end: nextWeek.endDate })}
                       </h3>
                       <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
-                        총 {originalTotal}km → 초안 {draftTotal}km ({volumeDiff >= 0 ? "+" : ""}
-                        {volumeDiff}%)
+                        {formatMessage(t.volumeSummary, { from: originalTotal, to: draftTotal, sign: volumeDiff >= 0 ? "+" : "", diff: volumeDiff })}
                       </span>
                     </div>
                     {nextWeek.isTaper ? (
                       <p className="mt-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
-                        🏁 테이퍼 주간(대회 직전 2주) — 증량 없이 유지·완화만 가능해요. 근력·보강도 가동성·코어 위주로 바뀝니다.
+                        {t.taperNote}
                       </p>
                     ) : null}
 
@@ -574,7 +590,7 @@ export function WeeklyReviewModal({
                         const dateKey = String(day.date).slice(0, 10);
                         const open = expandedDay === dateKey;
                         const items = Array.isArray(day.strength_plan) ? day.strength_plan : [];
-                        const weekday = WEEKDAYS_KO[idx] ?? day.weekday;
+                        const weekday = (locale === "en" ? WEEKDAYS_EN : WEEKDAYS_KO)[idx] ?? day.weekday;
                         return (
                           <li
                             key={dateKey}
@@ -589,7 +605,7 @@ export function WeeklyReviewModal({
                                 {day.kindLabel}
                               </span>
                               <label className="ml-auto flex items-center gap-1 text-[11px] font-bold text-slate-600">
-                                거리
+                                {t.distance}
                                 <input
                                   type="number"
                                   data-testid={`weekly-day-distance-${dateKey}`}
@@ -609,7 +625,7 @@ export function WeeklyReviewModal({
                             <input
                               type="text"
                               data-testid={`weekly-day-title-${dateKey}`}
-                              aria-label={`${dateKey} 훈련 제목`}
+                              aria-label={formatMessage(t.dayTitleAria, { date: dateKey })}
                               value={day.title}
                               maxLength={120}
                               onChange={(e) => patchDay(dateKey, { title: e.target.value })}
@@ -624,7 +640,7 @@ export function WeeklyReviewModal({
                                 onClick={() => setExpandedDay(open ? null : dateKey)}
                                 className="h-8 rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50"
                               >
-                                {open ? "접기 ▴" : "페이스·메모·근력 보강 ▾"}
+                                {open ? t.collapse : t.expandDetails}
                               </button>
                               <button
                                 type="button"
@@ -638,7 +654,7 @@ export function WeeklyReviewModal({
                                 }}
                                 className="h-8 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-extrabold text-blue-700 hover:bg-blue-100"
                               >
-                                + 운동 추가
+                                {t.addExercise}
                               </button>
                               <button
                                 type="button"
@@ -650,10 +666,10 @@ export function WeeklyReviewModal({
                                 }}
                                 className="h-8 rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 hover:bg-sky-50"
                               >
-                                ✏️ 직접 새 운동
+                                {t.customExerciseBtn}
                               </button>
                               <span className="ml-auto text-[10.5px] font-bold text-slate-500" data-testid={`strength-count-${dateKey}`}>
-                                💪 {items.length}개
+                                {formatMessage(t.strengthCount, { n: items.length })}
                               </span>
                             </div>
 
@@ -661,23 +677,23 @@ export function WeeklyReviewModal({
                               <div className="mt-2 space-y-2">
                                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                                   <label className="block text-[10.5px] font-bold text-slate-500">
-                                    페이스
+                                    {t.pace}
                                     <input
                                       type="text"
                                       data-testid={`weekly-day-pace-${dateKey}`}
                                       value={day.paceText ?? ""}
-                                      placeholder="예: E 6:10~6:40/km"
+                                      placeholder={t.pacePh}
                                       onChange={(e) => patchDay(dateKey, { paceText: e.target.value || null })}
                                       className="mt-0.5 h-8 w-full rounded-lg border border-sky-200 px-2 text-[11.5px] font-semibold text-slate-800 outline-none focus:border-sky-400"
                                     />
                                   </label>
                                   <label className="block text-[10.5px] font-bold text-slate-500">
-                                    한 줄 메모
+                                    {t.note}
                                     <input
                                       type="text"
                                       data-testid={`weekly-day-note-${dateKey}`}
                                       value={day.note ?? ""}
-                                      placeholder="회원에게 보여 줄 짧은 메모"
+                                      placeholder={t.notePh}
                                       onChange={(e) => patchDay(dateKey, { note: e.target.value || null })}
                                       className="mt-0.5 h-8 w-full rounded-lg border border-sky-200 px-2 text-[11.5px] font-semibold text-slate-800 outline-none focus:border-sky-400"
                                     />
@@ -687,11 +703,11 @@ export function WeeklyReviewModal({
                                 {/* 근력·보강 목록 */}
                                 <div className="rounded-xl border border-sky-100 bg-sky-50/40 p-2" data-testid={`strength-list-${dateKey}`}>
                                   <p className="text-[10.5px] font-extrabold text-sky-700">
-                                    함께 배정되는 근력·보강 ({STRENGTH_PHASE_LABELS[phaseGroup]} 단계 자동 매칭)
+                                    {formatMessage(t.strengthAssigned, { phase: t.strengthPhase[phaseGroup] })}
                                   </p>
                                   {items.length === 0 ? (
                                     <p className="mt-1.5 text-[11px] font-semibold text-slate-400" data-testid={`strength-empty-${dateKey}`}>
-                                      보강 없음 — 「+ 운동 추가」로 넣어 주세요.
+                                      {t.strengthEmpty}
                                     </p>
                                   ) : (
                                     <ul className="mt-1.5 space-y-1.5">
@@ -702,17 +718,17 @@ export function WeeklyReviewModal({
                                               {item.name}
                                             </span>
                                             <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9.5px] leading-none font-bold text-sky-700">
-                                              {STRENGTH_CATEGORY_LABELS[item.category] ?? "전신"}
+                                              {t.strengthCategory[item.category] ?? t.categoryOther}
                                             </span>
                                             {item.exerciseId ? null : (
                                               <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] leading-none font-bold text-amber-700">
-                                                직접 추가
+                                                {t.customAdded}
                                               </span>
                                             )}
                                             <div className="ml-auto flex items-center gap-1">
                                               <button
                                                 type="button"
-                                                aria-label="위로"
+                                                aria-label={t.moveUp}
                                                 disabled={i === 0}
                                                 onClick={() =>
                                                   patchStrength(dateKey, (list) => {
@@ -728,7 +744,7 @@ export function WeeklyReviewModal({
                                               </button>
                                               <button
                                                 type="button"
-                                                aria-label="아래로"
+                                                aria-label={t.moveDown}
                                                 disabled={i === items.length - 1}
                                                 onClick={() =>
                                                   patchStrength(dateKey, (list) => {
@@ -744,7 +760,7 @@ export function WeeklyReviewModal({
                                               </button>
                                               <button
                                                 type="button"
-                                                aria-label="제외"
+                                                aria-label={t.remove}
                                                 data-testid={`strength-remove-${dateKey}-${i}`}
                                                 onClick={() => patchStrength(dateKey, (list) => list.filter((_, j) => j !== i))}
                                                 className="h-7 rounded-lg border border-rose-200 bg-white px-1.5 text-[10.5px] font-bold text-rose-600 hover:bg-rose-50"
@@ -755,7 +771,7 @@ export function WeeklyReviewModal({
                                           </div>
                                           <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                                             <label className="text-[9.5px] font-bold text-slate-500">
-                                              세트
+                                              {t.sets}
                                               <input
                                                 type="number"
                                                 min={1}
@@ -769,7 +785,7 @@ export function WeeklyReviewModal({
                                               />
                                             </label>
                                             <label className="text-[9.5px] font-bold text-slate-500">
-                                              횟수/시간
+                                              {t.repsTime}
                                               <input
                                                 type="text"
                                                 value={item.reps}
@@ -781,7 +797,7 @@ export function WeeklyReviewModal({
                                               />
                                             </label>
                                             <label className="text-[9.5px] font-bold text-slate-500">
-                                              휴식(초)
+                                              {t.restSec}
                                               <input
                                                 type="number"
                                                 min={0}
@@ -797,12 +813,12 @@ export function WeeklyReviewModal({
                                             </label>
                                           </div>
                                           <label className="mt-1.5 block text-[9.5px] font-bold text-slate-500">
-                                            코치 한 줄 팁 (회원 화면에 보여요)
+                                            {t.tipLabel}
                                             <input
                                               type="text"
                                               value={item.tip ?? ""}
                                               maxLength={200}
-                                              placeholder="예: 내려갈 때 3초 천천히, 무릎이 안쪽으로 모이지 않게!"
+                                              placeholder={t.tipPh}
                                               onChange={(e) =>
                                                 patchStrength(dateKey, (list) =>
                                                   list.map((it, j) => (j === i ? { ...it, tip: e.target.value.trim() ? e.target.value : null } : it)),
@@ -821,13 +837,13 @@ export function WeeklyReviewModal({
                                 {pickerDate === dateKey ? (
                                   <div className="rounded-xl border-2 border-blue-200 bg-white p-2.5" data-testid={`strength-picker-${dateKey}`}>
                                     <div className="flex items-center justify-between gap-2">
-                                      <p className="text-[11.5px] font-extrabold text-blue-700">운동 라이브러리에서 추가</p>
+                                      <p className="text-[11.5px] font-extrabold text-blue-700">{t.pickerTitle}</p>
                                       <button
                                         type="button"
                                         onClick={() => setPickerDate(null)}
                                         className="text-[11px] font-bold text-slate-500 hover:underline"
                                       >
-                                        닫기
+                                        {t.close}
                                       </button>
                                     </div>
                                     <div className="mt-1.5 flex flex-wrap gap-1">
@@ -845,7 +861,7 @@ export function WeeklyReviewModal({
                                               : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                                           }
                                         >
-                                          {STRENGTH_CATEGORY_PICKER_LABELS[cat]}
+                                          {t.strengthCategoryPicker[cat]}
                                         </button>
                                       ))}
                                     </div>
@@ -854,7 +870,7 @@ export function WeeklyReviewModal({
                                       data-testid="strength-picker-search"
                                       value={pickerQuery}
                                       onChange={(e) => setPickerQuery(e.target.value)}
-                                      placeholder="운동 이름 · 부위 검색 (예: 스텝, 종아리, 코어)"
+                                      placeholder={t.pickerSearchPh}
                                       className="mt-1.5 h-9 w-full rounded-xl border border-sky-200 px-2.5 text-[12px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400"
                                     />
                                     <ul className="mt-1.5 max-h-64 space-y-1 overflow-y-auto" data-testid={`strength-picker-list-${dateKey}`}>
@@ -866,7 +882,7 @@ export function WeeklyReviewModal({
                                             <div className="min-w-0 flex-1">
                                               <p className="truncate text-[11.5px] font-extrabold text-slate-900">{ex.name}</p>
                                               <p className="truncate text-[10px] font-semibold text-slate-500">
-                                                {STRENGTH_CATEGORY_LABELS[ex.category]} · {ex.bodyPart} · {spec.sets}세트 × {spec.reps} · 휴식 {spec.restSec}초
+                                                {formatMessage(t.pickerMeta, { cat: t.strengthCategory[ex.category], bodyPart: ex.bodyPart, sets: spec.sets, reps: spec.reps, rest: spec.restSec })}
                                               </p>
                                             </div>
                                             <button
@@ -880,13 +896,13 @@ export function WeeklyReviewModal({
                                                   : "bg-blue-600 text-white hover:bg-blue-700")
                                               }
                                             >
-                                              {already ? "+ 또 추가" : "+ 추가"}
+                                              {already ? t.addAgain : t.add}
                                             </button>
                                           </li>
                                         );
                                       })}
                                       {pickerResults.length === 0 ? (
-                                        <li className="py-3 text-center text-[11px] font-semibold text-slate-400">검색 결과가 없어요.</li>
+                                        <li className="py-3 text-center text-[11px] font-semibold text-slate-400">{t.noResults}</li>
                                       ) : null}
                                     </ul>
                                   </div>
@@ -895,14 +911,14 @@ export function WeeklyReviewModal({
                                 {/* 직접 새 운동 추가 */}
                                 {customDate === dateKey ? (
                                   <div className="rounded-xl border-2 border-sky-200 bg-white p-2.5" data-testid={`strength-custom-${dateKey}`}>
-                                    <p className="text-[11.5px] font-extrabold text-sky-700">직접 새 운동 추가</p>
+                                    <p className="text-[11.5px] font-extrabold text-sky-700">{t.customTitle}</p>
                                     <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                                       <input
                                         type="text"
                                         data-testid="strength-custom-name"
                                         value={customForm.name}
                                         onChange={(e) => setCustomForm((f) => ({ ...f, name: e.target.value }))}
-                                        placeholder="운동 이름 (예: 계단 오르내리기 30초)"
+                                        placeholder={t.customNamePh}
                                         className="h-9 rounded-xl border border-sky-200 px-2.5 text-[12px] font-semibold text-slate-800 outline-none focus:border-sky-400"
                                       />
                                       <select
@@ -912,7 +928,7 @@ export function WeeklyReviewModal({
                                       >
                                         {STRENGTH_CATEGORIES.map((c) => (
                                           <option key={c} value={c}>
-                                            {STRENGTH_CATEGORY_LABELS[c]}
+                                            {t.strengthCategory[c]}
                                           </option>
                                         ))}
                                       </select>
@@ -920,7 +936,7 @@ export function WeeklyReviewModal({
                                         type="text"
                                         value={customForm.bodyPart}
                                         onChange={(e) => setCustomForm((f) => ({ ...f, bodyPart: e.target.value }))}
-                                        placeholder="부위 (예: 허벅지 · 엉덩이)"
+                                        placeholder={t.customBodyPh}
                                         className="h-9 rounded-xl border border-sky-200 px-2.5 text-[12px] font-semibold text-slate-800 outline-none focus:border-sky-400"
                                       />
                                       <div className="grid grid-cols-3 gap-1.5">
@@ -930,14 +946,14 @@ export function WeeklyReviewModal({
                                           max={10}
                                           value={customForm.sets}
                                           onChange={(e) => setCustomForm((f) => ({ ...f, sets: e.target.value }))}
-                                          aria-label="세트"
+                                          aria-label={t.ariaSets}
                                           className="h-9 rounded-xl border border-sky-200 px-1.5 text-center text-[12px] font-bold"
                                         />
                                         <input
                                           type="text"
                                           value={customForm.reps}
                                           onChange={(e) => setCustomForm((f) => ({ ...f, reps: e.target.value }))}
-                                          aria-label="횟수 또는 시간"
+                                          aria-label={t.ariaReps}
                                           className="h-9 rounded-xl border border-sky-200 px-1.5 text-center text-[12px] font-bold"
                                         />
                                         <input
@@ -947,7 +963,7 @@ export function WeeklyReviewModal({
                                           step={5}
                                           value={customForm.restSec}
                                           onChange={(e) => setCustomForm((f) => ({ ...f, restSec: e.target.value }))}
-                                          aria-label="휴식 초"
+                                          aria-label={t.ariaRest}
                                           className="h-9 rounded-xl border border-sky-200 px-1.5 text-center text-[12px] font-bold"
                                         />
                                       </div>
@@ -955,7 +971,7 @@ export function WeeklyReviewModal({
                                         type="text"
                                         value={customForm.tip}
                                         onChange={(e) => setCustomForm((f) => ({ ...f, tip: e.target.value }))}
-                                        placeholder="쉬운 팁 한 줄 (선택)"
+                                        placeholder={t.customTipPh}
                                         className="h-9 rounded-xl border border-sky-200 px-2.5 text-[12px] font-semibold text-slate-800 outline-none focus:border-sky-400 sm:col-span-2"
                                       />
                                     </div>
@@ -965,7 +981,7 @@ export function WeeklyReviewModal({
                                         onClick={() => setCustomDate(null)}
                                         className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-500"
                                       >
-                                        취소
+                                        {t.cancel}
                                       </button>
                                       <button
                                         type="button"
@@ -973,7 +989,7 @@ export function WeeklyReviewModal({
                                         onClick={() => addCustomExercise(dateKey)}
                                         className="h-8 rounded-lg bg-blue-600 px-3 text-[11.5px] font-extrabold text-white hover:bg-blue-700"
                                       >
-                                        이 운동 추가
+                                        {t.addThisExercise}
                                       </button>
                                     </div>
                                   </div>
@@ -989,14 +1005,14 @@ export function WeeklyReviewModal({
                   {/* 4) 코치 한 줄 메모 */}
                   <section className="rounded-2xl border border-sky-100 bg-white p-3">
                     <label className="block text-[11.5px] font-extrabold text-slate-800">
-                      💬 코치님 한 줄 메모 <span className="font-semibold text-slate-400">(회원 {nextWeek.weekNumber}주차 상단에 보여요 · 선택)</span>
+                      {t.coachNoteLabel} <span className="font-semibold text-slate-400">{formatMessage(t.coachNoteHint, { week: nextWeek.weekNumber })}</span>
                       <textarea
                         data-testid="weekly-coach-note"
                         value={coachNote}
                         onChange={(e) => setCoachNote(e.target.value)}
                         maxLength={300}
                         rows={2}
-                        placeholder="예: 이번 주 잘 버텼어요! 다음 주는 템포를 살짝 낮췄으니 편하게 가요."
+                        placeholder={t.coachNotePh}
                         className="mt-1.5 w-full resize-none rounded-xl border border-sky-200 bg-sky-50/40 px-2.5 py-2 text-[12px] leading-relaxed font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
                       />
                     </label>
@@ -1024,10 +1040,10 @@ export function WeeklyReviewModal({
                 className="h-10 rounded-xl border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
               >
                 {modeBusy
-                  ? "전환 중…"
+                  ? t.switching
                   : data.plan.deliveryMode === "weekly"
-                    ? "전체 공개로 전환"
-                    : "1주씩 공개로 전환"}
+                    ? t.switchToFull
+                    : t.switchToWeekly}
               </button>
             ) : null}
             <button
@@ -1036,7 +1052,7 @@ export function WeeklyReviewModal({
               disabled={busy}
               className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-bold text-slate-600 disabled:opacity-50"
             >
-              닫기
+              {t.closeBtn}
             </button>
             <button
               type="button"
@@ -1046,12 +1062,12 @@ export function WeeklyReviewModal({
               className="h-10 flex-1 rounded-xl bg-blue-600 px-4 text-[13px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] transition hover:bg-blue-700 disabled:opacity-50"
             >
               {busy
-                ? "발행 중…"
+                ? t.publishing
                 : nextWeek
                   ? nextWeek.isPublished
-                    ? `${nextWeek.weekNumber}주차 다시 발행하기`
-                    : `${nextWeek.weekNumber}주차 공개하기`
-                  : "발행할 다음 주 없음"}
+                    ? formatMessage(t.republish, { week: nextWeek.weekNumber })
+                    : formatMessage(t.publish, { week: nextWeek.weekNumber })
+                  : t.noNextWeek}
             </button>
           </div>
         </div>

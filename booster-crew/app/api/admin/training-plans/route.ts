@@ -11,6 +11,7 @@ import {
 import { normalizeAssignPlanPayload, resolveAssignDelivery, resolveNextAssignedPlanStatus } from "@/lib/assigned-training-plans";
 import type { SessionContext } from "@/lib/auth";
 import { adminTrainingPlanAccessError } from "@/lib/admin-training-plan-access";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -55,7 +56,8 @@ export async function GET(request: NextRequest) {
     return response;
   }
 
-  const { tableReady, plans } = await loadAdminAssignedPlans(db, today);
+  const locale = await getRequestLocale();
+  const { tableReady, plans } = await loadAdminAssignedPlans(db, today, locale);
   const response = jsonOk({ tableReady, today, plans });
   response.headers.set("Cache-Control", "no-store");
   return response;
@@ -80,7 +82,8 @@ export async function POST(request: Request) {
     body.elite_strength_mode ??
     planObj.eliteStrengthMode ??
     planObj.elite_strength_mode;
-  const normalized = normalizeAssignPlanPayload({ ...planObj, includeStrength: includeRaw, eliteStrengthMode: eliteRaw });
+  const locale = await getRequestLocale();
+  const normalized = normalizeAssignPlanPayload({ ...planObj, includeStrength: includeRaw, eliteStrengthMode: eliteRaw }, locale);
   if (!normalized.ok) return jsonError(normalized.error, 400);
 
   const deliveryRaw = body.deliveryMode ?? body.delivery_mode ?? planObj.deliveryMode ?? planObj.delivery_mode;
@@ -90,6 +93,7 @@ export async function POST(request: Request) {
     body.memberIds ?? body.member_ids,
     normalized.value,
     deliveryRaw,
+    locale,
   );
   if (!result.ok) return jsonError(result.error, result.status);
 
@@ -116,7 +120,8 @@ export async function PATCH(request: Request) {
   const nextStatus = resolveNextAssignedPlanStatus(body);
   if (!nextStatus) return jsonError("변경할 상태가 올바르지 않습니다.", 400);
 
-  const result = await updateAssignedPlanStatus(getDb(), id, nextStatus);
+  const locale = await getRequestLocale();
+  const result = await updateAssignedPlanStatus(getDb(), id, nextStatus, locale);
   if (!result.ok) return jsonError(result.error, result.status);
   return jsonOk({ id: result.id, status: result.status });
 }
@@ -130,7 +135,8 @@ export async function DELETE(request: NextRequest) {
     const body = await readJsonBody(request);
     id = str(body.id);
   }
-  const result = await deleteAssignedPlan(getDb(), id);
+  const locale = await getRequestLocale();
+  const result = await deleteAssignedPlan(getDb(), id, locale);
   if (!result.ok) return jsonError(result.error, result.status);
   return jsonOk({ deletedId: result.deletedId });
 }

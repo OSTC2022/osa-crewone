@@ -2,6 +2,7 @@ import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { loadAdminAssignedPlanDetail, updateAssignedPlanContent } from "@/lib/assigned-training-plans-server";
 import { adminTrainingPlanAccessError } from "@/lib/admin-training-plan-access";
 import type { SessionContext } from "@/lib/auth";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -40,7 +41,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
   if (auth.error) return auth.error;
 
   const { id } = await params;
-  const result = await loadAdminAssignedPlanDetail(getDb(), id, todayKstDateKey());
+  const locale = await getRequestLocale();
+  const result = await loadAdminAssignedPlanDetail(getDb(), id, todayKstDateKey(), locale);
   if (!result.ok) return jsonError(result.error, result.status);
 
   const response = jsonOk({ plan: result.plan });
@@ -57,7 +59,8 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
   const { id } = await params;
   const body = await readJsonBody(request);
-  const result = await updateAssignedPlanContent(getDb(), id, body);
+  const locale = await getRequestLocale();
+  const result = await updateAssignedPlanContent(getDb(), id, body, locale);
   if (!result.ok) return jsonError(result.error, result.status);
 
   return jsonOk({

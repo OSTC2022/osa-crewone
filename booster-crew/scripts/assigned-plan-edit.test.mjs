@@ -559,12 +559,16 @@ test("배정된 회원 관리 카드 — ✏️ 수정 버튼 + 카드 본문 �
   // hover · active · focus 터치 피드백
   assert.match(admin, /hover:bg-sky-100\/70 active:bg-sky-100/);
   assert.match(admin, /cursor-pointer/);
-  assert.match(admin, /✏️ 탭해서 수정/);
+  // i18n 스위프로 화면 문구는 messages.ts KO 값(원문 그대로)으로 이동 — 원문 보존 + 키 참조 확인
+  const messagesSrc = readFileSync(path.join(root, "lib/i18n/messages.ts"), "utf8");
+  assert.match(messagesSrc, /tapToEdit: "✏️ 탭해서 수정"/);
+  assert.match(admin, /t\.tapToEdit/);
   // 버튼 영역 클릭은 수정 진입을 막는다
   assert.match(admin, /data-testid=\{`assigned-plan-actions-\$\{plan\.id\}`\}[\s\S]*?onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
   // 기존 버튼 · 상태 처리 유지
   assert.match(admin, /assigned-weekly-btn-/);
-  assert.match(admin, /주간 피드백 · 다음 주 발행/);
+  assert.match(messagesSrc, /weeklyBtn: "주간 피드백 · 다음 주 발행"/);
+  assert.match(admin, /t\.weeklyBtn/);
   assert.match(admin, /assigned-pause-/);
   assert.match(admin, /assigned-resume-/);
   assert.match(admin, /assigned-delete-/);

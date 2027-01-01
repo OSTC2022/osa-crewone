@@ -1,6 +1,7 @@
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
 import { loadPlanNavStateForMember, markMyPlanSeen } from "@/lib/assigned-training-plans-server";
 import { isPlatformAdmin } from "@/lib/auth";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -25,7 +26,8 @@ export async function POST(request: Request) {
 
   const db = getDb();
   const today = todayKstDateKey();
-  const result = await markMyPlanSeen(db, memberId, today);
+  const locale = await getRequestLocale();
+  const result = await markMyPlanSeen(db, memberId, today, locale);
   if (!result.ok) return jsonError(result.error, result.status);
 
   const state = await loadPlanNavStateForMember(db, memberId, today, {
