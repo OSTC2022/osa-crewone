@@ -327,6 +327,10 @@ export type CrewSharedMarathonRow = {
   homepage_url: string | null;
   detail_url: string | null;
   organizer: string | null;
+  /** 🌏 070 마이그레이션 이후에만 select 된다 — 없으면 undefined(레거시 호환: country ?? "KR") */
+  country?: string | null;
+  /** 접수/일정 출처 플랫폼 표시명(예: Race Roster) — 없으면 undefined */
+  source_platform?: string | null;
   latitude: number | null;
   longitude: number | null;
   is_manual: boolean;

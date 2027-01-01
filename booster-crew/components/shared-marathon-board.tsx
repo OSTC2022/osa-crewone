@@ -5,8 +5,19 @@ import { useEffect, useMemo, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { getCountry } from "@/lib/i18n/countries";
 import { localizeProvince, localizeRegionFilter } from "@/lib/i18n/labels";
 import { formatMessage } from "@/lib/i18n/messages";
+import { globalRaceSourcesFor, type GlobalRaceSourceRole } from "@/lib/global-race-sources";
+import {
+  SHARED_MARATHON_COUNTRY_CODES,
+  countSharedMarathonByCountry,
+  filterSharedMarathonEvents,
+  isSharedMarathonCountryEmpty,
+  normalizeSharedMarathonCountry,
+  shouldShowSharedMarathonRegionFilter,
+  type SharedMarathonCountryFilter,
+} from "@/lib/shared-marathon-country";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { buildMarathonShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
@@ -26,6 +37,22 @@ import {
 import { SHARED_SCOPE_SQUARE_VALUE, type SharedViewerCrew } from "@/lib/shared-marathon-scope";
 
 type Message = { type: "ok" | "err"; text: string } | null;
+
+/** 공식 소스 역할 배지 색 — 블루톤 (일정=하늘 · 접수·결제=파랑 · 주최 공식=인디고) */
+const SOURCE_ROLE_CLASS: Record<GlobalRaceSourceRole, string> = {
+  calendar: "border-sky-200 bg-sky-50 text-sky-700",
+  registration: "border-blue-300 bg-blue-50 text-blue-700",
+  organizer: "border-indigo-200 bg-indigo-50 text-indigo-700",
+};
+
+/** 공식 소스 카드에 표시할 도메인 (https://www.pinoyfitness.com/... → pinoyfitness.com) */
+function sourceHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 
 /** "부스터 러닝크루로 참여" / "원스텝으로 참여" / "광장(무소속)으로" — 마지막 한글 글자의 받침에 맞는 조사 */
 function withRoParticle(name: string): string {
@@ -361,14 +388,19 @@ export function SharedMarathonBoard({
   /** 딥링크 — ?event={대회 id} 그 대회 카드로 스크롤·강조 */
   focusEventId?: string | null;
 }) {
-  const { m, locale } = useI18n();
+  const { m, locale, country } = useI18n();
   const ms = m.marathon;
   const bundle = initialBundle;
   const [events, setEvents] = useState<SharedMarathonEventView[]>(initialBundle.events);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const [query, setQuery] = useState("");
-  const [regionFilter, setRegionFilter] = useState("전체");
+  // 🌏 지구본에서 누른 지역(국가)이 대회 일정의 기본 필터 — ?event= 딥링크 대회가 있으면 그 대회의 국가로 시작.
+  //    사용자가 국가 칩을 누른 값은 "그 지구본 국가에서 고른 값"으로만 유지 된다: 지구본 국가가 바꾸면 즉시 새 국가로 따라간다.
+  const globeCountry = normalizeSharedMarathonCountry(country);
+  const [countryPick, setCountryPick] = useState<{ base: string; value: SharedMarathonCountryFilter } | null>(null);
+  // 한국 시/도(region) 필터 — 그 국가(KR)에서 고른 값으로만 유지, 다른 국가·전체 보기에서는 항상 "전체"
+  const [regionPick, setRegionPick] = useState<{ base: SharedMarathonCountryFilter; value: string } | null>(null);
   const [distanceFilter, setDistanceFilter] = useState("all");
   const [myOnly, setMyOnly] = useState(false);
   // 딥링크로 들어온 대회가 이미 지난 대회여도 보이도록 — 지난 대회 포함으로 시작
@@ -418,6 +450,20 @@ export function SharedMarathonBoard({
     return () => window.clearTimeout(timer);
   }, [focusEventId]);
 
+  // 🌏 지구본 선택 국가가 바뀌면(country) 기본 국가 필터가 즉시 따라간다 — 파생 값이라 effect 없이도 반영된다
+  const focusCountry = focusEventId
+    ? (() => {
+        const focused = initialBundle.events.find((e) => e.id === focusEventId);
+        return focused ? normalizeSharedMarathonCountry(focused.country) : null;
+      })()
+    : null;
+  const countryFilter: SharedMarathonCountryFilter =
+    countryPick && countryPick.base === globeCountry ? countryPick.value : (focusCountry ?? globeCountry);
+  function pickCountry(next: SharedMarathonCountryFilter) {
+    setCountryPick({ base: globeCountry, value: next });
+  }
+  const showRegionFilter = shouldShowSharedMarathonRegionFilter(countryFilter);
+  const regionFilter = showRegionFilter && regionPick && regionPick.base === countryFilter ? regionPick.value : "전체";
   /** 대회 일정 카톡용 직링크 — 크루방 /crews/{id}/marathon?event= · 광장 /lounge?tab=marathon&event= */
   function marathonShareUrl(eventId?: string | null): string {
     return buildMarathonShareUrl(clientShareOrigin(), {
@@ -624,40 +670,46 @@ export function SharedMarathonBoard({
     else void submitDistanceUpdate(distanceEvent, distances);
   }
 
-  const filteredEvents = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return events
-      .filter((event) => {
-        if (!includePast && event.is_past) return false;
-        if (myOnly && !event.is_signed_up) return false;
-        if (regionFilter !== "전체") {
-          if (regionFilter === "기타") {
-            if (event.region && event.region !== "기타") return false;
-          } else if (event.region !== regionFilter) {
-            return false;
-          }
-        }
-        if (distanceFilter !== "all" && !event.distances.includes(distanceFilter)) return false;
-        if (q) {
-          const hay = [
-            event.title,
-            event.location_label,
-            event.region,
-            event.organizer ?? "",
-            event.event_date_label,
-            event.distances.join(" "),
-          ]
-            .join(" ")
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort(compareSharedMarathonEvents);
-  }, [events, query, myOnly, distanceFilter, includePast, regionFilter]);
+  const filteredEvents = useMemo(
+    () =>
+      filterSharedMarathonEvents(events, {
+        country: countryFilter,
+        region: regionFilter,
+        distance: distanceFilter,
+        query,
+        myOnly,
+        includePast,
+      }).sort(compareSharedMarathonEvents),
+    [events, countryFilter, regionFilter, distanceFilter, query, myOnly, includePast],
+  );
+
+  // 국가 칩 건수(다가오는 대회만) · 0건 폴백 판정 · 공식 소스 스트립 대상 국가
+  const countryCounts = useMemo(() => countSharedMarathonByCountry(events), [events]);
+  const countryEmpty = isSharedMarathonCountryEmpty(countryCounts, countryFilter);
+  const countryLabel =
+    countryFilter === "ALL"
+      ? ""
+      : (() => {
+          const cfg = getCountry(countryFilter);
+          return locale === "ko" ? cfg.nameKo : cfg.name;
+        })();
+  const sourceCountry = countryFilter === "ALL" ? normalizeSharedMarathonCountry(country) : countryFilter;
+  const sourceCountryConfig = getCountry(sourceCountry);
+  const countrySources = globalRaceSourcesFor(sourceCountry);
+
+  function countryChipClass(active: boolean): string {
+    return `inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[12px] font-extrabold transition-colors ${
+      active
+        ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+        : "border-sky-100 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50"
+    }`;
+  }
 
   const myCount = events.filter((e) => e.is_signed_up).length;
-  const upcomingCount = events.filter((e) => !e.is_past).length;
+  // 헤더 "다가오는 대회" 는 지금 보는 국가 기준 — 전체(ALL)면 전체
+  const upcomingCount = events.filter(
+    (e) => !e.is_past && (countryFilter === "ALL" || normalizeSharedMarathonCountry(e.country) === countryFilter),
+  ).length;
   const crewPinnedCount = events.filter((e) => e.is_crew_pinned).length;
 
   const pickerState: ScopePickerState = {
@@ -750,7 +802,55 @@ export function SharedMarathonBoard({
           </div>
         ) : null}
 
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        {/* 🌏 국가(지역) 칩 — 지구본에서 고른 국가가 기본 선택, 건수는 다가오는 대회 기준 */}
+        <div
+          className="mt-4 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={ms.countryAria}
+          data-testid="shared-marathon-country-chips"
+        >
+          <button
+            type="button"
+            data-testid="shared-marathon-country-ALL"
+            aria-pressed={countryFilter === "ALL"}
+            onClick={() => pickCountry("ALL")}
+            className={countryChipClass(countryFilter === "ALL")}
+          >
+            {ms.allCountries}
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                countryFilter === "ALL" ? "bg-white/20 text-white" : "bg-sky-50 text-slate-500"
+              }`}
+            >
+              {countryCounts.ALL}
+            </span>
+          </button>
+          {SHARED_MARATHON_COUNTRY_CODES.map((code) => {
+            const cfg = getCountry(code);
+            const active = countryFilter === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                data-testid={`shared-marathon-country-${code}`}
+                aria-pressed={active}
+                onClick={() => pickCountry(code)}
+                className={countryChipClass(active)}
+              >
+                {cfg.flag} {locale === "ko" ? cfg.nameKo : cfg.name}
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                    active ? "bg-white/20 text-white" : "bg-sky-50 text-slate-500"
+                  }`}
+                >
+                  {countryCounts[code]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             data-testid="shared-marathon-search"
             className="field !py-2 !text-[13px]"
@@ -759,19 +859,22 @@ export function SharedMarathonBoard({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select
-            data-testid="shared-marathon-region"
-            aria-label={ms.regionAria}
-            className="field !w-full !py-2 !text-[12.5px] sm:!w-32"
-            value={regionFilter}
-            onChange={(e) => setRegionFilter(e.target.value)}
-          >
-            {SHARED_MARATHON_REGIONS.map((r) => (
-              <option key={r} value={r}>
-                {r === "전체" ? ms.allRegions : localizeRegionFilter(r, locale)}
-              </option>
-            ))}
-          </select>
+          {/* 시/도 지역 필터는 한국(KR)을 볼 때만 — 해외 국가는 도시·주 이름을 검색어로 찾는다 */}
+          {showRegionFilter ? (
+            <select
+              data-testid="shared-marathon-region"
+              aria-label={ms.regionAria}
+              className="field !w-full !py-2 !text-[12.5px] sm:!w-32"
+              value={regionFilter}
+              onChange={(e) => setRegionPick({ base: countryFilter, value: e.target.value })}
+            >
+              {SHARED_MARATHON_REGIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r === "전체" ? ms.allRegions : localizeRegionFilter(r, locale)}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </div>
 
         <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -839,8 +942,73 @@ export function SharedMarathonBoard({
         </div>
       </section>
 
+      {/* 🌐 공식 일정·접수처 스트립 — 선택 국가(전체 보기에서는 지구본 국가)의 공식 캘린더·접수처를 항상 노출.
+          등록 대회가 0건이어도 바로 공식 일정·접수 페이지로 갈 수 있어 유령 화면이 되지 않는다. */}
+      <section className="panel p-4" data-testid="global-race-sources" data-country={sourceCountry}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">🌐 {ms.sourcesTitle}</h2>
+          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
+            {sourceCountryConfig.flag} {locale === "ko" ? sourceCountryConfig.nameKo : sourceCountryConfig.name}
+          </span>
+          <span className="text-[11px] font-semibold text-slate-500">{ms.sourcesNote}</span>
+        </div>
+        <div className="mt-2 flex gap-2 overflow-x-auto pb-1" role="list" aria-label={ms.sourcesAria}>
+          {countrySources.map((source) => (
+            <a
+              key={source.id}
+              role="listitem"
+              href={source.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`global-race-source-${source.id}`}
+              data-role={source.role}
+              className="flex w-[196px] shrink-0 flex-col gap-1 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 transition-colors hover:border-blue-300 hover:bg-blue-50/60"
+            >
+              <span className="truncate text-[12px] font-extrabold text-slate-800" title={source.name}>
+                {source.name}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span
+                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${SOURCE_ROLE_CLASS[source.role]}`}
+                >
+                  {source.role === "calendar"
+                    ? ms.sourceRoleCalendar
+                    : source.role === "registration"
+                      ? ms.sourceRoleRegistration
+                      : ms.sourceRoleOrganizer}
+                </span>
+                <span className="truncate text-[10px] font-bold text-blue-600">{sourceHost(source.url)} ↗</span>
+              </span>
+              <span className="line-clamp-2 text-[10.5px] leading-snug text-slate-500">
+                {locale === "en" ? source.descEn : source.descKo}
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+
       <section className="space-y-2.5" data-testid="shared-marathon-event-list">
-        {filteredEvents.length === 0 ? (
+        {countryEmpty ? (
+          /* 선택 국가 0건 폴백 — 안내 + 전체(글로벌) 보기 버튼 (공식 일정·접수처 스트립은 위에 항상 노출) */
+          <div className="panel p-6 text-center" data-testid="shared-marathon-country-empty">
+            <p className="text-[14px] font-bold text-slate-900">
+              {formatMessage(ms.countryEmpty, { country: countryLabel })}
+            </p>
+            <p className="mt-1 text-[12.5px] text-slate-500">{ms.countryEmptyHint}</p>
+            {countryCounts.ALL > 0 ? (
+              <button
+                type="button"
+                data-testid="shared-marathon-show-all"
+                onClick={() => pickCountry("ALL")}
+                className="btn-primary mt-3 !px-4 !py-2 !text-[12.5px]"
+              >
+                {ms.showAllCountries}
+              </button>
+            ) : (
+              <p className="mt-2 text-[12px] text-slate-400">{ms.emptySync}</p>
+            )}
+          </div>
+        ) : filteredEvents.length === 0 ? (
           <div className="panel p-8 text-center">
             <p className="text-[14px] font-bold text-slate-900">
               {events.length === 0 ? ms.emptyNoEvents : query.trim() ? ms.emptySearch : myOnly ? ms.emptyMine : ms.emptyFilter}
@@ -899,6 +1067,14 @@ export function SharedMarathonBoard({
                         >
                           {sharedMarathonStatusLabel(event.status, locale)}
                         </span>
+                        {event.is_seed ? (
+                          <span
+                            data-testid={`shared-marathon-seed-${event.id}`}
+                            className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-700"
+                          >
+                            {ms.seedBadge}
+                          </span>
+                        ) : null}
                       </div>
                       {event.location_label || event.region ? (
                         <p className="mt-1 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-600">
@@ -930,6 +1106,14 @@ export function SharedMarathonBoard({
                             {ms.officialApply}
                           </a>
                         ) : null}
+                        {event.registration_href && event.source_platform ? (
+                          <span
+                            data-testid={`shared-marathon-platform-${event.id}`}
+                            className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700"
+                          >
+                            {formatMessage(ms.viaPlatform, { platform: event.source_platform })}
+                          </span>
+                        ) : null}
                         {event.registration_info_href ? (
                           <a
                             href={event.registration_info_href}
@@ -953,8 +1137,8 @@ export function SharedMarathonBoard({
                         ) : null}
                       </div>
 
-                      {/* 참여자 명단 — 지금 보는 범위(크루방 / 광장 내 크루)의 참여자만. 비로그인은 비노출 */}
-                      {canViewSignups ? (
+                      {/* 참여자 명단 — 지금 보는 범위(크루방 / 광장 내 크루)의 참여자만. 비로그인은 비노출. 시드(공식 일정) 카드는 DB 대회가 아니라 명단 없음 */}
+                      {event.is_seed ? null : canViewSignups ? (
                         <div
                           data-testid={`shared-marathon-participants-${event.id}`}
                           className="mt-2.5 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2"
@@ -1010,6 +1194,9 @@ export function SharedMarathonBoard({
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
+                    {/* 시드(공식 일정) 카드는 참여 신청·알림·고정 대상이 아니다 — 카드의 공식 신청 아웃링크만 제공 */}
+                    {event.is_seed ? null : (
+                      <>
                     <ShareLinkButton
                       testId={`shared-marathon-share-${event.id}`}
                       url={marathonShareUrl(event.id)}
@@ -1095,6 +1282,8 @@ export function SharedMarathonBoard({
                       >
                         {pending ? ms.processing : ms.joinCta}
                       </button>
+                    )}
+                      </>
                     )}
                   </div>
                 </div>
