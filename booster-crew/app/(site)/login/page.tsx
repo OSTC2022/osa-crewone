@@ -43,7 +43,14 @@ export async function generateMetadata({
   const en = title === "Log in · Sign up";
   // 크루 초대 링크(/login?code={초대코드}) — 카톡에 붙이면 기본 배너 대신 그 크루 엠블럼 + 초대 카드
   const inviteCode = (sp.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-  const crew = inviteCode ? await findCrewByInviteCode(inviteCode) : null;
+  let crew: Awaited<ReturnType<typeof findCrewByInviteCode>> = null;
+  if (inviteCode) {
+    try {
+      crew = await findCrewByInviteCode(inviteCode);
+    } catch (error) {
+      console.error("[login] invite metadata", error instanceof Error ? error.message : error);
+    }
+  }
   if (!crew) return { title };
   const crewCode = (crew.invite_code ?? inviteCode).toUpperCase();
   const inviteTitle = en ? `Join ${crew.name} on CrewOne` : `${crew.name} 크루 초대`;
