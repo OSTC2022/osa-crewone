@@ -294,7 +294,7 @@ test("가로 카드 스트립 컴포넌트 — [주간 스케줄 가로 카드] 
   assert.ok(src.includes("grid-cols-7"), "월~일 가로 7칸");
   assert.ok(src.includes("shortKmLabel"), "간략 거리(8k)");
   assert.ok(src.includes("dayRest"), "휴식 라벨(휴)");
-  assert.ok(src.includes('href="/my-plan"'), "카드 전체 탭 → /my-plan");
+  assert.ok(src.includes('href="/my-plan"'), "상세 팝업 전체 보기 · 전체 보기 링크 → /my-plan");
   assert.ok(src.includes('href="/my-plan/create"'), "빈 상태 만들기 → /my-plan/create");
   assert.ok(src.includes("home-weekly-day-"), "요일 칸");
   assert.ok(src.includes("home-weekly-done-"), "완료 ✓ 점");
@@ -309,6 +309,45 @@ test("가로 카드 스트립 컴포넌트 — [주간 스케줄 가로 카드] 
   assert.equal(src.includes("const count = 2;"), false, "2장 고정 아님");
   assert.ok(src.includes("useI18n"), "문구는 i18n 사용");
   assert.equal(src.includes("strength"), false, "보강운동 렌더링 없음");
+});
+
+test("주간 스케줄 카드 클릭 → 대회 상세 모달과 같은 CrewModal 팝업 · 전체 보기 → /my-plan 분리", () => {
+  const src = readFileSync(path.join(root, "components/home-schedule-race-slider.tsx"), "utf8");
+  // 카드 본문은 /my-plan 링크가 아니라 팝업을 여는 버튼(모델 · 7일 셀도 같은 팝업)
+  assert.ok(src.includes("function WeeklyScheduleDetailModal("), "주간 스케줄 상세 팝업 모달 컴포넌트");
+  assert.ok(src.includes('from "@/components/crew-modal"'), "대회 상세 모달과 같은 공용 CrewModal");
+  assert.ok(src.includes("<CrewModal"), "CrewModal 사용");
+  assert.ok(src.includes('data-testid="home-weekly-card"'), "카드 본문 클릭 버튼");
+  assert.ok(src.includes("aria-label={t.modalOpenAria}"), "카드 본문 버튼 접근성 라벨");
+  assert.ok(src.includes("onClick={() => onOpen(null)}"), "카드 본문 클릭 → 오늘 기준 팝업");
+  assert.ok(src.includes("onClick={() => onOpen(day.date)}"), "특정 요일 칸 클릭 → 그 요일 강조 팝업");
+  assert.ok(src.includes("onOpen={(date) => onOpen(date)}"), "요일 셀에 열기 핸들러 전달");
+  // 우상단 전체 보기 → stopPropagation 후 바로 /my-plan 이동
+  assert.ok(src.includes("onClick={(e) => e.stopPropagation()}"), "전체 보기 링크 버블링 차단");
+  assert.ok(/data-testid="home-weekly-all"[\s\S]{0,260}href="\/my-plan"/.test(src) || /href="\/my-plan"[\s\S]{0,260}data-testid="home-weekly-all"/.test(src), "카드 우상단 전체 보기 → /my-plan");
+  // 팝업 내용 — 제목·메타(주차 범위 · N/M주차 · 주간 총 km)·7일 행·오늘/완료/종류 칩/거리/휴식·하단 버튼
+  assert.ok(src.includes("<span aria-hidden=\"true\">🏃</span>"), "팝업 상단 🏃 이번 주 스케줄");
+  assert.ok(src.includes('data-testid="home-weekly-modal-meta"'), "팝업 메타(주차 범위·N/M주차·주간 총 km)");
+  assert.ok(src.includes("formatMessage(t.modalWeeklyKm, { km: schedule.weeklyKm })"), "주간 총 km");
+  assert.ok(src.includes('data-testid="home-weekly-modal"'), "팝업 본문 목록");
+  assert.ok(src.includes("data-testid={`home-weekly-modal-day-${day.date}`}"), "7일 각 행");
+  assert.ok(src.includes("data-testid={`home-weekly-modal-done-${day.date}`}"), "완료 ✓ 표시");
+  assert.ok(src.includes("planKindStyle(day.kind).chip"), "종류 칩");
+  assert.ok(src.includes("day.summary || kindLabel"), "세션 제목");
+  assert.ok(src.includes("day.distanceLabel"), "거리 라벨");
+  assert.ok(src.includes("t.modalRest"), "휴식일 표시");
+  assert.ok(src.includes("t.todayLabel"), "오늘 강조 배지");
+  assert.ok(src.includes("focusDate === day.date") && src.includes('data-focus={focused ? "1" : undefined}'), "특정 요일 강조/포커스");
+  assert.ok(src.includes("scrollIntoView"), "선택 요일 보이게 스크롤");
+  // 하단 버튼 — [전체 보기 →](/my-plan) + [닫기]
+  assert.ok(/data-testid="home-weekly-modal-all"[\s\S]{0,200}href="\/my-plan"/.test(src) || /href="\/my-plan"[\s\S]{0,200}data-testid="home-weekly-modal-all"/.test(src), "팝업 하단 전체 보기 → /my-plan");
+  assert.ok(src.includes('data-testid="home-weekly-modal-close"'), "팝업 하단 닫기");
+  assert.ok(src.includes("m.common.close"), "닫기 문구");
+  // 공개 게이트·빈 상태 유지 — schedule 상태일 때만 팝업 렌더, empty 는 기존 /my-plan/create 링크 그대로
+  assert.ok(src.includes('weekly.state === "schedule" ? weekly : null'), "공개된 schedule 상태만 팝업 내용");
+  assert.ok(src.includes("open={open && schedule !== null}"), "schedule 아닌 상태는 팝업 안 엶");
+  assert.ok(src.includes("href=\"/my-plan/create\""), "empty 카드는 기존 /my-plan/create 이동 유지");
+  assert.equal(src.includes("strength"), false, "팝업에도 보강운동 렌더링 없음");
 });
 
 test("대회 카드·상세 모달을 HomeRaceList 에서 그대로 추출해 공유한다", () => {
@@ -358,4 +397,9 @@ test("i18n — homeSchedule KO/EN 키·placeholder 일치, EN 에 한글 없음,
   assert.ok(ko.emptyCta.includes("만들기"), "빈 상태 CTA — 만들기 →");
   assert.equal(ko.tabSchedule, undefined, "2탭 문구 제거");
   assert.equal(ko.tabRaces, undefined, "2탭 문구 제거");
+  // 상세 팝업 문구
+  assert.equal(ko.modalWeeklyKm, "주간 총 {km}km");
+  assert.equal(ko.modalRest, "휴식");
+  assert.ok(ko.modalOpenAria.trim());
+  assert.ok(ko.modalListAria.trim());
 });
