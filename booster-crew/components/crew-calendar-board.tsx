@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewModal } from "@/components/crew-modal";
+import { KakaoShareCopyButton } from "@/components/kakao-share-copy-button";
 import { MemberAvatar } from "@/components/member-avatar";
 import { ShareLinkButton } from "@/components/share-link-button";
 import {
@@ -14,6 +15,7 @@ import {
   type CalendarParticipationState,
 } from "@/lib/crew-attendance-sync";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
+import { pickNextEntryRun, type EntryRunInfo } from "@/lib/kakao-entry";
 import {
   CALENDAR_WEEKDAY_LABELS,
   CREW_EVENT_LOCATION_MAX,
@@ -311,6 +313,51 @@ export function CrewCalendarBoard({
   }
 
   const cells = useMemo(() => buildCalendarCells(month.monthKey, month.todayKey), [month.monthKey, month.todayKey]);
+
+  /**
+   * [💬 카톡 공유] 문구용 — 이 달 데이터에서 '다음 정기런·일정' 1건과 지금 공개 참여 체크 인원을 고른다.
+   *  · 정기런이 우선(훈련표 정기런 행 + 정기런 일정) · 이 달에 남은 정기런이 없으면 다음 일정으로
+   *  · 인원은 공개 캘린더(/cal) 참여 체크와 같은 수(guestRsvps = crew_event_rsvps 행 수)
+   */
+  const kakaoNextRun = useMemo<EntryRunInfo | null>(() => {
+    if (isPublicView) return null;
+    const regularCandidates: Array<EntryRunInfo & { dateKey: string }> = [];
+    for (const run of month.regularRuns) {
+      regularCandidates.push({
+        dateKey: run.dateKey,
+        startTime: run.time,
+        location: run.location,
+        title: run.summary || "정기런",
+        distance: run.targetDistance,
+        pace: run.pace ?? null,
+        attendeeCount: run.guestRsvps?.length ?? 0,
+        isRegularRun: true,
+      });
+    }
+    for (const ev of month.events) {
+      if (!ev.isRegularRun) continue;
+      regularCandidates.push({
+        dateKey: ev.dateKey,
+        startTime: ev.startTime,
+        location: ev.location,
+        title: ev.title,
+        attendeeCount: ev.guestRsvps?.length ?? 0,
+        isRegularRun: true,
+      });
+    }
+    const nextRegular = pickNextEntryRun(regularCandidates, month.todayKey);
+    if (nextRegular) return nextRegular;
+    const eventCandidates: Array<EntryRunInfo & { dateKey: string }> = month.events.map((ev) => ({
+      dateKey: ev.dateKey,
+      startTime: ev.startTime,
+      location: ev.location,
+      title: ev.title,
+      eventType: ev.eventType,
+      attendeeCount: ev.guestRsvps?.length ?? 0,
+      isRegularRun: false,
+    }));
+    return pickNextEntryRun(eventCandidates, month.todayKey);
+  }, [isPublicView, month]);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CrewCalendarEventItem[]>();
@@ -1075,6 +1122,17 @@ export function CrewCalendarBoard({
                   title={cb.copyMonthLinkTitle}
                   className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
                 />
+                {shareRsvpEnabled !== false ? (
+                  <KakaoShareCopyButton
+                    testId="calendar-kakao-share"
+                    crewName={month.crewName ?? ""}
+                    run={kakaoNextRun}
+                    url={calendarDeepUrl(shareToken, { date: kakaoNextRun?.dateKey ?? null })}
+                    beforeUrl={() => deepUrlWithToken({ date: kakaoNextRun?.dateKey ?? null })}
+                    locale={uiLocale}
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+                  />
+                ) : null}
                 {shareToken && canDisableShare ? (
                   <>
                     <button

@@ -312,7 +312,7 @@ export async function loadCrewCalendarMonth(
       .order("created_at", { ascending: true }),
     db
       .from("crew_training_days")
-      .select("id, schedule_date, training_summary, training_time, location_label, target_distance")
+      .select("id, schedule_date, training_summary, training_time, location_label, target_distance, target_pace")
       .eq("crew_id", crew.id)
       .eq("is_regular_run", true)
       .eq("is_hidden", false)
@@ -339,6 +339,7 @@ export async function loadCrewCalendarMonth(
     training_time: string | null;
     location_label: string | null;
     target_distance: string | null;
+    target_pace: string | null;
   };
   const regularRows = (regularRes.data ?? []) as RegularRow[];
   const regularDayIdByDate = new Map<string, string>();
@@ -485,6 +486,7 @@ export async function loadCrewCalendarMonth(
         time: (row.training_time ?? "").trim() || null,
         location: (row.location_label ?? "").trim() || null,
         targetDistance: (row.target_distance ?? "").trim() || null,
+        pace: (row.target_pace ?? "").trim() || null,
         guestRsvps: publicView ? [] : guestRsvpsByKey.get(`regular:${row.id}:${dateKey}`) ?? [],
         participation: publicView ? undefined : participationForDay(row.id),
       };
@@ -507,6 +509,7 @@ export async function loadCrewCalendarMonth(
         time: regularRunSchedule.time,
         location: regularRunSchedule.location || null,
         targetDistance: regularRunSchedule.repeatTraining ? regularRunSchedule.targetDistance || null : null,
+        pace: regularRunSchedule.repeatTraining ? regularRunSchedule.targetPace || null : null,
         memo: regularRunSchedule.memo || null,
         projected: true,
         guestRsvps: [],

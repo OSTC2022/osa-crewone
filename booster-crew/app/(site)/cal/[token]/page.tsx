@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
@@ -15,16 +14,23 @@ import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
 import { COUNTRY_COOKIE, getLocaleFromCountry, normalizeCountryCode, todayDateKeyForCountry } from "@/lib/i18n/countries";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
-import { isDateKey } from "@/lib/kst";
+import {
+  buildEntryOgDescription,
+  buildEntryOgTitle,
+  clampEntryDescription,
+  entryRunFromRsvpItem,
+  pickNextEntryRun,
+  type EntryLocale,
+  type EntryRunInfo,
+} from "@/lib/kakao-entry";
+import { isDateKey, todayKstDateKey } from "@/lib/kst";
 import {
   SITE_LOCALE,
-  SITE_NAME,
   SITE_NAME_EN,
   SITE_OG_IMAGE,
   SITE_OG_IMAGE_ALT,
   SITE_OG_IMAGE_HEIGHT,
   SITE_OG_IMAGE_WIDTH,
-  SITE_TITLE,
   SITE_URL,
 } from "@/lib/site-brand";
 
@@ -32,12 +38,24 @@ export const dynamic = "force-dynamic";
 
 const getShared = cache(async (token: string) => resolveCrewCalendarShareByToken(token));
 
+/** 이번 주(오늘~+6일) 참여 체크 항목 — 메타데이터와 페이지가 같은 요청 안에서 한 번만 읽는다 */
+const getRsvpWeek = cache(async (token: string, todayKey: string) => {
+  const found = await getShared(token);
+  if (!found) return null;
+  return loadPublicRsvpWeek(found.crew, found.share, { todayKey });
+});
+
 type PageProps = {
   params: Promise<{ token: string }>;
   searchParams: Promise<{ month?: string; date?: string; event?: string }>;
 };
 
-/** 카톡·문자 미리보기 — `[크루명] 크루 캘린더` */
+/**
+ * 카톡·문자 미리보기 — 다음 정기런 일시·장소·지금 참석 인원(실데이터)을 제목/설명에 그대로 담는다.
+ *  · 예) 제목   "남문부지런크루 정기런 · 1월 2일 (토) 07:00"
+ *        설명   "다음 정기런 1월 2일 (토) 07:00 · 진해루 · 지금 12명 참석 중 — 로그인 없이 이름만 남기면 참석 체크!"
+ *  · 이번 주 일정이 없거나 참여 체크가 꺼져 있으면 기존 크루 캘린더 안내 문구로 돌아간다.
+ */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { token } = await params;
   const [found, locale] = await Promise.all([getShared(token), getRequestLocale()]);
@@ -50,17 +68,34 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
   const { crew, share } = found;
-  const title = formatMessage(mt.metaCrewTitle, { crew: crew.name });
-  const description = mt.metaDescription;
+  const uiLocale: EntryLocale = locale === "en" ? "en" : "ko";
+
+  let nextRun: EntryRunInfo | null = null;
+  try {
+    const week = await getRsvpWeek(token, todayKstDateKey());
+    if (week) {
+      const picked = pickNextEntryRun(week.items.map(entryRunFromRsvpItem), week.todayKey);
+      if (picked) nextRun = picked;
+    }
+  } catch (error) {
+    console.error("[cal] metadata next run", error instanceof Error ? error.message : error);
+  }
+
   const url = `${SITE_URL}/cal/${share.token}`;
+  const shareInput = nextRun ? { crewName: crew.name, ...nextRun, url, locale: uiLocale } : null;
+  // 브라우저 탭 제목 — 루트 레이아우스 title.template 이 " · 크루원" 을 붙인다
+  const title = shareInput ? buildEntryOgTitle(shareInput) : formatMessage(mt.metaCrewTitle, { crew: crew.name });
+  const description = shareInput
+    ? clampEntryDescription(buildEntryOgDescription(shareInput))
+    : mt.metaDescription;
   return {
-    title: `${title} · ${SITE_NAME}`,
+    title,
     description,
     // 추측 불가능한 공유 토큰 페이지 — 검색엔진 색인은 막고 카톡·문자 미리보기만 허용
     robots: { index: false, follow: false },
     alternates: { canonical: `/cal/${share.token}` },
     openGraph: {
-      title: `${title} · ${SITE_TITLE}`,
+      title,
       description,
       url,
       siteName: SITE_NAME_EN,
@@ -77,7 +112,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     },
     twitter: {
       card: "summary_large_image",
-      title: `${title} · ${SITE_NAME}`,
+      title,
       description,
       images: [SITE_OG_IMAGE],
     },
@@ -85,13 +120,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 /**
- * 공개 크루 캘린더 — `/cal/{token}`
- *  · 크루방 캘린더의 [🔗 링크 복사] 로 만든 공유 링크 · 로그인 없이 열람(읽기 전용)
+ * 공개 크루 캘린더 — `/cal/{token}` (카톡방에 던진 링크 하나로 1탭 진입하는 첫 화면)
+ *  · 크루방 캘린더의 [🔗 링크 복사] 로 만든 공유 링크 · 로그인 없이 열람
  *  · 크루 일정(제목·종류·날짜·시간·장소·메모·반복·정기런) + 정기런만 공개
  *    — 작성자 이름 · 크루원 이름 · 대회 참가자 명단은 표시하지 않는다
- *  · 이번 주 정기런·일정은 이름(닉네임)만으로 간편 참여 체크(RSVP) — 현재 인원·닉네임 목록 바로 표시
- *    (레이트 리밋·중복 방지·운영진 삭제, 전화번호 등 개인정보 없음 · 크루장·운영진이 받기를 끌 수 있음)
- *  · 비로그인 방문자에게는 크루 참여 / 내 크루 캘린더 무료로 만들기 CTA 를 하단에 조용히 연결
+ *  · 첫 화면 히어로: 다음 정기런 일시·장소·거리/페이스·지금 참석 인원 + [🙋 참석하기] 원탭 참석
+ *    (이름은 한 번만 입력하면 브라우저에 기억 — 다음부터 1탭)
+ *  · 비로그인 게스트: [1초 가입하고 참석 →] → 가입 후 이 화면으로 복귀 · 로그인한 비크루원: [크루 가입 신청 →]
+ *  · 크루원: [크루방 캘린더로 가기 →] — 보던 날짜·일정 그대로 크루방 캘린더로 이어진다
  *  · 달 이동(< > · 좌우 스와이프 · 오늘)은 GET /api/public/calendar/{token}?month=YYYY-MM
  */
 export default async function SharedCrewCalendarPage({ params, searchParams }: PageProps) {
@@ -112,10 +148,11 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
   const locale = getLocaleFromCountry(visitorCountry);
   const ct = getMessages(locale).cal;
 
-  const [initialMonth, rsvpWeek] = await Promise.all([
+  const [initialMonth, cachedWeek] = await Promise.all([
     loadCrewCalendarMonth(crewLite, monthParam, { canManage: false, publicView: true, todayKey }),
-    loadPublicRsvpWeek(crewLite, share, { todayKey }),
+    getRsvpWeek(token, todayKey),
   ]);
+  const rsvpWeek = cachedWeek ?? (await loadPublicRsvpWeek(crewLite, share, { todayKey }));
 
   // 로그인한 해당 크루 크루장·운영진(또는 플랫폼 관리자)이면 공개 캘린더에서도 참여 체크를 삭제할 수 있다
   const scoped = session ? sessionMemberForCrew(session, crew.id) : null;
@@ -124,46 +161,24 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
     approvedScoped && (isCrewAdmin(approvedScoped.member) || isPlatformAdmin(approvedScoped.member)),
   );
 
-  // 크루원이 공유 링크로 들어왔을 때 같은 날짜의 크루방 캘린더(참여 버튼 있음)로 바로 이어지게
+  // 크루원이 공유 링크로 들어왔을 때 같은 날짜의 크루방 캘린더(참석 버튼 있음)로 바로 이어지게
   const deepParams = new URLSearchParams();
   if (monthParam) deepParams.set("month", monthParam);
   if (selectedDate) deepParams.set("date", selectedDate);
+  if (focusEventId) deepParams.set("event", focusEventId);
   const roomCalendarHref = `/crews/${crew.id}/calendar${deepParams.toString() ? `?${deepParams.toString()}` : ""}`;
+  // 로그인 후에는 원래 보던 크루방 캘린더(날짜·일정 포함)로 바로 복귀한다
   const loginHref = `/login?next=${encodeURIComponent(roomCalendarHref)}`;
+  // 1초 가입 후에는 이 공개 캘린더(보던 날짜·일정)로 다시 돌아온다 — 로그인하면 이름이 채워져 바로 1탭 참석
+  const selfHref = `/cal/${share.token}${deepParams.toString() ? `?${deepParams.toString()}` : ""}`;
+  const signupHref = `/login?tab=signup&next=${encodeURIComponent(selfHref)}`;
+  // 로그인했지만 이 크루 크루원이 아니면 — 광장 크루 소개 모달의 가입 신청으로 바로 연결
+  const joinHref = `/lounge?tab=crews&crew=${encodeURIComponent(crew.id)}`;
+
+  const viewerMode: "guest" | "member" | "nonMember" = !session ? "guest" : approvedScoped ? "member" : "nonMember";
 
   return (
     <div className="space-y-4" data-testid="shared-calendar-page">
-      <div
-        className="panel flex flex-wrap items-center justify-between gap-2 p-3.5"
-        data-testid="shared-calendar-guest-banner"
-      >
-        <div className="min-w-0">
-          <p className="text-[13.5px] font-extrabold text-slate-900">
-            {formatMessage(ct.bannerTitle, { crew: crew.name })}
-          </p>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-            {ct.bannerDescription}
-          </p>
-        </div>
-        {session ? (
-          <Link
-            href={roomCalendarHref}
-            data-testid="shared-calendar-room-link"
-            className="btn-primary !h-9 !px-3.5 !py-0 !text-[12.5px]"
-          >
-            {ct.goRoom}
-          </Link>
-        ) : (
-          <Link
-            href={loginHref}
-            data-testid="shared-calendar-login-button"
-            className="btn-primary !h-9 !px-3.5 !py-0 !text-[12.5px]"
-          >
-            {ct.loginAndGo}
-          </Link>
-        )}
-      </div>
-
       <PublicCalendarRsvp
         token={share.token}
         crewId={crew.id}
@@ -174,18 +189,31 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
         initialTo={rsvpWeek.to}
         initialItems={rsvpWeek.items}
         canManage={canManageRsvps}
-      />
-
-      <CrewCalendarBoard
-        initialMonth={initialMonth}
-        initialDdaySetting={{ enabled: false, sourceType: "auto" }}
-        initialDday={null}
-        publicToken={token}
-        initialSelectedDate={selectedDate}
-        initialFocusEventId={focusEventId}
-      />
-
-      {!session ? <PublicGrowthCta variant="calendar" crewId={crew.id} crewName={crew.name} /> : null}
+        viewer={{
+          mode: viewerMode,
+          memberName: session?.member.name ?? null,
+          roomHref: roomCalendarHref,
+          loginHref,
+          signupHref,
+          joinHref,
+        }}
+        banner={{
+          title: formatMessage(ct.bannerTitle, { crew: crew.name }),
+          description: ct.bannerDescription,
+          goRoom: ct.goRoom,
+          loginAndGo: ct.loginAndGo,
+        }}
+      >
+        <CrewCalendarBoard
+          initialMonth={initialMonth}
+          initialDdaySetting={{ enabled: false, sourceType: "auto" }}
+          initialDday={null}
+          publicToken={token}
+          initialSelectedDate={selectedDate}
+          initialFocusEventId={focusEventId}
+        />
+        {!session ? <PublicGrowthCta variant="calendar" crewId={crew.id} crewName={crew.name} /> : null}
+      </PublicCalendarRsvp>
     </div>
   );
 }
