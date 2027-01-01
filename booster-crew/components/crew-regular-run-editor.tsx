@@ -4,7 +4,11 @@ import { useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { KakaoShareCopyButton, resolvePublicCalendarShareUrl } from "@/components/kakao-share-copy-button";
 import { formatMessage } from "@/lib/i18n/messages";
+import type { EntryRunInfo } from "@/lib/kakao-entry";
+import { todayKstDateKey } from "@/lib/kst";
+import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CREW_REGULAR_RUN_DISTANCE_MAX,
   CREW_REGULAR_RUN_LOCATION_MAX,
@@ -18,8 +22,10 @@ import {
   isRegularRunScheduledOn,
   isRegularRunSkippedOn,
   isRegularRunWeekday,
+  nextRegularRunDateOnOrAfter,
   normalizeCrewRegularRunSetting,
   regularRunDefaultContent,
+  regularRunDisplayTitle,
   trainingWeekdayOfDateKey,
   type CrewRegularRunSchedule,
 } from "@/lib/crew-regular-run";
@@ -78,10 +84,15 @@ export function RegularRunCard({
   schedule,
   canEdit,
   onOpen,
+  crewId = "",
+  crewName = "",
 }: {
   schedule: CrewRegularRunSchedule;
   canEdit: boolean;
   onOpen: () => void;
+  /** 카톡 공유 버튼용 — 공개 캘린더 토큰 발급에 쓴다 */
+  crewId?: string;
+  crewName?: string;
 }) {
   const { locale, m } = useI18n();
   const rr = m.regularRunEditor;
@@ -113,6 +124,17 @@ export function RegularRunCard({
 
   const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays, locale);
   const summary = describeRegularRunSchedule(schedule, locale);
+  // 카톡 공유 문구 — 저장·수정된 정기런 설정으로 '다음 정기런' 1건을 만든다
+  const nextRunDate = nextRegularRunDateOnOrAfter(schedule, todayKstDateKey());
+  const shareRun: EntryRunInfo = {
+    title: regularRunDisplayTitle(schedule, locale),
+    dateKey: nextRunDate,
+    startTime: schedule.time,
+    location: schedule.location,
+    distance: schedule.targetDistance,
+    pace: schedule.targetPace,
+    isRegularRun: true,
+  };
   return (
     <section
       className={`panel !px-3 !py-2.5 ${active ? "border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "opacity-80"}`}
@@ -151,14 +173,28 @@ export function RegularRunCard({
           </p>
         </div>
         {canEdit ? (
-          <button
-            type="button"
-            data-testid="regular-run-card-edit"
-            onClick={onOpen}
-            className="btn-ghost shrink-0 !h-8 !px-3 !py-0 !text-[11.5px] !font-extrabold"
-          >
-            {rr.editButton}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {crewId && active ? (
+              <KakaoShareCopyButton
+                testId="regular-run-card-kakao-share"
+                crewName={crewName}
+                run={shareRun}
+                url={buildCalendarShareUrl(clientShareOrigin(), { crewId, date: nextRunDate })}
+                beforeUrl={() => resolvePublicCalendarShareUrl(crewId, { date: nextRunDate })}
+                locale={locale}
+                crewRegularInfo={summary || null}
+                className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+              />
+            ) : null}
+            <button
+              type="button"
+              data-testid="regular-run-card-edit"
+              onClick={onOpen}
+              className="btn-ghost shrink-0 !h-8 !px-3 !py-0 !text-[11.5px] !font-extrabold"
+            >
+              {rr.editButton}
+            </button>
+          </div>
         ) : null}
       </div>
     </section>

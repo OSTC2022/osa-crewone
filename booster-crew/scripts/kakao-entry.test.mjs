@@ -327,3 +327,19 @@ test("UI 문구 — ko/en 두 벌이 모두 있고, 자리표시자({count} · {
   }
   assert.match(ko.attendingAs, /\{name\}/);
 });
+
+test("i18n 사전 정렬 — kakaoEntry 는 lib/i18n/messages.ts 가 원본이고 KO 문구는 그대로, EN 키·자리표시자가 짝을 이룬다", async () => {
+  const { KO, EN, getMessages } = await import("../lib/i18n/messages.ts");
+  assert.equal(KO.kakaoEntry, ENTRY_TEXT.ko);
+  assert.equal(EN.kakaoEntry, ENTRY_TEXT.en);
+  assert.equal(getMessages("ko").kakaoEntry, entryText("ko"));
+  assert.equal(getMessages("en").kakaoEntry, entryText("en"));
+  assert.deepEqual(Object.keys(EN.kakaoEntry).sort(), Object.keys(KO.kakaoEntry).sort());
+  for (const key of Object.keys(EN.kakaoEntry)) {
+    assert.ok(EN.kakaoEntry[key].length > 0, `en ${key}`);
+    assert.equal(/[\uAC00-\uD7A3]/.test(EN.kakaoEntry[key]), false, `en ${key} 에 한글 잔존`);
+  }
+  // KO 원문 무회귀 — 카톡 공유 토스트 문구는 메시지 사전으로 옮겨도 한 글자 그대로다
+  assert.equal(KO.kakaoEntry.kakaoShareCopied, "카톡 공유 문구를 복사했어요! 카톡방에 그대로 붙여 넣으세요");
+  assert.equal(KO.kakaoEntry.kakaoShareLabel, "💬 카톡 공유");
+});

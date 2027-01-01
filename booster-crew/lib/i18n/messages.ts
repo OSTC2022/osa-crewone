@@ -3937,6 +3937,29 @@ export const KO = {
     planNote: "※ 베이직(무료)은 인원 제한 없이 이용할 수 있습니다. 추가 플랜과 결제 연동은 추후 오픈됩니다.",
   },
 
+  /** 카톡 1탭 진입 — 공개 캘린더 히어로 · 원탭 참석 · 카톡 공유 버튼 (PR #83 문구를 이 사전으로 정렬) */
+  kakaoEntry: {
+    attendeesNone: "🙋 아직 0명",
+    attendingAs: "{name} 님으로 참석",
+    joinCta: "🙋 참석하기",
+    joinedDone: "✅ {name} 님 참석 완료",
+    cancel: "취소",
+    nicknameOnceHint: "이름(닉네임)은 한 번만 입력하면 다음부터 1탭으로 참석돼요.",
+    changeName: "다른 이름으로 참석",
+    signupCta: "1초 가입하고 참석 →",
+    loginCta: "이미 크루원이신가요? 로그인 →",
+    joinCrewCta: "크루 가입 신청 →",
+    privacyNote: "로그인 없이 이름만 남기면 참여 체크 완료 · 전화번호 같은 개인정보는 받지 않아요.",
+    moreHeading: "이번 주 다른 일정",
+    stickyJoin: "🙋 참석하기",
+    stickyJoined: "✅ 참석 완료",
+    kakaoShareLabel: "💬 카톡 공유",
+    kakaoShareTitle: "다음 정기런·참석 현황·링크가 담긴 카톡 공유 문구를 복사 — 카톡방에 그대로 붙여 넣으세요",
+    kakaoShareCopied: "카톡 공유 문구를 복사했어요! 카톡방에 그대로 붙여 넣으세요",
+    kakaoShareFailed: "공유 문구를 복사하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    linkFailed: "링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.",
+  },
+
 };
 
 /** KO 와 같은 키 구조를 강제하는 EN 사전 — 키가 빠지거나 남으면 tsc 가 실패한다 */
@@ -7875,6 +7898,29 @@ export const EN: Messages = {
     currentPlan: "Current plan",
     inUse: "In use",
     planNote: "※ Basic (free) can be used with no member limit. Additional plans and payment integration will open later.",
+  },
+
+  /** Kakao one-tap entry — public calendar hero · one-tap RSVP · share button (PR #83 copy aligned to this dictionary) */
+  kakaoEntry: {
+    attendeesNone: "🙋 0 going",
+    attendingAs: "Going as {name}",
+    joinCta: "🙋 I'm going",
+    joinedDone: "✅ {name}, you're going",
+    cancel: "Cancel",
+    nicknameOnceHint: "Enter your name once — after that it's one tap.",
+    changeName: "Use another name",
+    signupCta: "Sign up in 1 second →",
+    loginCta: "Already a crew member? Log in →",
+    joinCrewCta: "Apply to join →",
+    privacyNote: "No login needed — name only, no phone number or personal details.",
+    moreHeading: "More this week",
+    stickyJoin: "🙋 I'm going",
+    stickyJoined: "✅ You're going",
+    kakaoShareLabel: "💬 Share to Kakao",
+    kakaoShareTitle: "Copy a ready-to-paste Kakao message with the next run, attendee count and link",
+    kakaoShareCopied: "Kakao message copied — paste it straight into the chat",
+    kakaoShareFailed: "Couldn't copy the share message. Please try again.",
+    linkFailed: "Couldn't create the link. Please try again.",
   },
 
 };

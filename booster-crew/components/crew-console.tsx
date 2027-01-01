@@ -20,7 +20,9 @@ import { CreateCrewForm } from "@/components/create-crew-form";
 import { CrewCodeReveal } from "@/components/crew-code-reveal";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { KakaoShareCopyButton, resolvePublicCalendarShareUrl } from "@/components/kakao-share-copy-button";
 import { formatMessage } from "@/lib/i18n/messages";
+import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CARD_BORDER_STYLES,
   CARD_FONT_STYLES,
@@ -232,7 +234,7 @@ export function CrewConsole({
   dday = null,
   ddayCandidates = [],
 }: Props) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const cc = m.crewConsole;
   const consoleTabLabel = (key: ConsoleTab): string =>
     ({
@@ -1033,7 +1035,7 @@ export function CrewConsole({
           <div
             key={toastSeq}
             data-testid="crew-console-toast"
-            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
+            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold break-keep text-balance text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
           >
             {message.text}
           </div>
@@ -1308,6 +1310,16 @@ export function CrewConsole({
                     value={inviteLink}
                     label={cc.copyLinkLabel}
                     className="btn-ghost shrink-0 !px-2.5 !py-1.5 !text-[11.5px]"
+                  />
+                  {/* 카톡 1탭 공유 — 다음 정기런·참석 현황·공개 캘린더 링크가 담긴 문구를 한 번에 복사 */}
+                  <KakaoShareCopyButton
+                    testId="crew-invite-kakao-share"
+                    crewName={name || crew.name}
+                    run={null}
+                    url={buildCalendarShareUrl(clientShareOrigin(), { crewId: crew.id })}
+                    beforeUrl={() => resolvePublicCalendarShareUrl(crew.id)}
+                    locale={locale}
+                    className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
                   />
                 </div>
               </div>
