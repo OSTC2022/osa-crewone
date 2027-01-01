@@ -4,6 +4,9 @@
  *  · 3포맷: 9:16 STORY(1080×1920) · 4:5 FEED(1080×1350) · STICKER(1080×1920 · 배경 완전 투명 α=0)
  *      - STORY/FEED 는 테마 그라데이션 + 시간 뒤 은은한 포인트 글로우 위에 미니멀 타이포 포스터
  *      - STICKER 는 clearRect 뒤 글자·라인·엠블럼만 그린다 → 사진 위에 얹는 투명 PNG (α=0)
+ *  · 사진 배경(선택) — options.photo 가 있으면 테마 배경 대신 사진을 프레임에 꽉 채워 중앙 크롭(드래그·핀치 확대)하고,
+ *    가독성 스크림 + 사진용 잉크(스티커와 같은 화이트/블랙 잉크 · 그림자)로 기록증을 그린다.
+ *    사진이 없으면 기존 경로 그대로 — STICKER 는 배경 α=0 완전 투명.
  *  · 5테마: 블루(기본) · 화이트 · 블랙 · 오렌지 · 라임
  *  · 이미지 안 문구는 전부 영문 — FINISHER CERTIFICATE · AVERAGE PACE · CREWONE · crewone.co.kr
  *  · 브랜드 마크 자리에는 크루원 엠블럼(/crewone-symbol.png)을 오프스크린 캔버스 source-in 으로
@@ -26,11 +29,35 @@ import {
   type CertThemeId,
   type CertViewModel,
 } from "@/lib/race-certificate";
+import {
+  CERT_PHOTO_TOP_SCRIM_RATIO,
+  CERT_PHOTO_TOP_SCRIM_STOPS,
+  certPhotoScrimColor,
+  computeCertPhotoFrame,
+  type CertPhotoPlacement,
+} from "@/lib/race-certificate-photo";
+import { OVERLAY_SCRIM_STOPS, OVERLAY_SCRIM_TOP_RATIO } from "@/lib/run-sticker-overlay";
+
+/** 사진 배경(선택) — 이미 디코딩·EXIF 보정된 사진 소스와 배치·확대·음영 값 */
+export type RaceCertPhotoRender = {
+  /** ImageBitmap | HTMLImageElement */
+  image: CanvasImageSource;
+  srcW: number;
+  srcH: number;
+  /** 확대 배율 1~3 (1 = 프레임을 꼭 채우는 최소 크기) */
+  zoom: number;
+  /** 사진 위치 0~1 — 0.5,0.5 가운데 (CSS object-position 규칙) */
+  placement: CertPhotoPlacement;
+  /** 가독성 스크림 (기본 ON) */
+  scrim: boolean;
+};
 
 export type RaceCertRenderOptions = {
   format: CertFormatId;
   theme: CertThemeId;
   vm: CertViewModel;
+  /** 사진 배경 — 없으면(null) 배경은 포스터 그라데이션(STORY/FEED) 또는 완전 투명(STICKER, α=0) */
+  photo?: RaceCertPhotoRender | null;
 };
 
 type Ctx = CanvasRenderingContext2D;
@@ -47,7 +74,7 @@ type Render = {
   fg: string;
   sub: string;
   accent: string;
-  /** 스티커일 때만 그림자 사용 */
+  /** 사진·투명 배경 위 잉크 스타일(그림자 포함) — STICKER 이거나 사진 배경일 때 true */
   transparent: boolean;
   shadow: string;
 };
@@ -447,6 +474,47 @@ function drawCourse(r: Render, pts: CertCoursePoint[], box: { x: number; y: numb
   ctx.restore();
 }
 
+/* ── 사진 배경 + 가독성 스크림 ───────────────────────────────── */
+
+/** 사진 배경 위 가독성 스크림 — 아래 밴드(러닝 스티커 오버레이와 같은 스톱) + 위 밴드(머리글·대회명 뒤 옅은 그늘) */
+function drawCertPhotoScrim(ctx: Ctx, w: number, h: number, light: boolean): void {
+  ctx.save();
+  const bottomY = Math.round(h * OVERLAY_SCRIM_TOP_RATIO);
+  const bottom = ctx.createLinearGradient(0, bottomY, 0, h);
+  for (const s of OVERLAY_SCRIM_STOPS) bottom.addColorStop(s.t, certPhotoScrimColor(s.alpha, light));
+  ctx.fillStyle = bottom;
+  ctx.fillRect(0, bottomY, w, h - bottomY);
+
+  const topH = Math.round(h * CERT_PHOTO_TOP_SCRIM_RATIO);
+  const top = ctx.createLinearGradient(0, 0, 0, topH);
+  for (const s of CERT_PHOTO_TOP_SCRIM_STOPS) top.addColorStop(s.t, certPhotoScrimColor(s.alpha, light));
+  ctx.fillStyle = top;
+  ctx.fillRect(0, 0, w, topH);
+  ctx.restore();
+}
+
+/** 사진을 프레임에 꽉 채워(중앙 크롭 · 드래그 위치 · 핀치 확대) 그리고, 켜져 있으면 스크림을 덮는다 */
+function drawCertificatePhoto(r: Render, photo: RaceCertPhotoRender): void {
+  const { ctx, W, H } = r;
+  const frame = computeCertPhotoFrame({
+    frameW: W,
+    frameH: H,
+    srcW: photo.srcW,
+    srcH: photo.srcH,
+    format: r.format,
+    zoom: photo.zoom,
+    placement: photo.placement,
+  });
+  if (!(frame.dw > 0) || !(frame.dh > 0)) return;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(photo.image, frame.dx, frame.dy, frame.dw, frame.dh);
+  ctx.restore();
+  // 검정 잉크(블랙 테마)는 밝은 그늘, 그 외는 어두운 그늘 — 글자가 묻히지 않게
+  if (photo.scrim) drawCertPhotoScrim(ctx, W, H, r.theme.stickerInk === "black");
+}
+
 function drawCertificate(r: Render, L: Layout): void {
   const { ctx, W, vm } = r;
   const cx = W / 2;
@@ -569,6 +637,9 @@ export function renderRaceCertificate(canvas: HTMLCanvasElement, options: RaceCe
   ctx.textAlign = "left";
 
   const L = options.format === "feed" ? FEED_LAYOUT : options.format === "sticker" ? STICKER_LAYOUT : STORY_LAYOUT;
+  const photo = options.photo ?? null;
+  // 사진 배경이 있으면 포스터(STORY/FEED)도 투명 스티커와 같은 "사진 위 잉크" 스타일로 그린다
+  const inkOverBackdrop = fmt.transparent || photo != null;
   const r: Render = {
     ctx,
     W,
@@ -577,18 +648,20 @@ export function renderRaceCertificate(canvas: HTMLCanvasElement, options: RaceCe
     theme,
     format: options.format,
     body: getBodyFont(ctx),
-    fg: fmt.transparent ? theme.stickerInkColor : theme.posterFg,
-    sub: fmt.transparent ? theme.stickerSubColor : theme.posterSub,
-    accent: fmt.transparent ? theme.stickerAccent : theme.accent,
-    transparent: fmt.transparent,
+    fg: inkOverBackdrop ? theme.stickerInkColor : theme.posterFg,
+    sub: inkOverBackdrop ? theme.stickerSubColor : theme.posterSub,
+    accent: inkOverBackdrop ? theme.stickerAccent : theme.accent,
+    transparent: inkOverBackdrop,
     shadow: theme.stickerShadow,
   };
 
   // 엠블럼은 비동기 로드 — 아직 없으면 로드를 시작하고, 로드되면 모달이 다시 그린다
   ensureCertEmblem();
 
-  // 포스터(STORY/FEED)만 배경을 칠한다 — STICKER 는 clearRect 그대로 α=0 유지
-  if (!fmt.transparent) paintPosterBackground(r, L);
+  // 배경 — ① 사진 배경이 있으면 사진(+스크림) ② 없으면 STORY/FEED 만 포스터 그라데이션
+  //        ③ 사진 없는 STICKER 는 clearRect 그대로 α=0 유지
+  if (photo) drawCertificatePhoto(r, photo);
+  else if (!fmt.transparent) paintPosterBackground(r, L);
 
   drawCertificate(r, L);
   ctx.restore();

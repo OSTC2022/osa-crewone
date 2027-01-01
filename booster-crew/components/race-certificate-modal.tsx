@@ -8,6 +8,7 @@ import {
   canvasToCertPngBlob,
   preloadCertEmblem,
   renderRaceCertificate,
+  type RaceCertPhotoRender,
 } from "@/components/race-certificate-canvas";
 import {
   CERT_DEFAULT_THEME,
@@ -29,6 +30,17 @@ import {
   type CertFormatId,
   type CertThemeId,
 } from "@/lib/race-certificate";
+import {
+  CERT_PHOTO_PLACEMENT_CENTER,
+  CERT_PHOTO_ZOOM_DEFAULT,
+  CERT_PHOTO_ZOOM_MAX,
+  CERT_PHOTO_ZOOM_MIN,
+  clampCertPhotoZoom,
+  panCertPhoto,
+  pinchCertPhotoZoom,
+  type CertPhotoPlacement,
+} from "@/lib/race-certificate-photo";
+import { loadOverlayPhoto, type LoadedOverlayPhoto } from "@/lib/overlay-photo";
 
 /**
  * 미리보기 체크보드 — CSS 배경일 뿐 실제 저장 PNG(canvas → toBlob)는 항상 완전 투명(α=0)이다.
@@ -92,6 +104,9 @@ function resolveInitialEvent(prefill?: RaceCertificatePrefill): { id: string; cu
  *  · 5테마: 블루(기본) · 화이트 · 블랙 · 오렌지 · 라임
  *  · 비로그인도 직접 입력으로 체험 가능 — 대회명·종목·완주 기록만 있으면 기록증이 완성된다.
  *  · 평균 페이스 자동 계산 · 대회 GPX 코스 라인 삽입(선택) · PNG 저장 · Web Share · 공식랭킹 인증 1탭.
+ *  · 사진 배경(선택) — 기존 러닝 스티커 「사진에 붙이기」와 같은 방식: 사진을 넣으면 3포맷 모두 사진 위에 기록증을 합성한다
+ *    (끌어서 위치 · 두 손가락 핀치/슬라이더 크기 · 음영 · 가운데로 · 사진 빼기). 사진은 100% 클라이언트 Canvas 합성(업로드 없음).
+ *    사진을 넣지 않으면 기존 그대로 — STICKER 는 배경 완전 투명 PNG(α=0).
  *  · createPortal(document.body) → 스크롤 위치와 무관하게 화면 정중앙 고정.
  */
 export function RaceCertificateModal({
@@ -118,11 +133,39 @@ export function RaceCertificateModal({
   const [crewName, setCrewName] = useState(prefill?.crewName ?? "");
   const [useCourse, setUseCourse] = useState(coursePoints.length >= 2);
 
+  // 사진 배경(선택) — 기존 스티커 「사진에 붙이기」와 같은 방식 (100% 클라이언트 Canvas · 업로드 없음)
+  const [photo, setPhoto] = useState<LoadedOverlayPhoto | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoZoom, setPhotoZoom] = useState(CERT_PHOTO_ZOOM_DEFAULT);
+  const [photoPlacement, setPhotoPlacement] = useState<CertPhotoPlacement>(CERT_PHOTO_PLACEMENT_CENTER);
+  const [photoScrim, setPhotoScrim] = useState(true);
+  const [photoDragging, setPhotoDragging] = useState(false);
+
   const [busy, setBusy] = useState<null | "download" | "share">(null);
   const [message, setMessage] = useState<string | null>(null);
   const [emblemTick, setEmblemTick] = useState(0);
   const emblemReadyRef = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const photoRef = useRef<LoadedOverlayPhoto | null>(null);
+  const photoZoomRef = useRef(CERT_PHOTO_ZOOM_DEFAULT);
+  const photoPlacementRef = useRef<CertPhotoPlacement>(CERT_PHOTO_PLACEMENT_CENTER);
+  const photoPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const photoDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const photoPinchRef = useRef<{
+    d0: number;
+    zoom0: number;
+    midX: number;
+    midY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
 
   const eventOptions = useMemo(() => {
     const list = [...CERT_EVENTS];
@@ -154,6 +197,44 @@ export function RaceCertificateModal({
 
   const timeSeconds = parseCertTime(time);
   const paceValue = formatCertPace(calcCertPaceSeconds(timeSeconds, eventDef.km));
+  const hasPhoto = photo != null;
+
+  // 캔버스에 넘길 사진 배경 옵션 — 사진이 없으면 null (기존 렌더 그대로)
+  const photoRender = useMemo<RaceCertPhotoRender | null>(
+    () =>
+      photo
+        ? {
+            image: photo.bitmap,
+            srcW: photo.width,
+            srcH: photo.height,
+            zoom: photoZoom,
+            placement: photoPlacement,
+            scrim: photoScrim,
+          }
+        : null,
+    [photo, photoZoom, photoPlacement, photoScrim],
+  );
+
+  // 드래그·핀치 처리에서 바로 읽도록 최신값 동기화
+  useEffect(() => {
+    photoPlacementRef.current = photoPlacement;
+  }, [photoPlacement]);
+  useEffect(() => {
+    photoZoomRef.current = photoZoom;
+  }, [photoZoom]);
+
+  // 모달이 사라질 때 사진 object URL·ImageBitmap 정리 (누수 방지)
+  useEffect(
+    () => () => {
+      const cur = photoRef.current;
+      if (cur) {
+        URL.revokeObjectURL(cur.url);
+        cur.release();
+        photoRef.current = null;
+      }
+    },
+    [],
+  );
 
   // Esc 닫기 + 배경 스크롤 잠금
   useEffect(() => {
@@ -170,19 +251,19 @@ export function RaceCertificateModal({
     };
   }, [open, onClose, busy]);
 
-  // 미리보기 캔버스 — 포맷·테마·입력값이 바뀔 때마다 다시 그린다
+  // 미리보기 캔버스 — 포맷·테마·입력값·사진 배경이 바뀔 때마다 다시 그린다
   useEffect(() => {
     if (!open) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderRaceCertificate(canvas, { format, theme, vm });
+    renderRaceCertificate(canvas, { format, theme, vm, photo: photoRender });
     if (!emblemReadyRef.current) {
       void preloadCertEmblem().then(() => {
         emblemReadyRef.current = true;
         setEmblemTick((v) => v + 1);
       });
     }
-  }, [open, format, theme, vm, emblemTick]);
+  }, [open, format, theme, vm, emblemTick, photoRender]);
 
   const buildBlob = useCallback(async (): Promise<{ blob: Blob; fileName: string } | null> => {
     const canvas = canvasRef.current;
@@ -190,11 +271,11 @@ export function RaceCertificateModal({
     // 엠블럼 이미지가 아직 안 왔으면 로드를 기다린 뒤 그려서 다운로드 PNG 에 엠블럼이 빠지지 않게 한다
     await preloadCertEmblem();
     emblemReadyRef.current = true;
-    renderRaceCertificate(canvas, { format, theme, vm });
+    renderRaceCertificate(canvas, { format, theme, vm, photo: photoRender });
     const blob = await canvasToCertPngBlob(canvas);
     const fileName = certFileName({ raceName: vm.raceName, timeLabel: vm.timeLabel, format });
     return { blob, fileName };
-  }, [format, theme, vm]);
+  }, [format, theme, vm, photoRender]);
 
   async function onDownload() {
     if (busy) return;
@@ -209,9 +290,11 @@ export function RaceCertificateModal({
       if (!out) throw new Error("no canvas");
       triggerDownload(out.blob, out.fileName);
       setMessage(
-        isSticker
-          ? `투명 PNG 를 저장했어요 (배경 α=0 · ${fmt.width}×${fmt.height} · ${out.fileName})`
-          : `기록증 PNG 를 저장했어요 (${fmt.width}×${fmt.height} · ${out.fileName})`,
+        hasPhoto
+          ? `사진 배경으로 합성한 PNG 를 저장했어요 (${fmt.width}×${fmt.height} · ${out.fileName})`
+          : isSticker
+            ? `투명 PNG 를 저장했어요 (배경 α=0 · ${fmt.width}×${fmt.height} · ${out.fileName})`
+            : `기록증 PNG 를 저장했어요 (${fmt.width}×${fmt.height} · ${out.fileName})`,
       );
     } catch {
       setMessage("이미지 저장에 실패했어요. 잠시 후 다시 시도해 주세요.");
@@ -268,6 +351,146 @@ export function RaceCertificateModal({
     setBibNumber(CERT_SAMPLE.bibNumber);
     setCrewName(CERT_SAMPLE.crewName);
     setMessage(null);
+  }
+
+  /* ── 사진 배경 — 업로드 · 드래그 · 핀치 · 크기 · 음영 ───────────── */
+
+  const applyPhoto = useCallback((next: LoadedOverlayPhoto | null) => {
+    const prev = photoRef.current;
+    photoRef.current = next;
+    if (prev) {
+      URL.revokeObjectURL(prev.url);
+      prev.release();
+    }
+    setPhoto(next);
+  }, []);
+
+  async function onPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 같은 사진을 다시 골라도 반응하게
+    if (!file) return;
+    setPhotoBusy(true);
+    setMessage(null);
+    try {
+      const next = await loadOverlayPhoto(file);
+      applyPhoto(next);
+      // 새 사진은 가운데·100% 에서 시작
+      setPhotoPlacement(CERT_PHOTO_PLACEMENT_CENTER);
+      setPhotoZoom(CERT_PHOTO_ZOOM_DEFAULT);
+    } catch {
+      setMessage("사진을 불러오지 못했어요. 다른 사진으로 다시 시도해 주세요.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  function removePhoto() {
+    applyPhoto(null);
+    setPhotoPlacement(CERT_PHOTO_PLACEMENT_CENTER);
+    setPhotoZoom(CERT_PHOTO_ZOOM_DEFAULT);
+    photoPointersRef.current.clear();
+    photoDragRef.current = null;
+    photoPinchRef.current = null;
+    setPhotoDragging(false);
+    setMessage(null);
+  }
+
+  /** 사진 드래그 · 두 손가락 핀치 — pointer 이벤트는 미리보기에 캡처해 손가락이 밖으로 나가도 따라간다 (기존 스티커 「사진에 붙이기」와 같은 방식) */
+  function onPreviewPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!photo) return;
+    const el = previewRef.current;
+    if (!el) return;
+    photoPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* 포인터 캡처 미지원 — 무시 */
+    }
+    if (photoPointersRef.current.size === 1) {
+      photoDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: photoPlacementRef.current.x,
+        originY: photoPlacementRef.current.y,
+      };
+      setPhotoDragging(true);
+      e.preventDefault();
+    } else if (photoPointersRef.current.size === 2) {
+      const pts = [...photoPointersRef.current.values()];
+      photoPinchRef.current = {
+        d0: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+        zoom0: photoZoomRef.current,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        originX: photoPlacementRef.current.x,
+        originY: photoPlacementRef.current.y,
+      };
+      photoDragRef.current = null;
+      setPhotoDragging(false);
+    }
+  }
+
+  function onPreviewPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!photo || !photoPointersRef.current.has(e.pointerId)) return;
+    photoPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const el = previewRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    // 화면 px → 기록증 프레임 px
+    const kx = fmt.width / rect.width;
+    const ky = fmt.height / rect.height;
+    const pinch = photoPinchRef.current;
+    if (pinch && photoPointersRef.current.size >= 2) {
+      const pts = [...photoPointersRef.current.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const nextZoom = pinchCertPhotoZoom(pinch.zoom0, pinch.d0, d);
+      setPhotoZoom(nextZoom);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      setPhotoPlacement(
+        panCertPhoto({
+          placement: { x: pinch.originX, y: pinch.originY },
+          deltaX: (midX - pinch.midX) * kx,
+          deltaY: (midY - pinch.midY) * ky,
+          frameW: fmt.width,
+          frameH: fmt.height,
+          srcW: photo.width,
+          srcH: photo.height,
+          format,
+          zoom: nextZoom,
+        }),
+      );
+      return;
+    }
+    const drag = photoDragRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      setPhotoPlacement(
+        panCertPhoto({
+          placement: { x: drag.originX, y: drag.originY },
+          deltaX: (e.clientX - drag.startX) * kx,
+          deltaY: (e.clientY - drag.startY) * ky,
+          frameW: fmt.width,
+          frameH: fmt.height,
+          srcW: photo.width,
+          srcH: photo.height,
+          format,
+          zoom: photoZoomRef.current,
+        }),
+      );
+    }
+  }
+
+  function onPreviewPointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    photoPointersRef.current.delete(e.pointerId);
+    if (photoPinchRef.current && photoPointersRef.current.size < 2) photoPinchRef.current = null;
+    if (photoDragRef.current && photoDragRef.current.pointerId === e.pointerId) photoDragRef.current = null;
+    if (photoPointersRef.current.size === 0) {
+      photoDragRef.current = null;
+      photoPinchRef.current = null;
+      setPhotoDragging(false);
+    }
   }
 
   if (!open) return null;
@@ -358,9 +581,19 @@ export function RaceCertificateModal({
           {/* ② 미리보기 + 테마 5종 */}
           <div className="mx-auto w-full max-w-[260px] md:sticky md:top-0 md:max-w-none">
             <div
+              ref={previewRef}
               data-testid="cert-preview"
-              data-preview-bg={isSticker ? (themeDef.stickerInk === "white" ? "dark" : "light") : "poster"}
-              className="relative mx-auto w-full max-w-[228px] overflow-hidden rounded-2xl ring-1 ring-slate-200 md:max-w-[272px]"
+              data-preview-bg={isSticker ? (themeDef.stickerInk === "white" ? "dark" : "light") : hasPhoto ? "photo" : "poster"}
+              data-photo-zoom={hasPhoto ? Math.round(photoZoom * 100) : undefined}
+              data-photo-x={hasPhoto ? photoPlacement.x.toFixed(3) : undefined}
+              data-photo-y={hasPhoto ? photoPlacement.y.toFixed(3) : undefined}
+              onPointerDown={onPreviewPointerDown}
+              onPointerMove={onPreviewPointerMove}
+              onPointerUp={onPreviewPointerEnd}
+              onPointerCancel={onPreviewPointerEnd}
+              className={`relative mx-auto w-full max-w-[228px] overflow-hidden rounded-2xl ring-1 ring-slate-200 md:max-w-[272px] ${
+                hasPhoto ? "cursor-grab touch-none select-none active:cursor-grabbing" : ""
+              }`}
               style={{
                 aspectRatio: `${fmt.width} / ${fmt.height}`,
                 ...(isSticker
@@ -376,12 +609,22 @@ export function RaceCertificateModal({
                 data-testid="cert-canvas"
                 aria-label={`${fmt.name} 완주 기록증 미리보기`}
               />
+              {photoDragging ? (
+                <div className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-[10px] font-bold text-white/85">
+                  끌어서 위치를 옮기는 중
+                </div>
+              ) : null}
             </div>
             <div
               data-testid="cert-file-info"
               className="mt-1.5 text-center text-[10.5px] leading-snug font-semibold text-slate-400"
             >
-              {fmt.width}×{fmt.height} · {isSticker ? "배경 완전 투명 PNG (α=0)" : "PNG 포스터"}
+              {fmt.width}×{fmt.height} ·{" "}
+              {hasPhoto
+                ? "사진 배경 합성 PNG"
+                : isSticker
+                  ? "배경 완전 투명 PNG (α=0)"
+                  : "PNG 포스터"}
             </div>
 
             <div className="mt-2 grid grid-cols-5 gap-1.5" role="group" aria-label="테마 포인트 선택">
@@ -417,6 +660,98 @@ export function RaceCertificateModal({
 
           {/* ③ 입력 + 액션 */}
           <div className="min-w-0 space-y-2.5">
+            {/* ③-0 사진 배경(선택) — 기존 스티커 「사진에 붙이기」와 같은 방식 (사진은 기기 안에서만 합성) */}
+            <div data-testid="cert-photo-panel" className="rounded-2xl border border-sky-100 bg-sky-50/60 p-2.5">
+              <input
+                id="cert-photo-input"
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                data-testid="cert-photo-input"
+                onChange={onPhotoChange}
+              />
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="cert-photo-input"
+                  data-testid="cert-photo-pick"
+                  className="shrink-0 cursor-pointer rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11.5px] font-extrabold text-blue-700 hover:bg-blue-50"
+                >
+                  📷 {photoBusy ? "사진 불러오는 중…" : hasPhoto ? "사진 바꾸기" : "사진 넣기"}
+                </label>
+                {hasPhoto ? (
+                  <button
+                    type="button"
+                    data-testid="cert-photo-remove"
+                    onClick={removePhoto}
+                    className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11.5px] font-extrabold text-slate-600 hover:border-slate-300"
+                  >
+                    사진 빼기
+                  </button>
+                ) : (
+                  <span className="min-w-0 flex-1 text-right text-[10px] leading-tight font-semibold text-slate-400">
+                    선택 · 사진은 기기 안에서만 합성
+                  </span>
+                )}
+              </div>
+              {hasPhoto ? (
+                <>
+                  <p className="mt-1.5 text-[10px] leading-tight font-semibold text-slate-400">
+                    미리보기에서 사진을 끌어 위치를 옮기고, 두 손가락으로 크기를 조절해요.
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <span className="w-[34px] shrink-0 text-[10.5px] font-extrabold text-slate-600">음영</span>
+                    <button
+                      type="button"
+                      data-testid="cert-photo-scrim-toggle"
+                      aria-pressed={photoScrim}
+                      onClick={() => {
+                        setPhotoScrim((v) => !v);
+                        setMessage(null);
+                      }}
+                      className={`min-w-0 flex-1 rounded-xl border px-2 py-1.5 text-[11px] font-extrabold transition-colors ${
+                        photoScrim
+                          ? "border-blue-500 bg-blue-50 text-blue-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-blue-200"
+                      }`}
+                    >
+                      어둡게 덮기 {photoScrim ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cert-photo-reset"
+                      onClick={() => {
+                        setPhotoPlacement(CERT_PHOTO_PLACEMENT_CENTER);
+                        setMessage(null);
+                      }}
+                      className="shrink-0 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 hover:bg-blue-50"
+                    >
+                      가운데로
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span className="w-[34px] shrink-0 text-[10.5px] font-extrabold text-slate-600">크기</span>
+                    <input
+                      type="range"
+                      min={Math.round(CERT_PHOTO_ZOOM_MIN * 100)}
+                      max={Math.round(CERT_PHOTO_ZOOM_MAX * 100)}
+                      step={1}
+                      value={Math.round(photoZoom * 100)}
+                      data-testid="cert-photo-scale"
+                      aria-label="사진 크기 조절"
+                      onChange={(e) => setPhotoZoom(clampCertPhotoZoom(Number(e.target.value) / 100))}
+                      className="h-1.5 min-w-0 flex-1 cursor-pointer accent-blue-600"
+                    />
+                    <span
+                      data-testid="cert-photo-scale-value"
+                      className="w-[38px] shrink-0 text-right text-[11.5px] font-extrabold text-slate-700 tabular-nums"
+                    >
+                      {Math.round(photoZoom * 100)}%
+                    </span>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
             <label className="block text-[11.5px] font-bold text-slate-600">
               대회명
               <input
@@ -507,7 +842,7 @@ export function RaceCertificateModal({
                   value={runnerName}
                   onChange={(e) => setRunnerName(e.target.value)}
                   maxLength={28}
-                  placeholder="예: GYOJIK LEE"
+                  placeholder="예: HONG GILDONG"
                   data-testid="cert-input-name"
                   className="field mt-1 !py-2 !text-[13px] uppercase"
                 />
@@ -529,7 +864,7 @@ export function RaceCertificateModal({
                   value={crewName}
                   onChange={(e) => setCrewName(e.target.value)}
                   maxLength={28}
-                  placeholder="예: BOOSTER RC"
+                  placeholder="예: RUNNING CREW"
                   data-testid="cert-input-crew"
                   className="field mt-1 !py-2 !text-[13px] uppercase"
                 />
@@ -588,7 +923,7 @@ export function RaceCertificateModal({
               {message}
             </p>
             <p className="text-center text-[10.5px] font-semibold text-slate-400 sm:text-left">
-              {isSticker ? "완전 투명 PNG (α=0)" : "미니멀 포스터 PNG"} · {fmt.width}×{fmt.height} · {fileName}
+              {hasPhoto ? "사진 배경 합성 PNG" : isSticker ? "완전 투명 PNG (α=0)" : "미니멀 포스터 PNG"} · {fmt.width}×{fmt.height} · {fileName}
               {!vm.ready ? " · 대회명과 완주 기록을 입력하면 완성!" : ""}
             </p>
             <p className="text-[10px] leading-relaxed text-slate-400">

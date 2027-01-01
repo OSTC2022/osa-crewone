@@ -4,6 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   CERT_BRAND,
@@ -215,9 +216,9 @@ test("뷰모델 — 빈 입력은 플레이스홀더 · 대회명+기록이 있�
     eventKm: 42.195,
     dateKey: "2027-03-21",
     finishTime: "3:14:22",
-    runnerName: "gyojik lee",
+    runnerName: "hong gildong",
     bibNumber: "1225",
-    crewName: "booster rc",
+    crewName: "running crew",
     coursePoints: [
       { x: 0.1, y: 0.2 },
       { x: 0.9, y: 0.8 },
@@ -231,9 +232,9 @@ test("뷰모델 — 빈 입력은 플레이스홀더 · 대회명+기록이 있�
   assert.equal(vm.timeLabel, "3:14:22");
   assert.equal(vm.paceValue, "4:36");
   assert.equal(vm.paceLabel, "4:36 /KM");
-  assert.equal(vm.runnerName, "GYOJIK LEE");
+  assert.equal(vm.runnerName, "HONG GILDONG");
   assert.equal(vm.bibLabel, "NO. 1225");
-  assert.equal(vm.crewLabel, "BOOSTER RC");
+  assert.equal(vm.crewLabel, "RUNNING CREW");
   assert.equal(vm.course.length, 2);
   assert.equal(vm.ready, true);
 
@@ -264,6 +265,9 @@ test("파일 이름 · 공식랭킹 인증 URL · 샘플", () => {
   assert.equal(certFileName({ raceName: "2027 서울마라톤", timeLabel: "3:14:22", format: "sticker" }), "crewone-finisher-race-31422-sticker.png");
   assert.equal(CERT_SAMPLE.time, "3:14:22");
   assert.equal(CERT_SAMPLE.eventId, "full");
+  // 예시로 채우기 — 실제 회원·운영자 이름이 아닌 중립 예시(홍길동)만 쓴다
+  assert.equal(CERT_SAMPLE.runnerName, "HONG GILDONG");
+  assert.equal(CERT_SAMPLE.crewName, "RUNNING CREW");
 
   const href = certRankingHref({ eventId: "full", raceName: "2027 서울마라톤", finishTime: "3:14:22", dateKey: "2027-03-21" });
   const url = new URL(href, "https://crewone.co.kr");
@@ -291,7 +295,7 @@ test("대회 출발 시각(KST) → epoch ms", () => {
 test("라이브 완주 기록 — 골인 통과 기록에서 완주 타임 계산 (출발 오프셋 반영)", () => {
   const room = { id: "r1", title: "2027 서울마라톤", race_date: "2027-03-21", start_time: "07:30", distance_km: 42.2 };
   const runners = [
-    { id: "a", display_name: "이교직", bib_number: "1225", start_offset_sec: 0, member_id: "m1" },
+    { id: "a", display_name: "홍길동", bib_number: "1225", start_offset_sec: 0, member_id: "m1" },
     { id: "b", display_name: "장성진", bib_number: "77", start_offset_sec: 60, member_id: null },
     { id: "c", display_name: "미완주", bib_number: "9", start_offset_sec: 0 },
   ];
@@ -304,7 +308,7 @@ test("라이브 완주 기록 — 골인 통과 기록에서 완주 타임 계�
   const recs = buildLiveRoomFinishRecords(room, runners, splits);
   assert.equal(recs.length, 2);
   // 빠른 기록이 먼저
-  assert.equal(recs[0].name, "이교직");
+  assert.equal(recs[0].name, "홍길동");
   assert.equal(recs[0].timeLabel, "3:14:22");
   assert.equal(recs[0].paceLabel, "4:36 /KM");
   assert.equal(recs[0].bibNumber, "1225");
@@ -337,13 +341,13 @@ test("공식기록 ↔ 대회방 매칭 — 대회명 또는 날짜(±2일)+종�
   assert.equal(officialRecordMatchesRoom(room, { raceName: "부산마라톤", distance: "full", raceDate: "2027-04-10" }), false);
 
   const official = [
-    { id: "o1", memberId: "m9", memberName: "장성진", crewName: "부스터 러닝크루", distance: "full", recordSeconds: 9537, raceName: "2027 서울마라톤", raceDate: "2027-03-21" },
+    { id: "o1", memberId: "m9", memberName: "장성진", crewName: "러닝크루", distance: "full", recordSeconds: 9537, raceName: "2027 서울마라톤", raceDate: "2027-03-21" },
     { id: "o2", memberId: "m8", memberName: "김철수", crewName: "다른크루", distance: "full", recordSeconds: 10000, raceName: "2024 춘천마라톤", raceDate: "2024-10-27" },
   ];
   const mapped = officialFinishRecordsForRoom({ id: "r1", title: "2027 서울마라톤", race_date: "2027-03-21", start_time: "07:30", distance_km: 42.2 }, official);
   assert.equal(mapped.length, 1);
   assert.equal(mapped[0].name, "장성진");
-  assert.equal(mapped[0].crewName, "부스터 러닝크루");
+  assert.equal(mapped[0].crewName, "러닝크루");
   assert.equal(mapped[0].timeLabel, "2:38:57");
   assert.equal(mapped[0].source, "official");
   assert.equal(mapped[0].paceLabel, "3:46 /KM");
@@ -351,11 +355,11 @@ test("공식기록 ↔ 대회방 매칭 — 대회명 또는 날짜(±2일)+종�
 
 test("완주 기록 합치기·검색 — 같은 이름·타임 중복 제거, 이름/크루/배번 검색", () => {
   const live = [
-    { id: "live:1", name: "이교직", crewName: null, bibNumber: "1225", finishSeconds: 11662, timeLabel: "3:14:22", paceValue: "4:36", paceLabel: "4:36 /KM", source: "live", memberId: "m1" },
+    { id: "live:1", name: "홍길동", crewName: null, bibNumber: "1225", finishSeconds: 11662, timeLabel: "3:14:22", paceValue: "4:36", paceLabel: "4:36 /KM", source: "live", memberId: "m1" },
   ];
   const official = [
-    { id: "official:1", name: "이교직", crewName: "부스터 러닝크루", bibNumber: null, finishSeconds: 11662, timeLabel: "3:14:22", paceValue: "4:36", paceLabel: "4:36 /KM", source: "official", memberId: "m1" },
-    { id: "official:2", name: "장성진", crewName: "부스터 러닝크루", bibNumber: null, finishSeconds: 9537, timeLabel: "2:38:57", paceValue: "3:46", paceLabel: "3:46 /KM", source: "official", memberId: "m2" },
+    { id: "official:1", name: "홍길동", crewName: "러닝크루", bibNumber: null, finishSeconds: 11662, timeLabel: "3:14:22", paceValue: "4:36", paceLabel: "4:36 /KM", source: "official", memberId: "m1" },
+    { id: "official:2", name: "장성진", crewName: "러닝크루", bibNumber: null, finishSeconds: 9537, timeLabel: "2:38:57", paceValue: "3:46", paceLabel: "3:46 /KM", source: "official", memberId: "m2" },
   ];
   const merged = mergeFinishRecords(live, official);
   assert.equal(merged.length, 2);
@@ -363,9 +367,27 @@ test("완주 기록 합치기·검색 — 같은 이름·타임 중복 제거, �
   assert.equal(merged[1].source, "live"); // 실측 우선
 
   assert.deepEqual(filterFinishRecords(merged, "").length, 2);
-  assert.equal(filterFinishRecords(merged, "1225")[0].name, "이교직");
-  assert.equal(filterFinishRecords(merged, "교직")[0].name, "이교직");
-  assert.equal(filterFinishRecords(merged, "부스터").length, 2);
-  assert.equal(filterFinishRecords(merged, "부스터 2:38").length, 1);
+  assert.equal(filterFinishRecords(merged, "1225")[0].name, "홍길동");
+  assert.equal(filterFinishRecords(merged, "길동")[0].name, "홍길동");
+  assert.equal(filterFinishRecords(merged, "러닝크루").length, 2);
+  assert.equal(filterFinishRecords(merged, "러닝크루 2:38").length, 1);
   assert.equal(filterFinishRecords(merged, "없는사람").length, 0);
+});
+
+test("예시·플레이스홀더 정화 — 기록증 소스·모달에 운영자·실제 회원 이름이 남지 않는다", () => {
+  const FORBIDDEN = [/GYOJIK/i, /이교직/, /교직/, /allakj/i, /861213/, /BOOSTER RC/i, /부스터/];
+  for (const rel of [
+    "lib/race-certificate.ts",
+    "components/race-certificate-modal.tsx",
+    "components/race-certificate-canvas.ts",
+  ]) {
+    const src = readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+    for (const re of FORBIDDEN) {
+      assert.equal(re.test(src), false, `${rel} 에 남은 값: ${re}`);
+    }
+  }
+  // 예시 값 · placeholder 는 중립 예시(홍길동 · RUNNING CREW)
+  const modal = readFileSync(new URL("../components/race-certificate-modal.tsx", import.meta.url), "utf8");
+  assert.ok(modal.includes('placeholder="예: HONG GILDONG"'));
+  assert.ok(modal.includes('placeholder="예: RUNNING CREW"'));
 });

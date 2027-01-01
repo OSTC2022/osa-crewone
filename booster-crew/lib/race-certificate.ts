@@ -29,15 +29,15 @@ export const CERT_PLACEHOLDER_NAME = "YOUR NAME";
 export const CERT_PLACEHOLDER_TIME = "--:--:--";
 export const CERT_PLACEHOLDER_PACE = "--:--";
 
-/** 예시로 채우기 — 비로그인 체험용 샘플 기록 */
+/** 예시로 채우기 — 비로그인 체험용 샘플 기록 (실제 회원·운영자 이름이 아닌 중립 예시: 홍길동) */
 export const CERT_SAMPLE = {
   raceName: "SEOUL MARATHON 2027",
   eventId: "full",
   time: "3:14:22",
   dateKey: "2027-03-21",
-  runnerName: "GYOJIK LEE",
+  runnerName: "HONG GILDONG",
   bibNumber: "1225",
-  crewName: "BOOSTER RC",
+  crewName: "RUNNING CREW",
 } as const;
 
 /* ── 3포맷 ───────────────────────────────────────────────────── */
