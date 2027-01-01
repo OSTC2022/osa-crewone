@@ -6,7 +6,7 @@ import { CrewCodeReveal } from "@/components/crew-code-reveal";
 import { CrewlessHome } from "@/components/crewless-home";
 import { HomeCrewCard } from "@/components/home-crew-card";
 import { HomeDualCarousel } from "@/components/home-dual-carousel";
-import { HomeRaceList } from "@/components/home-race-list";
+import { HomeScheduleRaceSlider } from "@/components/home-schedule-race-slider";
 import { MemberCard } from "@/components/member-card";
 import { OfficialPbCard, type OfficialPbItem } from "@/components/official-pb-card";
 import { cardUnlockStats, parseCardCustomization, resolveCardCustomization } from "@/lib/card-custom";
@@ -14,7 +14,8 @@ import { loadMemberBadges } from "@/lib/badges-server";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { pickMyCardDefaultShoe } from "@/lib/my-card-items";
-import { approvedMemberships, canCreateCrewNow, getSession, isApprovedMember } from "@/lib/auth";
+import { approvedMemberships, canCreateCrewNow, getSession, isApprovedMember, isPlatformAdmin } from "@/lib/auth";
+import { loadMemberAssignedPlan } from "@/lib/assigned-training-plans-server";
 import { countMemberCrews } from "@/lib/crew-memberships";
 import { pickProfileCrewMembership } from "@/lib/member-profile-crew";
 import { getCrewDirectory } from "@/lib/crew-directory";
@@ -22,6 +23,7 @@ import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/cr
 import { getCurrentSeason, getMembersByCrew, getTeamsByCrew } from "@/lib/data";
 import { getMyJoinApplications } from "@/lib/join-requests";
 import { buildHomeRaces, type HomeRaceSignupSource } from "@/lib/home-races";
+import { buildHomeWeeklySchedule } from "@/lib/home-weekly-schedule";
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
 import { getMemberSocialState } from "@/lib/social";
 import { featuredPbLabel, featuredPbValue, normalizeFeaturedPb, normalizePbDetails, pbDetailFor, type PbDetail } from "@/lib/pb";
@@ -95,6 +97,7 @@ export default async function HomePage({
   const today = todayKstDateKey();
   const monthStart = `${today.slice(0, 7)}-01`;
   const pending = (crew.approval_status ?? "approved") !== "approved";
+  const isAdmin = isPlatformAdmin(member);
   const featuredPb = normalizeFeaturedPb(member.featured_pb);
   const myFeaturedPbValue = featuredPbValue(featuredPb, {
     pb5k: member.pb_5k,
@@ -103,7 +106,7 @@ export default async function HomePage({
     pbFull: member.pb_full,
   });
 
-  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, shoeBoard] = await Promise.all([
+  const [current, teams, directory, todayLogsRes, monthLogsRes, garminRes, suuntoRes, corosRes, officialRecordsRes, vdotSource, signupsRes, socialRes, badgeTask, crewCount, shoeBoard, myAssignedPlan] = await Promise.all([
     getCurrentSeason(),
     getTeamsByCrew(crew.id),
     getCrewDirectory(),
@@ -161,6 +164,11 @@ export default async function HomePage({
     countMemberCrews(member.id).catch(() => session.memberships.length),
     // MY CARD 마일리지 박스 안 기본 신발 운동화 아이콘(👟) — 내 신발장 활성 신발 중 기본 신발(is_default)
     loadShoeBoard(db, member.id),
+    // /home 「이번 주 훈련 스케줄」 — /my-plan 과 같은 활성 플랜(토요일 18:00 KST 공개 게이트 적용). 없으면 null
+    loadMemberAssignedPlan(db, member.id, today, { isAdmin }).catch((err) => {
+      console.error("[home] assigned plan", err instanceof Error ? err.message : err);
+      return null;
+    }),
   ]);
   const canCreateCrew = canCreateCrewNow(session, crewCount);
 
@@ -346,6 +354,8 @@ export default async function HomePage({
     maxItems: 5,
     locale,
   });
+  // /home 슬라이드 1번 — 이번 주(KST 오늘 포함 공개 주차) 러닝 스케줄. 플랜이 없으면 empty 안내 상태
+  const homeWeekly = buildHomeWeeklySchedule({ plan: myAssignedPlan, todayKst: today, isAdmin });
   const mySocial = socialRes ?? { likeCount: 0, likedByMe: false, subscriberCount: 0, subscribedByMe: false, isSelf: true };
   // MY CARD D-Day 빠른 선택용 — 내가 참여 신청한 다가오는 대회 (제목·날짜, 오늘 이후 가까운 순)
   const ddayRaceOptions = signupSources
@@ -543,14 +553,14 @@ export default async function HomePage({
         </div>
       )}
 
-      {/* 중단 — 크루대항전 · 최근 참가 대회 · 시즌 목록 바 (색상 3분류 + 탭하면 상세 모달) */}
+      {/* 중단 — 좌우 스와이프 슬라이드 2장: ① 이번 주 훈련 스케줄(기본) ↔ ② 크루대항전 · 최근 참가 대회 · 시즌 */}
       {pending ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-4 py-3.5 text-[13px] font-bold text-slate-700">
           {hm.pendingRaceBar}
           <span className="shrink-0 text-[12px] font-semibold text-slate-400">{hm.pendingRaceBarHint}</span>
         </div>
       ) : (
-        <HomeRaceList items={homeRaces} />
+        <HomeScheduleRaceSlider weekly={homeWeekly} races={homeRaces} />
       )}
 
     </div>
