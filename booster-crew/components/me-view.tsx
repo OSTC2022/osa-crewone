@@ -18,6 +18,7 @@ import { ShoeCloset } from "@/components/shoe-closet";
 import type { MemberBadgeResult } from "@/lib/badges";
 import { EMPTY_SHOE_BOARD, formatShoeKm, type ShoeBoard } from "@/lib/member-shoes";
 import { formatMessage } from "@/lib/i18n/messages";
+import { planMeSections } from "@/lib/me-sections";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import { formatKstDateTime, formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { monthLabelKo } from "@/lib/me-monthly";
@@ -223,18 +224,13 @@ export function MeView({
   const router = useRouter();
   const { m: i18n } = useI18n();
   const qa = i18n.meQuickActions;
+  const meEmpty = i18n.meEmptyState;
   /** 상단 컴팩트 액션 바 [👟 신발장] 버튼이 소유하는 신발장 펼침 상태 */
   const [shoePanelOpen, setShoePanelOpen] = useState(false);
   // 2장 전환 카드(페이스표·VDOT 0 ↔ 러닝 기록 1) — /me?tab=logs#my-run-logs 로 들어오면 러닝 기록으로 바로 연다
   const [activeTab, setActiveTab] = useState<0 | 1>(initialTab === "records" ? 1 : 0);
   // MY CARD 3칸 링크(VDOT · 마일리지 · 내 뱃지)로 들어온 포커스 모드 — 목적 페이지만 상단에 깔끔하게
-  const focusSection: "vdot" | "records" | "badges" | null = focusMode
-    ? initialTab === "badges"
-      ? "badges"
-      : initialTab === "records"
-        ? "records"
-        : "vdot"
-    : null;
+  //  · 본문 섹션 렌더 계획(plan)은 아래 records 필터 뒤에서 계산한다 — 무소속 · 0건 · 모든 tab/focus 조합에서 본문이 비지 않는다.
   const [watchOpen, setWatchOpen] = useState(false);
   // 진행 중인 시즌이 없으면 — 시즌(0) 대신 이번 달 실제 기록(crew_mileage_logs)을 상단 3칸에 보여 준다
   const monthScope = !season && monthlySummary ? monthlySummary : null;
@@ -297,6 +293,19 @@ export function MeView({
   // 직접 입력 기록 삭제 — 서버 새로고침을 기다리지 않고 목록에서 즉시 제거(실패 시 롤백)
   const [deletedIds, setDeletedIds] = useState<Record<string, boolean>>({});
   const records = allRecords.filter((r) => !deletedIds[r.id]);
+
+  // ── 본문 섹션 렌더 계획 — 무소속 · 시계 미연동 · 기록 0건 · 모든 tab/focus 조합에서 본문이 절대 비지 않는다 ──
+  //  · 회귀 원인: 무소속 회원이 MY CARD 「마일리지」(/me?tab=logs&focus=1)로 들어오면 focusSection="records" 인데
+  //    모든 본문 카드가 !crewless 안에 있어 헤더(← 러닝 기록)와 푸터 사이가 빈 화면이었다.
+  //  · lib/me-sections.ts 가 섹션을 한곳에서 결정하고, scripts/me-empty-state.test.mjs 가 모든 조합을 전수 검증한다.
+  const plan = planMeSections({
+    crewless,
+    focusMode,
+    initialTab,
+    recordsCount: records.length,
+    badgesCount: badges.length,
+  });
+  const focusSection = plan.focusSection;
 
   // 👟 내 신발장 — 신발 목록·게이지 (SSR 초기값 → API 응답으로 실시간 갱신)
   //  · SSR 이 새 초기값(initialShoeBoard)을 내려주면(router.refresh 등) 로컬 변경은 자동으로 폐기되고 최신값을 쓴다.
@@ -578,12 +587,21 @@ export function MeView({
   const quickActionPlain =
     "border-sky-200 bg-gradient-to-b from-white to-sky-50/80 text-slate-800 shadow-[0_6px_14px_-12px_rgba(37,99,235,0.7)] hover:border-blue-300";
   const showShoeAction = shoeBoard.tableReady;
+  // 기록이 0건이면 아래 빈 상태 카드가 [📁 .FIT / .GPX 파일 올리기] 보조 버튼을 제공하므로
+  // 액션 바의 [파일 올리기] 칩은 중복해서 두지 않는다 (신발장 · 월 공유와 나란히 한 줄 유지)
+  const showUploadChip = records.length > 0;
+  const quickActionCols =
+    showShoeAction && showUploadChip
+      ? "grid-cols-3"
+      : showShoeAction || showUploadChip
+        ? "grid-cols-2"
+        : "grid-cols-1";
   const quickActionsBar = (
     <div
       role="group"
       aria-label={qa.groupAria}
       data-testid="me-quick-actions"
-      className={`mb-3 grid items-stretch gap-x-1.5 ${showShoeAction ? "grid-cols-3" : "grid-cols-2"}`}
+      className={`mb-3 grid items-stretch gap-x-1.5 ${quickActionCols}`}
     >
       {showShoeAction ? (
         <button
@@ -627,7 +645,55 @@ export function MeView({
         </span>
         <span className="truncate">{qa.monthlyLabel}</span>
       </button>
-      <ActivityFileUpload testId="activity-import" variant="chip" chipClassName={`${quickActionChip} ${quickActionPlain}`} />
+      {showUploadChip ? (
+        <ActivityFileUpload testId="activity-import" variant="chip" chipClassName={`${quickActionChip} ${quickActionPlain}`} />
+      ) : null}
+    </div>
+  );
+
+  // 시계 미연동 · 러닝 기록 0건 빈 상태 — 390px 깔끔한 단일 카드
+  //  · ⌚ 아이콘 + 「아직 연동된 시계·러닝 기록이 없어요」 + [⌚ 시계 연동하기](기존 시계 연동 모달) + [📁 .FIT / .GPX 파일 올리기](기존 업로더)
+  const watchEmptyCard = (
+    <div
+      data-testid="me-watch-empty"
+      className="flex flex-col items-center rounded-2xl border border-dashed border-sky-200 bg-gradient-to-b from-sky-50/70 via-white to-white px-4 py-6 text-center"
+    >
+      <span
+        aria-hidden="true"
+        data-testid="me-watch-empty-icon"
+        className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[34px] leading-none shadow-[0_10px_24px_-14px_rgba(37,99,235,0.65)] ring-1 ring-sky-100"
+      >
+        ⌚
+      </span>
+      <p
+        data-testid="me-watch-empty-title"
+        className="mt-3 text-[14.5px] leading-snug font-extrabold tracking-tight text-slate-900"
+      >
+        {meEmpty.title}
+      </p>
+      <p
+        data-testid="me-watch-empty-hint"
+        className="mt-1 text-[11.5px] leading-relaxed font-medium text-slate-500"
+      >
+        {meEmpty.hint}
+      </p>
+      <button
+        type="button"
+        data-testid="me-watch-empty-connect"
+        aria-haspopup="dialog"
+        onClick={() => setWatchOpen(true)}
+        className="mt-4 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 px-3 text-[13px] font-extrabold tracking-tight text-white shadow-[0_10px_22px_-12px_rgba(37,99,235,0.9)] transition hover:brightness-105 active:scale-[0.98]"
+      >
+        <span aria-hidden="true" className="text-[15px] leading-none">
+          ⌚
+        </span>
+        <span className="truncate">{meEmpty.watchButton}</span>
+      </button>
+      <ActivityFileUpload
+        testId="me-empty-activity-import"
+        variant="cta"
+        chipClassName="mt-2 inline-flex h-11 w-full min-w-0 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] leading-none font-extrabold tracking-tight whitespace-nowrap text-slate-800 shadow-[0_6px_14px_-12px_rgba(37,99,235,0.7)] transition hover:border-blue-300 hover:bg-sky-50 active:scale-[0.98]"
+      />
     </div>
   );
 
@@ -744,8 +810,8 @@ export function MeView({
       )}
     </div>
     {/* 📅 월 마일리지 공유 · 📁 .FIT/.GPX 파일 올리기 → 카드 최상단 컴팩트 액션 바(가로 한 줄)로 이동 */}
-    {records.length === 0 ? (
-      <p className="py-8 text-center text-[13px] text-slate-500">아직 기록이 없습니다.</p>
+    {plan.showWatchEmptyCard ? (
+      watchEmptyCard
     ) : (
       <>
       {/* 최근 러닝 — 가민 커넥트 스타일 3장 카드(개요 · 랩타임 · 차트·통계) */}
@@ -1445,8 +1511,8 @@ export function MeView({
         </div>
       )}
 
-      {/* 내 기록 요약 — 포커스 모드에서는 숨김 */}
-      {focusSection === null ? (
+      {/* 내 기록 요약 — 크루원 일반 화면(plan.showSummary)에서만 */}
+      {plan.showSummary ? (
       <section className="panel relative overflow-hidden p-5 sm:p-6" data-testid="me-summary">
         <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: crew.color }} />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1622,33 +1688,57 @@ export function MeView({
       </section>
       ) : null}
 
-      {/* 크루원 전용 뱃지 컬렉션 — 포커스 모드(내 뱃지)에서도 표시 */}
-      {!crewless && badges.length > 0 && (focusSection === null || focusSection === "badges") ? (
+      {/* 뱃지 컬렉션 — 크루원 일반 화면 · 포커스(내 뱃지)에서 표시 */}
+      {plan.showBadges ? (
         <div data-testid={focusSection === "badges" ? "me-focus-badges" : undefined}>
           <BadgeCollection badges={badges} />
         </div>
       ) : null}
+      {/* 포커스(내 뱃지)인데 받은 뱃지가 0개 — 빈 화면 대신 안내 카드 */}
+      {plan.showBadgesEmpty ? (
+        <section className="panel p-5 text-center" data-testid="me-badges-empty">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-sky-50 text-[28px] leading-none ring-1 ring-sky-100"
+          >
+            🏅
+          </span>
+          <p className="mt-2 text-[14.5px] font-extrabold tracking-tight text-slate-900">{meEmpty.badgesTitle}</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">{meEmpty.badgesHint}</p>
+          <button
+            type="button"
+            data-testid="me-badges-empty-connect"
+            aria-haspopup="dialog"
+            onClick={() => setWatchOpen(true)}
+            className="btn-primary mt-3 !py-2 !text-[12px]"
+          >
+            ⌚ {meEmpty.watchButton}
+          </button>
+        </section>
+      ) : null}
 
-      {!crewless && (
-        <>
-{focusSection === null ? watchSections : null}
+      {/* 가민 · 순토 · 코로스 시계 연동 섹션 — 크루원 일반 화면에만 인라인 (모달은 아래 공용) */}
+      {plan.showWatchSections ? watchSections : null}
 
-          {/* 2장 전환 카드 — 1) VDOT 페이스표 ↔ 2) 러닝 기록 (탭 · 스와이프 · 점 인디케이터) */}
-          {focusSection === null ? (
-            <MeCardSlider
-              recordCount={records.length}
-              active={activeTab}
-              onActiveChange={onTabChange}
-              recordsCard={recordsCard}
-              vdotCard={vdotCardNode}
-            />
-          ) : focusSection === "vdot" ? (
-            <div data-testid="me-focus-vdot">{vdotCardNode}</div>
-          ) : focusSection === "records" ? (
-            <div data-testid="me-focus-records">{recordsCard}</div>
-          ) : null}
-          {/* 직접 입력 (비가민 러너) — 포커스 모드에서는 숨김 */}
-          {focusSection === null ? (
+      {/* 2장 전환 카드 — 1) VDOT 페이스표 ↔ 2) 러닝 기록 (탭 · 스와이프 · 점 인디케이터) — 크루원 일반 화면 */}
+      {plan.showCardSlider ? (
+        <MeCardSlider
+          recordCount={records.length}
+          active={activeTab}
+          onActiveChange={onTabChange}
+          recordsCard={recordsCard}
+          vdotCard={vdotCardNode}
+        />
+      ) : null}
+      {/* 포커스 VDOT — 무소속 포함 누구나 */}
+      {plan.showVdotFocus ? <div data-testid="me-focus-vdot">{vdotCardNode}</div> : null}
+      {/* 러닝 기록 카드 — 포커스(러닝 기록) · 무소속 일반 화면 (기록 0건이면 ⌚ 시계 연동하기 빈 상태 카드) */}
+      {plan.showRecords ? (
+        <div data-testid={focusSection === "records" ? "me-focus-records" : undefined}>{recordsCard}</div>
+      ) : null}
+
+      {/* 직접 입력 (비가민 러너) — 포커스 모드에서는 숨김 */}
+      {plan.showManualInput ? (
           <>
           <section className="panel p-5">
             <h2 className="text-[15px] font-extrabold text-slate-900">✍️ 직접 입력 (비가민 러너)</h2>
@@ -1755,24 +1845,21 @@ export function MeView({
           </>
           ) : null}
 
-          {/* VDOT 내부 [⌚ 시계 연동] 버튼 → 가민 · 순토 · 코로스 3종 선택 모달 (기존 섹션 그대로 재사용) */}
-          <CrewModal
-            open={watchOpen}
-            onOpenChange={setWatchOpen}
-            title="⌚ 시계 연동"
-            description="가민 · 순토 · 코로스 중 내 시계에 맞는 것을 골라 연동하세요."
-            maxWidthClass="max-w-lg"
-          >
-            <div data-testid="watch-connect-modal" className="space-y-3">
-              {watchSections}
-              <ActivityFileUpload testId="watch-activity-import" compact />
-            </div>
-          </CrewModal>
-        </>
-      )}
-
-      {/* 무소속·승인 대기 — 기록 카드만 단독 표시 */}
-      {crewless && focusSection === null && recordsCard}
+      {/* [⌚ 시계 연동하기] 버튼 → 가민 · 순토 · 코로스 3종 선택 모달 (기존 섹션 그대로 재사용 · 무소속 포함 모든 회원 공용) */}
+      {plan.showWatchModal ? (
+        <CrewModal
+          open={watchOpen}
+          onOpenChange={setWatchOpen}
+          title="⌚ 시계 연동"
+          description="가민 · 순토 · 코로스 중 내 시계에 맞는 것을 골라 연동하세요."
+          maxWidthClass="max-w-lg"
+        >
+          <div data-testid="watch-connect-modal" className="space-y-3">
+            {watchSections}
+            <ActivityFileUpload testId="watch-activity-import" compact />
+          </div>
+        </CrewModal>
+      ) : null}
 
       {/* 러닝 공유 카드 스튜디오 모달 */}
       <ShareCardStudio

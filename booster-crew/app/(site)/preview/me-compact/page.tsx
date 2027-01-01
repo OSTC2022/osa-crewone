@@ -20,6 +20,9 @@ export const metadata: Metadata = {
  *  · ?shoes=empty → 신발장 0켤레(신발장 버튼은 그대로 · 켤레 수 배지 없음)
  *  · ?focus=1     → MY CARD 링크로 들어온 포커스 모드(상단 요약 숨김 · 러닝 기록 카드만)
  *  · ?tab=vdot    → 페이스표·VDOT 카드(액션 바는 러닝 기록 카드 안에만 있다)
+ *  · ?tab=badges  → 내 뱃지 포커스
+ *  · ?crewless=1  → 무소속 회원(시계 미연동 · 러닝 기록 0건) — /me?tab=logs&focus=1 빈 화면 회귀 검증
+ *  · ?records=empty → 크루원이지만 시계 미연동 · 러닝 기록 0건 → ⌚ 시계 연동하기 빈 상태 카드
  */
 
 const PREVIEW_TODAY = "2027-01-01";
@@ -132,35 +135,49 @@ const PREVIEW_RECORDS: MyRecord[] = [
 export default async function MeCompactPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ shoes?: string; focus?: string; tab?: string }>;
+  searchParams: Promise<{ shoes?: string; focus?: string; tab?: string; crewless?: string; records?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
+  const crewless = sp.crewless === "1";
   const shoeBoard = sp.shoes === "empty" ? SHOE_BOARD_EMPTY : SHOE_BOARD;
   const focusMode = sp.focus === "1";
-  const initialTab = sp.tab === "vdot" ? "vdot" : "records";
+  const initialTab = sp.tab === "vdot" ? "vdot" : sp.tab === "badges" ? "badges" : "records";
+  // 무소속은 시계 미연동 · 러닝 기록 0건(실서버의 crewless 분기와 동일) · ?records=empty 는 기록만 0건
+  const records = crewless || sp.records === "empty" ? [] : PREVIEW_RECORDS;
 
   return (
-    <div data-testid="me-compact-preview" data-shoes={sp.shoes === "empty" ? "empty" : "filled"}>
+    <div
+      data-testid="me-compact-preview"
+      data-shoes={sp.shoes === "empty" ? "empty" : "filled"}
+      data-crewless={crewless ? "1" : "0"}
+      data-records={records.length === 0 ? "empty" : "filled"}
+      data-focus={focusMode ? initialTab : "off"}
+    >
       <MeView
         today={PREVIEW_TODAY}
-        member={{ name: "데모 러너", crewRole: "member", platformRole: "member" }}
-        crew={{ id: "preview-crew", name: "데모 러닝크루", color: "#2563eb" }}
-        team={{ name: "A팀", color: "#0ea5e9" }}
-        garmin={{ connected: true, connectedAt: "2026-11-01T00:00:00Z", garminUserId: "preview-garmin-user", backfill: null }}
+        member={{ name: crewless ? "무소속 러너" : "데모 러너", crewRole: "member", platformRole: "member" }}
+        crew={crewless ? { id: "", name: "무소속", color: "#2563eb" } : { id: "preview-crew", name: "데모 러닝크루", color: "#2563eb" }}
+        team={crewless ? null : { name: "A팀", color: "#0ea5e9" }}
+        garmin={
+          crewless
+            ? { connected: false, connectedAt: null, garminUserId: null, backfill: null }
+            : { connected: true, connectedAt: "2026-11-01T00:00:00Z", garminUserId: "preview-garmin-user", backfill: null }
+        }
         season={null}
-        summary={{ totalKm: 0, runCount: 0, rank: null, memberCount: 12 }}
-        monthlySummary={{ monthKey: "2027-01", km: 10.08, runCount: 1, rank: 3, memberCount: 12 }}
-        records={PREVIEW_RECORDS}
+        summary={{ totalKm: 0, runCount: 0, rank: null, memberCount: crewless ? 0 : 12 }}
+        monthlySummary={crewless ? null : { monthKey: "2027-01", km: 10.08, runCount: 1, rank: 3, memberCount: 12 }}
+        records={records}
         recordsPublic
         badges={[]}
-        monthKm={10.08}
+        monthKm={crewless ? 0 : 10.08}
         banner={null}
         vdot={null}
         marathons={[]}
+        crewless={crewless}
         initialTab={initialTab}
         focusMode={focusMode}
-        initialShoeBoard={shoeBoard}
+        initialShoeBoard={crewless ? undefined : shoeBoard}
         pb={{ featuredPb: "full", pb5k: "19:40", pb10k: "41:20", pbHalf: "1:32:10", pbFull: "3:28:45" }}
       />
     </div>

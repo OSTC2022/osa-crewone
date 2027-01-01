@@ -86,7 +86,8 @@ test("me-view.tsx — 상단 가로 한 줄 그리드(3등분) + 기존 data-tes
   assert.match(src, /onClick=\{openMonthlyShare\}/, "월 공유 탭 → 기존 openMonthlyShare 모달");
   // 예전 세로 3줄(카드 안 월 공유 배너 · 파일 올리기 바)은 제거 — 카드 안 ActivityFileUpload 는 chip 하나뿐
   const importUploads = src.match(/<ActivityFileUpload/g) ?? [];
-  assert.equal(importUploads.length, 2, "recordsCard chip 1개 + 시계 연동 모달 1개");
+  //  + 기록 0건 빈 상태 카드의 .FIT/.GPX 보조 버튼(cta) 1개 — /me 빈 화면 P0 수정
+  assert.equal(importUploads.length, 3, "recordsCard chip 1개 + 빈 상태 카드 cta 1개 + 시계 연동 모달 1개");
   // 신발장 패널은 [👟 신발장] 버튼으로만 열린다 (자체 트리거 숨김 · 펼침 상태 부모 소유)
   const closets = src.match(/<ShoeCloset/g) ?? [];
   assert.equal(closets.length, 1, "ShoeCloset 은 recordsCard 안 1곳");
