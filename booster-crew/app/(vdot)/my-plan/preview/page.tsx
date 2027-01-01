@@ -224,8 +224,8 @@ export default async function MyPlanPreviewPage({
       actualsByDate={actualsByDate}
       memberId="preview-member"
       isAdmin={isAdmin}
-      initialMotionOverrides={previewMotionOverrides(sp.motion)}
-      initialHiddenIds={hiddenIds}
+      initialMotionOverrides={isAdmin ? previewMotionOverrides(sp.motion) : undefined}
+      initialHiddenIds={isAdmin ? hiddenIds : undefined}
       raceOptions={PREVIEW_RACE_OPTIONS}
     />
   );

@@ -23,11 +23,7 @@ import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
 import type { MotionClip } from "@/lib/strength-motion-types";
-import {
-  STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE,
-  canUseStrengthLibraryTools,
-  isStrengthImportLocked,
-} from "@/lib/strength-library-access";
+import { canUseStrengthLibraryTools } from "@/lib/strength-library-access";
 import {
   addStrengthImports,
   parseStrengthImports,
@@ -328,17 +324,17 @@ export function MyPlanView({
     },
     locale,
   );
-  // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
-  const showStrength = plan.strengthIncluded === true || isAdmin;
-  // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴: 「러닝 + 근력·보강운동」 배정(strengthIncluded) + 모드 ON 인 경우에만
-  //  (러닝만 배정·모드 OFF 면 완전 숨김. 관리자 검수(isAdmin)여도 strengthIncluded 가 없으면 보이지 않는다)
+  // 🔒 보강운동 전체 블라인드 — 일반 회원(비관리자)에게는 보강운동 루틴·불러오기·보관함·발목 루틴을 전부 숨긴다.
+  //    관리자(platform_role === 'admin')에게만 기존과 동일하게 보인다.
+  const showStrength = isAdmin;
+  // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴: 관리자에게만(블라인드 정책)
   const showAnkleRoutine =
-    plan.strengthIncluded === true && (plan.eliteStrengthMode === true || plan.plan.eliteStrengthMode === true);
-  // 영상 보관함 링크 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 본인 스케줄에 뜬 운동 영상 모달만 본다)
+    isAdmin &&
+    plan.strengthIncluded === true &&
+    (plan.eliteStrengthMode === true || plan.plan.eliteStrengthMode === true);
+  // 영상 보관함 링크 · 불러오기 피커는 관리자 전용 도구 (일반 회원은 보강운동 UI 자체가 보이지 않는다)
   const canUseLibraryTools = canUseStrengthLibraryTools(isAdmin);
   const showLibraryTools = showStrength && canUseLibraryTools;
-  // 일반 회원: ＋ 보강운동 불러오기 버튼은 숨기지 않고 잠금(disabled · 회색) 상태로 보여 주며 안내 문구를 바꾼다
-  const importLocked = isStrengthImportLocked(isAdmin);
   // 자세 가이드 글 수정값 — 관리자가 저장·되돌리기 하면 이 상태로 루틴 카드·피커·모달에 즉시 반영
   const [guideOverrides, setGuideOverrides] = useState<StrengthGuideOverrides>(initialGuideOverrides ?? {});
   function handleGuideOverrideChange(exerciseId: string, override: StrengthGuideOverride | null) {
@@ -1408,39 +1404,21 @@ export function MyPlanView({
               {todayAnkleSession ? (
                 <AnkleStiffnessCard session={todayAnkleSession} testIdPrefix="my-plan-today-ankle-routine" />
               ) : null}
-              {showStrength ? (
-                <div data-testid="my-plan-today-import">
-                  <button
-                    type="button"
-                    data-testid="my-plan-today-import-btn"
-                    data-locked={importLocked ? "1" : "0"}
-                    disabled={importLocked}
-                    aria-disabled={importLocked}
-                    onClick={() => openImportPicker(today)}
-                    className={
-                      "mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
-                      (importLocked
-                        ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
-                        : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
-                    }
-                  >
-                    {t.importStrength}
-                    {!importLocked && (importsByDate[today] ?? []).length > 0 ? (
-                      <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                        {formatMessage(t.importCount, { n: (importsByDate[today] ?? []).length })}
-                      </span>
-                    ) : null}
-                  </button>
-                  {importLocked ? (
-                    <p
-                      data-testid="my-plan-today-import-lock"
-                      className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
-                    >
-                      {STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE}
-                    </p>
+              <div data-testid="my-plan-today-import">
+                <button
+                  type="button"
+                  data-testid="my-plan-today-import-btn"
+                  onClick={() => openImportPicker(today)}
+                  className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                >
+                  {t.importStrength}
+                  {(importsByDate[today] ?? []).length > 0 ? (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                      {formatMessage(t.importCount, { n: (importsByDate[today] ?? []).length })}
+                    </span>
                   ) : null}
-                </div>
-              ) : null}
+                </button>
+              </div>
             </div>
             ) : null}
 
@@ -2100,6 +2078,7 @@ export function MyPlanView({
           <PlannerOverview
             plan={plan.plan}
             totalPeriod={{ startDate: plan.startDate, endDate: plan.raceDate, weeksCount: plan.weeks }}
+            blindStrength={!isAdmin}
           />
         </section>
       ) : null}
@@ -2373,39 +2352,27 @@ export function MyPlanView({
                                 testIdPrefix={active ? "my-plan-sheet-ankle-routine" : "my-plan-sheet-ankle-routine-peek"}
                               />
                             ) : null}
-                            {showStrength ? (
-                              <div className="mt-2" data-testid={active ? "my-plan-sheet-import" : undefined}>
-                                <button
-                                  type="button"
-                                  data-testid={active ? "my-plan-sheet-import-btn" : undefined}
-                                  data-locked={importLocked ? "1" : "0"}
-                                  disabled={importLocked}
-                                  aria-disabled={importLocked}
-                                  onClick={() => openImportPicker(card.dateKey)}
-                                  className={
-                                    "flex h-10 w-full items-center justify-center gap-1 rounded-xl px-3 text-[12.5px] font-extrabold transition " +
-                                    (importLocked
-                                      ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
-                                      : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
-                                  }
-                                >
-                                  {t.importStrength}
-                                  {!importLocked && (importsByDate[card.dateKey] ?? []).length > 0 ? (
-                                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                                      {formatMessage(t.importCount, { n: (importsByDate[card.dateKey] ?? []).length })}
-                                    </span>
-                                  ) : null}
-                                </button>
-                                <p
-                                  data-testid={active ? "my-plan-sheet-import-note" : undefined}
-                                  className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
-                                >
-                                  {importLocked
-                                    ? STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE
-                                    : t.sheetImportNote}
-                                </p>
-                              </div>
-                            ) : null}
+                            <div className="mt-2" data-testid={active ? "my-plan-sheet-import" : undefined}>
+                              <button
+                                type="button"
+                                data-testid={active ? "my-plan-sheet-import-btn" : undefined}
+                                onClick={() => openImportPicker(card.dateKey)}
+                                className="flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                              >
+                                {t.importStrength}
+                                {(importsByDate[card.dateKey] ?? []).length > 0 ? (
+                                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                                    {formatMessage(t.importCount, { n: (importsByDate[card.dateKey] ?? []).length })}
+                                  </span>
+                                ) : null}
+                              </button>
+                              <p
+                                data-testid={active ? "my-plan-sheet-import-note" : undefined}
+                                className="mt-1 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
+                              >
+                                {t.sheetImportNote}
+                              </p>
+                            </div>
                             </>
                             ) : null}
                             {card.day.note ? (

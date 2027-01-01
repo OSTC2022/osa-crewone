@@ -1014,18 +1014,23 @@ export function buildMemberAssignedPlan(
   const strengthIncluded = rawPlan.strengthIncluded === true;
   // 엘리트 코칭 엔진 2단계 — 「러닝만」 배정이면 모드 플래그를 무시한다(러닝만 또는 모드 OFF → 발목 루틴 완전 숨김)
   const eliteStrengthMode = strengthIncluded && rawPlan.eliteStrengthMode === true;
-  // 070 — 「러닝만」 플랜(또는 표시 없는 기존 플랜)은 일반 회원 응답에서 근력·보강운동 데이터를 벗긴다(서버 레벨 제어)
-  const plan =
-    !strengthIncluded && !opts?.isAdmin
-      ? {
-          ...stripWeeklySignalsFromPlan(prepared.plan),
-          eliteStrengthMode: false,
-          weeks: prepared.plan.weeks.map((w) => ({
-            ...w,
-            days: w.days.map((d) => (d.strength ? { ...d, strength: null } : d)),
-          })),
-        }
-      : stripWeeklySignalsFromPlan(prepared.plan);
+  // 🔒 보강운동 전체 블라인드 — 일반 회원(비관리자) 응답에서는 배정 플랜의 보강운동 포함 여부와 무관하게
+  //    근력·보강운동 데이터(일일 strength · 원칙 · eliteStrengthMode)를 서버에서 전부 벗긴다(서버 레벨 제어).
+  //    관리자(platform_role === 'admin' / isAdmin)는 저장된 원본 그대로 받는다.
+  const plan = !opts?.isAdmin
+    ? {
+        ...stripWeeklySignalsFromPlan(prepared.plan),
+        strengthIncluded: false,
+        eliteStrengthMode: false,
+        principles: prepared.plan.principles.filter((rule) => rule.id !== "strength"),
+        // 분석 출처 표(시리즈별 주간 배치 설명)에 근력 표현이 섞여 있어 일반 회원 응답에서는 비운다
+        sources: [],
+        weeks: prepared.plan.weeks.map((w) => ({
+          ...w,
+          days: w.days.map((d) => (d.strength ? { ...d, strength: null } : d)),
+        })),
+      }
+    : stripWeeklySignalsFromPlan(prepared.plan);
   const { release } = prepared;
   const start = rowStart(row);
   const race = rowRace(row);
@@ -1058,8 +1063,8 @@ export function buildMemberAssignedPlan(
     weekNotes: prepared.weekNotes,
     feedbackByWeek: prepared.feedbackByWeek,
     raceSetup: readPlanRaceSetup(rawPlan, race),
-    strengthIncluded,
-    eliteStrengthMode,
+    strengthIncluded: opts?.isAdmin ? strengthIncluded : false,
+    eliteStrengthMode: opts?.isAdmin ? eliteStrengthMode : false,
   };
 }
 

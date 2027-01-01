@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 
 import { GuidesHub } from "@/components/guides/guides-hub";
-import { GUIDES, GUIDE_CATEGORIES, toGuideCardData } from "@/lib/guides";
+import { getSession, isPlatformAdmin } from "@/lib/auth";
+import {
+  GUIDES,
+  GUIDE_CATEGORIES,
+  filterGuideCategoriesForViewer,
+  filterGuidesForViewer,
+  toGuideCardData,
+} from "@/lib/guides";
 import { buildGuidesHubJsonLd, serializeJsonLd } from "@/lib/guides-jsonld";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -54,14 +61,26 @@ export async function generateMetadata(): Promise<Metadata> {
  * /guides — 크루원 공개 러닝 가이드 허브 (비로그인 200 · (site) 레이아웃 안)
  *  · 카테고리 필터: 전체 · 크루 운영 · 러닝·마라톤 · 보강운동 · 서비스 안내
  *  · CollectionPage + ItemList + BreadcrumbList JSON-LD
+ *  · 🔒 보강운동 블라인드 — 일반 회원(비로그인 포함)에게는 「보강운동」 카테고리·글 카드를 숨긴다.
+ *    관리자(platform_role === 'admin')에게만 그대로 보인다. QA 전용: 비프로덕션에서 ?preview=admin.
  */
-export default function GuidesPage() {
+export default async function GuidesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preview?: string }>;
+}) {
+  const sp = await searchParams;
+  const preview = process.env.VERCEL_ENV === "production" ? null : sp.preview;
+  const session = await getSession();
+  const isAdmin = preview === "admin" || isPlatformAdmin(session?.member);
+  const guides = filterGuidesForViewer(GUIDES, isAdmin);
+  const categories = filterGuideCategoriesForViewer(GUIDE_CATEGORIES, isAdmin);
   return (
     <>
-      <GuidesHub guides={GUIDES.map(toGuideCardData)} categories={GUIDE_CATEGORIES} />
+      <GuidesHub guides={guides.map(toGuideCardData)} categories={categories} />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildGuidesHubJsonLd()) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildGuidesHubJsonLd(guides)) }}
       />
     </>
   );

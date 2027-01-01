@@ -485,6 +485,24 @@ test("getRelatedGuides · toGuideCardData · 카테고리 라벨", () => {
   assert.ok(filled.every((g) => g.slug !== onlyOne.slug));
 });
 
+test("🔒 보강운동 블라인드 — filterGuidesForViewer · filterGuideCategoriesForViewer (일반 회원은 strength 카테고리·글 제외, 관리자는 그대로)", () => {
+  const memberGuides = guidesMod.filterGuidesForViewer(GUIDES, false);
+  assert.equal(memberGuides.length, GUIDES.length - 1);
+  assert.equal(memberGuides.some((g) => g.category === "strength"), false);
+  assert.equal(memberGuides.some((g) => g.slug === "runner-strength-routine-100"), false);
+  assert.equal(guidesMod.isStrengthBlindGuide({ category: "strength" }), true);
+  assert.equal(guidesMod.isStrengthBlindGuide({ category: "running" }), false);
+  // 관리자(또는 ?preview=admin)는 원본 그대로
+  assert.equal(guidesMod.filterGuidesForViewer(GUIDES, true).length, GUIDES.length);
+  const memberCats = guidesMod.filterGuideCategoriesForViewer(GUIDE_CATEGORIES, false);
+  assert.deepEqual(memberCats.map((c) => c.id), ["crew", "running", "service"]);
+  assert.equal(guidesMod.filterGuideCategoriesForViewer(GUIDE_CATEGORIES, true).length, 4);
+  assert.equal(guidesMod.STRENGTH_BLIND_HREF, "/strength");
+  // 허브 JSON-LD 도 필터된 목록 기준 (일반 회원 5편 · 관리자 6편)
+  assert.equal(jsonld.buildGuidesHubJsonLd(memberGuides)["@graph"][1].numberOfItems, GUIDES.length - 1);
+  assert.equal(jsonld.buildGuidesHubJsonLd()["@graph"][1].numberOfItems, GUIDES.length);
+});
+
 test("URL·사이트 상수 — SITE_URL 은 crewone.co.kr 기준", () => {
   // 테스트 환경(NEXT_PUBLIC_SITE_URL 이 로컬이 아니면) 공식 도메인으로 수렴한다
   assert.ok(brand.SITE_URL.startsWith("http"), "SITE_URL 절대 주소");

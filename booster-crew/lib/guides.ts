@@ -999,10 +999,10 @@ export const GUIDES: Guide[] = [
   {
     slug: "crewone-features-guide",
     category: "service",
-    title: "크루원(CrewOne) 무료 기능 한눈에 보기 — 캘린더·페이스 계산기·보강운동 85종",
+    title: "크루원(CrewOne) 무료 기능 한눈에 보기 — 캘린더·페이스 계산기·맞춤 훈련",
     description:
-      "크루원(CrewOne)에서 무료로 쓸 수 있는 기능을 한눈에 정리했습니다. 크루방 캘린더·공유 캘린더·투표, 크루대항전·랭킹·라이브 트래킹, 트레이닝 랩·맞춤 훈련, 보강운동 85종까지.",
-    lead: "크루원(CrewOne)은 전국 러닝 크루가 모이는 크루 운영·기록 플랫폼이에요. 크루를 운영하는 데 필요한 캘린더·투표·출석, 달리기를 설계하는 VDOT 페이스 계산기와 맞춤 훈련, 부상 예방을 위한 보강운동 85종까지 무료 베이직 플랜에 담겨 있어요. 이 글에서는 어떤 기능이 어디에 있는지 한눈에 정리합니다.",
+      "크루원(CrewOne)에서 무료로 쓸 수 있는 기능을 한눈에 정리했습니다. 크루방 캘린더·공유 캘린더·투표, 크루대항전·랭킹·라이브 트래킹, 트레이닝 랩·맞춤 훈련까지.",
+    lead: "크루원(CrewOne)은 전국 러닝 크루가 모이는 크루 운영·기록 플랫폼이에요. 크루를 운영하는 데 필요한 캘린더·투표·출석, 달리기를 설계하는 VDOT 페이스 계산기와 맞춤 훈련까지 무료 베이직 플랜에 담겨 있어요. 이 글에서는 어떤 기능이 어디에 있는지 한눈에 정리합니다.",
     publishedAt: "2026-12-31",
     updatedAt: "2026-12-31",
     readingMinutes: 7,
@@ -1012,7 +1012,7 @@ export const GUIDES: Guide[] = [
       "크루원 사용법",
       "러닝 크루 앱",
       "페이스 계산기",
-      "보강운동 85종",
+      "맞춤 훈련",
       "크루원 무료",
     ],
     keyPoints: [
@@ -1020,7 +1020,6 @@ export const GUIDES: Guide[] = [
       "크루방 캘린더: 매주·격주·매월 반복 일정, 🏃 정기런, 로그인 없이 보는 공유 캘린더(/cal/토큰), 크루방 투표.",
       "기록·순위: 가민 자동 연동, 크루대항전 보드, 공식기록 랭킹, 명예의 전당, 라이브 트래킹·응원방.",
       "트레이닝 랩(/pace): VDOT·E·M·T·I·R 훈련 페이스, 심박 7구간, LT1·LT2 역치 안내(로그인 회원 전용).",
-      "보강운동 85종: 하체 33 · 발목/종아리 10 · 코어/골반 19 · 워밍업 12 · 스트레칭/회복 11 — 실사 루프 영상과 자세 가이드.",
     ],
     sections: [
       {
@@ -1057,9 +1056,9 @@ export const GUIDES: Guide[] = [
       },
       {
         id: "training-features",
-        heading: "트레이닝 — 페이스 계산기 · 맞춤 훈련 · 보강운동 85종",
+        heading: "트레이닝 — 페이스 계산기 · 맞춤 훈련",
         paragraphs: [
-          "달리기 설계와 보강운동은 크루원 트레이닝 랩 쪽에 모여 있어요. 회원으로 로그인하면 무료로 쓸 수 있어요.",
+          "달리기 설계와 맞춤 훈련은 크루원 트레이닝 랩 쪽에 모여 있어요. 회원으로 로그인하면 무료로 쓸 수 있어요.",
         ],
         table: {
           caption: "트레이닝 기능",
@@ -1069,10 +1068,8 @@ export const GUIDES: Guide[] = [
             ["맞춤 훈련 스케줄 신청", "이름·키/체중·목표 대회·목표 기록·훈련 가능 요일만 적으면 코치가 스케줄 생성", "/plan-request (누구나 신청)"],
             ["맞춤 훈련 플래너", "기간(1~6개월)·목표 거리별 단계 배분으로 주간 스케줄 생성", "/pace/planner (운영자)"],
             ["나의 맞춤 훈련", "매주 토요일 18:00(KST) 다음 주 공개, 오늘의 훈련 완료 체크·컨디션 반영", "/my-plan (로그인 회원)"],
-            ["보강운동 85종", "검수 완료 공개 85종(하체 33 · 발목/종아리 10 · 코어/골반 19 · 워밍업 12 · 스트레칭/회복 11), 실사 루프 영상·자세 가이드. 운영진은 비공개 15종까지 전체 100종 관리", "/strength (운영자 보관함)"],
           ],
         },
-        tip: "보강운동 영상 보관함(/strength)은 운영진(관리자) 전용이에요. 일반 회원은 /my-plan에 배정된 루틴에서 운동을 열어 영상과 자세 가이드를 모달로 봐요.",
       },
       {
         id: "getting-started",
@@ -1101,7 +1098,7 @@ export const GUIDES: Guide[] = [
         heading: "플랜과 더 읽어 볼 가이드",
         paragraphs: [
           "크루원은 현재 베이직 플랜(무료)만 제공해요. 스탠다드·프로 플랜은 오픈 예정이고, 베이직 플랜에는 인원 제한이 없어요.",
-          "이 가이드 허브(/guides)에는 크루 운영, 러닝·마라톤, 보강운동에 대한 글이 계속 쌓여요. 아래 관련 글에서 이어서 읽어 보세요.",
+          "이 가이드 허브(/guides)에는 크루 운영, 러닝·마라톤에 대한 글이 계속 쌓여요. 아래 관련 글에서 이어서 읽어 보세요.",
         ],
       },
     ],
@@ -1126,12 +1123,7 @@ export const GUIDES: Guide[] = [
       {
         question: "가민 시계가 없어도 크루원을 쓸 수 있나요?",
         answer:
-          "네. 가민을 연동하지 않아도 크루방 캘린더·공유 캘린더·투표·보강운동·대항전 같은 기능을 쓸 수 있어요. 트레이닝 랩도 가민 연동이 없으면 대회 기록을 직접 입력하는 탭이 기본으로 열려요.",
-      },
-      {
-        question: "보강운동 영상은 누가 볼 수 있나요?",
-        answer:
-          "보강운동 영상 보관함(/strength)은 운영진(관리자) 전용이에요. 일반 회원은 코치가 배정한 /my-plan 루틴에서 오늘의 보강운동을 열어 영상과 자세 가이드를 볼 수 있어요.",
+          "네. 가민을 연동하지 않아도 크루방 캘린더·공유 캘린더·투표·대항전 같은 기능을 쓸 수 있어요. 트레이닝 랩도 가민 연동이 없으면 대회 기록을 직접 입력하는 탭이 기본으로 열려요.",
       },
     ],
     resources: [
@@ -1154,7 +1146,7 @@ export const GUIDES: Guide[] = [
       {
         href: "/guides",
         label: "러닝 가이드 전체 보기",
-        description: "크루 운영·러닝·보강운동 가이드를 한곳에서 모아 봐요.",
+        description: "크루 운영·러닝 가이드를 한곳에서 모아 봐요.",
       },
     ],
     related: ["running-crew-schedule-management", "marathon-vdot-pace-guide", "half-marathon-12-week-plan"],
@@ -1171,6 +1163,29 @@ export function getGuideCategory(id: GuideCategoryId): GuideCategory {
 export function getGuideBySlug(slug: string | null | undefined): Guide | null {
   if (!slug) return null;
   return GUIDES.find((guide) => guide.slug === slug) ?? null;
+}
+
+/**
+ * 🔒 보강운동 가이드 블라인드 — 일반 회원(비관리자)에게는 「보강운동」 카테고리 글·카테고리 칩·링크를
+ * 숨긴다. 관리자(platform_role === "admin")에게는 기존과 동일하게 전부 보인다.
+ *  · 데이터 원본(GUIDES · GUIDE_CATEGORIES)은 그대로 두고 화면 렌더에서만 거른다.
+ */
+export const STRENGTH_GUIDE_CATEGORY_ID: GuideCategoryId = "strength";
+/** 본문 내부링크 중 일반 회원에게 숨길 보강운동 경로 */
+export const STRENGTH_BLIND_HREF = "/strength";
+
+export function isStrengthBlindGuide(guide: { category: GuideCategoryId }): boolean {
+  return guide.category === STRENGTH_GUIDE_CATEGORY_ID;
+}
+
+/** 관리자면 그대로, 일반 회원이면 보강운동 카테고리 글을 제외한 목록 */
+export function filterGuidesForViewer<T extends { category: GuideCategoryId }>(guides: T[], isAdmin: boolean): T[] {
+  return isAdmin ? guides : guides.filter((guide) => !isStrengthBlindGuide(guide));
+}
+
+/** 관리자면 그대로, 일반 회원이면 보강운동 카테고리 칩을 제외 */
+export function filterGuideCategoriesForViewer(categories: GuideCategory[], isAdmin: boolean): GuideCategory[] {
+  return isAdmin ? categories : categories.filter((category) => category.id !== STRENGTH_GUIDE_CATEGORY_ID);
 }
 
 /** 관련 글 — 지정한 슬러그 중 실재하는 글만, 부족하면 같은 카테고리 글에서 보충 */

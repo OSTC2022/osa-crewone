@@ -227,17 +227,48 @@ test.describe("070 보강운동 포함 선택 — 러닝만 배정 회원 화면
     expectNoPageIssues(issues, "러닝만 미리보기");
   });
 
-  test("기본 미리보기(러닝+보강운동 포함) — 근력·보강운동 카드가 보인다(대조군)", async ({ page }) => {
+  test("🔒 일반 회원 기본 미리보기(러닝+보강운동 포함 플랜) — 보강운동 관련 UI가 모두 블라인드된다", async ({ page }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
 
     const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
     expect(res?.status()).toBe(200);
+    await expect(page.locator('[data-testid="my-plan-today-card"]')).toBeVisible();
+    // 보강운동 카드·불러오기·주간 근거·달력 표시·보관함 링크 전부 0
+    await expect(page.locator('[data-testid="my-plan-strength-section"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="strength-routine-card-2026-12-28"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-today-import-btn"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-video-library-link"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-week-why"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="plan-day-strength-2026-12-28"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-week-grid"]')).not.toContainText("💪");
+
+    // 날짜 상세 시트에도 보강 루틴·불러오기 없음
+    await page.locator('[data-testid="plan-day-2026-12-28"]').click();
+    const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('[data-testid^="strength-routine-card-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-sheet-import"]')).toHaveCount(0);
+    await expect(sheet).not.toContainText("보강");
+    await expect(sheet).not.toContainText("근력");
+    await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
+
+    expectNoPageIssues(issues, "일반 회원 보강운동 블라인드 미리보기");
+  });
+
+  test("관리자(?admin=1) 미리보기(러닝+보강운동 포함) — 근력·보강운동 카드가 기존과 동일하게 보인다(대조군)", async ({ page }) => {
+    await stubPlanApis(page);
+    const issues = trackPageIssues(page);
+
+    const res = await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
+    expect(res?.status()).toBe(200);
     await expect(page.locator('[data-testid="my-plan-strength-section"]')).toBeVisible();
     await expect(page.locator('[data-testid="strength-routine-card-2026-12-28"]')).toBeVisible();
     await expect(page.locator('[data-testid="my-plan-week-why"]')).toBeVisible();
     await expect(page.locator('[data-testid="plan-day-strength-2026-12-28"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="my-plan-today-import-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-video-library-link"]')).toBeVisible();
 
-    expectNoPageIssues(issues, "보강운동 포함 미리보기");
+    expectNoPageIssues(issues, "관리자 보강운동 포함 미리보기");
   });
 });

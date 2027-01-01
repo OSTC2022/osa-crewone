@@ -617,7 +617,7 @@ test("readPlannerInputForEdit · buildAdminAssignedPlanDetail — PR #62 수정 
   assert.equal(ap.buildAdminAssignedPlanDetail(runningRow, { memberName: "테스트회원", memberCrews: [] }, "2026-12-28").eliteStrengthMode, false);
 });
 
-test("buildMemberAssignedPlan — strengthIncluded && eliteStrengthMode 일 때만 회원 응답에 eliteStrengthMode=true · 러닝만이면 벗겨진다", () => {
+test("buildMemberAssignedPlan — 🔒 보강운동 블라인드: 일반 회원 응답은 항상 eliteStrengthMode=false · 관리자(isAdmin)만 원본 유지", () => {
   const basePlan = makePlan({ eliteStrengthMode: true });
   basePlan.strengthIncluded = true;
   const row = {
@@ -640,34 +640,30 @@ test("buildMemberAssignedPlan — strengthIncluded && eliteStrengthMode 일 때�
   };
   const openOpts = { reviews: [], nowMs: Date.UTC(2028, 0, 1) };
 
+  // 일반 회원 — strengthIncluded=true · eliteStrengthMode=true 여도 응답에서 보강운동 데이터를 전부 벗긴다
   const on = ap.buildMemberAssignedPlan(row, "2026-12-28", openOpts);
-  assert.equal(on.strengthIncluded, true);
-  assert.equal(on.eliteStrengthMode, true);
-  assert.equal(on.plan.eliteStrengthMode, true);
+  assert.equal(on.strengthIncluded, false);
+  assert.equal(on.eliteStrengthMode, false);
+  assert.equal(on.plan.eliteStrengthMode, false);
+  assert.equal(on.plan.strengthIncluded, false);
+  assert.equal(on.plan.weeks.every((w) => w.days.every((d) => d.strength == null)), true);
+  assert.equal(on.plan.principles.some((p) => p.id === "strength"), false, "근력 원칙도 숨김");
 
-  // 모드 OFF
-  const off = ap.buildMemberAssignedPlan({ ...row, plan_json: { ...basePlan, eliteStrengthMode: false } }, "2026-12-28", openOpts);
-  assert.equal(off.strengthIncluded, true);
-  assert.equal(off.eliteStrengthMode, false);
+  // 관리자(isAdmin) — 저장된 원본 그대로(보강운동 포함 · ⚡ 모드 유지)
+  const adminOn = ap.buildMemberAssignedPlan(row, "2026-12-28", { ...openOpts, isAdmin: true });
+  assert.equal(adminOn.strengthIncluded, true);
+  assert.equal(adminOn.eliteStrengthMode, true);
+  assert.equal(adminOn.plan.eliteStrengthMode, true);
+  assert.equal(adminOn.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
 
-  // 러닝만(strengthIncluded=false) — eliteStrengthMode 가 켜져 있어도 회원 응답에서 모드 플래그를 벗긴다
+  // 러닝만(strengthIncluded=false) — 관리자에게도 eliteStrengthMode 는 벗겨진다
   const running = ap.buildMemberAssignedPlan(
     { ...row, plan_json: { ...basePlan, strengthIncluded: false, eliteStrengthMode: true } },
     "2026-12-28",
-    openOpts,
+    { ...openOpts, isAdmin: true },
   );
   assert.equal(running.strengthIncluded, false);
   assert.equal(running.eliteStrengthMode, false);
-  assert.equal(running.plan.eliteStrengthMode, false);
-  assert.equal(running.plan.weeks.every((w) => w.days.every((d) => d.strength == null)), true);
-
-  // 하위호환 — 필드 없는 기존 배정 플랜은 OFF
-  const legacyPlan = makePlan();
-  legacyPlan.strengthIncluded = true;
-  delete legacyPlan.eliteStrengthMode;
-  const legacy = ap.buildMemberAssignedPlan({ ...row, plan_json: legacyPlan }, "2026-12-28", openOpts);
-  assert.equal(legacy.eliteStrengthMode, false);
-  assert.equal(legacy.strengthIncluded, true);
 });
 
 test("연동 — 실제 17주 플랜에서 오늘(월) 세션이 잡히고, 대회 설정으로 다시 짜도 eliteStrengthMode 가 유지된다", () => {
@@ -758,12 +754,13 @@ test("배정 모달 — 「러닝 + 근력·보강운동」 선택 시에만 ⚡
   assert.match(idRoute, /eliteStrengthMode: result\.eliteStrengthMode/);
 });
 
-test("회원 /my-plan — strengthIncluded===true && eliteStrengthMode===true 일 때만 카드 · 러닝만/모드 OFF 면 완전 숨김", () => {
+test("회원 /my-plan — 🔒 보강운동 블라인드: 관리자(isAdmin)이고 strengthIncluded===true && eliteStrengthMode===true 일 때만 카드", () => {
   const mv = readSrc("components/my-plan-view.tsx");
   assert.match(
     mv,
-    /const showAnkleRoutine =\s*\n?\s*plan\.strengthIncluded === true && \(plan\.eliteStrengthMode === true \|\| plan\.plan\.eliteStrengthMode === true\)/,
+    /const showAnkleRoutine =\s*isAdmin &&\s*plan\.strengthIncluded === true &&\s*\(plan\.eliteStrengthMode === true \|\| plan\.plan\.eliteStrengthMode === true\)/,
   );
+  assert.match(mv, /const showStrength = isAdmin;/);
   assert.match(mv, /import \{ AnkleStiffnessCard \} from "@\/components\/ankle-stiffness-card"/);
   assert.match(mv, /if \(!showAnkleRoutine\) return map;/);
   assert.match(mv, /if \(!showAnkleRoutine\) return null;/);

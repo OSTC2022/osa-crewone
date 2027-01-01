@@ -2,7 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { GuideArticleView } from "@/components/guides/guide-article-view";
-import { GUIDES, getGuideBySlug, getRelatedGuides, toGuideCardData } from "@/lib/guides";
+import { getSession, isPlatformAdmin } from "@/lib/auth";
+import {
+  GUIDES,
+  filterGuidesForViewer,
+  getGuideBySlug,
+  getRelatedGuides,
+  isStrengthBlindGuide,
+  toGuideCardData,
+} from "@/lib/guides";
 import { buildGuideDetailJsonLd, serializeJsonLd } from "@/lib/guides-jsonld";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -24,6 +32,7 @@ export function generateStaticParams() {
 
 type GuidePageProps = {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ preview?: string }>;
 };
 
 export async function generateMetadata({ params }: GuidePageProps): Promise<Metadata> {
@@ -68,17 +77,25 @@ export async function generateMetadata({ params }: GuidePageProps): Promise<Meta
  * /guides/[slug] — 러닝 가이드 상세 (비로그인 200 · (site) 레이아웃 안)
  *  · Article + BreadcrumbList + FAQPage JSON-LD
  *  · 관련 글 2~3편
+ *  · 🔒 보강운동 블라인드 — 일반 회원(비로그인 포함)에게는 「보강운동」 가이드 상세를 404 로 숨긴다(관련 글·/strength 링크도 제외).
+ *    관리자(platform_role === 'admin')에게만 그대로 보인다. QA 전용: 비프로덕션에서 ?preview=admin.
  */
-export default async function GuideDetailPage({ params }: GuidePageProps) {
+export default async function GuideDetailPage({ params, searchParams }: GuidePageProps) {
   const { slug } = await params;
   const guide = getGuideBySlug(slug);
   if (!guide) notFound();
 
-  const related = getRelatedGuides(guide, 3).map(toGuideCardData);
+  const sp = searchParams ? await searchParams : {};
+  const preview = process.env.VERCEL_ENV === "production" ? null : sp.preview;
+  const session = await getSession();
+  const isAdmin = preview === "admin" || isPlatformAdmin(session?.member);
+  if (!isAdmin && isStrengthBlindGuide(guide)) notFound();
+
+  const related = filterGuidesForViewer(getRelatedGuides(guide, 3), isAdmin).map(toGuideCardData);
 
   return (
     <>
-      <GuideArticleView guide={guide} related={related} />
+      <GuideArticleView guide={guide} related={related} hideStrength={!isAdmin} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildGuideDetailJsonLd(guide)) }}

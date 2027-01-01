@@ -41,11 +41,13 @@ function publisherNode() {
   };
 }
 
-/** /guides 허브 — CollectionPage + ItemList + BreadcrumbList */
-export function buildGuidesHubJsonLd() {
+/** /guides 허브 — CollectionPage + ItemList + BreadcrumbList (목록을 넘기면 그 부분집합 기준으로 만든다) */
+export function buildGuidesHubJsonLd(guides: Guide[] = GUIDES) {
   const title = `${SITE_NAME} 러닝 가이드`;
-  const description =
-    "크루 운영, 러닝·마라톤, 보강운동, 서비스 안내까지 — 크루원이 정리한 러닝 가이드 모음.";
+  const hasStrength = guides.some((guide) => guide.category === "strength");
+  const description = hasStrength
+    ? "크루 운영, 러닝·마라톤, 보강운동, 서비스 안내까지 — 크루원이 정리한 러닝 가이드 모음."
+    : "크루 운영, 러닝·마라톤, 서비스 안내까지 — 크루원이 정리한 러닝 가이드 모음.";
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -63,8 +65,8 @@ export function buildGuidesHubJsonLd() {
         "@type": "ItemList",
         "@id": `${SITE_URL}/guides#list`,
         name: `${SITE_NAME} 러닝 가이드 목록`,
-        numberOfItems: GUIDES.length,
-        itemListElement: GUIDES.map((guide, index) => ({
+        numberOfItems: guides.length,
+        itemListElement: guides.map((guide, index) => ({
           "@type": "ListItem",
           position: index + 1,
           url: guideUrl(guide.slug),

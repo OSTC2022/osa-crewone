@@ -24,12 +24,12 @@ async function stubPlanApis(page: Page) {
 }
 
 test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
-  test("상단 요약·중복 배지 제거·통합 근력 카드·계획 vs 실제·영양 팁 — 390px 넘침/에러 0", async ({ page }) => {
+  test("상단 요약·중복 배지 제거·통합 근력 카드·계획 vs 실제·영양 팁 — 390px 넘침/에러 0 (관리자 미리보기)", async ({ page }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
 
-    const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
-    expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
+    const res = await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
+    expect(res?.status(), "/my-plan/preview?admin=1 HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
 
     // ③ 중복 배지 다이어트 — D-118 · 주차 배지는 상단 요약 카드에만, 오늘의 훈련 카드는 비운다
@@ -136,11 +136,11 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     expectNoPageIssues(issues, "/my-plan/preview");
   });
 
-  test("주간 달력 7칸 — 3단(날짜·종류·거리) 줄바꿈/겹침 0 · 월 바뀜 1/1 · 실제 기록 점 · 💪는 진짜 근력일만", async ({
+  test("주간 달력 7칸 — 3단(날짜·종류·거리) 줄바꿈/겹침 0 · 월 바뀜 1/1 · 실제 기록 점 · 💪는 진짜 근력일만 (관리자 미리보기)", async ({
     page,
   }) => {
     await stubPlanApis(page);
-    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
     const grid = page.locator('[data-testid="my-plan-week-grid"]');
     await grid.scrollIntoViewIfNeeded();
     await expect(grid).toBeVisible();
@@ -199,9 +199,9 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     await expectNoHorizontalOverflow(page, "주간 달력");
   });
 
-  test("근력 로테이션 · 뻐근한 부위 1탭 전환 · 다른 세션(스피드 다음날/LSD) 선택 시 다른 루틴", async ({ page }) => {
+  test("근력 로테이션 · 뻐근한 부위 1탭 전환 · 다른 세션(스피드 다음날/LSD) 선택 시 다른 루틴 (관리자 미리보기)", async ({ page }) => {
     await stubPlanApis(page);
-    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
 
     // 오늘(월·이지런) 루틴 펼치기
     await page.locator('[data-testid="strength-routine-toggle-2026-12-28"]').click();
@@ -270,12 +270,12 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
   });
 });
 
-test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이프 · 키보드 ←/→ · 넘긴 날 데이터 전환 · 영상 object-contain", async ({
+test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이프 · 키보드 ←/→ · 넘긴 날 데이터 전환 · 영상 object-contain (관리자 미리보기)", async ({
   page,
 }) => {
   await stubPlanApis(page);
   const issues = trackPageIssues(page);
-  await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+  await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
 
   // 12/28(월) 상세 시트 열기 — 플랜 첫날이라 ‹ 비활성, › 활성
   await page.locator('[data-testid="plan-day-2026-12-28"]').click();
@@ -380,12 +380,12 @@ test("날짜 상세 시트 카드 넘김 — ‹/› 버튼 · 좌우 스와이�
   expectNoPageIssues(issues, "/my-plan/preview");
 });
 
-test("날짜 상세 시트 슬라이드 상단 고정 · 높이 일정 — 내용량이 다른 날을 넘겨도 상단 좌표·카드 높이·하단 버튼이 흔들리지 않는다", async ({
+test("날짜 상세 시트 슬라이드 상단 고정 · 높이 일정 — 내용량이 다른 날을 넘겨도 상단 좌표·카드 높이·하단 버튼이 흔들리지 않는다 (관리자 미리보기)", async ({
   page,
 }) => {
   await stubPlanApis(page);
   const issues = trackPageIssues(page);
-  await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+  await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
 
   // 12/28(월) 상세 시트 열기 — 이 주에서 내용이 가장 긴 날(보강 루틴 펼침 + 실제 기록)
   await page.locator('[data-testid="plan-day-2026-12-28"]').click();

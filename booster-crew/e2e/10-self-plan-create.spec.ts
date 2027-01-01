@@ -38,7 +38,9 @@ test.describe("/my-plan/create 심플 「내 훈련 플랜」 (390×844)", () =>
     await expect(page.locator('[data-testid="self-plan-preview-banner"]')).toBeVisible();
     await expect(page.locator('[data-testid="self-plan-form"]')).toBeVisible();
     await expect(page.locator('[data-testid="self-plan-running-only-note"]')).toContainText("러닝 전용");
-    await expect(page.locator('[data-testid="self-plan-running-only-note"]')).toContainText("근력·보강운동은 포함되지 않아요");
+    // 🔒 보강운동 블라인드 — 안내 문구에 근력·보강운동 표현이 없다
+    await expect(page.locator('[data-testid="self-plan-running-only-note"]')).not.toContainText("보강운동");
+    await expect(page.locator('[data-testid="self-plan-running-only-note"]')).not.toContainText("근력");
     // 「맞춤 훈련 생성기」 같은 관리자 표현은 없다
     await expect(page.locator('[data-testid="my-plan-create-page"]')).not.toContainText("생성기");
     // 근거 한 줄
