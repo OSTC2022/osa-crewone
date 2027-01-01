@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { planKindStyle } from "@/components/assigned-plan-kind";
+import { CrewModal } from "@/components/crew-modal";
 import { HomeRaceCard, HomeRaceDetailModal } from "@/components/home-race-list";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatWeeklyReleaseLabel } from "@/lib/assigned-training-plans";
@@ -115,24 +117,28 @@ function WeeklyDayCell({
   restLabel,
   doneAria,
   kindShort,
+  onOpen,
 }: {
   day: HomeWeeklyDayModel;
   todayLabel: string;
   restLabel: string;
   doneAria: string;
   kindShort: string;
+  onOpen: (date: string) => void;
 }) {
   const { locale } = useI18n();
   const weekdayLabel = trainingWeekdayLabel(day.weekday, locale);
   const label = dayCellLabel(day, restLabel, kindShort);
   const isKeySession = !day.isRest && (day.isKey || day.isRace);
   return (
-    <span
+    <button
+      type="button"
       data-testid={`home-weekly-day-${day.date}`}
       data-today={day.isToday ? "1" : undefined}
       data-done={day.isDone ? "1" : undefined}
       aria-current={day.isToday ? "date" : undefined}
-      className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 leading-none ${
+      onClick={() => onOpen(day.date)}
+      className={`pointer-events-auto relative flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 leading-none transition hover:brightness-105 active:scale-[0.97] ${
         day.isToday
           ? "bg-white text-blue-700 shadow-[0_8px_16px_-10px_rgba(2,32,71,0.9)] ring-2 ring-white"
           : day.isRest
@@ -156,7 +162,7 @@ function WeeklyDayCell({
           ✓
         </span>
       ) : null}
-    </span>
+    </button>
   );
 }
 
@@ -164,10 +170,18 @@ function WeeklyDayCell({
  * 카드 1 — 간략 가로 버전 「이번 주 스케줄」
  *  · 이번 주(오늘 KST 포함 공개 주차) 월~일 7칸: 요일 + 간략 거리(8k · 휴 · LSD · RACE)
  *  · 오늘 요일은 흰 칸으로 선명 강조, 완료한 날은 작은 ✓ 점
- *  · 카드 전체 탭 → /my-plan (빈 상태는 /my-plan/create)
+ *  · 카드 전체 탭 → 이번 주 7일 상세 팝업 모달(대회 상세 모달과 같은 CrewModal 스타일) · 특정 요일 칸 탭 → 그 요일을 강조해 같은 팝업
+ *  · 우상단 「전체 보기 →」 링크는 stopPropagation 으로 모달을 열지 않고 바로 /my-plan 이동
+ *  · 빈 상태는 팝업 없이 기존대로 /my-plan/create 이동 (시작 전·잠김 안내 카드도 기존 Link 유지)
  *  · 근력·보강운동 미노출 · 토 18:00 KST 공개 게이트 준수(미공개 주차는 데이터 자체가 없다)
  */
-function WeeklyScheduleCard({ weekly }: { weekly: HomeWeeklyScheduleModel }) {
+function WeeklyScheduleCard({
+  weekly,
+  onOpen,
+}: {
+  weekly: HomeWeeklyScheduleModel;
+  onOpen: (focusDate?: string | null) => void;
+}) {
   const { m, locale } = useI18n();
   const t = m.homeSchedule;
   const lockedWhen =
@@ -232,8 +246,16 @@ function WeeklyScheduleCard({ weekly }: { weekly: HomeWeeklyScheduleModel }) {
 
   return (
     <div className="h-full" data-testid="home-weekly" data-state="schedule">
-      <Link href="/my-plan" data-testid="home-weekly-card" className={`${WEEKLY_CARD_CLASS} gap-2 px-3 py-3`}>
-        <span className="flex w-full items-center justify-between gap-1.5">
+      <div className={`${WEEKLY_CARD_CLASS} relative gap-2 px-3 py-3`}>
+        {/* 카드 본문 전체를 덮는 투명 버튼 — 탭하면 오늘 기준 이번 주 상세 팝업 모달 */}
+        <button
+          type="button"
+          data-testid="home-weekly-card"
+          aria-label={t.modalOpenAria}
+          onClick={() => onOpen(null)}
+          className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+        />
+        <span className="pointer-events-none relative flex w-full items-center justify-between gap-1.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <span aria-hidden="true" className="shrink-0 text-[13px] leading-none">
               🏃
@@ -243,11 +265,16 @@ function WeeklyScheduleCard({ weekly }: { weekly: HomeWeeklyScheduleModel }) {
               {metaText}
             </span>
           </span>
-          <span data-testid="home-weekly-all" className="shrink-0 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-white/95">
+          <Link
+            href="/my-plan"
+            data-testid="home-weekly-all"
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto shrink-0 text-[10.5px] leading-none font-extrabold whitespace-nowrap text-white/95 hover:underline"
+          >
             {t.viewAll}
-          </span>
+          </Link>
         </span>
-        <span data-testid="home-weekly-days" className="grid w-full grid-cols-7 gap-1">
+        <span data-testid="home-weekly-days" className="pointer-events-none relative grid w-full grid-cols-7 gap-1">
           {weekly.days.map((day) => (
             <WeeklyDayCell
               key={day.date}
@@ -256,11 +283,191 @@ function WeeklyScheduleCard({ weekly }: { weekly: HomeWeeklyScheduleModel }) {
               restLabel={t.dayRest}
               doneAria={t.doneAria}
               kindShort={m.myPlan.kindShort[day.kind] ?? day.kind}
+              onOpen={(date) => onOpen(date)}
             />
           ))}
         </span>
-      </Link>
+      </div>
     </div>
+  );
+}
+
+/**
+ * 이번 주 스케줄 상세 팝업 모달 — 대회 상세 모달(HomeRaceDetailModal)과 같은 CrewModal 스타일
+ *  · 상단: 🏃 이번 주 스케줄 · 주차 범위/N/M주차 · 주간 총 km · 닫기(×)
+ *  · 본문: 월~일 7일 각 행 — 요일·날짜 · 오늘 강조 · 완료 ✓ · 종류 칩 · 세션 제목 · 거리/요약(또는 휴식)
+ *  · 특정 요일을 눌러 열었다면 그 요일을 강조하고 보이게 스크롤
+ *  · 하단: [전체 보기 →](/my-plan) + [닫기]
+ *  · 근력·보강운동 미노출 · 공개된 주차 모델(weekly.state === "schedule")만 렌더
+ */
+function WeeklyScheduleDetailModal({
+  weekly,
+  open,
+  focusDate,
+  onClose,
+}: {
+  weekly: HomeWeeklyScheduleModel;
+  open: boolean;
+  focusDate: string | null;
+  onClose: () => void;
+}) {
+  const { m, locale } = useI18n();
+  const t = m.homeSchedule;
+  const schedule = weekly.state === "schedule" ? weekly : null;
+  const focusedRef = useRef<HTMLLIElement | null>(null);
+
+  useEffect(() => {
+    if (!open || !focusDate) return;
+    const el = focusedRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
+  }, [open, focusDate]);
+
+  const metaText = schedule
+    ? [
+        weekRangeLabel(schedule.weekStart, schedule.weekEnd, locale),
+        formatMessage(t.weekLabel, { week: schedule.weekIndex, total: schedule.totalWeeks }),
+        formatMessage(t.modalWeeklyKm, { km: schedule.weeklyKm }),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  return (
+    <CrewModal
+      open={open && schedule !== null}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={
+        schedule ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span aria-hidden="true">🏃</span>
+            <span>{t.title}</span>
+          </span>
+        ) : (
+          ""
+        )
+      }
+      description={
+        schedule ? (
+          <span data-testid="home-weekly-modal-meta" className="font-bold text-slate-600">
+            {metaText}
+          </span>
+        ) : null
+      }
+      footer={
+        schedule ? (
+          <>
+            <Link
+              href="/my-plan"
+              data-testid="home-weekly-modal-all"
+              className="btn-primary !px-3.5 !py-2 !text-[12px]"
+            >
+              {t.viewAll}
+            </Link>
+            <button
+              type="button"
+              data-testid="home-weekly-modal-close"
+              className="btn-ghost !px-3.5 !py-2 !text-[12px]"
+              onClick={onClose}
+            >
+              {m.common.close}
+            </button>
+          </>
+        ) : null
+      }
+    >
+      {schedule ? (
+        <ul className="space-y-1.5" data-testid="home-weekly-modal" aria-label={t.modalListAria}>
+          {schedule.days.map((day) => {
+            const weekdayLabel = trainingWeekdayLabel(day.weekday, locale);
+            const focused = focusDate === day.date;
+            const kindLabel = m.myPlan.kindShort[day.kind] ?? day.kind;
+            return (
+              <li
+                key={day.date}
+                ref={focused ? focusedRef : undefined}
+                tabIndex={focused ? -1 : undefined}
+                data-testid={`home-weekly-modal-day-${day.date}`}
+                data-today={day.isToday ? "1" : undefined}
+                data-done={day.isDone ? "1" : undefined}
+                data-focus={focused ? "1" : undefined}
+                className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 outline-none ${
+                  focused
+                    ? "border-sky-400 bg-sky-50 ring-2 ring-sky-200"
+                    : day.isToday
+                      ? "border-blue-300 bg-blue-50/70"
+                      : day.isRest
+                        ? "border-slate-200 bg-slate-50/70"
+                        : "border-sky-100 bg-sky-50/50"
+                }`}
+              >
+                <span className="flex w-11 shrink-0 flex-col items-center leading-none">
+                  <span className={`text-[10px] font-bold ${day.isToday ? "text-blue-600" : "text-slate-500"}`}>
+                    {weekdayLabel}
+                  </span>
+                  <span
+                    className={`mt-1 text-[12px] font-extrabold tabular-nums ${
+                      day.isRest ? "text-slate-400" : "text-slate-800"
+                    }`}
+                  >
+                    {shortDateLabel(day.date, locale)}
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {day.isRest ? null : (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${
+                          planKindStyle(day.kind).chip
+                        }`}
+                      >
+                        {kindLabel}
+                      </span>
+                    )}
+                    {!day.isRest && day.isKey && !day.isRace ? (
+                      <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+                        {m.myPlan.point}
+                      </span>
+                    ) : null}
+                    {day.isToday ? (
+                      <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+                        {t.todayLabel}
+                      </span>
+                    ) : null}
+                    {day.isDone ? (
+                      <span
+                        data-testid={`home-weekly-modal-done-${day.date}`}
+                        aria-label={t.doneAria}
+                        className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] leading-none font-black text-emerald-700"
+                      >
+                        ✓
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                    <span
+                      className={`min-w-0 text-[12.5px] leading-snug font-bold break-keep ${
+                        day.isRest ? "text-slate-400" : "text-slate-800"
+                      }`}
+                    >
+                      {day.isRest ? t.modalRest : day.summary || kindLabel}
+                    </span>
+                    {!day.isRest && day.distanceLabel ? (
+                      <span className="shrink-0 text-[11px] font-extrabold tabular-nums text-blue-600">
+                        {day.distanceLabel}
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </CrewModal>
   );
 }
 
@@ -285,9 +492,13 @@ export function HomeScheduleRaceSlider({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [selected, setSelected] = useState<HomeRaceItem | null>(null);
+  const [weeklyModal, setWeeklyModal] = useState<{ focusDate: string | null } | null>(null);
+  const openWeeklyModal = useCallback((focusDate?: string | null) => {
+    setWeeklyModal({ focusDate: focusDate ?? null });
+  }, []);
 
   const cards: { id: string; label: string; node: React.ReactNode }[] = [
-    { id: "schedule", label: t.title, node: <WeeklyScheduleCard weekly={weekly} /> },
+    { id: "schedule", label: t.title, node: <WeeklyScheduleCard weekly={weekly} onOpen={openWeeklyModal} /> },
     ...(races.length > 0
       ? races.map((race) => ({
           id: `race-${race.id}`,
@@ -429,6 +640,14 @@ export function HomeScheduleRaceSlider({
 
       {/* 대회 상세 모달 — 기존 HomeRaceList 의 모달 그대로 */}
       <HomeRaceDetailModal selected={selected} onClose={() => setSelected(null)} />
+
+      {/* 이번 주 스케줄 상세 팝업 모달 — 대회 상세 모달과 같은 CrewModal 스타일 */}
+      <WeeklyScheduleDetailModal
+        weekly={weekly}
+        open={weeklyModal !== null}
+        focusDate={weeklyModal?.focusDate ?? null}
+        onClose={() => setWeeklyModal(null)}
+      />
     </section>
   );
 }

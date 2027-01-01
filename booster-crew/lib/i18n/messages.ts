@@ -924,6 +924,10 @@ export const KO = {
     lockedHint: "{when} 공개",
     lockedHintFallback: "매주 토 18시 공개",
     lockedCta: "내 플랜 →",
+    modalOpenAria: "이번 주 스케줄 상세 보기",
+    modalListAria: "이번 주 7일 스케줄",
+    modalWeeklyKm: "주간 총 {km}km",
+    modalRest: "휴식",
   },
 
   loungeDir: {
@@ -5617,6 +5621,10 @@ export const EN: Messages = {
     lockedHint: "Opens {when}",
     lockedHintFallback: "New week every Sat 18:00",
     lockedCta: "My plan →",
+    modalOpenAria: "Open this week's schedule details",
+    modalListAria: "This week's 7-day schedule",
+    modalWeeklyKm: "Weekly total {km}km",
+    modalRest: "Rest",
   },
 
   loungeDir: {
