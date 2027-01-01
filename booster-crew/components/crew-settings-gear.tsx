@@ -14,7 +14,9 @@ import { MileageThemeBox, MonthlyMileageGauge } from "@/components/crew-card";
 import { CrewEmblemFramePicker } from "@/components/crew-emblem-frame-picker";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { KakaoShareCopyButton, resolvePublicCalendarShareUrl } from "@/components/kakao-share-copy-button";
 import { formatMessage } from "@/lib/i18n/messages";
+import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import { compressCoverImage, compressSquareImage } from "@/components/image-uploader";
 import { UnlockInfoBox } from "@/components/unlock-info";
 import { normalizeCrewCodeInput, validateCustomCrewCode } from "@/lib/crew-code";
@@ -204,7 +206,7 @@ export function CrewSettingsGear({
   /** 타일·카드 클릭과 충돌하지 않도록 ⚙ 클릭 이벤트 전파를 중단한다 */
   stopPropagation?: boolean;
 }) {
-  const { m } = useI18n();
+  const { locale, m } = useI18n();
   const sg = m.settingsGear;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1270,6 +1272,17 @@ export function CrewSettingsGear({
               >
                 <CopyIcon />
               </button>
+              {/* 카톡 1탭 공유 — 다음 정기런·참석 현황·공개 캘린더 링크가 담긴 문구를 한 번에 복사 */}
+              <KakaoShareCopyButton
+                testId={`${testIdPrefix}-invite-kakao`}
+                crewName={crewName}
+                run={null}
+                url={buildCalendarShareUrl(clientShareOrigin(), { crewId })}
+                beforeUrl={() => resolvePublicCalendarShareUrl(crewId)}
+                locale={locale}
+                className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+                toastTestId={`${testIdPrefix}-invite-kakao-toast`}
+              />
             </div>
             {error ? (
               <p
@@ -1418,7 +1431,7 @@ export function CrewSettingsGear({
           <div
             key={toast.seq}
             data-testid={`${testIdPrefix}-toast`}
-            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
+            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold break-keep text-balance text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
           >
             {toast.text}
           </div>

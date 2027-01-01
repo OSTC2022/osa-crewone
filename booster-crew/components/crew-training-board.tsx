@@ -950,6 +950,8 @@ export function CrewTrainingBoard({
         schedule={bundle.regularRun}
         canEdit={canEdit}
         onOpen={() => setRegularRunModal({ mode: "schedule" })}
+        crewId={bundle.crewId}
+        crewName={bundle.crewName}
       />
 
       {/* 카드 뒷면(크루장·운영진·총관리자 전용) — 요일별 편집기 · 장소 저장/불러오기 · 저장된 훈련 · 훈련표 저장 */}

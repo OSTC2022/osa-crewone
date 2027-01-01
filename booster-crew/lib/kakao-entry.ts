@@ -6,8 +6,9 @@
  *  · 클라이언트(공개 캘린더 히어로 · 크루방 캘린더 [💬 카톡 공유] 버튼) · 서버(generateMetadata) · 단위 테스트가 함께 쓴다.
  *  · DB · next import 없음 — 날짜 계산만 @/lib/kst 의 순수 함수를 쓴다.
  *  · 문구는 ko/en 두 벌 — 방문자의 국가 쿠키 언어(locale)에 맞춰 고른다.
- *    (팀 i18n Batch 4 이후 lib/i18n/messages.ts 로 옮길 후보 — 이 모듈의 ENTRY_TEXT 참고)
+ *    UI 문구는 lib/i18n/messages.ts 의 `kakaoEntry` 네임스페이스가 원본(ENTRY_TEXT 는 그 별칭).
  */
+import { EN, getMessages, KO, type Messages } from "@/lib/i18n/messages";
 import { diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 
 export type EntryLocale = "ko" | "en";
@@ -296,73 +297,12 @@ export function clampEntryDescription(text: string, max = ENTRY_OG_DESCRIPTION_M
 
 /* ─────────────────────────── UI 문구 (ko/en) ─────────────────────────── */
 
-export type EntryText = {
-  attendeesNone: string;
-  attendingAs: string;
-  joinCta: string;
-  joinedDone: string;
-  cancel: string;
-  nicknameOnceHint: string;
-  changeName: string;
-  signupCta: string;
-  loginCta: string;
-  joinCrewCta: string;
-  privacyNote: string;
-  moreHeading: string;
-  stickyJoin: string;
-  stickyJoined: string;
-  kakaoShareLabel: string;
-  kakaoShareTitle: string;
-  kakaoShareCopied: string;
-  kakaoShareFailed: string;
-  linkFailed: string;
-};
+/** UI 문구 타입 — lib/i18n/messages.ts 의 `kakaoEntry` 네임스페이스가 원본 */
+export type EntryText = Messages["kakaoEntry"];
 
-export const ENTRY_TEXT: Record<EntryLocale, EntryText> = {
-  ko: {
-    attendeesNone: "🙋 아직 0명",
-    attendingAs: "{name} 님으로 참석",
-    joinCta: "🙋 참석하기",
-    joinedDone: "✅ {name} 님 참석 완료",
-    cancel: "취소",
-    nicknameOnceHint: "이름(닉네임)은 한 번만 입력하면 다음부터 1탭으로 참석돼요.",
-    changeName: "다른 이름으로 참석",
-    signupCta: "1초 가입하고 참석 →",
-    loginCta: "이미 크루원이신가요? 로그인 →",
-    joinCrewCta: "크루 가입 신청 →",
-    privacyNote: "로그인 없이 이름만 남기면 참여 체크 완료 · 전화번호 같은 개인정보는 받지 않아요.",
-    moreHeading: "이번 주 다른 일정",
-    stickyJoin: "🙋 참석하기",
-    stickyJoined: "✅ 참석 완료",
-    kakaoShareLabel: "💬 카톡 공유",
-    kakaoShareTitle: "다음 정기런·참석 현황·링크가 담긴 카톡 공유 문구를 복사 — 카톡방에 그대로 붙여 넣으세요",
-    kakaoShareCopied: "카톡 공유 문구를 복사했어요! 카톡방에 그대로 붙여 넣으세요",
-    kakaoShareFailed: "공유 문구를 복사하지 못했어요. 잠시 후 다시 시도해 주세요.",
-    linkFailed: "링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.",
-  },
-  en: {
-    attendeesNone: "🙋 0 going",
-    attendingAs: "Going as {name}",
-    joinCta: "🙋 I'm going",
-    joinedDone: "✅ {name}, you're going",
-    cancel: "Cancel",
-    nicknameOnceHint: "Enter your name once — after that it's one tap.",
-    changeName: "Use another name",
-    signupCta: "Sign up in 1 second →",
-    loginCta: "Already a crew member? Log in →",
-    joinCrewCta: "Apply to join →",
-    privacyNote: "No login needed — name only, no phone number or personal details.",
-    moreHeading: "More this week",
-    stickyJoin: "🙋 I'm going",
-    stickyJoined: "✅ You're going",
-    kakaoShareLabel: "💬 Share to Kakao",
-    kakaoShareTitle: "Copy a ready-to-paste Kakao message with the next run, attendee count and link",
-    kakaoShareCopied: "Kakao message copied — paste it straight into the chat",
-    kakaoShareFailed: "Couldn't copy the share message. Please try again.",
-    linkFailed: "Couldn't create the link. Please try again.",
-  },
-};
+/** `kakaoEntry` 사전의 ko/en 참조 (기존 호출부 · 단위 테스트 호환용) */
+export const ENTRY_TEXT: Record<EntryLocale, EntryText> = { ko: KO.kakaoEntry, en: EN.kakaoEntry };
 
 export function entryText(locale: EntryLocale | string | null | undefined): EntryText {
-  return ENTRY_TEXT[normalizeLocale(locale)];
+  return getMessages(normalizeLocale(locale)).kakaoEntry;
 }

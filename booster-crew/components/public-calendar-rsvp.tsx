@@ -17,7 +17,6 @@ import {
 import {
   entryDateLabel,
   entryRelativeDay,
-  entryText,
   formatEntryAttendees,
 } from "@/lib/kakao-entry";
 import { diffDateKeys, formatShortDate, weekdayOfDateKey } from "@/lib/kst";
@@ -168,7 +167,7 @@ export function PublicCalendarRsvp({
 }) {
   const { locale, m } = useI18n();
   const t = m.rsvp;
-  const et = entryText(locale);
+  const et = m.kakaoEntry;
   const weekdayLabels = locale === "en" ? EN_WEEKDAY_LABELS : CALENDAR_WEEKDAY_LABELS;
   const [enabled, setEnabled] = useState(initialEnabled);
   const [from, setFrom] = useState(initialFrom);
@@ -973,7 +972,7 @@ export function PublicCalendarRsvp({
         >
           <div
             data-testid="public-rsvp-toast"
-            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
+            className="toast-pop max-w-[min(92vw,440px)] rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-center text-[13px] font-extrabold break-keep text-balance text-emerald-700 shadow-[0_12px_32px_-10px_rgba(16,185,129,0.45),0_4px_10px_rgba(15,23,42,0.06)] backdrop-blur"
           >
             {toast}
           </div>
