@@ -4462,6 +4462,22 @@ export const KO = {
     errWeeklyKm: "현재 주간 마일리지는 5~250km 사이로 입력해 주세요.",
   },
 
+  /** 운영자 콘솔 「총회원」 국가별 필터·배지 (lib/admin-quick-access.ts 와 같은 문구) */
+  adminQuick: {
+    countryFilterAria: "국가별 회원 필터",
+    countryAll: "전체",
+    countryKr: "🇰🇷 KR",
+    countrySg: "🇸🇬 SG",
+    countryMy: "🇲🇾 MY",
+    countryPh: "🇵🇭 PH",
+    countryBadgeKr: "🇰🇷",
+    countryNameKr: "대한민국",
+    countryNameSg: "싱가포르",
+    countryNameMy: "말레이시아",
+    countryNamePh: "필리핀",
+    countryDetail: "{flag} {name} ({code})",
+  },
+
 };
 
 /** KO 와 같은 키 구조를 강제하는 EN 사전 — 키가 빠지거나 남으면 tsc 가 실패한다 */
@@ -8917,6 +8933,22 @@ export const EN: Messages = {
     errBodyFat: "Please enter a body fat percentage between 3 and 60%.",
     errMaxHr: "Please enter a max heart rate between 140 and 210.",
     errWeeklyKm: "Please enter a current weekly mileage between 5 and 250 km.",
+  },
+
+  /** Platform admin console 「All members」 country filter · badge */
+  adminQuick: {
+    countryFilterAria: "Filter members by country",
+    countryAll: "All",
+    countryKr: "🇰🇷 KR",
+    countrySg: "🇸🇬 SG",
+    countryMy: "🇲🇾 MY",
+    countryPh: "🇵🇭 PH",
+    countryBadgeKr: "🇰🇷",
+    countryNameKr: "South Korea",
+    countryNameSg: "Singapore",
+    countryNameMy: "Malaysia",
+    countryNamePh: "Philippines",
+    countryDetail: "{flag} {name} ({code})",
   },
 
 };

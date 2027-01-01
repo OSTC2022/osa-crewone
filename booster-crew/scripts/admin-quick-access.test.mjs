@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 
 import {
   ADMIN_MEMBER_SORT_LABEL,
+  EMPTY_QUICK_COUNTRY_COUNTS,
   EMPTY_QUICK_SUMMARY,
+  QUICK_COUNTRY_CODES,
   QUICK_DELETE_ADMIN_ERROR,
   QUICK_DELETE_SELF_ERROR,
   QUICK_MEMBER_MAX_LIMIT,
@@ -16,23 +18,34 @@ import {
   adminMemberSortDefaultDir,
   adminMemberSortSummaryLabel,
   buildQuickCrewCardOptions,
+  buildQuickMemberCountryOrFilter,
+  buildQuickMemberSummaryText,
   buildQuickSignupMethods,
   buildQuickSummary,
   calcQuickAge,
   compareAdminMembers,
   compareQuickMembers,
+  countQuickMembersByCountry,
+  filterQuickMembersByCountry,
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPendingIdentity,
   formatQuickPhone,
   formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
+  normalizeQuickCountryCounts,
+  normalizeQuickMemberCountry,
+  normalizeQuickMemberCountryFilter,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickPhone,
   normalizeQuickSearchQuery,
   oauthProviderFromPlaceholderPhone,
   quickActivityLabel,
+  quickCountryBadgeLabel,
+  quickCountryChipLabel,
+  quickCountryDetailLabel,
+  quickCountryFilterLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
   quickJoinStatusLabel,
@@ -543,5 +556,128 @@ test("가입 대기 카드 계정 줄 — 소셜 간편가입은 아이디 대�
   assert.equal(
     formatQuickPendingIdentity({ username: null, email: null, phone: null, signupMethods: [] }),
     "아이디 없음 · 이메일 없음",
+  );
+});
+
+test("총회원 국가 — 원본 country 정제(null·미지정·모르는 값은 KR), 필터 쿼리 정제", () => {
+  assert.deepEqual(QUICK_COUNTRY_CODES, ["KR", "SG", "MY", "PH"]);
+  // null·빈 값·대소문자·모르는 값 모두 안전하게 KR
+  assert.equal(normalizeQuickMemberCountry(null), "KR");
+  assert.equal(normalizeQuickMemberCountry(undefined), "KR");
+  assert.equal(normalizeQuickMemberCountry(""), "KR");
+  assert.equal(normalizeQuickMemberCountry("kr"), "KR");
+  assert.equal(normalizeQuickMemberCountry("sg"), "SG");
+  assert.equal(normalizeQuickMemberCountry(" my "), "MY");
+  assert.equal(normalizeQuickMemberCountry("PH"), "PH");
+  assert.equal(normalizeQuickMemberCountry("JP"), "KR");
+
+  // 필터 쿼리 — 모르는 값·빈 값은 전체(all)
+  assert.equal(normalizeQuickMemberCountryFilter(null), "all");
+  assert.equal(normalizeQuickMemberCountryFilter(""), "all");
+  assert.equal(normalizeQuickMemberCountryFilter("all"), "all");
+  assert.equal(normalizeQuickMemberCountryFilter("kr"), "KR");
+  assert.equal(normalizeQuickMemberCountryFilter("SG"), "SG");
+  assert.equal(normalizeQuickMemberCountryFilter("MY"), "MY");
+  assert.equal(normalizeQuickMemberCountryFilter("PH"), "PH");
+  assert.equal(normalizeQuickMemberCountryFilter("JP"), "all");
+});
+
+test("총회원 국가 배지·칩·상세 라벨 — KR 은 국기만, 해외는 국기 + 코드", () => {
+  assert.equal(quickCountryBadgeLabel("KR"), "🇰🇷");
+  assert.equal(quickCountryBadgeLabel(null), "🇰🇷");
+  assert.equal(quickCountryBadgeLabel("SG"), "🇸🇬 SG");
+  assert.equal(quickCountryBadgeLabel("MY"), "🇲🇾 MY");
+  assert.equal(quickCountryBadgeLabel("PH"), "🇵🇭 PH");
+  assert.equal(quickCountryChipLabel("KR"), "🇰🇷 KR");
+  assert.equal(quickCountryChipLabel("PH"), "🇵🇭 PH");
+  assert.equal(quickCountryFilterLabel("all"), "전체");
+  assert.equal(quickCountryFilterLabel("SG"), "🇸🇬 SG");
+  assert.equal(quickCountryDetailLabel("SG"), "🇸🇬 싱가포르 (SG)");
+  assert.equal(quickCountryDetailLabel(null), "🇰🇷 대한민국 (KR)");
+});
+
+test("총회원 국가별 필터링 — null 은 KR 로 묶이고, 검색·정렬 조합에서도 함께 동작한다", () => {
+  const members = [
+    { id: "a", name: "박하늘", createdAt: "2026-12-20T00:00:00Z", lastActiveAt: "2026-12-24T00:00:00Z", country: null },
+    { id: "b", name: "김가람", createdAt: "2026-12-22T00:00:00Z", lastActiveAt: null, country: "KR" },
+    { id: "c", name: "Tan Wei", createdAt: "2026-12-21T00:00:00Z", lastActiveAt: "2026-12-26T00:00:00Z", country: "SG" },
+    { id: "d", name: "Aisyah", createdAt: "2026-12-23T00:00:00Z", lastActiveAt: "2026-12-21T00:00:00Z", country: "SG" },
+    { id: "e", name: "Maria", createdAt: "2026-12-19T00:00:00Z", lastActiveAt: "2026-12-25T00:00:00Z", country: "PH" },
+  ];
+  // 전체는 그대로
+  assert.equal(filterQuickMembersByCountry(members, "all"), members);
+  assert.deepEqual(filterQuickMembersByCountry(members, "KR").map((m) => m.id), ["a", "b"]);
+  assert.deepEqual(filterQuickMembersByCountry(members, "SG").map((m) => m.id), ["c", "d"]);
+  assert.deepEqual(filterQuickMembersByCountry(members, "MY").map((m) => m.id), []);
+  assert.deepEqual(filterQuickMembersByCountry(members, "PH").map((m) => m.id), ["e"]);
+
+  // 국가별 수 — null 은 KR
+  assert.deepEqual(countQuickMembersByCountry(members), { KR: 2, SG: 2, MY: 0, PH: 1 });
+  assert.deepEqual(countQuickMembersByCountry([]), EMPTY_QUICK_COUNTRY_COUNTS);
+  assert.deepEqual(normalizeQuickCountryCounts({ KR: "2", SG: 1, MY: -1, PH: "x" }), { KR: 2, SG: 1, MY: 0, PH: 0 });
+  assert.deepEqual(normalizeQuickCountryCounts(null), EMPTY_QUICK_COUNTRY_COUNTS);
+
+  // 국가 필터 + 검색(대소문자 무시 부분일치) + 정렬(가입순↓ · ㄱㄴㄷ순↑) 조합
+  const searched = members.filter((m) => /tan|mar/i.test(m.name));
+  assert.deepEqual(filterQuickMembersByCountry(searched, "SG").map((m) => m.id), ["c"]);
+  const sg = filterQuickMembersByCountry(members, "SG");
+  assert.deepEqual(
+    [...sg].sort((x, y) => compareQuickMembers(x, y, "joined", "desc")).map((m) => m.id),
+    ["d", "c"],
+  );
+  assert.deepEqual(
+    [...sg].sort((x, y) => compareQuickMembers(x, y, "name", "asc")).map((m) => m.id),
+    ["d", "c"],
+  );
+  const kr = filterQuickMembersByCountry(members, "KR");
+  assert.deepEqual(
+    [...kr].sort((x, y) => compareQuickMembers(x, y, "active", "desc")).map((m) => m.id),
+    ["a", "b"],
+  );
+});
+
+test("총회원 국가 필터 PostgREST or 조건 — KR 은 eq.KR OR is.null, 검색 or 필터와 and 묶음", () => {
+  // 국가 조건 없음 / 해외(SG·MY·PH)는 검색 or 필터 그대로 (해외는 호출 쪽에서 eq 로 건다)
+  assert.equal(buildQuickMemberCountryOrFilter(null, null), null);
+  assert.equal(buildQuickMemberCountryOrFilter("name.ilike.%a%", null), "name.ilike.%a%");
+  assert.equal(buildQuickMemberCountryOrFilter("name.ilike.%a%", "SG"), "name.ilike.%a%");
+  assert.equal(buildQuickMemberCountryOrFilter(null, "PH"), null);
+  // KR 단독 — country.eq.KR,country.is.null
+  assert.equal(buildQuickMemberCountryOrFilter(null, "KR"), "country.eq.KR,country.is.null");
+  // 검색 + KR — and(or(검색),or(KR))
+  assert.equal(
+    buildQuickMemberCountryOrFilter("name.ilike.%김%,email.ilike.%김%", "KR"),
+    "and(or(name.ilike.%김%,email.ilike.%김%),or(country.eq.KR,country.is.null))",
+  );
+});
+
+test("총회원 요약 문구 — 전체/국가 필터 · 검색어 · 정렬을 모두 반영", () => {
+  const sortSummary = quickSortSummaryLabel({ sort: "joined", dir: "desc" });
+  // 전체 보기 — 기존 문구 그대로
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "", matchedTotal: 83, totalMembers: 83, country: "all", sortSummary }),
+    "전체 83명 (최신 가입순) · 이름·아이디·이메일·전화번호·크루명으로 검색",
+  );
+  // 국가 필터 — SG 2명
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "", matchedTotal: 2, totalMembers: 83, country: "SG", sortSummary }),
+    "🇸🇬 SG 2명 (최신 가입순) · 이름·아이디·이메일·전화번호·크루명으로 검색",
+  );
+  // 검색 + 전체
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "김", resultQuery: "김", matchedTotal: 3, totalMembers: 83, country: "all", sortSummary }),
+    "'김' 검색 결과 3명 / 전체 83명 · 최신 가입순",
+  );
+  // 검색 + 국가 필터 — 검색어 정제본(resultQuery) 사용
+  assert.equal(
+    buildQuickMemberSummaryText({
+      query: "tan",
+      resultQuery: "tan",
+      matchedTotal: 1,
+      totalMembers: 83,
+      country: "SG",
+      sortSummary: quickSortSummaryLabel({ sort: "name", dir: "asc" }),
+    }),
+    "'tan' 🇸🇬 SG 검색 결과 1명 / 전체 83명 · ㄱㄴㄷ순",
   );
 });

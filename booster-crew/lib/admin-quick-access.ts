@@ -47,6 +47,8 @@ export function buildQuickSummary(
 /** 가입 대기 탭의 인물 1건 — 크루 가입 신청(member) 또는 추가 크루 신청(application) */
 export type QuickPendingPerson = {
   kind: QuickPendingKind;
+  /** 가입 국가(KR·SG·MY·PH) — crew_members.country, null·미지정은 KR */
+  country: QuickCountryCode;
   /** 처리 API(/api/crew/join-requests)에 넘기는 id — member 는 crew_members.id, application 은 crew_join_applications.id */
   id: string;
   /** 회원 상세를 열 때 쓰는 crew_members.id */
@@ -93,6 +95,8 @@ export type QuickMemberOption = {
   username: string | null;
   email: string | null;
   phone: string | null;
+  /** 가입 국가(KR·SG·MY·PH) — crew_members.country, null·미지정은 KR */
+  country: QuickCountryCode;
   /** 가입·로그인 수단(카카오·구글·네이버·일반) — 목록 행 배지 */
   signupMethods: QuickSignupMethod[];
   crewId: string | null;
@@ -274,7 +278,133 @@ export type QuickMemberListPayload = {
   /** 적용된 정렬 기준·방향 */
   sort: QuickMemberSort;
   dir: QuickSortDir;
+  /** 적용된 국가 필터 — all 이면 전체 */
+  country: QuickMemberCountryFilter;
+  /** 국가별 전체 회원 수 (검색어와 무관한 전체 기준) */
+  countryCounts: QuickCountryCounts;
 };
+
+/* ── 가입 국가(KR · SG · MY · PH) — 운영자 콘솔 「총회원」 국가별 필터 · 배지 ─────── */
+
+/** 회원 가입 국가 코드 — crew_members.country(nullable, NULL·미지정 = KR) */
+export type QuickCountryCode = "KR" | "SG" | "MY" | "PH";
+/** 국가 필터 칩 선택값 — all(전체) 또는 국가 코드 */
+export type QuickMemberCountryFilter = "all" | QuickCountryCode;
+
+/** 국가 필터 칩 순서 — 🇰🇷 KR · 🇸🇬 SG · 🇲🇾 MY · 🇵🇭 PH */
+export const QUICK_COUNTRY_CODES: QuickCountryCode[] = ["KR", "SG", "MY", "PH"];
+
+export const QUICK_COUNTRY_META: Record<QuickCountryCode, { flag: string; nameKo: string; nameEn: string }> = {
+  KR: { flag: "🇰🇷", nameKo: "대한민국", nameEn: "South Korea" },
+  SG: { flag: "🇸🇬", nameKo: "싱가포르", nameEn: "Singapore" },
+  MY: { flag: "🇲🇾", nameKo: "말레이시아", nameEn: "Malaysia" },
+  PH: { flag: "🇵🇭", nameKo: "필리핀", nameEn: "Philippines" },
+};
+
+/** country 값 정제 — null·빈 값·모르는 값은 한국(KR) */
+export function normalizeQuickMemberCountry(raw: string | null | undefined): QuickCountryCode {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  if (upper === "SG" || upper === "MY" || upper === "PH" || upper === "KR") return upper;
+  return "KR";
+}
+
+/** 국가 필터 쿼리 정제 — KR·SG·MY·PH, 빈 값·모르는 값은 전체(all) */
+export function normalizeQuickMemberCountryFilter(raw: string | null | undefined): QuickMemberCountryFilter {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  if (upper === "SG" || upper === "MY" || upper === "PH" || upper === "KR") return upper;
+  return "all";
+}
+
+/** 회원 카드 국가 배지 — KR 은 국기만(간결), 해외는 국기 + 국가 코드 */
+export function quickCountryBadgeLabel(code: QuickCountryCode | string | null | undefined): string {
+  const c = normalizeQuickMemberCountry(code);
+  return c === "KR" ? QUICK_COUNTRY_META.KR.flag : `${QUICK_COUNTRY_META[c].flag} ${c}`;
+}
+
+/** 국가 필터 칩 라벨 — 예: `🇰🇷 KR` · `🇸🇬 SG` */
+export function quickCountryChipLabel(code: QuickCountryCode): string {
+  const meta = QUICK_COUNTRY_META[code];
+  if (!meta) return `${QUICK_COUNTRY_META.KR.flag} KR`;
+  return `${meta.flag} ${code}`;
+}
+
+/** 국가 필터 이름 — all 이면 「전체」 */
+export function quickCountryFilterLabel(filter: QuickMemberCountryFilter): string {
+  return filter === "all" ? "전체" : quickCountryChipLabel(filter);
+}
+
+/** 회원 상세 국가 표시 — 예: `🇸🇬 싱가포르 (SG)` */
+export function quickCountryDetailLabel(code: QuickCountryCode | string | null | undefined): string {
+  const c = normalizeQuickMemberCountry(code);
+  return `${QUICK_COUNTRY_META[c].flag} ${QUICK_COUNTRY_META[c].nameKo} (${c})`;
+}
+
+/** 국가별 회원 수 묶음 — KR·SG·MY·PH */
+export type QuickCountryCounts = Record<QuickCountryCode, number>;
+
+export const EMPTY_QUICK_COUNTRY_COUNTS: QuickCountryCounts = { KR: 0, SG: 0, MY: 0, PH: 0 };
+
+/** 국가별 수 객체를 숫자로 정제 — 모르는 값·음수는 0 */
+export function normalizeQuickCountryCounts(raw: unknown): QuickCountryCounts {
+  const src = (raw ?? {}) as Partial<Record<QuickCountryCode, unknown>>;
+  const num = (v: unknown) => Math.max(0, Math.trunc(Number(v) || 0));
+  return { KR: num(src.KR), SG: num(src.SG), MY: num(src.MY), PH: num(src.PH) };
+}
+
+/** 클라이언트 즉시 필터용 — all 이면 그대로, 국가면 해당 국가만(null 은 KR) */
+export function filterQuickMembersByCountry<T extends { country?: string | null }>(
+  members: T[],
+  filter: QuickMemberCountryFilter,
+): T[] {
+  if (filter === "all") return members;
+  return members.filter((m) => normalizeQuickMemberCountry(m.country) === filter);
+}
+
+/** 목록 안 회원들의 국가별 수 — null·미지정은 KR */
+export function countQuickMembersByCountry(members: Array<{ country?: string | null }>): QuickCountryCounts {
+  const counts: QuickCountryCounts = { KR: 0, SG: 0, MY: 0, PH: 0 };
+  for (const m of members) counts[normalizeQuickMemberCountry(m.country)] += 1;
+  return counts;
+}
+
+/**
+ * 회원 목록 PostgREST or 필터에 국가 조건을 합친다.
+ *  · KR 은 country.eq.KR OR country.is.null — 검색 or 필터가 있으면 and(or(검색),or(KR)) 로 묶는다
+ *  · 해외(SG/MY/PH)는 호출 쪽에서 `.eq("country", code)` 로 건다(이 함수는 searchOr 를 그대로 돌려준다)
+ *  · 국가 조건이 없으면 searchOr 그대로
+ */
+export function buildQuickMemberCountryOrFilter(
+  searchOrFilter: string | null,
+  country: QuickCountryCode | null | undefined,
+): string | null {
+  if (country !== "KR") return searchOrFilter;
+  const kr = "country.eq.KR,country.is.null";
+  if (!searchOrFilter) return kr;
+  return `and(or(${searchOrFilter}),or(${kr}))`;
+}
+
+/** 총회원 목록 요약 문구 — 검색어 · 국가 필터 · 정렬을 모두 반영 */
+export function buildQuickMemberSummaryText(input: {
+  query: string;
+  resultQuery?: string | null;
+  matchedTotal: number;
+  totalMembers: number;
+  country: QuickMemberCountryFilter;
+  sortSummary: string;
+}): string {
+  const q = String(input.query ?? "").trim();
+  const matched = Math.max(0, Math.trunc(Number(input.matchedTotal) || 0));
+  const total = Math.max(0, Math.trunc(Number(input.totalMembers) || 0));
+  if (q) {
+    const shown = input.resultQuery || q;
+    const scope = input.country === "all" ? "" : ` ${quickCountryChipLabel(input.country)}`;
+    return `'${shown}'${scope} 검색 결과 ${matched}명 / 전체 ${total}명 · ${input.sortSummary}`;
+  }
+  if (input.country === "all") {
+    return `전체 ${total}명 (${input.sortSummary}) · 이름·아이디·이메일·전화번호·크루명으로 검색`;
+  }
+  return `${quickCountryChipLabel(input.country)} ${matched}명 (${input.sortSummary}) · 이름·아이디·이메일·전화번호·크루명으로 검색`;
+}
 
 /** limit · offset 쿼리 정제 — 기본 200명 · 최대 500명 · 없음/음수/비숫자는 기본값 */
 export function normalizeQuickMemberPaging(
@@ -349,6 +479,8 @@ export type QuickMemberDetailMember = {
   address: string | null;
   bio: string | null;
   instagramHandle: string | null;
+  /** 가입 국가(KR·SG·MY·PH) — null·미지정은 KR */
+  country: QuickCountryCode;
   crewId: string | null;
   crewRole: string;
   joinStatus: string;
