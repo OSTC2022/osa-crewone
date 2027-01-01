@@ -101,7 +101,7 @@ export type PlannerInput = {
    */
   eliteStrengthMode?: boolean
   /**
-   * 4단계 훈련 강도·양 프로필 — conservative(보수적) | balanced(보통) | aggressive(공격적) | very_aggressive(매우 공격적).
+   * 4단계 훈련 강도·양 프로필 — conservative(안정) | balanced(표준) | aggressive(강화) | very_aggressive(집중).
    *  · 없음(null·undefined)이면 기존과 100% 동일한 balanced 로 하위호환된다.
    *  · plan_json 루트 intensityMode 로 저장된다(새 SQL 없음).
    */
@@ -154,10 +154,10 @@ export const PLANNER_INTENSITY_PROFILES: Record<PlannerIntensityMode, PlannerInt
 
 /** 기본(한국어) 강도 라벨 — 화면 문구는 lib/planner-intensity-i18n.ts (KO/EN) 를 쓴다. */
 export const PLANNER_INTENSITY_MODE_LABELS: Record<PlannerIntensityMode, string> = {
-  conservative: '보수적',
-  balanced: '보통',
-  aggressive: '공격적',
-  very_aggressive: '매우 공격적',
+  conservative: '안정',
+  balanced: '표준',
+  aggressive: '강화',
+  very_aggressive: '집중',
 }
 
 export function isPlannerIntensityMode(value: unknown): value is PlannerIntensityMode {
@@ -4580,7 +4580,7 @@ export type TrainingPlan = {
    * 4단계 훈련 강도·양 프로필 — plan_json 루트에 저장된다(없는 기존 플랜은 balanced 로 하위호환).
    */
   intensityMode?: PlannerIntensityMode
-  /** very_aggressive(매우 공격적) 선택 시 true — 부상 주의 경고 배너·문구 노출용 플래그 */
+  /** very_aggressive(집중) 선택 시 true — 부상 주의 경고 배너·문구 노출용 플래그 */
   intensityWarning?: boolean
   /** 러닝 경력(선택) — plan_json 루트 저장(없는 기존 플랜은 null) */
   runningExperience?: PlannerRunningExperience | null
@@ -5162,7 +5162,7 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     })
   }
   volumeNotes.forEach((text) => warnings.push({ level: 'info', text }))
-  // 4단계 강도·양 — very_aggressive(매우 공격적)는 부상 주의 경고를 함께 남긴다(intensityWarning 플래그).
+  // 4단계 강도·양 — very_aggressive(집중)는 부상 주의 경고를 함께 남긴다(intensityWarning 플래그).
   const intensityMode = normalizePlannerIntensityMode(input.intensityMode)
   const intensityProfile = PLANNER_INTENSITY_PROFILES[intensityMode]
   if (intensityProfile.injuryWarning) {

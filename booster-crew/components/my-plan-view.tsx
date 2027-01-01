@@ -1236,11 +1236,22 @@ export function MyPlanView({
       if (d.kind === "rest") return d.kindLabel;
       return d.title.startsWith(d.kindLabel) ? d.title : `${d.kindLabel} · ${d.title}`;
     };
+    // 390px 에서 「이지런 11km + / 스트라이드」처럼 어색하게 끊기지 않도록
+    // 머리말(날짜·상태)과 훈련 한 줄을 각각 한 줄씩 깔끔하게 나눠 보여 준다.
+    const twoLine = (lead: string, detail: string) => (
+      <>
+        <span className="block truncate">{lead}</span>
+        <span className="mt-0.5 block truncate">{detail}</span>
+      </>
+    );
     if (plan.phase === "upcoming" && firstDay) {
-      return `📋 ${formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })} · ${dayText(firstDay)}`;
+      return twoLine(
+        `📋 ${formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })}`,
+        dayText(firstDay),
+      );
     }
     if (todayDay) {
-      return `${t.todayTitle} · ${dayText(todayDay)}${todayDone ? " · 완료 ✓" : ""}`;
+      return twoLine(`${t.todayTitle}${todayDone ? " · 완료 ✓" : ""}`, dayText(todayDay));
     }
     return `${t.todayTitle} · ${t.noScheduleToday}`;
   })();
@@ -1265,9 +1276,32 @@ export function MyPlanView({
 
             {plan.phase === "upcoming" ? (
               <div className="mt-3 space-y-2" data-testid="my-plan-today-upcoming">
-                <p className="text-[15px] leading-snug font-extrabold text-slate-900">
-                  {formatMessage(t.upcomingLine, { start: formatPlanDateLabel(plan.startDate, locale), dday: plan.startDdayLabel ?? "", race: formatPlanDateLabel(plan.raceDate, locale) })}
-                </p>
+                <div className="grid grid-cols-2 gap-2" data-testid="my-plan-upcoming-dates">
+                  <div className="min-w-0 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-2">
+                    <p className="text-[10px] leading-none font-bold text-slate-500">{t.upcomingStartLabel}</p>
+                    <p className="mt-1 text-[12px] leading-tight font-extrabold whitespace-nowrap text-slate-900 tabular-nums">
+                      {formatPlanDateLabel(plan.startDate, locale)}
+                    </p>
+                    <span
+                      data-testid="my-plan-upcoming-start-dday"
+                      className="mt-1.5 inline-flex rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white tabular-nums"
+                    >
+                      {plan.startDdayLabel ?? ""}
+                    </span>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-2">
+                    <p className="text-[10px] leading-none font-bold text-slate-500">{t.upcomingRaceLabel}</p>
+                    <p className="mt-1 text-[12px] leading-tight font-extrabold whitespace-nowrap text-slate-900 tabular-nums">
+                      {formatPlanDateLabel(plan.raceDate, locale)}
+                    </p>
+                    <span
+                      data-testid="my-plan-upcoming-race-dday"
+                      className="mt-1.5 inline-flex rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10px] leading-none font-extrabold text-sky-700 tabular-nums"
+                    >
+                      {plan.ddayLabel ?? ""}
+                    </span>
+                  </div>
+                </div>
                 {firstDay ? (
                   <div className="rounded-xl border border-sky-100 bg-white px-3 py-2.5">
                     <p className="text-[10.5px] font-bold text-slate-400">{formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })}</p>

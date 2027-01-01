@@ -7,7 +7,7 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  *
  *  · CI(로컬 next start · VERCEL_ENV 미설정)에서만 열리는 `?preview=1` 미리보기로 로그인 없이 폼을 검증한다.
  *  · 4스텝: ① 목표(대회 검색·날짜 → 기간 자동, 달성 기록, 서브 대회) → ② 훈련 요일 → ③ 몸·경력 → ④ 강도·컨디션
- *  · 4단계 훈련 강도·양 버튼(보수적·보통·공격적·매우 공격적) · very_aggressive 경고 배너 · 힌트 전환
+ *  · 4단계 훈련 강도·양 버튼(안정·표준·강화·집중) · very_aggressive 경고 배너 · 힌트 전환
  *  · 컨디션 피드백(객관식 4개) 선택에 따라 강도 자동 조절 (약간 피곤=한 단계 아래 · 회복 필요=보수적 상한)
  *  · 대회 날짜 → 주수 자동 안내 / 너무 가까운 날짜는 즉시 안내
  *  · 390px 단일 카드 가로 넘침 0 · 콘솔/런타임/HTTP 오류 0
@@ -44,7 +44,7 @@ test.describe("/my-plan/create 심플 「내 훈련 플랜」 (390×844)", () =>
     // 「맞춤 훈련 생성기」 같은 관리자 표현은 없다
     await expect(page.locator('[data-testid="my-plan-create-page"]')).not.toContainText("생성기");
     // 근거 한 줄
-    await expect(page.locator('[data-testid="self-plan-basis"]')).toContainText("원스텝 현장 커리큘럼 + VDOT 주기화 기반");
+    await expect(page.locator('[data-testid="self-plan-basis"]')).toContainText("원스텝 현장 커리큘럼 + 주기화 기반");
 
     // ① 목표 스텝
     await expect(page.locator('[data-testid="self-plan-step"]')).toContainText("1 / 4");
@@ -96,14 +96,14 @@ test.describe("/my-plan/create 심플 「내 훈련 플랜」 (390×844)", () =>
       await expect(page.locator(`[data-testid="self-condition-${cond}"]`)).toBeVisible();
     }
 
-    // 기본 = 보통(balanced) + 컨디션 좋음 · 경고 없음
+    // 기본 = 표준(balanced) + 컨디션 좋음 · 경고 없음
     await expect(page.locator('[data-testid="self-intensity-balanced"]')).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-testid="self-condition-good"]')).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("기본 균형");
     await expect(page.locator('[data-testid="self-intensity-warning"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("보통");
+    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("표준");
 
-    // 매우 공격적 → 부상 주의 경고 배너
+    // 집중(very_aggressive) → 부상 주의 경고 배너
     await page.locator('[data-testid="self-intensity-very_aggressive"]').click();
     await expect(page.locator('[data-testid="self-intensity-very_aggressive"]')).toHaveAttribute("aria-pressed", "true");
     const warning = page.locator('[data-testid="self-intensity-warning"]');
@@ -111,16 +111,16 @@ test.describe("/my-plan/create 심플 「내 훈련 플랜」 (390×844)", () =>
     await expect(warning).toContainText("부상 위험이 높아요");
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("1.25×");
 
-    // 컨디션 「약간 피곤」 → 한 단계 아래로 자동 조절 (매우 공격적 → 공격적)
+    // 컨디션 「약간 피곤」 → 한 단계 아래로 자동 조절 (집중 → 강화)
     await page.locator('[data-testid="self-condition-slightly_tired"]').click();
-    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("공격적");
+    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("강화");
     await expect(page.locator('[data-testid="self-condition-note"]')).toHaveAttribute("data-adjusted", "1");
     await expect(page.locator('[data-testid="self-condition-note"]')).toContainText("한 단계 낮춰서");
     await expect(page.locator('[data-testid="self-intensity-warning"]')).toHaveCount(0);
 
     // 컨디션 「회복 필요」 → 보수적 상한으로 자동 조절
     await page.locator('[data-testid="self-condition-recovery"]').click();
-    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("보수적");
+    await expect(page.locator('[data-testid="self-effective-intensity-label"]')).toHaveText("안정");
     await expect(page.locator('[data-testid="self-condition-note"]')).toContainText("보수적 상한");
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("0.85×");
 
@@ -131,7 +131,7 @@ test.describe("/my-plan/create 심플 「내 훈련 플랜」 (390×844)", () =>
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("완주와 부상 방지 우선");
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("0.85×");
     await page.locator('[data-testid="self-intensity-aggressive"]').click();
-    await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("기록 단축 집중");
+    await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("기록 단축 중심");
     await expect(page.locator('[data-testid="self-intensity-hint"]')).toContainText("1.12×");
 
     // 뒤로 가기 → 이전 스텝 유지

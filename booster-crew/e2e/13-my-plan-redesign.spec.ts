@@ -33,7 +33,7 @@ test.describe("/my-plan 리디자인 — 통합 컴팩트 카드 · 가로 슬�
     await expect(line).toContainText("풀 마라톤 3:30:00");
     await expect(line).toContainText("D-118");
     await expect(line).toContainText("주 5일");
-    await expect(line).toContainText("보통");
+    await expect(line).toContainText("표준");
     await expect(page.locator('[data-testid="my-plan-hero-subline"]')).toContainText("오늘의 훈련");
     await expect(page.locator('[data-testid="my-plan-hero-subline"]')).toContainText("이지런");
     await expect(page.locator('[data-testid="my-plan-hero-toggle"]')).toHaveText(/펼치기/);

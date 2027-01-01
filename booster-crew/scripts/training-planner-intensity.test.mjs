@@ -2,7 +2,7 @@
  * 4단계 훈련 강도·양(intensityMode) + 일반 회원 러닝 전용 셀프 주간 프로그램 단위 테스트
  *   실행: node --test scripts/training-planner-intensity.test.mjs   (booster-crew 폴더에서)
  *
- *  · intensityMode 계수: 보수적 0.85× / 보통 1.00× / 공격적 1.12×·1.10× / 매우 공격적 1.25×·1.20×
+ *  · intensityMode 계수: 안정 0.85× / 표준 1.00× / 강화 1.12×·1.10× / 집중 1.25×·1.20×
  *  · balanced(또는 미지정)는 기존 계산과 100% 동일(주간·일간·경고 deepEqual) · 잘못된 값은 검증 오류
  *  · conservative < balanced < aggressive < very_aggressive — 주 전체·매주 총량 단조 증가(10k·하프·풀)
  *  · very_aggressive → intensityWarning=true + warnings 에 부상 주의 문구
@@ -246,7 +246,7 @@ function sessionFor(member) {
 /*  1) 4단계 강도·양 프로필 · balanced 하위호환                          */
 /* ------------------------------------------------------------------ */
 
-test("intensityMode 프로필 계수 — 보수적 0.85 / 보통 1.00 / 공격적 1.12·1.10 / 매우 공격적 1.25·1.20", () => {
+test("intensityMode 프로필 계수 — 안정 0.85 / 표준 1.00 / 강화 1.12·1.10 / 집중 1.25·1.20", () => {
   assert.deepEqual(tp.PLANNER_INTENSITY_MODES, ["conservative", "balanced", "aggressive", "very_aggressive"]);
   assert.equal(tp.PLANNER_INTENSITY_PROFILES.conservative.weeklyVolumeFactor, 0.85);
   assert.equal(tp.PLANNER_INTENSITY_PROFILES.conservative.pointSessionFactor, 0.85);
@@ -326,7 +326,7 @@ test("4단계 강도·양 — conservative < balanced < aggressive < very_aggres
   }
 });
 
-test("포인트(품질) 세션 거리 — 공격적·매우 공격적에서 balanced 보다 커지는 주차가 있다", () => {
+test("포인트(품질) 세션 거리 — 강화·집중에서 balanced 보다 커지는 주차가 있다", () => {
   const modes = ["conservative", "balanced", "aggressive", "very_aggressive"];
   const plans = Object.fromEntries(
     modes.map((mode) => [mode, tp.buildTrainingPlan(makeInput({ intensityMode: mode }))]),
@@ -354,12 +354,12 @@ test("very_aggressive — intensityWarning 플래그 + warnings 부상 주의 �
   const va = tp.buildTrainingPlan(makeInput({ intensityMode: "very_aggressive" }));
   assert.equal(va.intensityMode, "very_aggressive");
   assert.equal(va.intensityWarning, true);
-  assert.ok(va.warnings.some((w) => w.level === "warn" && w.text.includes("매우 공격적")));
+  assert.ok(va.warnings.some((w) => w.level === "warn" && w.text.includes("집중")));
   assert.ok(va.warnings.some((w) => w.text === messages.KO.plannerIntensity.veryAggressiveWarning));
   for (const mode of ["conservative", "balanced", "aggressive"]) {
     const p = tp.buildTrainingPlan(makeInput({ intensityMode: mode }));
     assert.equal(p.intensityWarning, false, mode);
-    assert.equal(p.warnings.some((w) => w.text.includes("매우 공격적")), false, mode);
+    assert.equal(p.warnings.some((w) => w.text.includes("집중")), false, mode);
   }
 });
 
@@ -765,7 +765,7 @@ test("신청서 선호 강도 — 선택 값 검증 · 없으면 기존 레코�
   // 불러오기 → 플래너 패치에 강도 반영 + 안내 한 줄
   const patch = pr.buildPlannerPatchFromPlanRequest(rec, { todayKey: "2026-12-31" });
   assert.equal(patch.patch.intensityMode, "very_aggressive");
-  assert.match(patch.note, /강도 매우 공격적/);
+  assert.match(patch.note, /강도 집중/);
   const legacyPatch = pr.buildPlannerPatchFromPlanRequest(
     pr.buildPlanRequestRecord(none.value, { id: "pr_old", createdAt: "", memberId: null }),
     { todayKey: "2026-12-31" },
@@ -804,11 +804,11 @@ test("i18n — plannerIntensity · selfPlan · myPlan.weeklyReleaseNote · plann
   compareShape(messages.KO.selfPlan, messages.EN.selfPlan, "selfPlan", errors);
   compareShape(messages.KO.myPlan.weeklyReleaseNote, messages.EN.myPlan.weeklyReleaseNote, "myPlan.weeklyReleaseNote", errors);
   assert.deepEqual(errors, []);
-  assert.equal(messages.KO.plannerIntensity.conservative, "보수적");
-  assert.equal(messages.KO.plannerIntensity.balanced, "보통");
-  assert.equal(messages.KO.plannerIntensity.aggressive, "공격적");
-  assert.equal(messages.KO.plannerIntensity.veryAggressive, "매우 공격적");
-  assert.equal(messages.EN.plannerIntensity.balanced, "Balanced");
+  assert.equal(messages.KO.plannerIntensity.conservative, "안정");
+  assert.equal(messages.KO.plannerIntensity.balanced, "표준");
+  assert.equal(messages.KO.plannerIntensity.aggressive, "강화");
+  assert.equal(messages.KO.plannerIntensity.veryAggressive, "집중");
+  assert.equal(messages.EN.plannerIntensity.balanced, "Standard");
   assert.equal(messages.KO.myPlan.weeklyReleaseNote, "매주 토요일 18:00 다음 주차 공개");
   assert.ok(messages.KO.plannerValidate.errIntensityMode.length > 0);
 });

@@ -5,9 +5,9 @@ import { expandMyPlanHero, expectNoHorizontalOverflow, expectNoPageIssues, track
 /**
  * 2단계 QA — ⑪ /my-plan 「내 훈련 플랜」(셀프 생성) 결과 화면 (390×844 · 실DB 쓰기 0)
  *
- *  · /my-plan/preview?demo=self — 결정론적 셀프 플랜(17주 · 풀 3:30 · 주 5일 · 보통 · 주간 공개)
+ *  · /my-plan/preview?demo=self — 결정론적 셀프 플랜(17주 · 풀 3:30 · 주 5일 · 표준 · 주간 공개)
  *  · 상단 통합 컴팩트 카드: 기본 접힘 [🎯 목표 · D-N · 주N일 · 강도] + 오늘/첫 훈련 요약 1줄 + [펼치기]
- *  · 펼치면: 강도 4단계 컨트롤(보수적·보통·공격적·매우 공격적 → PATCH /api/training-plans/me/self) ·
+ *  · 펼치면: 강도 4단계 컨트롤(안정·표준·강화·집중 → PATCH /api/training-plans/me/self) ·
  *    [수정] → /my-plan/create?edit=1 · 대회 로드맵 · 오늘의 훈련
  *  · 훈련 달력 가로 슬라이드 3장: 세로형 주간 → 월간(회원은 잠금 안내) → 페이스 코칭 가이드(E·M·T·I·R)
  *  · 중복 강조 토글(스케줄표 ↔ 페이스 가이드)·하단 중복 페이스 가이드 없음 · 탭·도트·스와이프 이동
@@ -53,7 +53,7 @@ test.describe("/my-plan 내 훈련 플랜(셀프) 결과 화면 (390×844)", () 
     await expect(line).toContainText("2027 서울 국제마라톤");
     await expect(line).toContainText("D-118");
     await expect(line).toContainText("주 5일");
-    await expect(line).toContainText("보통");
+    await expect(line).toContainText("표준");
     await expect(page.locator('[data-testid="my-plan-hero-subline"]')).toContainText("오늘의 훈련");
     await expect(page.locator('[data-testid="my-plan-hero-toggle"]')).toHaveText(/펼치기/);
     // 접힘 상태에서는 강도 컨트롤·수정·오늘의 훈련·대회 로드맵이 DOM 에 없다
@@ -70,7 +70,7 @@ test.describe("/my-plan 내 훈련 플랜(셀프) 결과 화면 (390×844)", () 
     await expect(summary).toHaveAttribute("data-expanded", "1");
     await expect(page.locator('[data-testid="my-plan-hero-toggle"]')).toHaveText(/접기/);
     await expect(page.locator('[data-testid="self-plan-summary-edit"]')).toHaveAttribute("href", "/my-plan/create?edit=1");
-    await expect(page.locator('[data-testid="self-plan-summary-basis"]')).toContainText("원스텝 현장 커리큘럼 + VDOT 주기화 기반");
+    await expect(page.locator('[data-testid="self-plan-summary-basis"]')).toContainText("원스텝 현장 커리큘럼 + 주기화 기반");
     await expect(page.locator('[data-testid="race-roadmap"]')).toBeVisible();
     await expect(page.locator('[data-testid="my-plan-today-card"]')).toBeVisible();
 

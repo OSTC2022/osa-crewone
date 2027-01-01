@@ -520,8 +520,8 @@ test("/pace 트레이닝 랩 — 「내 훈련 플랜 →」 진입 버튼 + 「
   // 회원 화면 문구 — 「내 훈련 플랜」 · 「맞춤 훈련 생성기」 미노출
   assert.equal(KO.selfPlan.pageTitle, "내 훈련 플랜");
   assert.equal(messages.EN.selfPlan.pageTitle, "My Training Plan");
-  assert.equal(KO.planBasis.line, "원스텝 현장 커리큘럼 + VDOT 주기화 기반");
-  assert.equal(messages.EN.planBasis.line, "Based on OneStep field curriculum + VDOT periodization");
+  assert.equal(KO.planBasis.line, "원스텝 현장 커리큘럼 + 주기화 기반");
+  assert.equal(messages.EN.planBasis.line, "Based on OneStep field curriculum + periodization");
   assert.ok(!KO.selfPlan.pageTitle.includes("생성기"));
 });
 

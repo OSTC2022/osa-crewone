@@ -60,7 +60,7 @@ export const MAX_NAME_LEN = 30;
 export const MAX_GOAL_RACE_NAME_LEN = 60;
 export const MAX_MEMO_LEN = 200;
 export const PLAN_REQUEST_INTENSITY_ERROR =
-  '선호 훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.';
+  '선호 훈련 강도는 안정 · 표준 · 강화 · 집중 중에서 선택해 주세요.';
 export const PLAN_REQUEST_RUNNING_EXPERIENCE_ERROR =
   '러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.';
 export const PLAN_REQUEST_INJURY_STATUS_ERROR =
