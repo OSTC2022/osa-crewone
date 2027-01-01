@@ -245,7 +245,7 @@ test("저접지 탄성 플라이오 — 단계별 진행: 일반 양발 포고 �
   assert.equal(g.id, "plyo-pogo-two");
   assert.equal(g.name, "양발 포고 홉");
   assert.equal(g.dose, "2세트 × 10회");
-  assert.equal(g.libraryId, "pogo-hop");
+  assert.equal(g.libraryId, null); // 기본 비공개 보강운동(pogo-hop) — 라이브러리 매핑 없이 텍스트 루틴으로만
   assert.match(g.cue, /최대한 빨리 튕기기/);
 
   const c = plyoOf("competitive");
@@ -420,11 +420,18 @@ test("보강운동 라이브러리 ID 안전 매핑 — 매핑된 ID 는 99종 �
       collect(weekPlan({ tier, weekIndex: w, phase: w >= 16 ? "taper" : "hills" }));
     }
   }
-  assert.ok(mapped.has("calf-raise-straight"));
+  // 기본 비공개 15종(calf-raise-straight · pogo-hop)은 숨김 취지에 맞게 라이브러리 ID 를 참조하지 않는다
+  const hiddenSrc = readSrc("lib/training-strength-library.ts");
+  const hiddenBlock = /DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS = \[([\s\S]*?)\] as const;/.exec(hiddenSrc);
+  assert.ok(hiddenBlock, "기본 비공개 목록 상수");
+  const hiddenIds = new Set([...hiddenBlock[1].matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]));
+  assert.ok(hiddenIds.has("calf-raise-straight") && hiddenIds.has("pogo-hop"));
+  for (const id of mapped) {
+    assert.ok(libIds.has(id), `라이브러리에 없는 ID: ${id}`);
+    assert.equal(hiddenIds.has(id), false, `비공개 운동 ID 참조 금지: ${id}`);
+  }
   assert.ok(mapped.has("calf-raise-bent"));
-  assert.ok(mapped.has("pogo-hop"));
-  for (const id of mapped) assert.ok(libIds.has(id), `라이브러리에 없는 ID: ${id}`);
-  assert.equal(mapped.size, 3, "존재하는 동작만 정확히 3개 매핑 — 없는 동작은 null(텍스트 루틴)");
+  assert.equal(mapped.size, 1, "공개 동작(calf-raise-bent) 1개만 매핑 — 나머지는 텍스트 루틴");
 
   // 새 영상/3D 를 만들지 않는다 — 컴포넌트가 영상·3D 모달을 참조하지 않는다
   const cardSrc = readSrc("components/ankle-stiffness-card.tsx");
