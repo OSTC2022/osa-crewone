@@ -2025,6 +2025,10 @@ export type TrainingPlan = {
   intensityWarning?: boolean
   /** 러닝 경력(선택) — plan_json 루트 저장(없는 기존 플랜은 null) */
   runningExperience?: PlannerRunningExperience | null
+  /** 내 훈련 플랜 v2 — 회원이 고른 컨디션 피드백(강도 자동 조절 근거) · 없으면 null/미지정 */
+  conditionFeedback?: 'good' | 'slightly_tired' | 'sore' | 'recovery' | null
+  /** 내 훈련 플랜 v2 — 컨디션 때문에 자동 조절하기 전 회원이 고른 원래 강도(조절 없으면 생략) */
+  intensityChoice?: PlannerIntensityMode | null
   /** 최근 부상 상태(선택) — plan_json 루트 저장(없는 기존 플랜은 null) */
   injuryStatus?: PlannerInjuryStatus | null
   /** 부상·경력·강도 조합 안전 경고 — plan_json 루트 저장(화면 표시는 locale 문구로 다시 만든다) */

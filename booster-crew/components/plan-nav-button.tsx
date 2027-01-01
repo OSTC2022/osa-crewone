@@ -47,13 +47,13 @@ export async function postPlanSeen(): Promise<PlanNavState | null> {
 }
 
 /**
- * 상단 헤더 「오늘의 훈련」 아이콘 버튼 — 종(알림) 바로 왼쪽, 아이콘만.
- *  · 활성 배정 훈련이 없는 회원(initialState=null)은 아예 렌더하지 않는다(DOM 0 노출).
+ * 상단 헤더 「내 훈련 플랜」 아이콘 버튼 — 종(알림) 바로 왼쪽, 아이콘만.
+ *  · 로그인 회원이면 훈련이 아직 없어도(initialState=null) 항상 고정 노출한다(고정 노출 — 숨김 없음).
+ *    훈련이 없을 때 누르면 /my-plan → 「내 훈련 플랜 만들기」로 연결된다.
  *  · 불 ON(lit): 아직 확인하지 않은 새 변경(신규 배정·코치 수정·다음 주차 공개)이 있거나,
  *                새 날짜가 열렸는데 오늘 아직 확인 전 (065 읽음 방식)
  *                → 아이콘을 크루원 블루(#0057FF)로 꽉 채운 완전 컬러 + 우상단 알림 불(dot, pulse)로 강조
- *  · 불 OFF(off): 이미 확인했고 이후 새 변경 없음 · 오늘 스케줄 미공개(시작 전 · 잠긴 주차)
- *                → 차분한 회색 아이콘
+ *  · 불 OFF(off) / 훈련 없음(null): 차분한 회색 아이콘 (아이콘 자체는 항상 보인다)
  *  · 누르는 순간 즉시 불 OFF(낙관적) + 읽음 처리 POST → /my-plan 이동.
  */
 export function PlanNavButton({
@@ -131,16 +131,15 @@ export function PlanNavButton({
     [initialState, refresh, router],
   );
 
-  if (!state) return null;
   const lit = state === "lit";
-  const label = lit ? "새 맞춤 훈련 스케줄 도착" : "오늘의 훈련";
+  const label = lit ? "새 훈련 스케줄 도착" : "내 훈련 플랜";
 
   return (
     <Link
       href="/my-plan"
       onClick={markSeenOnTap}
       data-testid={testId}
-      data-state={state}
+      data-state={state ?? "none"}
       aria-label={label}
       title={label}
       className={`${HEADER_ICON_BASE_CLASS} ${lit ? HEADER_ICON_FILLED_CLASS : HEADER_ICON_IDLE_CLASS} ${className}`}

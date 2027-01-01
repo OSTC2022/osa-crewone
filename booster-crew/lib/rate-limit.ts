@@ -215,6 +215,8 @@ export const RATE_LIMIT_POLICIES = {
   "training-plan:race-setup": { limit: 20, windowMs: 60_000 },
   // 일반 회원 러닝 전용 셀프 주간 프로그램 생성 (POST /api/training-plans/me/self)
   "training-plan:self-create": { limit: 10, windowMs: 60_000 },
+  // 내 훈련 플랜 v2 — /my-plan 에서 강도(4단계) 바로 바꾸기 (PATCH /api/training-plans/me/self)
+  "training-plan:self-intensity": { limit: 20, windowMs: 60_000 },
   "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
   // 간편 스케줄 신청 링크(/plan-request) 제출 — 비로그인 포함 공개 POST · 관리자 받은 신청 삭제
   "plan-request:submit": { limit: 10, windowMs: 60_000 },

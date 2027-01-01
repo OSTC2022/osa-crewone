@@ -13,6 +13,7 @@ import { AnkleStiffnessCard } from "@/components/ankle-stiffness-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
+import { SelfPaceGuide, SelfPlanSummaryBar } from "@/components/self-plan/self-plan-summary";
 import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
 import { buildPlannerSafetyWarnings, normalizePlannerIntensityMode } from "@/lib/training-planner";
 import { plannerIntensityBadge, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
@@ -304,6 +305,10 @@ export function MyPlanView({
   const router = useRouter();
   const { m, locale } = useI18n();
   const t = m.myPlan;
+  const sp = m.selfPlan;
+  // 내 훈련 플랜(셀프 생성) — 한 줄 요약 바 + 강도 바로 바꾸기 + 스케줄표·페인 페이스 가이드 함께 보기
+  const isSelfPlan = plan.plan.selfGenerated === true;
+  const [selfEmphasis, setSelfEmphasis] = useState<"schedule" | "guide">("schedule");
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 4단계 훈련 강도·양 — 선택한 강도 배지(없는 기존 플랜은 보통) · very_aggressive 면 부상 주의 배너
   const planIntensityMode = normalizePlannerIntensityMode(plan.plan.intensityMode);
@@ -1064,7 +1069,8 @@ export function MyPlanView({
 
   return (
     <div className="min-w-0 space-y-4" data-testid="my-plan-view">
-      {/* 헤더 — 플랜 요약 */}
+      {/* 헤더 — 플랜 요약 (내 훈련 플랜은 한 줄 요약 바 + 강도 4단계 컨트롤로 간소화) */}
+      {!isSelfPlan ? (
       <header className="panel relative overflow-hidden p-4 sm:p-5" data-testid="my-plan-header">
         <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1197,9 +1203,13 @@ export function MyPlanView({
           </div>
         ) : null}
       </header>
+      ) : (
+        <SelfPlanSummaryBar plan={plan} onChanged={() => router.refresh()} />
+      )}
 
       {/* 069 — 대회 로드맵(서브 → 메인) · 내 대회 설정(종목 풀/하프/10km · 메인 대회 · 서브 대회) */}
       <RaceRoadmapBar setup={plan.raceSetup} today={today} />
+      {!isSelfPlan ? (
       <MyPlanRaceSetup
         key={`${plan.id}-${plan.raceSetup.updatedAt || "default"}`}
         setup={plan.raceSetup}
@@ -1208,6 +1218,7 @@ export function MyPlanView({
         summary={planIntensitySummary}
         onSaved={() => router.refresh()}
       />
+      ) : null}
 
       {/* 오늘의 훈련 카드 */}
       <section
@@ -1511,7 +1522,43 @@ export function MyPlanView({
         ) : null}
       </section>
 
-      {/* 탭 — 스케줄 | 페이스 & 코칭 가이드 */}
+      {/* 내 훈련 플랜(셀프) — 강조 조절: 스케줄표 ↔ 페이스 코칭 가이드 */}
+      {isSelfPlan ? (
+        <div className="flex items-center justify-end gap-1.5" data-testid="self-plan-emphasis" role="group" aria-label={sp.emphasisLabel}>
+          <span className="text-[10.5px] font-extrabold text-slate-400">{sp.emphasisLabel}</span>
+          <button
+            type="button"
+            aria-pressed={selfEmphasis === "schedule"}
+            data-testid="self-plan-emphasis-schedule"
+            onClick={() => setSelfEmphasis("schedule")}
+            className={
+              "h-7 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition " +
+              (selfEmphasis === "schedule"
+                ? "border-sky-500 bg-sky-600 text-white shadow-sm"
+                : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+            }
+          >
+            {sp.emphasisSchedule}
+          </button>
+          <button
+            type="button"
+            aria-pressed={selfEmphasis === "guide"}
+            data-testid="self-plan-emphasis-guide"
+            onClick={() => setSelfEmphasis("guide")}
+            className={
+              "h-7 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition " +
+              (selfEmphasis === "guide"
+                ? "border-sky-500 bg-sky-600 text-white shadow-sm"
+                : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+            }
+          >
+            {sp.emphasisGuide}
+          </button>
+        </div>
+      ) : null}
+
+      {/* 탭 — 스케줄 | 페이스 & 코칭 가이드 (셀프 플랜은 탭 없이 둘 다 함께 보여 준다) */}
+      {!isSelfPlan ? (
       <div role="tablist" aria-label={t.tabsAria} className="grid grid-cols-2 gap-1 rounded-xl bg-sky-100/70 p-1">
         <button
           type="button"
@@ -1540,8 +1587,11 @@ export function MyPlanView({
           {t.tabGuide}
         </button>
       </div>
+      ) : null}
 
-      {tab === "schedule" ? (
+      <div className={isSelfPlan ? "flex flex-col gap-4" : "contents"}>
+      {(isSelfPlan || tab === "schedule") ? (
+        <div style={isSelfPlan ? { order: selfEmphasis === "schedule" ? 1 : 2 } : undefined}>
         <div className="space-y-4" data-testid="my-plan-schedule-wrap">
         <section className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4" data-testid="my-plan-schedule">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2020,7 +2070,13 @@ export function MyPlanView({
           </section>
         ) : null}
         </div>
-      ) : (
+        </div>
+      ) : null}
+      {isSelfPlan ? (
+        <div style={{ order: selfEmphasis === "guide" ? 1 : 2 }}>
+          <SelfPaceGuide plan={plan.plan} emphasized={selfEmphasis === "guide"} />
+        </div>
+      ) : tab === "guide" ? (
         <section
           data-testid="my-plan-guide"
           className="min-w-0 rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50 via-white to-sky-50/70 p-3 sm:p-4"
@@ -2036,7 +2092,8 @@ export function MyPlanView({
             totalPeriod={{ startDate: plan.startDate, endDate: plan.raceDate, weeksCount: plan.weeks }}
           />
         </section>
-      )}
+      ) : null}
+      </div>
 
       {/* 날짜 클릭 → 세부 세트·보강·코칭 메모 — 이전 날 · 현재 날 · 다음 날 3장 카드가 옆으로 넘어가는 바텀시트 */}
       {selectedDate && selectedDay && sheetSlideSlots ? (

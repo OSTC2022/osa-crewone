@@ -356,8 +356,8 @@ test("미설정 — 플랜이 없으면(또는 비로그인 폴백 null) empty �
   assert.ok(cards.includes("t.zonesEmptyTitle"));
   assert.ok(cards.includes('data-testid="pace-zones-go-detail"'));
   // 한국어 기본 CTA 문구
-  assert.match(getPaceTopMessages("ko").weeklyCreateCta, /주간 러닝 스케줄 만들기/);
-  assert.match(getPaceTopMessages("en").weeklyCreateCta, /weekly running schedule/i);
+  assert.match(getPaceTopMessages("ko").weeklyCreateCta, /내 훈련 플랜 만들기/);
+  assert.match(getPaceTopMessages("en").weeklyCreateCta, /training plan/i);
 });
 
 test("플랜 시작 전 — upcoming (시작일 D-N 안내만, 미래 주차 세션은 노출하지 않는다)", () => {

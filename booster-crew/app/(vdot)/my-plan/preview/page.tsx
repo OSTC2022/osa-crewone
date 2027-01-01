@@ -165,6 +165,37 @@ function buildPreviewPlan(
       }
     }
   }
+  // QA·E2E 용 — 「내 훈련 플랜」(회원 셀프 생성) 화면 재현: 한 줄 요약 바·강도 4단계 컨트롤·스케줄표+페이스 코칭 가이드
+  if (demo === "self") {
+    plan.selfGenerated = true;
+    plan.source = "self";
+    plan.includeStrength = false;
+    plan.strengthIncluded = false;
+    plan.eliteStrengthMode = false;
+    plan.intensityMode = "balanced";
+    plan.conditionFeedback = "good";
+    plan.weeks = plan.weeks.map((w) => ({
+      ...w,
+      days: w.days.map((d) => (d.strength != null ? { ...d, strength: null } : d)),
+    }));
+    plan.principles = plan.principles.filter((p) => p.id !== "strength");
+    plan.raceSetup = {
+      version: 1,
+      event: "full",
+      mainName: "2027 서울 국제마라톤",
+      mainDate: row.race_date,
+      mainRaceId: null,
+      subs: [],
+      updatedAt: "2026-12-27T00:00:00.000Z",
+      updatedBy: "member",
+    };
+    row = {
+      ...row,
+      plan_json: plan,
+      delivery_mode: "weekly",
+      released_until_week: 1,
+    };
+  }
   return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [], isAdmin, nowMs: PREVIEW_NOW_MS });
 }
 
