@@ -466,6 +466,105 @@ export function parseCountryCookie(cookieHeader: string | null | undefined): Cou
   return DEFAULT_COUNTRY;
 }
 
+// ── 🇰🇷 한국 / 🌏 Global 2분류 스위처 ────────────────────────────────────────
+//  · 상단 지구본 스위처 · /account 언어 설정은 「한국(KO)」와 「Global(EN)」딱 2개만 보여 준다.
+//    나라가 늘어도 메뉴가 늘지 않는다.
+//  · 내부적으로는 기존 국가 코드(KR·SG·MY·PH)를 그대로 쓴다 — DB country·time_zone,
+//    ?country= 딥링크, 대회 일정 국가 칩(All·KR·PH·SG·MY), 국가별 메신저·전화번호 분기 무손상.
+//  · 하위 호환: 쿠키/딥링크가 PH·SG·MY 면 모두 Global(EN) 선택으로 표시된다.
+
+export type SwitcherRegion = "KR" | "GLOBAL";
+export const SWITCHER_REGIONS: SwitcherRegion[] = ["KR", "GLOBAL"];
+
+export type SwitcherRegionMeta = {
+  region: SwitcherRegion;
+  /** 국기(한국) · 지구본(Global) 이모지 */
+  flag: string;
+  /** 한국어 화면 이름 (한국 · Global) */
+  labelKo: string;
+  /** 영문 화면 이름 (Korea · Global) */
+  labelEn: string;
+  /** 언어 코드 뱃지 (KO · EN) */
+  badge: "KO" | "EN";
+  /** 보조 설명 (한국어 화면) */
+  subKo: string;
+  /** 보조 설명 (영문 화면) */
+  subEn: string;
+  /** 이 선택이 실제로 저장하는 국가 코드 — Global 은 안전한 영문 기본값(SG) */
+  code: CountryCode;
+};
+
+/** 2분류 정의 — 순서(한국 → Global)·문구·뱃지의 단일 출처 */
+export const SWITCHER_REGION_META: Record<SwitcherRegion, SwitcherRegionMeta> = {
+  KR: {
+    region: "KR",
+    flag: "🇰🇷",
+    labelKo: "한국",
+    labelEn: "Korea",
+    badge: "KO",
+    subKo: "한국어 · Asia/Seoul",
+    subEn: "Korean · Asia/Seoul",
+    code: "KR",
+  },
+  GLOBAL: {
+    region: "GLOBAL",
+    flag: "🌏",
+    labelKo: "Global",
+    labelEn: "Global",
+    badge: "EN",
+    subKo: "English",
+    subEn: "English",
+    code: DEFAULT_GLOBAL_COUNTRY,
+  },
+};
+
+export const SWITCHER_REGION_LIST: SwitcherRegionMeta[] = SWITCHER_REGIONS.map(
+  (region) => SWITCHER_REGION_META[region],
+);
+
+/** 스위처 문구 (ko / en) */
+export const SWITCHER_COPY: Record<CountryLocale, { title: string; choose: string }> = {
+  ko: { title: "언어 선택", choose: "언어 선택" },
+  en: { title: "Choose language", choose: "Choose language" },
+};
+
+/** 현재 화면 언어에 맞는 2분류 이름 (ko → 한국 / en → Korea) */
+export function switcherRegionLabel(region: SwitcherRegion, locale: CountryLocale | string | null | undefined): string {
+  const meta = SWITCHER_REGION_META[region];
+  return locale === "en" ? meta.labelEn : meta.labelKo;
+}
+
+/** 현재 화면 언어에 맞는 2분류 보조 설명 */
+export function switcherRegionSub(region: SwitcherRegion, locale: CountryLocale | string | null | undefined): string {
+  const meta = SWITCHER_REGION_META[region];
+  return locale === "en" ? meta.subEn : meta.subKo;
+}
+
+/** 국가 코드 → 2분류 (KR 만 한국, SG·MY·PH·모르는 값은 Global 로 묶는다) */
+export function getSwitcherRegion(code: CountryCode | string | null | undefined): SwitcherRegion {
+  return normalizeCountryCode(code) === "KR" ? "KR" : "GLOBAL";
+}
+
+/** 하위 호환 — PH·SG·MY 쿠키/딥링크는 모두 Global(EN) 선택으로 보인다 */
+export function isGlobalSwitcherRegion(code: CountryCode | string | null | undefined): boolean {
+  return getSwitcherRegion(code) === "GLOBAL";
+}
+
+/**
+ * 2분류 선택 → 실제 저장할 국가 코드(country 쿠키 · DB country 컬럼)
+ *  · 한국  → KR
+ *  · Global → 이미 해외 국가 쿠키(PH·SG·MY)가 있으면 그 값을 그대로 유지하고,
+ *             한국(또는 값 없음)에서 Global 로 바꾸면 안전한 영문 기본값(SG)을 쓴다.
+ */
+export function resolveSwitcherCountry(
+  region: SwitcherRegion | string | null | undefined,
+  current?: CountryCode | string | null | undefined,
+): CountryCode {
+  if (String(region ?? "").trim().toUpperCase() === "KR") return "KR";
+  const cur = normalizeCountryCode(current);
+  return cur === "KR" ? DEFAULT_GLOBAL_COUNTRY : cur;
+}
+
 // ── 전화번호 ──────────────────────────────────────────────────────────────
 
 /**

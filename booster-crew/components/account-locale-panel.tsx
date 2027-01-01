@@ -3,49 +3,59 @@
 import { useState } from "react";
 
 import { useI18n } from "@/components/i18n/locale-provider";
-import { COUNTRY_LIST, type CountryCode } from "@/lib/i18n/countries";
-import { formatMessage } from "@/lib/i18n/messages";
+import {
+  getSwitcherRegion,
+  resolveSwitcherCountry,
+  SWITCHER_REGION_LIST,
+  SWITCHER_REGION_META,
+  switcherRegionLabel,
+  switcherRegionSub,
+  type CountryCode,
+  type SwitcherRegion,
+} from "@/lib/i18n/countries";
 
 /**
- * /account — 🌐 언어 · 국가 설정 패널 (Batch 1)
- *  · 한국(KR) = 한국어, 싱가포르(SG) · 말레이시아(MY) · 필리핀(PH) = English
+ * /account — 🌐 언어 설정 패널 (🇰🇷 한국 / 🌏 Global 2분류)
+ *  · 화면에는 「한국(KO)」와 「Global(EN)」 딱 2개만 보여 준다 — 나라가 늘어도 선택지가 늘지 않는다.
+ *  · 저장값은 기존 국가 코드 그대로다 — PH·SG·MY 쿠키가 있으면 Global 은 그 값을 유지하고,
+ *    한국에서 Global 로 바꾸면 안전한 영문 기본값(SG)을 쓴다(DB country·time_zone·메신저·전화번호 분기 무손상).
  *  · 저장하면 crewone_country 쿠키 + localStorage 즉시 반영(CustomEvent → 헤더·전체 UI 리렌더 + router.refresh())
  *  · 로그인 회원이면 POST /api/me/country 로 계정에도 best-effort 저장(069 컬럼 미적용·실패해도 이 기기에서는 정상 동작)
  */
 export function AccountLocalePanel() {
   const { country, locale, m, setCountry } = useI18n();
   const t = m.accountLocale;
-  const [draft, setDraft] = useState<CountryCode>(country);
-  const [syncedCountry, setSyncedCountry] = useState<CountryCode>(country);
+  const region = getSwitcherRegion(country);
+  const [draftRegion, setDraftRegion] = useState<SwitcherRegion>(region);
+  const [syncedRegion, setSyncedRegion] = useState<SwitcherRegion>(region);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // 서버가 새 국가로 다시 그려지면(다른 기기·다른 스위처에서 변경) 선택값도 맞춘다 — effect 대신 렌더 중 상태 조정
-  if (syncedCountry !== country) {
-    setSyncedCountry(country);
-    setDraft(country);
+  if (syncedRegion !== region) {
+    setSyncedRegion(region);
+    setDraftRegion(region);
   }
 
-  function optionLabel(code: CountryCode, name: string): string {
-    if (code === "KR") return locale === "en" ? t.optionKrEn : t.optionKr;
-    return formatMessage(t.optionGlobal, { name, code });
-  }
+  // 2분류 선택 → 실제 저장할 국가 코드 (Global 은 현재 해외 국가 유지, 없으면 SG)
+  const draftCountry: CountryCode = resolveSwitcherCountry(draftRegion, country);
+  const currentMeta = SWITCHER_REGION_META[region];
 
   async function onSave() {
-    if (busy || draft === country) return;
+    if (busy || draftCountry === country) return;
     setBusy(true);
     setNotice(null);
     setError(null);
     // 1) 이 기기에 즉시 적용 (쿠키·localStorage·CustomEvent·router.refresh)
-    setCountry(draft);
+    setCountry(draftCountry);
     // 2) 계정에도 best-effort 저장 — 069 마이그레이션 전이거나 실패해도 화면은 정상 동작
     try {
       const res = await fetch("/api/me/country", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ country: draft }),
+        body: JSON.stringify({ country: draftCountry }),
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; persisted?: boolean } | null;
       if (res.ok && data?.ok === true && data.persisted === true) setNotice(t.saved);
@@ -62,6 +72,7 @@ export function AccountLocalePanel() {
       id="account-locale"
       data-testid="account-locale-panel"
       data-country={country}
+      data-region={region}
       className="panel scroll-mt-20 p-4 sm:p-5"
       aria-labelledby="account-locale-title"
     >
@@ -73,7 +84,7 @@ export function AccountLocalePanel() {
           <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">{t.description}</p>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700">
-          {t.currentLabel} · {country === "KR" ? "🇰🇷 KR" : `${COUNTRY_LIST.find((c) => c.code === country)?.flag ?? ""} ${country}`}
+          {t.currentLabel} · {currentMeta.flag} {switcherRegionLabel(region, locale)}
         </span>
       </div>
 
@@ -82,18 +93,18 @@ export function AccountLocalePanel() {
         role="radiogroup"
         aria-label={t.ariaGroup}
       >
-        {COUNTRY_LIST.map((c) => {
-          const active = draft === c.code;
+        {SWITCHER_REGION_LIST.map((opt) => {
+          const active = draftRegion === opt.region;
           return (
             <button
-              key={c.code}
+              key={opt.region}
               type="button"
               role="radio"
               aria-checked={active}
-              data-testid={`account-locale-option-${c.code}`}
+              data-testid={`account-locale-option-${opt.region}`}
               data-selected={active ? "true" : "false"}
               onClick={() => {
-                setDraft(c.code);
+                setDraftRegion(opt.region);
                 setNotice(null);
                 setError(null);
               }}
@@ -104,16 +115,23 @@ export function AccountLocalePanel() {
               }`}
             >
               <span className="text-[22px] leading-none" aria-hidden="true">
-                {c.flag}
+                {opt.flag}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] font-extrabold leading-tight">
-                  {optionLabel(c.code, c.name)}
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-[12.5px] font-extrabold leading-tight">
+                    {switcherRegionLabel(opt.region, locale)}
+                  </span>
+                  <span
+                    className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none ${
+                      active ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {opt.badge}
+                  </span>
                 </span>
-                <span className="block truncate text-[10.5px] font-semibold leading-tight text-slate-400">
-                  {c.code === "KR"
-                    ? t.optionKrSub
-                    : formatMessage(t.optionGlobalSubEn, { timeZone: c.timeZone.replace(/_/g, " ") })}
+                <span className="mt-0.5 block truncate text-[10.5px] font-semibold leading-tight text-slate-400">
+                  {switcherRegionSub(opt.region, locale)}
                 </span>
               </span>
               {active ? (
@@ -130,7 +148,7 @@ export function AccountLocalePanel() {
         <button
           type="button"
           data-testid="account-locale-save"
-          disabled={busy || draft === country}
+          disabled={busy || draftCountry === country}
           onClick={() => void onSave()}
           className="btn-primary !h-9 !px-4 !py-0 !text-[12.5px] disabled:opacity-50"
         >

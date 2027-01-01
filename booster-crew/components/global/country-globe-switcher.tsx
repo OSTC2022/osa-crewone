@@ -6,14 +6,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   COUNTRY_CHANGE_EVENT,
   COUNTRY_COOKIE,
-  COUNTRY_LIST,
   COUNTRY_STORAGE_KEY,
   DEFAULT_COUNTRY,
   DEFAULT_GLOBAL_COUNTRY,
   getCountry,
-  getCountryLabels,
+  getSwitcherRegion,
   isCountryCode,
+  resolveSwitcherCountry,
+  SWITCHER_COPY,
+  SWITCHER_REGION_LIST,
+  SWITCHER_REGION_META,
+  switcherRegionLabel,
+  switcherRegionSub,
   type CountryCode,
+  type SwitcherRegion,
 } from "@/lib/i18n/countries";
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1년
@@ -109,6 +115,12 @@ function GlobeIcon({ className = "h-[17px] w-[17px]" }: { className?: string }) 
   );
 }
 
+/**
+ * 🌐 상단 지구본 스위처 — 🇰🇷 한국 (KO) / 🌏 Global (EN) 딱 2분류
+ *  · 메뉴에는 2개만 보인다(나라가 늘어도 안 늘어남). PH·SG·MY 쿠키는 모두 Global 활성으로 표시.
+ *  · 실제 저장값은 기존 국가 코드(KR·SG·MY·PH)를 그대로 유지한다 — ?country= 딥링크·대회 일정 국가 칩·
+ *    국가별 메신저·전화번호·DB country 통계 무손상.
+ */
 export function CountryGlobeSwitcher({
   country,
   onChange,
@@ -122,7 +134,7 @@ export function CountryGlobeSwitcher({
   className?: string;
   /** 헤더용 컴팩트 버튼 (높이 36px) */
   compact?: boolean;
-  /** 좁은 모바일 헤더용 — 지구본 + 국기만 (국가 코드·화살표 숨김, 390px 가로 넘침 방지) */
+  /** 좁은 모바일 헤더용 — 2분류 이모지만 (🇰🇷 · 🌏, 390px 가로 넘침 방지) */
   iconOnly?: boolean;
 }) {
   const own = useCountryPreference(country);
@@ -149,12 +161,18 @@ export function CountryGlobeSwitcher({
     };
   }, [open]);
 
-  const cfg = getCountry(current);
-  const labels = getCountryLabels(current);
-  const currentLocale = cfg.locale;
+  // 🇰🇷 한국 / 🌏 Global 딱 2분류 — 내부 국가 코드(PH·SG·MY)는 그대로 두고 화면만 2개로 묶는다
+  const region = getSwitcherRegion(current);
+  const locale = getCountry(current).locale;
+  const copy = SWITCHER_COPY[locale];
+  const currentMeta = SWITCHER_REGION_META[region];
+  const currentLabel = switcherRegionLabel(region, locale);
 
-  function choose(next: CountryCode) {
+  function choose(nextRegion: SwitcherRegion) {
     setOpen(false);
+    if (nextRegion === region) return;
+    // Global: 기존 해외 국가 쿠키(PH·SG·MY)는 유지, 한국에서 바꾸면 안전한 영문 기본값(SG)
+    const next = resolveSwitcherCountry(nextRegion, current);
     if (next === current) return;
     setCurrent(next);
   }
@@ -165,22 +183,27 @@ export function CountryGlobeSwitcher({
         type="button"
         data-testid="country-globe-switcher"
         data-country={current}
+        data-region={region}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`${labels.countrySwitcherLabel}: ${cfg.flag} ${current}`}
-        title={labels.countrySwitcherLabel}
+        aria-label={`${copy.title}: ${currentMeta.flag} ${currentLabel} (${currentMeta.badge})`}
+        title={copy.title}
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center rounded-full border border-sky-200/90 bg-white text-slate-700 shadow-sm transition-colors hover:border-sky-300 hover:bg-sky-50 active:bg-sky-100 ${
-          iconOnly ? "h-9 gap-1 px-2 text-[12px]" : compact ? "h-9 gap-1.5 px-2.5 text-[12px]" : "h-9 gap-1.5 px-3 text-[12.5px]"
+          iconOnly ? "h-9 w-9 justify-center px-0 text-[15px]" : compact ? "h-9 gap-1.5 px-2.5 text-[12px]" : "h-9 gap-1.5 px-3 text-[12.5px]"
         } font-bold`}
       >
-        <GlobeIcon className={iconOnly || compact ? "h-[17px] w-[17px] text-blue-600" : "h-[18px] w-[18px] text-blue-600"} />
-        <span className="text-[15px] leading-none" aria-hidden="true">
-          {cfg.flag}
-        </span>
-        {iconOnly ? null : (
+        {iconOnly ? (
+          <span className="text-[16px] leading-none" aria-hidden="true">
+            {currentMeta.flag}
+          </span>
+        ) : (
           <>
-            <span className="leading-none tracking-wide">{current}</span>
+            <GlobeIcon className={compact ? "h-[17px] w-[17px] text-blue-600" : "h-[18px] w-[18px] text-blue-600"} />
+            <span className="text-[14px] leading-none" aria-hidden="true">
+              {currentMeta.flag}
+            </span>
+            <span className="whitespace-nowrap leading-none tracking-wide">{currentLabel}</span>
             <span
               className={`text-[9px] leading-none text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
               aria-hidden="true"
@@ -195,34 +218,44 @@ export function CountryGlobeSwitcher({
         <div
           role="listbox"
           data-testid="country-globe-menu"
-          aria-label={labels.chooseCountry}
-          className="absolute right-0 top-full z-50 mt-2 w-[248px] overflow-hidden rounded-2xl border border-sky-100 bg-white p-1.5 shadow-[0_22px_48px_-18px_rgba(37,99,235,0.45)]"
+          aria-label={copy.choose}
+          className="absolute right-0 top-full z-50 mt-2 w-[228px] overflow-hidden rounded-2xl border border-sky-100 bg-white p-1.5 shadow-[0_22px_48px_-18px_rgba(37,99,235,0.45)]"
         >
           <div className="px-2.5 pb-1.5 pt-1 text-[10.5px] font-extrabold tracking-wide text-slate-400">
-            🌐 {labels.chooseCountry}
+            🌐 {copy.choose}
           </div>
-          {COUNTRY_LIST.map((c) => {
-            const active = c.code === current;
-            const name = currentLocale === "ko" ? c.nameKo : c.name;
+          {SWITCHER_REGION_LIST.map((opt) => {
+            const active = opt.region === region;
+            const optionLabel = switcherRegionLabel(opt.region, locale);
             return (
               <button
-                key={c.code}
+                key={opt.region}
                 type="button"
                 role="option"
                 aria-selected={active}
-                data-testid={`country-option-${c.code}`}
-                onClick={() => choose(c.code)}
+                data-testid={`country-option-${opt.region}`}
+                data-code={opt.region === region ? current : opt.code}
+                onClick={() => choose(opt.region)}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
                   active ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-sky-50"
                 }`}
               >
                 <span className="text-[20px] leading-none" aria-hidden="true">
-                  {c.flag}
+                  {opt.flag}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-extrabold leading-tight">{name}</span>
-                  <span className="block text-[10.5px] font-semibold leading-tight text-slate-400">
-                    {c.code} · {c.dialCode} · {c.timeZone.replace("Asia/", "").replace(/_/g, " ")}
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-[13px] font-extrabold leading-tight">{optionLabel}</span>
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none ${
+                        active ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {opt.badge}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block truncate text-[10.5px] font-semibold leading-tight text-slate-400">
+                    {switcherRegionSub(opt.region, locale)}
                   </span>
                 </span>
                 {active ? (
