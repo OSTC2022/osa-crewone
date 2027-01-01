@@ -3,9 +3,13 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { VdotDetailView } from "@/components/vdot-detail-view";
+import { loadMemberAssignedPlan } from "@/lib/assigned-training-plans-server";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { todayKstDateKey } from "@/lib/kst";
+import { buildPaceWeeklySchedule } from "@/lib/pace-weekly-schedule";
+import { getDb } from "@/lib/supabase";
 import { loadVdotDetailData } from "@/lib/vdot-detail-data";
 
 export const dynamic = "force-dynamic";
@@ -40,12 +44,23 @@ export default async function PacePage({
   const isKakaoTalk = isKakaoTalkUserAgent(hdrs.get("user-agent"));
   const garminResult =
     sp.garmin === "connected" ? "connected" : sp.garmin === "error" ? "error" : null;
-  const data = await loadVdotDetailData(session.member, locale);
+  const isAdmin = isPlatformAdmin(session.member);
+  const today = todayKstDateKey();
+  // 상단 슬라이드 ① 「이번 주 주간 스케줄」 — /my-plan 과 같은 배정 플랜(토 18:00 KST 공개 게이트 적용 · 러닝 전용)
+  //  · 플랜 조회가 실패해도 트레이닝 랩 본체는 그대로 뜨도록 null 로 폴백한다
+  const [data, plan] = await Promise.all([
+    loadVdotDetailData(session.member, locale),
+    loadMemberAssignedPlan(getDb(), session.member.id, today, { isAdmin }).catch((error: unknown) => {
+      console.warn("[pace] loadMemberAssignedPlan failed", error instanceof Error ? error.message : error);
+      return null;
+    }),
+  ]);
+  const weeklySchedule = buildPaceWeeklySchedule({ plan, todayKst: today, isAdmin });
 
   return (
     <VdotDetailView
       memberId={session.member.id}
-      isPlatformAdmin={isPlatformAdmin(session.member)}
+      isPlatformAdmin={isAdmin}
       runs={data.runs}
       vdot={data.vdot}
       vdotHint={data.vdotHint}
@@ -63,6 +78,7 @@ export default async function PacePage({
       garminVo2Max={data.garminVo2Max}
       isKakaoTalk={isKakaoTalk}
       garminResult={garminResult}
+      weeklySchedule={weeklySchedule}
     />
   );
 }
