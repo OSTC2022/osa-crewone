@@ -928,6 +928,12 @@ export const KO = {
     modalListAria: "이번 주 7일 스케줄",
     modalWeeklyKm: "주간 총 {km}km",
     modalRest: "휴식",
+    modalRestHint: "회복을 위한 휴식일이에요. 가벼운 스트레칭만 해 주세요.",
+    modalPaceTitle: "목표 페이스",
+    modalStepsTitle: "실행 방법",
+    modalGlossaryTitle: "용어 설명",
+    modalNoteTitle: "코칭 메모",
+    modalDurationChip: "예상 {duration}",
   },
 
   loungeDir: {
@@ -5625,6 +5631,12 @@ export const EN: Messages = {
     modalListAria: "This week's 7-day schedule",
     modalWeeklyKm: "Weekly total {km}km",
     modalRest: "Rest",
+    modalRestHint: "A rest day for recovery — keep it to light stretching.",
+    modalPaceTitle: "Target pace",
+    modalStepsTitle: "How to run it",
+    modalGlossaryTitle: "Glossary",
+    modalNoteTitle: "Coach note",
+    modalDurationChip: "About {duration}",
   },
 
   loungeDir: {

@@ -403,3 +403,176 @@ test("i18n — homeSchedule KO/EN 키·placeholder 일치, EN 에 한글 없음,
   assert.ok(ko.modalOpenAria.trim());
   assert.ok(ko.modalListAria.trim());
 });
+
+/* ------------------------------------------------------------------ */
+/*  PR: 이번 주 스케줄 팝업 — 요일 행 아코디언 + 상세 훈련 풀            */
+/* ------------------------------------------------------------------ */
+
+test("상세 데이터 — 훈련일마다 목표 페이스·실행 방법·코칭 메모·예상 시간·심박이 담기고, 휴식일은 비어 있다", () => {
+  const model = ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM });
+  const view = hws.buildHomeWeeklySchedule({ plan: model, todayKst: "2027-01-01" });
+  assert.equal(view.state, "schedule");
+  const srcDays = PLAN.weeks[0].days;
+  for (let i = 0; i < 7; i += 1) {
+    const day = view.days[i];
+    const src = srcDays[i];
+    assert.equal(Array.isArray(day.main), true, `${day.date} main 배열`);
+    assert.equal("strength" in day, false, `${day.date} strength 필드 없음`);
+    if (src.kind === "rest") {
+      assert.deepEqual(day.main, [], `${day.date} 휴식일 실행 방법 없음`);
+      assert.equal(day.paceText, null);
+      assert.equal(day.hrText, null);
+      assert.equal(day.note, null);
+      assert.equal(day.durationMin, null);
+    } else {
+      assert.deepEqual(day.main, src.main, `${day.date} 실행 방법 그대로`);
+      assert.ok(day.main.length > 0, `${day.date} 실행 방법 있음`);
+      assert.ok(day.main.every((line) => typeof line === "string" && line.trim().length > 0));
+      assert.equal(day.paceText, src.paceText, `${day.date} 목표 페이스`);
+      assert.equal(day.hrText, src.hrText, `${day.date} 목표 심박`);
+      assert.equal(day.note, src.note, `${day.date} 코칭 메모`);
+      assert.equal(day.durationMin, src.durationMin, `${day.date} 예상 시간`);
+    }
+  }
+  // 목요일 템포 — "1km당 ○○/km · 400m(1바퀴) ○○" 포함 페이스 + 1️⃣~5️⃣ 단계 + 📖 용어 설명
+  const tempo = view.days[3];
+  assert.equal(tempo.kind, "tempo");
+  assert.ok(tempo.paceText.includes("1km당") && tempo.paceText.includes("400m(1바퀴)"), tempo.paceText);
+  for (const mark of ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]) {
+    assert.ok(tempo.main.some((line) => line.startsWith(mark)), `템포 ${mark} 단계`);
+  }
+  assert.ok(tempo.main.some((line) => line.startsWith("📖 용어 설명")), "📖 용어 설명 줄");
+  assert.ok(tempo.note && tempo.note.length > 0, "코칭 메모");
+  assert.ok(tempo.durationMin > 0, "예상 시간(분)");
+  // 근력·보강운동 문자열은 상세 데이터 어디에도 없다
+  const json = JSON.stringify(view);
+  for (const word of ["스쿼트", "근력:", "레그컬", "strength"]) {
+    assert.equal(json.includes(word), false, `보강운동 문자열 노출 금지(${word})`);
+  }
+});
+
+test("옛 플랜(짧은 main·필드 누락·비정상 값)도 깨지지 않는다 — 없는 필드는 빈 배열/null 폴백", () => {
+  const base = structuredClone(ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM }));
+  const srcDays = base.plan.weeks[0].days;
+  // 월: 옛 플랜처럼 짧은 한 줄 + 상세 필드 아예 없음
+  srcDays[0] = { ...srcDays[0], main: ["조깅 30분"], paceText: undefined, hrText: undefined, note: undefined, durationMin: undefined };
+  // 수: 비문자열·빈 문자열·공백 섞임 → 유효한 줄만 남긴다
+  srcDays[2] = { ...srcDays[2], main: ["  조깅 25분  ", "", null, 42, "   "], paceText: "   ", hrText: undefined, note: "", durationMin: "abc" };
+  // 목: 아주 긴 줄(400자 상한) + 1️⃣ 단계 줄 유지
+  srcDays[3] = { ...srcDays[3], main: ["가".repeat(500), "1️⃣ 워밍업: 길게", ...Array.from({ length: 30 }, (_, k) => `줄 ${k + 1}`)] };
+  // 금: 24줄 상한
+  srcDays[4] = { ...srcDays[4], main: Array.from({ length: 30 }, (_, k) => `줄 ${k + 1}`), durationMin: -5 };
+  // 토(휴식): 무슨 값이 들어 있어도 휴식일은 비운다
+  srcDays[5] = { ...srcDays[5], paceText: "E 페이스", main: ["뭔가"], note: "메모", durationMin: 40, hrText: "x" };
+
+  const view = hws.buildHomeWeeklySchedule({ plan: base, todayKst: "2027-01-01" });
+  assert.equal(view.state, "schedule");
+  const [mon, , wed, thu, fri, sat] = view.days;
+  assert.deepEqual(mon.main, ["조깅 30분"], "짧은 옛 문장 그대로");
+  assert.equal(mon.paceText, null);
+  assert.equal(mon.hrText, null);
+  assert.equal(mon.note, null);
+  assert.equal(mon.durationMin, null);
+  assert.deepEqual(wed.main, ["조깅 25분"], "비문자열·빈 줄 제거 후 유효 줄만");
+  assert.equal(wed.paceText, null);
+  assert.equal(wed.note, null);
+  assert.equal(wed.durationMin, null, "숫자가 아닌 durationMin 은 null");
+  assert.equal(thu.main.length, 24, "main 줄 수 상한 24");
+  assert.equal(thu.main[0].length, 400, "긴 줄 400자 상한");
+  assert.ok(thu.main[0].endsWith("…"));
+  assert.equal(thu.main[1], "1️⃣ 워밍업: 길게");
+  assert.equal(fri.main.length, 24);
+  assert.equal(fri.main[0], "줄 1");
+  assert.equal(fri.durationMin, null, "음수 durationMin 은 null");
+  assert.deepEqual(sat.main, [], "휴식일은 상세 비움");
+  assert.equal(sat.paceText, null);
+  assert.equal(sat.note, null);
+  assert.equal(sat.durationMin, null);
+  assert.equal(sat.hrText, null);
+});
+
+test("066 공개 게이트 — 미공개 주차의 상세(페이스·실행 방법·메모)도 잠김 상태에서 절대 노출하지 않는다", () => {
+  const base = structuredClone(ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM }));
+  const week2 = PLAN.weeks[1];
+  const tampered = {
+    ...base,
+    releasedUntilWeek: 1,
+    totalWeeks: 4,
+    plan: { ...base.plan, weeks: structuredClone(PLAN.weeks.slice(0, 2)) },
+  };
+  const locked = hws.buildHomeWeeklySchedule({ plan: tampered, todayKst: week2.days[0].date });
+  assert.equal(locked.state, "locked");
+  const json = JSON.stringify(locked);
+  for (const d of week2.days) {
+    if (d.title && d.title !== "휴식") assert.equal(json.includes(d.title), false, "미공개 2주차 제목 노출 금지");
+    if (d.paceText) assert.equal(json.includes(d.paceText), false, "미공개 2주차 페이스 노출 금지");
+    if (d.note) assert.equal(json.includes(d.note), false, "미공개 2주차 메모 노출 금지");
+    for (const line of d.main ?? []) {
+      if (line.length >= 8) assert.equal(json.includes(line), false, "미공개 2주차 실행 방법 노출 금지");
+    }
+  }
+  assert.equal("days" in locked, false, "잠김 상태에는 요일 상세 자체가 없다");
+});
+
+test("아코디언 UI — 훈련일 행 탭으로 펼침(aria-expanded·▾) · 한 번에 하나 · 요일 칸/오늘 기본 펼침 · 휴식일은 조용한 안내", () => {
+  const src = readFileSync(path.join(root, "components/home-schedule-race-slider.tsx"), "utf8");
+  // 행 자체가 버튼 + aria-expanded/aria-controls + 우측 ▾ 화살표(펼치면 회전)
+  assert.ok(src.includes("aria-expanded={expanded}"), "aria-expanded");
+  assert.ok(src.includes("aria-controls={`home-weekly-modal-detail-${day.date}`}"), "aria-controls");
+  assert.ok(src.includes("data-testid={`home-weekly-modal-toggle-${day.date}`}"), "요일 행 토글 버튼");
+  assert.ok(src.includes("data-testid={`home-weekly-modal-chevron-${day.date}`}"), "우측 ▾ 화살표");
+  assert.ok(src.includes("▾"), "▾ 화살표 문자");
+  assert.ok(src.includes('expanded ? "rotate-180" : ""'), "펼치면 화살표 회전");
+  assert.ok(src.includes("onClick={() => onToggleDay(day.date)}"), "탭하면 그 요일 토글");
+  // 한 번에 하나만 열기 · 다시 누르면 접기
+  assert.ok(src.includes("const expanded = expandable && expandedDate === day.date;"), "한 번에 하나만 펼침");
+  assert.ok(src.includes("cur.expandedDate === date ? null : date"), "다시 누르면 접기");
+  assert.ok(src.includes("setWeeklyModal({ focusDate: focus, expandedDate: initialExpandedDate(weekly, focus) })"), "열 때 초기 펼침 요일 결정");
+  assert.ok(src.includes("function initialExpandedDate(weekly: HomeWeeklyScheduleModel, focusDate: string | null)"), "초기 펼침 헬퍼");
+  assert.ok(src.includes("const day = days.find((d) => d.date === focusDate);") && src.includes("return day && hasDayDetail(day) ? day.date : null;"), "요일 칸(focusDate)으로 열면 그 요일이 처음부터 펼쳐짐");
+  assert.ok(src.includes("const today = days.find((d) => d.isToday);") && src.includes("return today && hasDayDetail(today) ? today.date : null;"), "카드 본문으로 열면 오늘이 훈련일일 때 펼침");
+  assert.ok(src.includes("data-expanded={expanded ? \"1\" : undefined}"), "펼침 상태 표시");
+  // 휴식일 — 아코디언 없이 조용한 안내 한 줄
+  assert.ok(src.includes("if (day.isRest) return false;"), "휴식일은 아코디언 없음");
+  assert.ok(src.includes("t.modalRestHint"), "휴식 안내 한 줄");
+  assert.ok(KO.homeSchedule.modalRestHint.includes("회복을 위한 휴식일이에요"), "휴식 안내 문구");
+  // 펼쳐진 상세 — 목표 페이스 · 1️⃣~5️⃣ 실행 방법 · 📖 용어 설명 박스 · 코칭 메모 · 예상 시간 · 심박
+  assert.ok(src.includes("function WeeklyDayDetail("), "상세 패널 컴포넌트");
+  assert.ok(src.includes("home-weekly-modal-pace-"), "🎯 목표 페이스 박스");
+  assert.ok(src.includes("t.modalPaceTitle") && src.includes("day.paceText"), "paceText 표시");
+  // 실행 방법 + 📖 용어 설명은 /my-plan 날짜 상세와 같은 공용 컴포넌트로 렌더한다
+  assert.ok(src.includes('import { TrainingSessionSteps } from "@/components/training-session-steps"'), "공용 실행 방법 컴포넌트 import");
+  assert.ok(src.includes("<TrainingSessionSteps") && src.includes("lines={mainLines}"), "공용 컴포넌트로 main 렌더");
+  assert.ok(src.includes("testIdPrefix={`home-weekly-modal-${dateKey}`}"), "공용 컴포넌트 testId 접두사");
+  assert.ok(src.includes("glossaryTitle={t.modalGlossaryTitle}"), "📖 용어 설명 제목");
+  assert.ok(src.includes("t.modalStepsTitle"), "실행 방법 섹션 제목");
+  assert.ok(src.includes("home-weekly-modal-note-") && src.includes("day.note") && src.includes("t.modalNoteTitle"), "코칭 메모");
+  assert.ok(src.includes("home-weekly-modal-duration-") && src.includes("day.durationMin") && src.includes("formatPlanDurationLabel"), "예상 시간");
+  assert.ok(src.includes("formatPlanKm(day.distanceKm)"), "거리 칩");
+  assert.ok(src.includes("day.hrText"), "목표 심박");
+  assert.ok(src.includes("weekly-day-detail-in"), "부드럽게 펼쳐지는 애니메이션");
+  assert.ok(src.includes("row?.scrollIntoView({ block: \"nearest\" })"), "펼친 요일 행이 보이게 스크롤");
+  // 상세는 펼쳐진 요일 아래에만 렌더 · 상세 없는 옛 플랜은 버튼 없이 그대로
+  assert.ok(src.includes("{expanded ? <WeeklyDayDetail day={day} dateKey={day.date} panelRef={expandedRef} /> : null}"), "펼쳐진 요일에만 상세 렌더");
+  assert.ok(src.includes("function hasDayDetail(day: HomeWeeklyDayModel)"), "상세 유무 판별");
+  assert.ok(src.includes("const expandable = hasDayDetail(day);"), "상세 있을 때만 토글 버튼");
+  // CSS 애니메이션
+  const css = readFileSync(path.join(root, "app/globals.css"), "utf8");
+  assert.ok(css.includes("@keyframes weekly-day-detail-in") && css.includes(".weekly-day-detail-in"), "아코디언 펼침 keyframe");
+  // 보강운동 미노출 유지
+  assert.equal(src.includes("strength"), false, "보강운동 렌더링 없음");
+});
+
+test("i18n — 아코디언 상세 문구 KO/EN 키 추가", () => {
+  const ko = KO.homeSchedule;
+  const en = EN.homeSchedule;
+  assert.equal(ko.modalRestHint, "회복을 위한 휴식일이에요. 가벼운 스트레칭만 해 주세요.");
+  assert.equal(ko.modalPaceTitle, "목표 페이스");
+  assert.equal(ko.modalStepsTitle, "실행 방법");
+  assert.equal(ko.modalGlossaryTitle, "용어 설명");
+  assert.equal(ko.modalNoteTitle, "코칭 메모");
+  assert.equal(ko.modalDurationChip, "예상 {duration}");
+  assert.equal(en.modalPaceTitle, "Target pace");
+  assert.equal(en.modalDurationChip, "About {duration}");
+  assert.deepEqual(Object.keys(ko).sort(), Object.keys(en).sort());
+});
