@@ -3,11 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import {
   MAX_ACTIVITY_FILES_PER_UPLOAD,
   MAX_ACTIVITY_FILE_BYTES,
   parseActivityFile,
 } from "@/lib/activity-file-parser";
+import { formatMessage } from "@/lib/i18n/messages";
 
 export type ActivityFileUploadResult = {
   fileName: string;
@@ -64,12 +66,23 @@ export function ActivityFileUpload({
   testId = "activity-import",
   className = "",
   compact = false,
+  variant = "bar",
+  chipClassName = "",
 }: {
   testId?: string;
   className?: string;
   compact?: boolean;
+  /**
+   * "bar" = 기존 1줄 업로드 바(시계 연동 모달) ·
+   * "chip" = 부모 그리드(예: /me 상단 컴팩트 액션 바)의 3등분 버튼 1칸 — 버튼·숨은 파일 입력·상태 영역(col-span-full)을 함께 그린다.
+   */
+  variant?: "bar" | "chip";
+  /** variant="chip" 일 때 부모가 넘기는 버튼 클래스 — 옆의 다른 버튼과 같은 모양을 쓴다 */
+  chipClassName?: string;
 }) {
   const router = useRouter();
+  const { m } = useI18n();
+  const qa = m.meQuickActions;
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<ActivityFileUploadResult[] | null>(null);
@@ -189,6 +202,123 @@ export function ActivityFileUpload({
     if (files.length > 0) void submitFiles(files);
   }
 
+  const hasStatus = busy || Boolean(requestError) || Boolean(summary && results);
+  const busyNode = busy ? (
+    <p
+      data-testid={`${testId}-busy`}
+      className={`text-[11.5px] font-bold text-blue-600 ${variant === "chip" ? "" : "pb-2"}`}
+    >
+      {variant === "chip" ? qa.uploadBusy : "파일을 읽고 기록을 저장하는 중이에요…"}
+    </p>
+  ) : null;
+  const errorNode = requestError ? (
+    <p
+      role="alert"
+      data-testid={`${testId}-error`}
+      className={`rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] font-bold text-rose-600 ${
+        variant === "chip" ? "" : "mb-2"
+      }`}
+    >
+      {requestError}
+    </p>
+  ) : null;
+  const summaryNode =
+    summary && results ? (
+      <div
+        data-testid={`${testId}-summary`}
+        data-success={summary.success}
+        data-duplicate={summary.duplicate}
+        data-failed={summary.failed}
+        className={variant === "chip" ? "rounded-xl border border-sky-100 bg-white/80 px-2.5 py-2" : "pb-2.5"}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold">
+          <span data-testid={`${testId}-summary-text`} className="rounded-full bg-white px-2.5 py-1 text-slate-700 ring-1 ring-sky-100">
+            성공 <span className="text-emerald-600">{summary.success}건</span> · 중복 제외{" "}
+            <span className="text-amber-600">{summary.duplicate}건</span> · 실패{" "}
+            <span className="text-rose-600">{summary.failed}건</span>
+          </span>
+        </div>
+        <ul data-testid={`${testId}-result-list`} className="mt-2 space-y-1">
+          {results.map((r, i) => (
+            <li
+              key={`${r.fileName}-${i}`}
+              data-testid={`${testId}-result-${i}`}
+              data-status={r.status}
+              className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                r.status === "success"
+                  ? "border-emerald-100 bg-emerald-50/70"
+                  : r.status === "duplicate"
+                    ? "border-amber-100 bg-amber-50/70"
+                    : "border-rose-100 bg-rose-50/60"
+              }`}
+            >
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                  r.status === "success"
+                    ? "bg-emerald-600 text-white"
+                    : r.status === "duplicate"
+                      ? "bg-amber-500 text-white"
+                      : "bg-rose-600 text-white"
+                }`}
+              >
+                {statusLabel(r.status)}
+              </span>
+              <span className="min-w-0 max-w-full truncate font-bold text-slate-700">{r.fileName}</span>
+              {r.status !== "failed" && r.activityDate && r.distanceKm != null ? (
+                <span className="shrink-0 font-mono text-[10.5px] font-bold text-blue-600">
+                  {r.activityDate} · {r.distanceKm}km
+                </span>
+              ) : null}
+              {r.reason ? <span className="w-full text-[10.5px] font-semibold text-slate-500">{r.reason}</span> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
+  if (variant === "chip") {
+    /* 컴팩트 액션 바 1칸 — 부모 그리드의 셋째 칸 버튼. 진행·결과는 그리드 아래 전체 폭(col-span-full)으로 펼침 */
+    return (
+      <>
+        <button
+          type="button"
+          data-testid={`${testId}-button`}
+          disabled={busy}
+          aria-label={formatMessage(qa.uploadAria, { max: MAX_ACTIVITY_FILES_PER_UPLOAD })}
+          title={formatMessage(qa.uploadTitle, { max: MAX_ACTIVITY_FILES_PER_UPLOAD })}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className={`${chipClassName} ${dragging ? "ring-2 ring-blue-400 ring-offset-1" : ""} disabled:opacity-60`}
+        >
+          <span aria-hidden="true" className="shrink-0 text-[13px] leading-none">
+            📁
+          </span>
+          <span className="truncate">{busy ? qa.uploadBusyShort : qa.uploadLabel}</span>
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".fit,.gpx"
+          multiple
+          hidden
+          data-testid={`${testId}-input`}
+          onChange={onInputChange}
+        />
+        {/* data-testid 는 기존과 동일하게 유지 — 상태가 없으면 hidden */}
+        <div data-testid={testId} className={`col-span-full min-w-0 ${hasStatus ? "mt-2 space-y-1.5" : "hidden"}`}>
+          {busyNode}
+          {errorNode}
+          {summaryNode}
+        </div>
+      </>
+    );
+  }
+
   return (
     <section
       data-testid={testId}
@@ -241,66 +371,9 @@ export function ActivityFileUpload({
           onChange={onInputChange}
         />
       </div>
-      {busy ? (
-        <p data-testid={`${testId}-busy`} className="pb-2 text-[11.5px] font-bold text-blue-600">
-          파일을 읽고 기록을 저장하는 중이에요…
-        </p>
-      ) : null}
-      {requestError ? (
-        <p
-          role="alert"
-          data-testid={`${testId}-error`}
-          className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] font-bold text-rose-600"
-        >
-          {requestError}
-        </p>
-      ) : null}
-      {summary && results ? (
-        <div data-testid={`${testId}-summary`} data-success={summary.success} data-duplicate={summary.duplicate} data-failed={summary.failed} className="pb-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold">
-            <span data-testid={`${testId}-summary-text`} className="rounded-full bg-white px-2.5 py-1 text-slate-700 ring-1 ring-sky-100">
-              성공 <span className="text-emerald-600">{summary.success}건</span> · 중복 제외{" "}
-              <span className="text-amber-600">{summary.duplicate}건</span> · 실패{" "}
-              <span className="text-rose-600">{summary.failed}건</span>
-            </span>
-          </div>
-          <ul data-testid={`${testId}-result-list`} className="mt-2 space-y-1">
-            {results.map((r, i) => (
-              <li
-                key={`${r.fileName}-${i}`}
-                data-testid={`${testId}-result-${i}`}
-                data-status={r.status}
-                className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-xl border px-2.5 py-1.5 text-[11px] ${
-                  r.status === "success"
-                    ? "border-emerald-100 bg-emerald-50/70"
-                    : r.status === "duplicate"
-                      ? "border-amber-100 bg-amber-50/70"
-                      : "border-rose-100 bg-rose-50/60"
-                }`}
-              >
-                <span
-                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold ${
-                    r.status === "success"
-                      ? "bg-emerald-600 text-white"
-                      : r.status === "duplicate"
-                        ? "bg-amber-500 text-white"
-                        : "bg-rose-600 text-white"
-                  }`}
-                >
-                  {statusLabel(r.status)}
-                </span>
-                <span className="min-w-0 max-w-full truncate font-bold text-slate-700">{r.fileName}</span>
-                {r.status !== "failed" && r.activityDate && r.distanceKm != null ? (
-                  <span className="shrink-0 font-mono text-[10.5px] font-bold text-blue-600">
-                    {r.activityDate} · {r.distanceKm}km
-                  </span>
-                ) : null}
-                {r.reason ? <span className="w-full text-[10.5px] font-semibold text-slate-500">{r.reason}</span> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {busyNode}
+      {errorNode}
+      {summaryNode}
     </section>
   );
 }

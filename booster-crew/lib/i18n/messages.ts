@@ -2983,6 +2983,26 @@ export const KO = {
     plateOther: "기타",
   },
 
+  /* /me 상단 컴팩트 액션 바 — [👟 신발장] [📅 월 공유] [📁 파일 올리기] 가로 한 줄 */
+  meQuickActions: {
+    groupAria: "빠른 실행 — 신발장 · 월 마일리지 공유 · 파일 올리기",
+    shoeLabel: "신발장",
+    shoeAria: "내 신발장 {n}켤레{defaultPart} — 펼치기",
+    shoeAriaEmpty: "내 신발장 — 아직 등록한 러닝화가 없어요. 펼쳐서 추가하기",
+    shoeAriaOpen: "내 신발장 접기",
+    shoeDefaultPart: " · 기본 {name} {km}km",
+    monthlyLabel: "월 공유",
+    monthlyAria: "월 마일리지 공유 — {km}km · {runs}회{extra}",
+    monthlyExtra: " · {duration}",
+    monthlyTitle: "이 달 기록으로 월 마일리지 카드 만들기",
+    uploadLabel: "파일 올리기",
+    uploadBusyShort: "올리는 중…",
+    uploadBusy: "파일을 읽고 기록을 저장하는 중이에요…",
+    uploadAria: ".FIT / .GPX 올리기 — 최대 10MB · 한 번에 {max}개까지",
+    uploadTitle:
+      "가민·애플워치·코로스·스트라바에서 내려받은 .fit / .gpx 파일을 올리면 연동 전 과거 기록도 바로 반영됩니다. 최대 10MB · 한 번에 {max}개까지",
+  },
+
   regularRunEditor: {
     errRequest: "요청을 처리하지 못했습니다.",
     errNetwork: "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
@@ -7605,6 +7625,26 @@ export const EN: Messages = {
     plateRock: "Rock plate",
     plateGlassFiber: "Glass-fiber rod",
     plateOther: "Other",
+  },
+
+  /* /me top compact action bar — [👟 Shoes] [📅 Monthly] [📁 Upload] in one row */
+  meQuickActions: {
+    groupAria: "Quick actions — shoe closet · monthly mileage share · file upload",
+    shoeLabel: "Shoes",
+    shoeAria: "Open my shoe closet — {n} pairs{defaultPart}",
+    shoeAriaEmpty: "Open my shoe closet — no running shoes yet. Open to add your first pair",
+    shoeAriaOpen: "Collapse my shoe closet",
+    shoeDefaultPart: " · default {name} {km}km",
+    monthlyLabel: "Monthly",
+    monthlyAria: "Share monthly mileage — {km}km · {runs} runs{extra}",
+    monthlyExtra: " · {duration}",
+    monthlyTitle: "Make a monthly mileage card from this month's runs",
+    uploadLabel: "Upload",
+    uploadBusyShort: "Uploading…",
+    uploadBusy: "Reading your files and saving the runs…",
+    uploadAria: "Upload .FIT / .GPX files — up to 10MB · {max} at a time",
+    uploadTitle:
+      "Upload .fit / .gpx files downloaded from Garmin, Apple Watch, COROS or Strava to add past runs right away. Up to 10MB · {max} at a time",
   },
 
   regularRunEditor: {
