@@ -8,7 +8,8 @@
  *      - 토 17:59 KST 잠김 / 토 18:00 KST 열림 / 월요일은 새 주차
  *      - 미공개 주차의 날짜·제목·거리·세션은 어떤 상태에서도 모델에 없다
  *  · 근력·보강운동(strength)은 모델에 담지 않는다 — 러닝 스케줄만
- *  · 슬라이드 컴포넌트 구성(2장 순서 · snap-x mandatory · 탭 · 2점 인디케이터 · 링크 보존)과
+ *  · 가로 카드 스트립 컴포넌트 구성([주간 스케줄 가로 카드] → [대회 1] → [대회 2] → … · snap-x mandatory ·
+ *    섹션 헤더 하나 · 탭 제거 · 점/카운터 인디케이터 · 기존 대회 카드·상세 모달 보존)와
  *    /home 페이지 연결, KO/EN 문구를 정적으로 검증한다
  */
 import test from "node:test";
@@ -273,27 +274,52 @@ test("근력·보강운동 항목은 모델에 담지 않는다(러닝 스케줄
   assert.equal("strengthIncluded" in view, false);
 });
 
-test("슬라이드 컴포넌트 — 2장(스케줄 → 대회) · snap-x mandatory · 탭 · 2점 인디케이터 · 기존 대회 카드 보존", () => {
+test("가로 카드 스트립 컴포넌트 — [주간 스케줄 가로 카드] → [대회 1] → [대회 2] · snap-x mandatory · 점 인디케이터 · 탭 제거", () => {
   const src = readFileSync(path.join(root, "components/home-schedule-race-slider.tsx"), "utf8");
   assert.ok(src.includes('"use client"'));
   assert.ok(src.includes("snap-x snap-mandatory"));
-  assert.ok(src.includes('role="tablist"'));
-  // 슬라이드 순서: 1번 스케줄 → 2번 대회(HomeRaceList 그대로)
-  assert.ok(src.indexOf('id: "schedule"') > -1 && src.indexOf('id: "races"') > src.indexOf('id: "schedule"'));
-  assert.ok(src.includes("<HomeRaceList items={races} />"), "2번 슬라이드는 기존 HomeRaceList 그대로");
-  // data-testid 링크·버튼
-  assert.ok(src.includes('href="/my-plan"'), "전체 보기 → /my-plan");
-  assert.ok(src.includes('href="/my-plan/create"'), "빈 상태 CTA → /my-plan/create");
-  assert.ok(src.includes("home-slider-tab-"), "헤더 탭 전환");
-  assert.ok(src.includes("home-slider-dot-"), "2점 인디케이터");
-  assert.ok(src.includes("home-weekly-day-"), "요일별 행");
+  // 큰 2탭 제거 → 섹션 헤더 하나
+  assert.equal(src.includes('role="tablist"'), false, "2탭 제거");
+  assert.equal(src.includes("home-slider-tab-"), false, "탭 버튼 제거");
+  assert.ok(src.includes("t.header"), "섹션 헤더(이번 주 스케줄 · 참가 대회)");
+  assert.ok(src.includes("t.headerAll"), "헤더 전체 →");
+  assert.ok(src.includes('href="/me"'), "헤더 전체 → /me");
+  // 카드 순서: 카드 1 주간 스케줄 → 대회 1 → 대회 2 … (races.map)
+  assert.ok(src.indexOf('id: "schedule"') > -1);
+  assert.ok(src.indexOf("races.map(") > src.indexOf('id: "schedule"'), "주간 스케줄 다음에 대회 카드들이 순서대로");
+  assert.ok(src.includes("<HomeRaceCard item={race}"), "기존 대회 배너 카드 그대로 한 장씩");
+  assert.ok(src.includes("<HomeRaceDetailModal"), "대회 상세 모달 보존");
+  assert.equal(src.includes("<HomeRaceList"), false, "대회는 목록이 아니라 카드 스트립");
+  // 주간 스케줄 가로 카드: 7칸 그리드 · 링크 · 상태별 카드
+  assert.ok(src.includes("grid-cols-7"), "월~일 가로 7칸");
+  assert.ok(src.includes("shortKmLabel"), "간략 거리(8k)");
+  assert.ok(src.includes("dayRest"), "휴식 라벨(휴)");
+  assert.ok(src.includes('href="/my-plan"'), "카드 전체 탭 → /my-plan");
+  assert.ok(src.includes('href="/my-plan/create"'), "빈 상태 만들기 → /my-plan/create");
+  assert.ok(src.includes("home-weekly-day-"), "요일 칸");
+  assert.ok(src.includes("home-weekly-done-"), "완료 ✓ 점");
+  assert.ok(src.includes("aria-current={day.isToday ? \"date\" : undefined}"), "오늘 요일 강조");
+  assert.ok(src.includes("home-weekly-card"), "스케줄 카드");
   assert.ok(src.includes("home-weekly-empty"), "빈 상태 안내");
   assert.ok(src.includes("home-weekly-upcoming"), "시작 전 안내");
   assert.ok(src.includes("home-weekly-locked"), "미공개 잠김 안내");
+  assert.ok(src.includes("home-slider-dot-"), "점 인디케이터");
+  assert.ok(src.includes("home-slider-counter"), "카드가 많을 때 간략 카운터");
+  assert.ok(src.includes("const count = cards.length;"), "카드 개수 = 1(주간 스케줄) + 대회 수");
+  assert.equal(src.includes("const count = 2;"), false, "2장 고정 아님");
   assert.ok(src.includes("useI18n"), "문구는 i18n 사용");
   assert.equal(src.includes("strength"), false, "보강운동 렌더링 없음");
-  // 인디케이터·탭 개수는 2장 고정
-  assert.ok(src.includes("const count = 2;"));
+});
+
+test("대회 카드·상세 모달을 HomeRaceList 에서 그대로 추출해 공유한다", () => {
+  const src = readFileSync(path.join(root, "components/home-race-list.tsx"), "utf8");
+  assert.ok(src.includes("export function HomeRaceCard("), "개별 대회 배너 카드 export");
+  assert.ok(src.includes("export function HomeRaceDetailModal("), "대회 상세 모달 export");
+  // 기존 마크업·testid·모달 내용 그대로
+  assert.ok(src.includes("data-testid={`home-race-bar-${item.kind}`}"));
+  assert.ok(src.includes('data-testid="home-race-modal"'));
+  assert.ok(src.includes("<HomeRaceCard key={item.id}"));
+  assert.ok(src.includes("<HomeRaceDetailModal"));
 });
 
 test("/home 페이지 — MY CARD 아래 슬라이드를 연결하고, 활성 플랜을 공개 게이트 옵션과 함께 불러온다", () => {
@@ -322,11 +348,14 @@ test("i18n — homeSchedule KO/EN 키·placeholder 일치, EN 에 한글 없음,
     assert.deepEqual(placeholders(ko[key]), placeholders(en[key]), `${key} placeholder 불일치`);
     assert.equal(HANGUL.test(en[key]), false, `EN.homeSchedule.${key} 에 한글`);
   }
-  assert.equal(ko.title, "이번 주 훈련 스케줄");
+  assert.equal(ko.header, "이번 주 스케줄 · 참가 대회");
+  assert.equal(ko.headerAll, "전체 →");
+  assert.equal(ko.title, "이번 주 스케줄");
   assert.equal(ko.viewAll, "전체 보기 →");
-  assert.equal(ko.emptyTitle, "아직 설정된 주간 스케줄이 없어요");
-  assert.ok(ko.emptyHint.includes("매주 토요일 18시"), "빈 상태 안내문");
-  assert.ok(ko.emptyCta.includes("주간 러닝 스케줄 만들기"), "빈 상태 CTA");
-  assert.equal(ko.tabSchedule, "이번 주 스케줄");
-  assert.equal(ko.tabRaces, "참가 대회");
+  assert.equal(ko.dayRest, "휴");
+  assert.equal(ko.emptyTitle, "주간 러닝 스케줄이 없어요");
+  assert.ok(ko.emptyHint.includes("토 18시"), "빈 상태 안내문 — 토 18시 1주씩 공개");
+  assert.ok(ko.emptyCta.includes("만들기"), "빈 상태 CTA — 만들기 →");
+  assert.equal(ko.tabSchedule, undefined, "2탭 문구 제거");
+  assert.equal(ko.tabRaces, undefined, "2탭 문구 제거");
 });

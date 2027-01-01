@@ -9,8 +9,8 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  *  · (A) 첫 카드 = MY CARD(이름 · ⚙ 내 카드 설정 꾸미기 버튼) → 옆 카드로 넘기면
  *        빈 MY CREW CARD + 무소속 러너 배지 + 📮 내 가입 신청 현황(목록·크루 코드 입력)
  *        ("아직 소속 크루가 없어요" + [🏟️ 광장에서 크루 탐색](/lounge?tab=crews) + [+ 크루 생성](/crew?create=1))
- *  · (B) 그 아래 = 크루원 홈과 같은 2장 슬라이드 — ① 이번 주 훈련 스케줄(empty → /my-plan/create)
- *        ↔ ② 내가 참가신청한 대회(데모 마라톤 바)
+ *  · (B) 그 아래 = 크루원 홈과 같은 가로 카드 스트립 — [이번 주 스케줄 가로 카드(empty → /my-plan/create)]
+ *        → [내가 참가신청한 대회(데모 마라톤 배너 카드)] · 큰 2탭 없음 · 점 인디케이터
  *  · 「지역별 인기 크루」(CrewDirectory · 크루 검색)는 /home 무소속 화면에 없다
  *  · 390px 가로 넘침 0 · 콘솔/런타임 에러 0 · 실DB 쓰기 0
  */
@@ -100,7 +100,7 @@ test.describe("🎴 무소속 /home — MY CARD ↔ 빈 MY CREW CARD + 가입신
     expectNoPageIssues(issues, "무소속 /home (A)");
   });
 
-  test("(B) 하단 — 1번 이번 주 스케줄(empty → 주간 러닝 스케줄 만들기) ↔ 2번 내가 참가신청한 대회(데모 마라톤)", async ({ page }) => {
+  test("(B) 하단 가로 카드 스트립 — [주간 스케줄 가로 카드] → [데모 마라톤 대회 카드] · 스와이프/점 이동", async ({ page }) => {
     const issues = trackPageIssues(page);
     const res = await page.goto("/preview/crewless-onboarding", { waitUntil: "networkidle" });
     expect(res?.status(), "미리보기 HTTP 200").toBe(200);
@@ -109,44 +109,48 @@ test.describe("🎴 무소속 /home — MY CARD ↔ 빈 MY CREW CARD + 가입신
     await slider.scrollIntoViewIfNeeded();
     await expect(slider).toBeVisible();
     await expect(slider).toHaveAttribute("data-active-slide", "schedule");
+    await expect(slider).toHaveAttribute("data-slide-count", "2");
+    await expect(slider.locator('[data-testid="home-slider-track"]')).toHaveClass(/snap-x/);
+    await expect(slider.locator('[data-testid="home-slider-track"]')).toHaveClass(/snap-mandatory/);
 
-    // 헤더 탭 2개 (이번 주 스케줄 ↔ 참가 대회)
-    const tabSchedule = page.locator('[data-testid="home-slider-tab-schedule"]');
-    const tabRaces = page.locator('[data-testid="home-slider-tab-races"]');
-    await expect(tabSchedule).toHaveAttribute("aria-selected", "true");
-    await expect(tabRaces).toHaveAttribute("aria-selected", "false");
-    await expect(page.locator('[data-testid="home-slider-dot-schedule"]')).toHaveCount(1);
-    await expect(page.locator('[data-testid="home-slider-dot-races"]')).toHaveCount(1);
+    // 큰 2탭 제거 → 섹션 헤더 하나(이번 주 스케줄 · 참가 대회 | 전체 → /me) + 점 인디케이터
+    await expect(page.locator('[role="tab"], [role="tablist"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="home-slider-tab-"]')).toHaveCount(0);
+    await expect(slider.locator("h2")).toHaveText("이번 주 스케줄 · 참가 대회");
+    await expect(page.locator('[data-testid="home-slider-all"]')).toHaveAttribute("href", "/me");
+    await expect(page.locator('[data-testid="home-slider-dot-0"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="home-slider-dot-1"]')).toHaveCount(1);
 
-    // 1번 슬라이드(기본) — 아직 설정된 주간 스케줄이 없어요 + [주간 러닝 스케줄 만들기] → /my-plan/create
-    const slideSchedule = page.locator('[data-testid="home-slider-slide-schedule"]');
-    const slideRaces = page.locator('[data-testid="home-slider-slide-races"]');
-    await expect(slideSchedule).toBeInViewport();
-    await expect(slideRaces).not.toBeInViewport();
-    const weeklyEmpty = slideSchedule.locator('[data-testid="home-weekly-empty"]');
+    // 카드 1(기본 표시) — 주간 스케줄 없음 안내 + [만들기 →] → /my-plan/create
+    const cardSchedule = page.locator('[data-testid="home-slider-card-schedule"]');
+    const cardRace = page.locator('[data-testid^="home-slider-card-race-"]');
+    await expect(cardRace).toHaveCount(1);
+    await expect(cardSchedule).toBeInViewport();
+    // 다음 카드(대회)는 오른쪽 가장자리에 살짝만 보인다(peek) — 절반 이상은 화면 밖
+    await expect(cardRace).not.toBeInViewport({ ratio: 0.5 });
+    const weeklyEmpty = cardSchedule.locator('[data-testid="home-weekly-empty"]');
     await expect(weeklyEmpty).toBeVisible();
-    await expect(weeklyEmpty).toContainText("아직 설정된 주간 스케줄이 없어요");
-    const weeklyCreate = slideSchedule.locator('[data-testid="home-weekly-create"]');
-    await expect(weeklyCreate).toHaveAttribute("href", "/my-plan/create");
-    await expect(weeklyCreate).toContainText("주간 러닝 스케줄 만들기");
+    await expect(weeklyEmpty).toContainText("주간 러닝 스케줄이 없어요");
+    await expect(weeklyEmpty).toContainText("토 18시 1주씩 공개");
+    await expect(weeklyEmpty).toHaveAttribute("href", "/my-plan/create");
+    await expect(cardSchedule.locator('[data-testid="home-weekly-create"]')).toContainText("만들기 →");
 
-    // 2번 슬라이드(옆으로 넘기면) — 내가 참가신청한 대회
-    await tabRaces.click();
-    await expect(slider).toHaveAttribute("data-active-slide", "races");
-    await expect(tabRaces).toHaveAttribute("aria-selected", "true");
-    await expect(tabSchedule).toHaveAttribute("aria-selected", "false");
-    await expect(slideRaces).toBeInViewport();
-    await expect(slideSchedule).not.toBeInViewport();
-    const raceBar = slideRaces.locator('[data-testid="home-race-bar-regular"]');
+    // 점 인디케이터로 카드 2(대회) → 데모 마라톤 카드가 화면에 들어온다
+    await page.locator('[data-testid="home-slider-dot-1"]').click();
+    await expect(slider).toHaveAttribute("data-active-index", "1");
+    await expect(slider).toHaveAttribute("data-active-slide", /^race-/);
+    await expect(cardRace).toBeInViewport();
+    await expect(cardSchedule).not.toBeInViewport({ ratio: 0.5 });
+    const raceBar = cardRace.locator('[data-testid="home-race-bar-regular"]');
     await expect(raceBar).toBeVisible();
     await expect(raceBar).toContainText("데모 마라톤");
-    await expectNoHorizontalOverflow(page, "참가 대회 슬라이드");
+    await expectNoHorizontalOverflow(page, "참가 대회 카드");
 
-    // 점 인디케이터로 다시 1번 슬라이드로
-    await page.locator('[data-testid="home-slider-dot-schedule"]').click();
+    // 점 인디케이터로 다시 카드 1(주간 스케줄)로
+    await page.locator('[data-testid="home-slider-dot-0"]').click();
     await expect(slider).toHaveAttribute("data-active-slide", "schedule");
-    await expect(slideSchedule).toBeInViewport();
-    await expectNoHorizontalOverflow(page, "이번 주 스케줄 슬라이드 복귀");
+    await expect(cardSchedule).toBeInViewport();
+    await expectNoHorizontalOverflow(page, "주간 스케줄 카드 복귀");
 
     expectNoPageIssues(issues, "무소속 /home (B)");
   });
