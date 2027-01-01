@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
-import { planKindShortLabel, planKindStyle } from "@/components/assigned-plan-kind";
+import { planKindStyle } from "@/components/assigned-plan-kind";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import { PLAN_NAV_STATE_EVENT, emitPlanNavState, postPlanSeen } from "@/components/plan-nav-button";
 import { StrengthRoutineCard } from "@/components/strength-routine-card";
 import { AnkleStiffnessCard } from "@/components/ankle-stiffness-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
-import { SUB_RACE_INTENSITY_LABELS, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
+import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
@@ -46,7 +48,6 @@ import {
 } from "@/lib/assigned-training-plans";
 import {
   MEMBER_CONDITIONS,
-  MEMBER_CONDITION_LABELS,
   summarizeWeekCompletion,
   type MemberCondition,
 } from "@/lib/training-planner-adaptive";
@@ -114,10 +115,13 @@ function compactKm(v: number): string {
 }
 
 const WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"];
+const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** "2026-12-28" → "12월 28일 (월)" — 날짜 상세 시트·보강운동 피커 라벨 */
-function compactDateLabel(dateKey: string): string {
-  return formatPlanDateLong(dateKey).replace(/^\d{4}년\s*/, "");
+/** "2026-12-28" → "12월 28일 (월)" (en: "Dec 28 (Mon)") — 날짜 상세 시트·보강운동 피커 라벨 */
+function compactDateLabel(dateKey: string, locale: string): string {
+  const long = formatPlanDateLong(dateKey, locale);
+  if (locale === "en") return long.replace(/, \d{4}/, "");
+  return long.replace(/^\d{4}년\s*/, "");
 }
 
 /** 날짜 숫자 — 월이 바뀔 때(또는 매달 1일)만 M/D 로 짧게 */
@@ -130,12 +134,12 @@ function dayNumberLabel(dateKey: string, prevDateKey: string | null): string {
 }
 
 /** 069 — 셀 접근성 라벨용 짧은 배지 */
-function doneBadge(day: PlannerDay): string {
-  if (day.isRace) return "🏆 메인 대회";
-  if (day.isSubRace) return "🏁 서브 대회 (훈련 연결)";
-  if (day.raceAdjust === "mini_taper") return "서브 대회 미니 테이퍼";
-  if (day.raceAdjust === "post_recovery") return "서브 대회 후 회복";
-  if (day.raceAdjust === "long_capped") return "서브 대회 직후 거리 축소";
+function doneBadge(day: PlannerDay, t: Messages["myPlan"]): string {
+  if (day.isRace) return t.doneMainRace;
+  if (day.isSubRace) return t.doneSubRace;
+  if (day.raceAdjust === "mini_taper") return t.doneMiniTaper;
+  if (day.raceAdjust === "post_recovery") return t.donePostRecovery;
+  if (day.raceAdjust === "long_capped") return t.doneLongCapped;
   return "";
 }
 
@@ -159,11 +163,14 @@ function CalendarDayCell({
   actual?: ActualDaySummary | null;
   onOpen: (dateKey: string) => void;
 }) {
+  const { m, locale } = useI18n();
+  const t = m.myPlan;
   // 069 — 서브 대회(훈련 연결)는 메인 대회(빨간 RACE)와 다른 하늘색 계열로 구분한다
   const style = day.isSubRace
-    ? { cell: "border-sky-400 bg-sky-100 text-sky-900", chip: "border-sky-500 bg-sky-600 text-white", dot: "bg-sky-600", short: "서브" }
+    ? { cell: "border-sky-400 bg-sky-100 text-sky-900", chip: "border-sky-500 bg-sky-600 text-white", dot: "bg-sky-600", short: t.cellSubShort }
     : planKindStyle(day.kind);
   const actualKm = actual && actual.distanceKm > 0 ? actual.distanceKm : null;
+  const dayBadge = doneBadge(day, t);
   return (
     <button
       type="button"
@@ -175,12 +182,12 @@ function CalendarDayCell({
       data-subrace={day.isSubRace ? "1" : "0"}
       data-race-adjust={day.raceAdjust ?? undefined}
       aria-label={
-        `${formatPlanDateLabel(day.date)} ${day.kindLabel} ${day.title}` +
+        `${formatPlanDateLabel(day.date, locale)} ${day.kindLabel} ${day.title}` +
         (day.kind !== "rest" ? ` ${formatPlanKm(day.distanceKm)}` : "") +
-        (doneBadge(day) ? ` ${doneBadge(day)}` : "") +
-        (completed ? " 완료" : "") +
-        (hasStrength ? " 근력 있음" : "") +
-        (actualKm ? ` 실제 ${compactActualKm(actualKm)}` : "")
+        (dayBadge ? ` ${dayBadge}` : "") +
+        (completed ? t.a11yCompleted : "") +
+        (hasStrength ? t.a11yStrength : "") +
+        (actualKm ? formatMessage(t.a11yActual, { km: compactActualKm(actualKm) }) : "")
       }
       onClick={() => onOpen(day.date)}
       className={
@@ -199,7 +206,7 @@ function CalendarDayCell({
               data-testid={`plan-day-actual-${day.date}`}
               className="h-1.5 w-1.5 rounded-full bg-blue-600"
               aria-hidden="true"
-              title={`실제 ${compactActualKm(actualKm)}`}
+              title={formatMessage(t.titleActual, { km: compactActualKm(actualKm) })}
             />
           ) : null}
           {completed ? (
@@ -214,7 +221,7 @@ function CalendarDayCell({
       </span>
       {/* 2단: 종류 라벨 (한 줄 고정) — 069 서브 대회 / 메인 대회 표시 */}
       <span className="mt-1 block truncate text-[9.5px] leading-none font-extrabold whitespace-nowrap">
-        {day.isRace ? "🏆 메인" : day.isSubRace ? "🏁 서브" : planKindShortLabel(day.kind, day.kindLabel)}
+        {day.isRace ? t.cellMainShort : day.isSubRace ? t.cellSubRaceShort : (t.kindShort[day.kind] ?? day.kindLabel)}
       </span>
       {/* 3단: 거리 + 아주 작은 근력 표시 (인라인 · 겹침 0) */}
       <span className="mt-auto flex w-full items-center justify-between gap-0.5 pt-1 leading-none">
@@ -223,14 +230,14 @@ function CalendarDayCell({
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
           {day.isKey && !day.isRace ? (
-            <span className="h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" title="포인트" />
+            <span className="h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" title={t.point} />
           ) : null}
           {hasStrength ? (
             <span
               data-testid={`plan-day-strength-${day.date}`}
               className="shrink-0 text-[8px] leading-none"
               aria-hidden="true"
-              title="근력·보강 있음"
+              title={t.strengthPresent}
             >
               💪
             </span>
@@ -292,6 +299,8 @@ export function MyPlanView({
   raceOptions?: RaceOptionLite[];
 }) {
   const router = useRouter();
+  const { m, locale } = useI18n();
+  const t = m.myPlan;
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
   const showStrength = plan.strengthIncluded === true || isAdmin;
@@ -381,7 +390,7 @@ export function MyPlanView({
     () => evaluateRedsBrake({ currentWeek: currentWeekNumber, signalsByWeek: redsSignalsByWeek }),
     [redsSignalsByWeek, currentWeekNumber],
   );
-  const memberRefuelCard = buildRedsMemberRefuel(redsBrake);
+  const memberRefuelCard = buildRedsMemberRefuel(redsBrake, locale);
 
   const STRENGTH_DONE_KEY = `crewone:strength-done:${plan.id}`;
   const [strengthDone, setStrengthDone] = useState<Record<string, string[]>>({});
@@ -597,7 +606,7 @@ export function MyPlanView({
   const hasNextVisibleWeek = week.index < lastReleasedWeekIndex;
   // 066 — 일반 회원: 마지막 공개 주차에서 '다음 주 →'는 잠금(토요일 저녁 18:00 공개) 안내로 바뀐다
   const nextWeekLocked = !isAdmin && !hasNextVisibleWeek && plan.nextLockedWeek != null;
-  const nextReleaseLabel = formatWeeklyReleaseLabel(plan.nextReleaseAtMs);
+  const nextReleaseLabel = formatWeeklyReleaseLabel(plan.nextReleaseAtMs, locale);
   const monthGrid = useMemo(
     () => buildMonthCalendar(monthKey, dayMap, plan.startDate, plan.raceDate),
     [monthKey, dayMap, plan.startDate, plan.raceDate],
@@ -978,7 +987,7 @@ export function MyPlanView({
         weekNumber?: number;
         feedback?: MemberWeekFeedback;
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "피드백을 저장하지 못했습니다.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || t.feedbackSaveError);
       const wk = data.weekNumber ?? currentWeekNumber;
       const saved: MemberWeekFeedback = data.feedback ?? {
         condition: feedbackCondition,
@@ -989,9 +998,9 @@ export function MyPlanView({
       setFeedbackByWeek((prev) => ({ ...prev, [wk]: saved }));
       // 저장된 신호(서버 정규화값)로 칩 상태를 맞춘다 — 새 신호가 2개↑면 리퓨얼 결과 카드가 바로 나타난다
       if (saved.signals) setFeedbackSignals(normalizeRedsSignals(saved.signals));
-      setFeedbackToast("✅ 피드백을 보냈어요. 코치님이 확인하고 다음 주를 다듬어 공개해요.");
+      setFeedbackToast(t.feedbackSent);
     } catch (err) {
-      setFeedbackError(err instanceof Error ? err.message : "피드백을 저장하지 못했습니다.");
+      setFeedbackError(err instanceof Error ? err.message : t.feedbackSaveError);
     } finally {
       setFeedbackBusy(false);
     }
@@ -1016,14 +1025,14 @@ export function MyPlanView({
         error?: string;
         completedDates?: string[];
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "완료 체크를 저장하지 못했습니다.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || t.checkSaveError);
       if (Array.isArray(data.completedDates)) setCompletedDates(data.completedDates);
       // 상단 헤더 「오늘의 훈련」 아이콘 상태를 서버 기준으로 다시 맞춘다(읽음 처리 후이므로 불은 OFF 유지 —
       // 완료 체크/해제는 last_notified_at 을 건드리지 않는다)
       window.dispatchEvent(new Event(PLAN_NAV_STATE_EVENT));
     } catch (err) {
       setCompletedDates(prev);
-      setError(err instanceof Error ? err.message : "완료 체크를 저장하지 못했습니다.");
+      setError(err instanceof Error ? err.message : t.checkSaveError);
     } finally {
       setSavingDate(null);
     }
@@ -1043,24 +1052,24 @@ export function MyPlanView({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
-                MY PLAN · 맞춤 훈련
+                {t.eyebrow}
               </span>
               {plan.deliveryMode === "weekly" ? (
                 <span
                   data-testid="my-plan-release-badge"
                   className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
                 >
-                  1~{plan.releasedUntilWeek}주차 공개 중 · 총 {plan.totalWeeks}주차
+                  {formatMessage(t.releaseWeekly, { released: plan.releasedUntilWeek, total: plan.totalWeeks })}
                 </span>
               ) : (
                 <span
                   data-testid="my-plan-release-badge"
                   className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums"
                 >
-                  전체 {plan.totalWeeks}주차 공개
+                  {formatMessage(t.releaseFull, { total: plan.totalWeeks })}
                 </span>
               )}
-              <span className="text-[11px] font-semibold text-slate-400">{memberName} 님</span>
+              <span className="text-[11px] font-semibold text-slate-400">{formatMessage(t.memberName, { name: memberName })}</span>
             </div>
             <div className="mt-2 flex items-start justify-between gap-2">
               <h1 className="min-w-0 text-xl leading-snug font-extrabold tracking-tight break-keep text-slate-900 sm:text-2xl">
@@ -1070,18 +1079,18 @@ export function MyPlanView({
                 data-testid="my-plan-dday"
                 className="mt-0.5 shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[12.5px] leading-none font-extrabold text-white shadow-sm"
               >
-                {plan.phase === "upcoming" ? `시작 ${plan.startDdayLabel}` : plan.ddayLabel}
+                {plan.phase === "upcoming" ? formatMessage(t.startDday, { dday: plan.startDdayLabel ?? "" }) : plan.ddayLabel}
               </span>
             </div>
             <p className="mt-1 text-[11.5px] font-semibold text-slate-500 tabular-nums">
-              {formatPlanDateLabel(plan.startDate)} ~ {formatPlanDateLabel(plan.raceDate)} · {plan.weeks}주
+              {formatMessage(t.dateRange, { start: formatPlanDateLabel(plan.startDate, locale), end: formatPlanDateLabel(plan.raceDate, locale), weeks: plan.weeks })}
             </p>
             {todayWeek ? (
               <p
                 data-testid="my-plan-header-week"
                 className="mt-1.5 inline-flex items-center rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700"
               >
-                {todayWeek.index}주차 · {todayWeek.phaseName} {todayWeek.phaseWeek}/{todayWeek.phaseWeeks}
+                {formatMessage(t.weekMeta, { index: todayWeek.index, phase: todayWeek.phaseName, phaseWeek: todayWeek.phaseWeek, phaseWeeks: todayWeek.phaseWeeks })}
               </p>
             ) : null}
           </div>
@@ -1089,9 +1098,9 @@ export function MyPlanView({
         <div className="mt-3">
           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
             <span data-testid="my-plan-progress-text">
-              진행 {progress.done}/{progress.total}일 · {progress.percent}%
+              {formatMessage(t.progress, { done: progress.done, total: progress.total, percent: progress.percent })}
             </span>
-            <span className="shrink-0 tabular-nums">대회일 {formatPlanDateLabel(plan.raceDate)}</span>
+            <span className="shrink-0 tabular-nums">{formatMessage(t.raceDate, { date: formatPlanDateLabel(plan.raceDate, locale) })}</span>
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sky-100">
             <div
@@ -1107,11 +1116,11 @@ export function MyPlanView({
               data-testid="my-plan-video-library-link"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50"
             >
-              🎬 보강운동 영상
-              <span className="font-bold text-slate-400 tabular-nums">{STRENGTH_VIDEO_IDS.length}종</span>
+              {t.videoLibrary}
+              <span className="font-bold text-slate-400 tabular-nums">{formatMessage(t.videoCount, { n: STRENGTH_VIDEO_IDS.length })}</span>
             </Link>
             <span className="text-[10.5px] leading-snug font-semibold text-slate-400">
-              영상만 모아 둔 보관함 — 보고 바로 오늘 루틴에 담을 수 있어요
+              {t.videoLibraryHint}
             </span>
           </div>
         ) : null}
@@ -1135,19 +1144,19 @@ export function MyPlanView({
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-white">
-            📋 오늘의 훈련
+            {t.todayTitle}
           </span>
-          <span className="text-[11.5px] font-bold text-slate-500">{formatPlanDateLong(today)}</span>
+          <span className="text-[11.5px] font-bold text-slate-500">{formatPlanDateLong(today, locale)}</span>
         </div>
 
         {plan.phase === "upcoming" ? (
           <div className="mt-3 space-y-2" data-testid="my-plan-today-upcoming">
             <p className="text-[15px] leading-snug font-extrabold text-slate-900">
-              {formatPlanDateLabel(plan.startDate)} 훈련 시작까지 {plan.startDdayLabel} · 대회일 {formatPlanDateLabel(plan.raceDate)}
+              {formatMessage(t.upcomingLine, { start: formatPlanDateLabel(plan.startDate, locale), dday: plan.startDdayLabel ?? "", race: formatPlanDateLabel(plan.raceDate, locale) })}
             </p>
             {firstDay ? (
               <div className="rounded-xl border border-sky-100 bg-white px-3 py-2.5">
-                <p className="text-[10.5px] font-bold text-slate-400">첫 훈련 미리보기 · {formatPlanDateLabel(firstDay.date)}</p>
+                <p className="text-[10.5px] font-bold text-slate-400">{formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <span
                     className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${planKindStyle(firstDay.kind).chip}`}
@@ -1158,12 +1167,12 @@ export function MyPlanView({
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   <MetricChip tone="slate">📏 {formatPlanKm(firstDay.distanceKm)}</MetricChip>
-                  {firstDay.paceText ? <MetricChip>페이스 {firstDay.paceText}</MetricChip> : null}
+                  {firstDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: firstDay.paceText })}</MetricChip> : null}
                 </div>
               </div>
             ) : null}
             <p className="text-[11.5px] leading-relaxed text-slate-500">
-              시작일이 되면 오늘의 훈련과 완료 체크가 열려요. 아래 달력에서 공개된 주차 스케줄을 미리 볼 수 있어요.
+              {t.upcomingNote}
             </p>
           </div>
         ) : todayDay ? (
@@ -1175,7 +1184,7 @@ export function MyPlanView({
                 {todayDay.kindLabel}
               </span>
               {todayDay.isKey && !todayDay.isRace ? (
-                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">포인트</span>
+                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">{t.point}</span>
               ) : null}
               {todayDay.isRace ? (
                 <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">RACE DAY</span>
@@ -1200,11 +1209,11 @@ export function MyPlanView({
               {todayDay.kind !== "rest" ? (
                 <MetricChip tone="slate">
                   📏 {formatPlanKm(todayDay.distanceKm)}
-                  {todayDay.durationMin ? ` · ⏱ ${formatPlanDurationLabel(todayDay.durationMin)}` : ""}
+                  {todayDay.durationMin ? ` · ⏱ ${formatPlanDurationLabel(todayDay.durationMin, locale)}` : ""}
                 </MetricChip>
               ) : null}
-              {todayDay.paceText ? <MetricChip>페이스 {todayDay.paceText}</MetricChip> : null}
-              {todayDay.hrText ? <MetricChip tone="rose">심박 {todayDay.hrText}</MetricChip> : null}
+              {todayDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: todayDay.paceText })}</MetricChip> : null}
+              {todayDay.hrText ? <MetricChip tone="rose">{formatMessage(t.hrChip, { hr: todayDay.hrText })}</MetricChip> : null}
             </div>
 
             {/* 계획 vs 실제 — 오늘 실제 기록(crew_mileage_logs 읽기 전용 조인)이 있으면 매칭 배지 */}
@@ -1215,7 +1224,7 @@ export function MyPlanView({
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
-                    실제 기록
+                    {t.actualBadge}
                   </span>
                   <span
                     data-testid="my-plan-today-actual-line"
@@ -1228,7 +1237,7 @@ export function MyPlanView({
                   {[
                     formatDurationKorean(todayComparison.durationSec),
                     formatPacePerKm(todayComparison.avgPaceSecPerKm),
-                    todayComparison.runCount > 1 ? `${todayComparison.runCount}건 합산` : null,
+                    todayComparison.runCount > 1 ? formatMessage(t.summedRuns, { n: todayComparison.runCount }) : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -1322,10 +1331,10 @@ export function MyPlanView({
                         : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
                     }
                   >
-                    ＋ 보강운동 불러오기
+                    {t.importStrength}
                     {!importLocked && (importsByDate[today] ?? []).length > 0 ? (
                       <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                        {(importsByDate[today] ?? []).length}개 담음
+                        {formatMessage(t.importCount, { n: (importsByDate[today] ?? []).length })}
                       </span>
                     ) : null}
                   </button>
@@ -1356,7 +1365,7 @@ export function MyPlanView({
                     : " bg-blue-600 text-white shadow-[0_10px_22px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
                 }
               >
-                {savingDate === today ? "저장 중…" : todayDone ? "오늘 완료 ✓ (다시 누르면 해제)" : "오늘 훈련 완료 체크"}
+                {savingDate === today ? t.saving : todayDone ? t.todayDoneLabel : t.todayCheckLabel}
               </button>
             </div>
 
@@ -1378,7 +1387,7 @@ export function MyPlanView({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10.5px] leading-none font-extrabold text-emerald-700">오늘의 영양 팁</span>
+                      <span className="text-[10.5px] leading-none font-extrabold text-emerald-700">{t.nutritionTip}</span>
                       <span className="text-[10px] leading-none font-bold text-emerald-600/80">
                         {todayNutritionTip.title}
                       </span>
@@ -1388,7 +1397,7 @@ export function MyPlanView({
                     </span>
                   </span>
                   <span className="shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700">
-                    {nutritionOpen ? "접기 ▴" : "펼치기 ▾"}
+                    {nutritionOpen ? t.collapse : t.expand}
                   </span>
                 </button>
                 {todayEliteNutrition ? (
@@ -1421,7 +1430,7 @@ export function MyPlanView({
             ) : null}
           </div>
         ) : (
-          <p className="mt-2 text-[12.5px] font-semibold text-slate-600">오늘은 이 플랜의 스케줄 날짜가 아니에요.</p>
+          <p className="mt-2 text-[12.5px] font-semibold text-slate-600">{t.noScheduleToday}</p>
         )}
         {error ? (
           <p data-testid="my-plan-check-error" className="mt-2 text-[11.5px] font-semibold text-rose-600">
@@ -1431,7 +1440,7 @@ export function MyPlanView({
       </section>
 
       {/* 탭 — 스케줄 | 페이스 & 코칭 가이드 */}
-      <div role="tablist" aria-label="맞춤 훈련 보기" className="grid grid-cols-2 gap-1 rounded-xl bg-sky-100/70 p-1">
+      <div role="tablist" aria-label={t.tabsAria} className="grid grid-cols-2 gap-1 rounded-xl bg-sky-100/70 p-1">
         <button
           type="button"
           role="tab"
@@ -1443,7 +1452,7 @@ export function MyPlanView({
             (tab === "schedule" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500 hover:text-slate-700")
           }
         >
-          📅 스케줄
+          {t.tabSchedule}
         </button>
         <button
           type="button"
@@ -1456,7 +1465,7 @@ export function MyPlanView({
             (tab === "guide" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500 hover:text-slate-700")
           }
         >
-          🏃 페이스 &amp; 코칭 가이드
+          {t.tabGuide}
         </button>
       </div>
 
@@ -1464,9 +1473,9 @@ export function MyPlanView({
         <div className="space-y-4" data-testid="my-plan-schedule-wrap">
         <section className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4" data-testid="my-plan-schedule">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[13.5px] font-extrabold text-slate-900">훈련 달력</h2>
+            <h2 className="text-[13.5px] font-extrabold text-slate-900">{t.calendarTitle}</h2>
             {isAdmin ? (
-              <div className="inline-flex rounded-lg bg-sky-100/70 p-0.5" role="group" aria-label="달력 보기">
+              <div className="inline-flex rounded-lg bg-sky-100/70 p-0.5" role="group" aria-label={t.calViewAria}>
                 <button
                   type="button"
                   data-testid="my-plan-cal-week"
@@ -1477,7 +1486,7 @@ export function MyPlanView({
                     (calView === "week" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
                   }
                 >
-                  주간 달력
+                  {t.calWeek}
                 </button>
                 <button
                   type="button"
@@ -1489,7 +1498,7 @@ export function MyPlanView({
                     (calView === "month" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
                   }
                 >
-                  월간 달력
+                  {t.calMonth}
                 </button>
               </div>
             ) : (
@@ -1497,7 +1506,7 @@ export function MyPlanView({
                 data-testid="my-plan-cal-week-only"
                 className="inline-flex h-7 items-center rounded-lg bg-sky-50 px-2.5 text-[11px] leading-none font-bold text-sky-700"
               >
-                주간 달력
+                {t.calWeek}
               </span>
             )}
           </div>
@@ -1506,7 +1515,7 @@ export function MyPlanView({
               data-testid="my-plan-admin-gate-note"
               className="mt-1.5 text-[10px] leading-snug font-semibold text-slate-400"
             >
-              🔎 관리자 보기 — 회원 화면에서는 월간 달력이 숨겨지고, 다음 주 훈련은 토요일 18:00에 열려요.
+              {t.adminGateNote}
             </p>
           ) : null}
 
@@ -1515,7 +1524,7 @@ export function MyPlanView({
               data-testid="my-plan-coach-note"
               className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-3 py-2.5"
             >
-              <p className="text-[11px] font-extrabold text-blue-700">💬 코치님 이번 주 메모 · {week.index}주차</p>
+              <p className="text-[11px] font-extrabold text-blue-700">{formatMessage(t.coachMemo, { week: week.index })}</p>
               <p className="mt-0.5 text-[12.5px] leading-relaxed font-semibold break-keep text-slate-800">{week.coachNote}</p>
             </div>
           ) : null}
@@ -1526,7 +1535,7 @@ export function MyPlanView({
                 <button
                   type="button"
                   data-testid="my-plan-week-prev"
-                  aria-label="이전 주"
+                  aria-label={t.prevWeekAria}
                   disabled={week.index <= plan.plan.weeks[0].index}
                   onClick={() => {
                     setWeekLockNotice(null);
@@ -1534,15 +1543,15 @@ export function MyPlanView({
                   }}
                   className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
                 >
-                  ← 이전 주
+                  {t.prevWeek}
                 </button>
                 <div className="min-w-0 text-center">
                   <p className="truncate text-[13px] font-extrabold text-slate-900">
-                    {week.index}주차 · {week.theme}
+                    {formatMessage(t.weekTitle, { index: week.index, theme: week.theme })}
                   </p>
                   <p className="truncate text-[10.5px] font-semibold text-slate-500 tabular-nums">
                     {compactDate(week.startDate)}~{compactDate(week.endDate)} · {formatPlanKm(week.totalKm)}
-                    {week.isDeload ? " · 디로딩" : ""}
+                    {week.isDeload ? t.deload : ""}
                   </p>
                 </div>
                 {nextWeekLocked ? (
@@ -1550,22 +1559,22 @@ export function MyPlanView({
                     type="button"
                     data-testid="my-plan-week-next"
                     data-locked="1"
-                    aria-label="다음 주 — 토요일 저녁 18:00 공개"
-                    title="다음 주 훈련은 토요일 저녁 18:00에 공개돼요"
+                    aria-label={t.nextWeekLockedAria}
+                    title={t.nextWeekLockedTitle}
                     onClick={() =>
                       setWeekLockNotice(
-                        `다음 주 훈련은 ${nextReleaseLabel ?? "토요일 저녁 18:00"}에 공개돼요. 그때까지 이번 주 훈련에 집중해 주세요.`,
+                        formatMessage(t.nextWeekLockedNotice, { when: nextReleaseLabel ?? t.saturdayEvening }),
                       )
                     }
                     className="h-8 shrink-0 rounded-lg border border-sky-100 bg-sky-50/70 px-1.5 text-[10px] font-extrabold whitespace-nowrap text-sky-600/90 tabular-nums"
                   >
-                    🔒 토요일 저녁 공개
+                    {t.nextWeekLockedBtn}
                   </button>
                 ) : (
                   <button
                     type="button"
                     data-testid="my-plan-week-next"
-                    aria-label="다음 주"
+                    aria-label={t.nextWeekAria}
                     disabled={!hasNextVisibleWeek}
                     onClick={() => {
                       setWeekLockNotice(null);
@@ -1573,7 +1582,7 @@ export function MyPlanView({
                     }}
                     className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
                   >
-                    다음 주 →
+                    {t.nextWeek}
                   </button>
                 )}
               </div>
@@ -1587,14 +1596,14 @@ export function MyPlanView({
                         data-testid="week-subrace-badge"
                         className="inline-flex items-center rounded-full border border-sky-500 bg-sky-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
                       >
-                        🏁 서브 대회 (훈련 연결)
+                        {t.subRaceBadge}
                       </span>
                       {week.days.some((d) => d.raceAdjust === "mini_taper") ? (
                         <span
                           data-testid="week-minitaper-badge"
                           className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700"
                         >
-                          직전 미니 테이퍼 · 직후 회복 자동 조절
+                          {t.miniTaperBadge}
                         </span>
                       ) : null}
                     </>
@@ -1604,7 +1613,7 @@ export function MyPlanView({
                       data-testid="week-mainrace-badge"
                       className="inline-flex items-center rounded-full border border-red-600 bg-red-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
                     >
-                      🏆 메인 대회
+                      {t.mainRaceBadge}
                     </span>
                   ) : null}
                 </div>
@@ -1632,7 +1641,7 @@ export function MyPlanView({
               <div className="mt-2 grid grid-cols-7 gap-1" data-testid="my-plan-week-grid">
                 {week.days.map((day, i) => (
                   <div key={day.date} className="min-w-0">
-                    <p className="mb-1 text-center text-[9.5px] font-bold text-slate-400">{WEEKDAYS_KO[i] ?? day.weekday}</p>
+                    <p className="mb-1 text-center text-[9.5px] font-bold text-slate-400">{locale === "en" ? (WEEKDAYS_EN[i] ?? day.weekday) : (WEEKDAYS_KO[i] ?? day.weekday)}</p>
                     <CalendarDayCell
                       day={day}
                       dateLabel={dayNumberLabel(day.date, i > 0 ? week.days[i - 1].date : null)}
@@ -1655,32 +1664,34 @@ export function MyPlanView({
                 <button
                   type="button"
                   data-testid="my-plan-month-prev"
-                  aria-label="이전 달"
+                  aria-label={t.prevMonthAria}
                   disabled={monthIdx <= 0}
                   onClick={() => setMonthKey(monthKeys[Math.max(0, monthIdx - 1)] ?? monthKey)}
                   className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
                 >
-                  ← 이전 달
+                  {t.prevMonth}
                 </button>
                 <p className="text-[13px] font-extrabold text-slate-900 tabular-nums">
-                  {Number(monthKey.slice(0, 4))}년 {Number(monthKey.slice(5, 7))}월
+                  {locale === "en"
+                    ? formatMessage(t.monthTitle, { year: monthKey.slice(0, 4), month: monthKey.slice(5, 7).replace(/^0/, "") })
+                    : formatMessage(t.monthTitle, { year: Number(monthKey.slice(0, 4)), month: Number(monthKey.slice(5, 7)) })}
                 </p>
                 <button
                   type="button"
                   data-testid="my-plan-month-next"
-                  aria-label="다음 달"
+                  aria-label={t.nextMonthAria}
                   disabled={monthIdx < 0 || monthIdx >= monthKeys.length - 1}
                   onClick={() => setMonthKey(monthKeys[Math.min(monthKeys.length - 1, monthIdx + 1)] ?? monthKey)}
                   className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
                 >
-                  다음 달 →
+                  {t.nextMonth}
                 </button>
               </div>
 
               <div className="mt-2 grid grid-cols-7 gap-1">
-                {WEEKDAYS_KO.map((w) => (
+                {WEEKDAYS_KO.map((w, wi) => (
                   <p key={w} className="text-center text-[9.5px] font-bold text-slate-400">
-                    {w}
+                    {locale === "en" ? WEEKDAYS_EN[wi] : w}
                   </p>
                 ))}
               </div>
@@ -1722,27 +1733,25 @@ export function MyPlanView({
             {(["easy", "tempo", "threshold", "interval", "long", "race", "rest"] as const).map((k) => (
               <span key={k} className="inline-flex items-center gap-1">
                 <span className={`h-2 w-2 rounded-full ${planKindStyle(k).dot}`} />
-                {planKindShortLabel(k)}
+                {t.kindShort[k]}
               </span>
             ))}
             <span className="inline-flex items-center gap-1">
               <span className="h-2 w-2 rounded-full bg-sky-500" />
-              포인트
+              {t.point}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white">✓</span>
-              완료
+              {t.legendDone}
             </span>
-            {showStrength ? <span className="inline-flex items-center gap-1">💪 보강 있음</span> : null}
+            {showStrength ? <span className="inline-flex items-center gap-1">{t.legendStrength}</span> : null}
             <span className="inline-flex items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-              실제 기록
+              {t.actualBadge}
             </span>
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-            {showStrength
-              ? "날짜를 누르면 세부 세트 · 근력·보강 루틴 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요."
-              : "날짜를 누르면 세부 세트 · 코칭 메모를 볼 수 있어요. 파란 점은 가민·업로드 실제 기록이 있는 날이에요."}
+            {showStrength ? t.calendarHintStrength : t.calendarHint}
           </p>
         </section>
 
@@ -1753,18 +1762,18 @@ export function MyPlanView({
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="text-[13.5px] font-extrabold text-slate-900">
-              🗣️ {currentWeekNumber}주차 컨디션 피드백
+              {formatMessage(t.feedbackTitle, { week: currentWeekNumber })}
             </h2>
             {initialFeedback?.submittedAt ? (
               <span data-testid="feedback-saved-badge" className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-700">
-                보냈어요 ✓
+                {t.feedbackSaved}
               </span>
             ) : null}
           </div>
           <p className="mt-0.5 text-[11px] leading-relaxed font-semibold text-slate-500">
-            이번 주 몸 상태를 알려 주면 코치님이 다음 주 훈련을 다듬어 공개해요. 언제든 다시 보낼 수 있어요.
+            {t.feedbackDesc}
           </p>
-          <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="group" aria-label="이번 주 컨디션 선택">
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="group" aria-label={t.feedbackCondAria}>
             {MEMBER_CONDITIONS.map((c) => (
               <button
                 key={c}
@@ -1783,17 +1792,17 @@ export function MyPlanView({
                     : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                 }
               >
-                {MEMBER_CONDITION_LABELS[c]}
+                {t.condLabels[c]}
               </button>
             ))}
           </div>
           {/* 엘리트 코칭 엔진 3단계 — 1탭 체크 신호 4종 (수면 질 · 아침 피로 · 잔부상 · 포인트 페이스/심박 저하) */}
           <div className="mt-2.5" data-testid="feedback-signals">
             <p className="text-[11px] leading-snug font-bold text-slate-600">
-              이번 주에 해당하는 게 있으면 눌러 주세요{" "}
-              <span className="font-semibold text-slate-400">· 여러 개 선택 가능</span>
+              {t.feedbackSignalsPrompt}{" "}
+              <span className="font-semibold text-slate-400">{t.feedbackSignalsMulti}</span>
             </p>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="이번 주 몸의 신호 선택">
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label={t.feedbackSignalsAria}>
               {REDS_SIGNAL_DEFS.map((s) => {
                 const on = feedbackSignals[s.key];
                 return (
@@ -1816,9 +1825,9 @@ export function MyPlanView({
                         (on ? "text-amber-900" : "text-slate-700")
                       }
                     >
-                      {on ? "●" : "○"} {s.label}
+                      {on ? "●" : "○"} {locale === "en" ? s.labelEn : s.label}
                     </span>
-                    <span className="mt-0.5 block text-[10px] leading-tight font-semibold break-keep text-slate-400">{s.hint}</span>
+                    <span className="mt-0.5 block text-[10px] leading-tight font-semibold break-keep text-slate-400">{locale === "en" ? s.hintEn : s.hint}</span>
                   </button>
                 );
               })}
@@ -1830,7 +1839,7 @@ export function MyPlanView({
             value={feedbackMemo}
             onChange={(e) => setFeedbackMemo(e.target.value)}
             maxLength={300}
-            placeholder="한 줄 메모 (예: 무릎이 살짝 뻑뻑해요 / 잘 달렸어요!)"
+            placeholder={t.feedbackMemoPh}
             className="mt-2 h-10 w-full rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400"
           />
           <button
@@ -1840,7 +1849,7 @@ export function MyPlanView({
             onClick={() => void submitFeedback()}
             className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-[13px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] transition hover:bg-blue-700 disabled:opacity-50"
           >
-            {feedbackBusy ? "보내는 중…" : initialFeedback?.submittedAt ? "피드백 다시 보내기" : "피드백 보내기"}
+            {feedbackBusy ? t.feedbackSending : initialFeedback?.submittedAt ? t.feedbackResend : t.feedbackSubmit}
           </button>
           {feedbackToast ? (
             <p data-testid="feedback-toast" className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] font-bold text-emerald-700">
@@ -1875,7 +1884,7 @@ export function MyPlanView({
                   (memberRefuelCard.level === "orange" ? "bg-orange-100 text-orange-800" : "bg-amber-100 text-amber-800")
                 }
               >
-                {memberRefuelCard.level === "orange" ? "회복 주간" : "가볍게"}
+                {memberRefuelCard.level === "orange" ? t.refuelRecoveryWeek : t.refuelLight}
               </span>
             </div>
             <p
@@ -1889,7 +1898,7 @@ export function MyPlanView({
                 data-testid="my-plan-refuel-signals"
                 className="mt-1 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
               >
-                이번 주 체크: {memberRefuelCard.signalLabels.join(" · ")}
+                {formatMessage(t.refuelChecked, { signals: memberRefuelCard.signalLabels.join(" · ") })}
               </p>
             ) : null}
             {memberRefuelCard.checkupLine ? (
@@ -1913,10 +1922,10 @@ export function MyPlanView({
             {isAdmin ? (
               <>
                 <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
-                  {plan.nextLockedWeek}주차 훈련은 이번 주 컨디션 반영 후 코치님이 공개해요
+                  {formatMessage(t.lockedAdminTitle, { week: plan.nextLockedWeek })}
                 </p>
                 <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
-                  지금은 {plan.releasedUntilWeek}주차까지 공개 · 남은 {plan.lockedWeeksCount}주차
+                  {formatMessage(t.lockedAdminDetail, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
                 </p>
               </>
             ) : (
@@ -1925,14 +1934,14 @@ export function MyPlanView({
                   data-testid="my-plan-locked-next-title"
                   className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800"
                 >
-                  {plan.nextLockedWeek}주차 훈련은 토요일 저녁 18:00에 공개돼요
+                  {formatMessage(t.lockedTitle, { week: plan.nextLockedWeek })}
                 </p>
                 <p
                   data-testid="my-plan-locked-next-detail"
                   className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums"
                 >
-                  {nextReleaseLabel ? `${nextReleaseLabel} 공개 · ` : "토요일 18:00 공개 · "}
-                  지금은 {plan.releasedUntilWeek}주차까지 · 남은 {plan.lockedWeeksCount}주차
+                  {nextReleaseLabel ? formatMessage(t.lockedDetailPrefix, { when: nextReleaseLabel }) : t.lockedDetailPrefixFallback}
+                  {formatMessage(t.lockedDetailRest, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
                 </p>
               </>
             )}
@@ -1945,9 +1954,9 @@ export function MyPlanView({
           className="min-w-0 rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50 via-white to-sky-50/70 p-3 sm:p-4"
         >
           <div className="mb-3 px-1">
-            <h2 className="text-[14px] font-extrabold text-slate-900">트레이닝 랩 페이스 &amp; 코칭 가이드</h2>
+            <h2 className="text-[14px] font-extrabold text-slate-900">{t.guideTitle}</h2>
             <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-              이 플랜은 목표 기록과 현재 체력(트레이닝 랩 지수 · VDOT®)을 기준으로 계산됐어요. E·M·T·I·R 페이스와 심박 구간을 확인하세요.
+              {t.guideDesc}
             </p>
           </div>
           <PlannerOverview
@@ -1963,7 +1972,7 @@ export function MyPlanView({
           className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="훈련 상세"
+          aria-label={t.sheetAria}
           data-testid="my-plan-day-sheet-overlay"
           onClick={() => closeDaySheet()}
         >
@@ -1995,8 +2004,8 @@ export function MyPlanView({
                   <button
                     type="button"
                     data-testid="my-plan-day-sheet-prev"
-                    aria-label={prevPlanDay ? `전날 스케줄 (${compactDate(prevPlanDay.date)})` : "전날 없음"}
-                    title={prevPlanDay ? `전날 · ${compactDate(prevPlanDay.date)}` : "플랜 첫날이에요"}
+                    aria-label={prevPlanDay ? formatMessage(t.prevDayAria, { date: compactDate(prevPlanDay.date) }) : t.prevDayAriaNone}
+                    title={prevPlanDay ? formatMessage(t.prevDayTitle, { date: compactDate(prevPlanDay.date) }) : t.prevDayNone}
                     disabled={!prevPlanDay}
                     onClick={() => goAdjacentDay(-1)}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-[17px] leading-none font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-95 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:bg-white"
@@ -2007,14 +2016,14 @@ export function MyPlanView({
                     data-testid="my-plan-day-sheet-date"
                     className="min-w-0 flex-1 text-center text-[11px] leading-snug font-bold text-blue-600 tabular-nums"
                   >
-                    {formatPlanDateLong(selectedDay.date)}
-                    {selectedWeek ? ` · ${selectedWeek.index}주차 · ${selectedWeek.phaseName}` : ""}
+                    {formatPlanDateLong(selectedDay.date, locale)}
+                    {selectedWeek ? formatMessage(t.dayMeta, { week: selectedWeek.index, phase: selectedWeek.phaseName }) : ""}
                   </p>
                   <button
                     type="button"
                     data-testid="my-plan-day-sheet-next"
-                    aria-label={nextPlanDay ? `다음 날 스케줄 (${compactDate(nextPlanDay.date)})` : "다음 날 없음"}
-                    title={nextPlanDay ? `다음 날 · ${compactDate(nextPlanDay.date)}` : "플랜 마지막 날이에요"}
+                    aria-label={nextPlanDay ? formatMessage(t.nextDayAria, { date: compactDate(nextPlanDay.date) }) : t.nextDayAriaNone}
+                    title={nextPlanDay ? formatMessage(t.nextDayTitle, { date: compactDate(nextPlanDay.date) }) : t.nextDayNone}
                     disabled={!nextPlanDay}
                     onClick={() => goAdjacentDay(1)}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-[17px] leading-none font-extrabold text-sky-700 transition hover:bg-sky-50 active:scale-95 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:bg-white"
@@ -2025,7 +2034,7 @@ export function MyPlanView({
                 <button
                   type="button"
                   data-testid="my-plan-day-sheet-close"
-                  aria-label="닫기"
+                  aria-label={t.closeAria}
                   onClick={() => closeDaySheet()}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-[15px] font-bold text-slate-500 hover:bg-slate-50"
                 >
@@ -2092,17 +2101,17 @@ export function MyPlanView({
                                     : planKindStyle(card.day.kind).chip
                                 }`}
                               >
-                                {card.day.isSubRace ? "🏁 서브 대회 (훈련 연결)" : card.day.kindLabel}
+                                {card.day.isSubRace ? t.subRaceBadge : card.day.kindLabel}
                               </span>
                               {card.day.isKey && !card.day.isRace && !card.day.isSubRace ? (
-                                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">포인트</span>
+                                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">{t.point}</span>
                               ) : null}
                               {card.day.isRace ? (
                                 <span
                                   data-testid={active ? "day-sheet-mainrace-badge" : undefined}
                                   className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white"
                                 >
-                                  🏆 메인 대회
+                                  {t.mainRaceBadge}
                                 </span>
                               ) : null}
                               {card.day.isSubRace && card.day.subRaceIntensity ? (
@@ -2110,7 +2119,7 @@ export function MyPlanView({
                                   data-testid={active ? "day-sheet-subrace-intensity" : undefined}
                                   className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-sky-700"
                                 >
-                                  {SUB_RACE_INTENSITY_LABELS[card.day.subRaceIntensity]}
+                                  {subRaceIntensityLabels(locale)[card.day.subRaceIntensity]}
                                 </span>
                               ) : null}
                               {card.day.raceAdjust ? (
@@ -2119,10 +2128,10 @@ export function MyPlanView({
                                   className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-amber-700"
                                 >
                                   {card.day.raceAdjust === "mini_taper"
-                                    ? "서브 대회 미니 테이퍼"
+                                    ? t.doneMiniTaper
                                     : card.day.raceAdjust === "post_recovery"
-                                      ? "서브 대회 후 회복"
-                                      : "서브 대회 직후 거리 축소"}
+                                      ? t.donePostRecovery
+                                      : t.doneLongCapped}
                                 </span>
                               ) : null}
                             </div>
@@ -2154,11 +2163,11 @@ export function MyPlanView({
                               {card.day.kind !== "rest" ? (
                                 <MetricChip tone="slate">
                                   📏 {formatPlanKm(card.day.distanceKm)}
-                                  {card.day.durationMin ? ` · ⏱ ${formatPlanDurationLabel(card.day.durationMin)}` : ""}
+                                  {card.day.durationMin ? ` · ⏱ ${formatPlanDurationLabel(card.day.durationMin, locale)}` : ""}
                                 </MetricChip>
                               ) : null}
-                              {card.day.paceText ? <MetricChip>페이스 {card.day.paceText}</MetricChip> : null}
-                              {card.day.hrText ? <MetricChip tone="rose">심박 {card.day.hrText}</MetricChip> : null}
+                              {card.day.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: card.day.paceText })}</MetricChip> : null}
+                              {card.day.hrText ? <MetricChip tone="rose">{formatMessage(t.hrChip, { hr: card.day.hrText })}</MetricChip> : null}
                             </div>
 
                             {/* 계획 vs 실제 1줄 비교 (읽기 전용) */}
@@ -2174,7 +2183,7 @@ export function MyPlanView({
                                   {[
                                     formatDurationKorean(card.comparison.durationSec),
                                     formatPacePerKm(card.comparison.avgPaceSecPerKm),
-                                    card.comparison.runCount > 1 ? `${card.comparison.runCount}건 합산` : null,
+                                    card.comparison.runCount > 1 ? formatMessage(t.summedRuns, { n: card.comparison.runCount }) : null,
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -2243,10 +2252,10 @@ export function MyPlanView({
                                       : "border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100")
                                   }
                                 >
-                                  ＋ 보강운동 불러오기
+                                  {t.importStrength}
                                   {!importLocked && (importsByDate[card.dateKey] ?? []).length > 0 ? (
                                     <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                                      {(importsByDate[card.dateKey] ?? []).length}개 담음
+                                      {formatMessage(t.importCount, { n: (importsByDate[card.dateKey] ?? []).length })}
                                     </span>
                                   ) : null}
                                 </button>
@@ -2256,7 +2265,7 @@ export function MyPlanView({
                                 >
                                   {importLocked
                                     ? STRENGTH_IMPORT_ADMIN_LOCK_MESSAGE
-                                    : "영상 보관함에서 1개 이상 골라 이 날 루틴에 바로 추가할 수 있어요"}
+                                    : t.sheetImportNote}
                                 </p>
                               </div>
                             ) : null}
@@ -2269,10 +2278,10 @@ export function MyPlanView({
                             ) : null}
                             {card.week ? (
                               <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/60 px-3 py-2">
-                                <p className="text-[10.5px] font-extrabold text-sky-700">이번 주 코칭 메모 · {card.week.theme}</p>
+                                <p className="text-[10.5px] font-extrabold text-sky-700">{formatMessage(t.weekMemoTitle, { theme: card.week.theme })}</p>
                                 <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">{card.week.focus}</p>
                                 <p className="mt-1 text-[10.5px] font-semibold text-slate-400">
-                                  주간 거리 {formatPlanKm(card.week.totalKm)} · 체중 가이드 {card.week.weightKg}kg
+                                  {formatMessage(t.weekVolume, { km: formatPlanKm(card.week.totalKm), kg: card.week.weightKg })}
                                 </p>
                               </div>
                             ) : null}
@@ -2305,23 +2314,23 @@ export function MyPlanView({
                 }
               >
                 {savingDate === selectedDate
-                  ? "저장 중…"
+                  ? t.saving
                   : selectedDone
-                    ? "완료 ✓ (다시 누르면 해제)"
-                    : "이 날 완료 체크"}
+                    ? t.sheetDoneLabel
+                    : t.sheetCheckLabel}
               </button>
               <Link
                 href="/home"
                 className="inline-flex h-10 items-center justify-center rounded-xl border border-sky-200 bg-white px-3 text-[12px] font-bold text-sky-700 hover:bg-sky-50"
               >
-                홈으로
+                {t.homeBtn}
               </Link>
             </div>
             <p
               data-testid="my-plan-day-sheet-swipe-hint"
               className="mt-2.5 text-center text-[10px] leading-relaxed font-semibold text-slate-400"
             >
-              ‹ › 버튼 · 좌우 스와이프 · 키보드 ← → 로 전날·다음 날을 넘겨 볼 수 있어요
+              {t.swipeHint}
             </p>
             </div>
           </div>
@@ -2331,7 +2340,7 @@ export function MyPlanView({
       {/* 보강운동 불러오기 피커 — 관리자 전용 · 날짜 상세 시트·오늘의 루틴 위에 뜨는 영상 보관함 선택 모달 */}
       {showStrength && showLibraryTools && importPickerDate ? (
         <StrengthImportPickerModal
-          dateLabel={compactDateLabel(importPickerDate)}
+          dateLabel={compactDateLabel(importPickerDate, locale)}
           existingIds={importPickerBaseIds}
           onAdd={(ids) => {
             addImports(importPickerDate, ids);

@@ -1,5 +1,6 @@
 import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { saveMemberRaceSetup } from "@/lib/assigned-training-plans-server";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -23,7 +24,8 @@ export async function PATCH(request: Request) {
   if (limited) return limited;
 
   const body = await readJsonBody(request);
-  const result = await saveMemberRaceSetup(getDb(), auth.session.member.id, todayKstDateKey(), body);
+  const locale = await getRequestLocale();
+  const result = await saveMemberRaceSetup(getDb(), auth.session.member.id, todayKstDateKey(), body, locale);
   if (!result.ok) return jsonError(result.error, result.status);
   const response = jsonOk({ today: todayKstDateKey(), ...result });
   response.headers.set("Cache-Control", "no-store");

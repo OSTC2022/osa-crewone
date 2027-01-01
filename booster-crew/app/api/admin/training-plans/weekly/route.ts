@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api";
 import { loadAdminWeeklyReview, publishAdminWeeklyWeek } from "@/lib/assigned-training-plans-server";
 import { isPlatformAdmin, type SessionContext } from "@/lib/auth";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/supabase";
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest) {
   const weekRaw = request.nextUrl.searchParams.get("week");
   const weekParam = weekRaw && /^\d+$/.test(weekRaw) ? Number(weekRaw) : null;
 
-  const result = await loadAdminWeeklyReview(getDb(), planId, weekParam, todayKstDateKey());
+  const locale = await getRequestLocale();
+  const result = await loadAdminWeeklyReview(getDb(), planId, weekParam, todayKstDateKey(), locale);
   if (!result.ok) return jsonError(result.error, result.status);
 
   const response = jsonOk({ data: result.data });
@@ -58,7 +60,8 @@ export async function POST(request: Request) {
   const planId = str(body.planId) || str(body.plan_id);
   if (!planId) return jsonError("배정 훈련을 찾을 수 없습니다.", 400);
 
-  const result = await publishAdminWeeklyWeek(getDb(), auth.session.member.id, { ...body, planId }, todayKstDateKey());
+  const locale = await getRequestLocale();
+  const result = await publishAdminWeeklyWeek(getDb(), auth.session.member.id, { ...body, planId }, todayKstDateKey(), locale);
   if (!result.ok) return jsonError(result.error, result.status);
 
   return jsonOk({

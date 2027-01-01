@@ -2,6 +2,8 @@ import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { saveMemberWeekFeedback } from "@/lib/assigned-training-plans-server";
 import { isPlatformAdmin } from "@/lib/auth";
 import { normalizeRedsSignals, type RedsSignals } from "@/lib/elite-reds-brake";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { normalizeMemberCondition } from "@/lib/training-planner-adaptive";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -27,15 +29,17 @@ export async function POST(request: Request) {
   if (limited) return limited;
 
   const body = await readJsonBody(request);
+  const locale = await getRequestLocale();
+  const t = getMessages(locale).myPlan;
   const condition = normalizeMemberCondition(body.condition);
   if (!condition) {
-    return jsonError("컨디션을 좋음 · 보통 · 피곤 · 통증 중에서 선택해 주세요.", 400);
+    return jsonError(t.feedbackErrCondition, 400);
   }
   const rawWeek = body.weekNumber ?? body.week_number;
   let weekNumber: number | null = null;
   if (rawWeek !== undefined && rawWeek !== null && rawWeek !== "") {
     const n = Number(rawWeek);
-    if (!Number.isInteger(n) || n < 1) return jsonError("주차 정보가 올바르지 않습니다.", 400);
+    if (!Number.isInteger(n) || n < 1) return jsonError(t.feedbackErrWeek, 400);
     weekNumber = n;
   }
   const memo = typeof body.memo === "string" ? body.memo.slice(0, 300) : null;
@@ -50,6 +54,7 @@ export async function POST(request: Request) {
     { weekNumber, condition, memo, signals },
     todayKstDateKey(),
     { isAdmin: isPlatformAdmin(auth.session.member), nowMs: Date.now() },
+    locale,
   );
   if (!result.ok) return jsonError(result.error, result.status);
 

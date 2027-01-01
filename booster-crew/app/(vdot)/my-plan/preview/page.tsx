@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { MyPlanView } from "@/components/my-plan-view";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { buildMemberAssignedPlan, type AssignedPlanRow } from "@/lib/assigned-training-plans";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { previewMotionOverrides } from "@/lib/strength-motion-presets";
@@ -12,10 +14,13 @@ import type { RaceOptionLite } from "@/components/my-plan-race-setup";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "나의 맞춤 훈련 미리보기 · CrewOne",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = getMessages(await getRequestLocale()).myPlan;
+  return {
+    title: t.previewTitle,
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * /my-plan/preview — QA·E2E 전용 결정론적 미리보기 (실DB·실회원 데이터 0)

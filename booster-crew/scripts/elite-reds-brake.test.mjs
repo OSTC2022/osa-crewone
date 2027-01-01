@@ -655,7 +655,8 @@ test("㉓ API·서버 저장 계약 — 피드백 POST 가 signals 를 받아 �
   const server = readSrc("lib/assigned-training-plans-server.ts");
   assert.match(server, /withRedsSignalsForWeek\(/);
   assert.match(server, /weekly_signals:plan_json->weeklySignalsByWeek/);
-  assert.match(server, /\{ weeklySignalsByWeek: row\.weekly_signals \}/);
+  // i18n 스위프 — 관리자 목록 요약에 요청 locale 을 함께 넘긴다(기본 ko 면 기존 한국어 그대로)
+  assert.match(server, /\{ weeklySignalsByWeek: row\.weekly_signals, locale \}/);
   assert.match(server, /weeklySignalsByWeek: mergedSignals/);
   // 새 SQL/마이그레이션 없음 — supabase 폴더에 3단계용 새 파일을 만들지 않는다
   const sqlFiles = fs.readdirSync(path.join(ROOT, "supabase")).filter((f) => f.endsWith(".sql"));
@@ -670,7 +671,8 @@ test("㉔ 회원 /my-plan 화면 소스 계약 — 1탭 체크 칩 4종 · 리�
   assert.match(mv, /data-testid=\{`feedback-signal-\$\{s\.key\}`\}/);
   assert.match(mv, /REDS_SIGNAL_DEFS\.map/);
   assert.match(mv, /data-testid="my-plan-refuel-card"/);
-  assert.match(mv, /buildRedsMemberRefuel\(redsBrake\)/);
+  // i18n 최종 스위프 — 회원 locale 을 함께 넘긴다(KO 원문은 messages.ts redsBrake.memberHeadline 그대로)
+  assert.match(mv, /buildRedsMemberRefuel\(redsBrake(?:,\s*locale)?\)/);
   assert.match(mv, /evaluateRedsBrake\(\{ currentWeek: currentWeekNumber, signalsByWeek: redsSignalsByWeek \}\)/);
   assert.match(mv, /signals: feedbackSignals/, "기존 피드백 저장 API 로 signals 를 함께 보낸다");
   // 회원 화면은 관리자 요약(기준·근거·권고 액션)을 렌더하지 않는다

@@ -12,6 +12,7 @@
  *  · 서버(회원 저장 API) · 클라이언트(로드맵 · 설정 UI) · 단위 테스트 공용(부수효과 없음).
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey } from '@/lib/kst';
+import { formatMessage, getMessages } from '@/lib/i18n/messages';
 import {
   buildTrainingPlan,
   DISTANCE_INTENSITY_PROFILES,
@@ -82,6 +83,22 @@ export const SUB_RACE_INTENSITY_HINTS: Record<SubRaceIntensity, string> = {
   lsd: 'LSD 대체 — 이지~M 페이스로 길게, 주간 장거리 훈련을 대신해요',
 };
 
+/** 로케일별 대회 설정 라벨 (기본 ko — 기존 한국어 원문 그대로) */
+export function subRaceDistanceLabels(locale?: string | null): Record<SubRaceDistance, string> {
+  const t = getMessages(locale).raceSetup;
+  return { '10k': '10km', half: t.distanceHalf, other: t.distanceOther };
+}
+
+export function subRaceIntensityLabels(locale?: string | null): Record<SubRaceIntensity, string> {
+  const t = getMessages(locale).raceSetup;
+  return { training: t.intensityTraining, check: t.intensityCheck, lsd: t.intensityLsd };
+}
+
+export function subRaceIntensityHints(locale?: string | null): Record<SubRaceIntensity, string> {
+  const t = getMessages(locale).raceSetup;
+  return { training: t.hintTraining, check: t.hintCheck, lsd: t.hintLsd };
+}
+
 export type PlanSubRace = {
   id: string;
   name: string;
@@ -150,17 +167,18 @@ export function eventFromGoalDistance(goalDistance: unknown): RaceSetupEvent {
   return '10k';
 }
 
-export function eventLabelOf(event: RaceSetupEvent): string {
-  return event === 'full' ? '풀코스' : event === 'half' ? '하프' : '10km';
+export function eventLabelOf(event: RaceSetupEvent, locale?: string | null): string {
+  const t = getMessages(locale).raceSetup;
+  return event === 'full' ? t.eventFull : event === 'half' ? t.eventHalf : '10km';
 }
 
 export function eventKmLabelOf(event: RaceSetupEvent): string {
   return event === 'full' ? '42.2km' : event === 'half' ? '21.1km' : '10km';
 }
 
-export function mainRaceDisplayName(setup: Pick<PlanRaceSetup, 'mainName' | 'event'>): string {
+export function mainRaceDisplayName(setup: Pick<PlanRaceSetup, 'mainName' | 'event'>, locale?: string | null): string {
   const name = (setup.mainName ?? '').trim();
-  return name || `${eventLabelOf(setup.event)} 목표 대회`;
+  return name || formatMessage(getMessages(locale).raceSetup.mainTargetRace, { event: eventLabelOf(setup.event, locale) });
 }
 
 export function subRaceDistanceKm(distance: SubRaceDistance): number {
@@ -261,22 +279,23 @@ export type NormalizedRaceSetupRequest = {
  */
 export function normalizeRaceSetupRequest(
   raw: unknown,
-  opts?: { today?: string }
+  opts?: { today?: string; locale?: string | null }
 ): { ok: true; value: NormalizedRaceSetupRequest } | { ok: false; error: string } {
+  const t = getMessages(opts?.locale).raceSetup;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ok: false, error: '대회 설정 데이터가 없습니다.' };
+    return { ok: false, error: t.errNoData };
   }
   const body = raw as Record<string, unknown>;
   const eventRaw = body.event;
   if (!isRaceSetupEvent(eventRaw)) {
-    return { ok: false, error: '종목은 풀코스 · 하프 · 10km 중에서 선택해 주세요.' };
+    return { ok: false, error: t.errChooseEvent };
   }
   const mainDate = String(body.mainDate ?? '').trim().slice(0, 10);
   if (!isDateKey(mainDate)) {
-    return { ok: false, error: '메인 대회 날짜를 정확히 입력해 주세요.' };
+    return { ok: false, error: t.errMainDateInvalid };
   }
   if (opts?.today && isDateKey(opts.today) && mainDate < opts.today) {
-    return { ok: false, error: '메인 대회 날짜는 오늘 이후여야 해요.' };
+    return { ok: false, error: t.errMainDateFuture };
   }
   const mainName = typeof body.mainName === 'string' ? body.mainName.trim().slice(0, 60) : '';
   const mainRaceId =
@@ -284,40 +303,40 @@ export function normalizeRaceSetupRequest(
 
   const subsRaw = body.subs == null ? [] : body.subs;
   if (!Array.isArray(subsRaw)) {
-    return { ok: false, error: '서브 대회 목록 형식이 올바르지 않습니다.' };
+    return { ok: false, error: t.errSubsFormat };
   }
   if (subsRaw.length > MAX_SUB_RACES) {
-    return { ok: false, error: `서브 대회는 최대 ${MAX_SUB_RACES}개까지 추가할 수 있어요.` };
+    return { ok: false, error: formatMessage(t.errMaxSubs, { max: MAX_SUB_RACES }) };
   }
   const seenDates = new Set<string>();
   const subs: NormalizedRaceSetupRequest['subs'] = [];
   for (let i = 0; i < subsRaw.length; i += 1) {
     const item = subsRaw[i];
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      return { ok: false, error: `${i + 1}번째 서브 대회 정보가 올바르지 않습니다.` };
+      return { ok: false, error: formatMessage(t.errSubInvalid, { i: i + 1 }) };
     }
     const r = item as Record<string, unknown>;
     const name = typeof r.name === 'string' ? r.name.trim().slice(0, 60) : '';
-    if (!name) return { ok: false, error: `${i + 1}번째 서브 대회 이름을 입력해 주세요.` };
+    if (!name) return { ok: false, error: formatMessage(t.errSubNameRequired, { i: i + 1 }) };
     const date = String(r.date ?? '').trim().slice(0, 10);
-    if (!isDateKey(date)) return { ok: false, error: `${i + 1}번째 서브 대회 날짜를 정확히 입력해 주세요.` };
+    if (!isDateKey(date)) return { ok: false, error: formatMessage(t.errSubDateInvalid, { i: i + 1 }) };
     if (date >= mainDate) {
-      return { ok: false, error: `${i + 1}번째 서브 대회는 메인 대회(${mainDate})보다 앞서야 해요.` };
+      return { ok: false, error: formatMessage(t.errSubBeforeMain, { i: i + 1, main: mainDate }) };
     }
     if (opts?.today && isDateKey(opts.today) && date < opts.today) {
-      return { ok: false, error: `${i + 1}번째 서브 대회 날짜는 오늘 이후여야 해요.` };
+      return { ok: false, error: formatMessage(t.errSubDateFuture, { i: i + 1 }) };
     }
     if (seenDates.has(date)) {
-      return { ok: false, error: `서브 대회 날짜가 겹쳐요 (${date}). 서로 다른 날짜로 골라 주세요.` };
+      return { ok: false, error: formatMessage(t.errSubDateOverlap, { date }) };
     }
     seenDates.add(date);
     const distance = r.distance;
     if (!isSubRaceDistance(distance)) {
-      return { ok: false, error: `${i + 1}번째 서브 대회 종목은 10km · 하프 · 기타 중에서 골라 주세요.` };
+      return { ok: false, error: formatMessage(t.errSubDistance, { i: i + 1 }) };
     }
     const intensity = r.intensity;
     if (!isSubRaceIntensity(intensity)) {
-      return { ok: false, error: `${i + 1}번째 서브 대회 목표 강도를 골라 주세요.` };
+      return { ok: false, error: formatMessage(t.errSubIntensity, { i: i + 1 }) };
     }
     const id =
       typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 40) : `sub-${date}-${i + 1}`;
@@ -409,9 +428,11 @@ export function applyMemberRaceSetup(args: {
   today: string;
   nowIso: string;
   updatedBy?: 'member' | 'admin';
+  locale?: string | null;
 }): ApplyMemberRaceSetupResult {
   const { plan, request, today, nowIso } = args;
-  if (!isDateKey(today)) return { ok: false, error: '오늘 날짜를 확인할 수 없습니다.' };
+  const t = getMessages(args.locale).raceSetup;
+  if (!isDateKey(today)) return { ok: false, error: t.errTodayInvalid };
 
   const lastWeek = plan.weeks[plan.weeks.length - 1];
   const planLastDate = String(lastWeek?.endDate ?? args.row.race_date ?? '').slice(0, 10);
@@ -429,7 +450,7 @@ export function applyMemberRaceSetup(args: {
     if (daysToRace < MIN_MAIN_RACE_WEEKS * 7) {
       return {
         ok: false,
-        error: `메인 대회까지 ${MIN_MAIN_RACE_WEEKS}주 이상 남아야 스케줄을 다시 짤 수 있어요.`,
+        error: formatMessage(t.errMinWeeks, { weeks: MIN_MAIN_RACE_WEEKS }),
       };
     }
     weeks = Math.min(MAX_MAIN_RACE_WEEKS, Math.max(MIN_MAIN_RACE_WEEKS, Math.floor(daysToRace / 7)));
@@ -442,7 +463,7 @@ export function applyMemberRaceSetup(args: {
     if (sub.date < startDate || sub.date > request.mainDate) {
       return {
         ok: false,
-        error: `서브 대회(${sub.date})는 플랜 기간(${startDate} ~ ${request.mainDate}) 안의 날짜여야 해요.`,
+        error: formatMessage(t.errSubOutOfPeriod, { date: sub.date, start: startDate, end: request.mainDate }),
       };
     }
   }
@@ -461,8 +482,8 @@ export function applyMemberRaceSetup(args: {
   let rebuilt: TrainingPlan;
   try {
     rebuilt = buildTrainingPlan(nextInput);
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : '스케줄을 다시 만들지 못했어요.' };
+  } catch {
+    return { ok: false, error: t.errRebuildFailed };
   }
 
   // 070 — 대회 설정으로 다시 짤 때도 관리자가 배정한 「보강운동 포함」 표시는 그대로 유지한다
@@ -739,39 +760,42 @@ export function applyRaceSetupToPlan(basePlan: TrainingPlan, setup: PlanRaceSetu
 /*  로드맵 · 요약                                                        */
 /* ------------------------------------------------------------------ */
 
-export function formatRaceDday(dateKey: string, today: string): { dday: number; ddayLabel: string } {
+export function formatRaceDday(dateKey: string, today: string, locale?: string | null): { dday: number; ddayLabel: string } {
   if (!isDateKey(dateKey) || !isDateKey(today)) return { dday: 0, ddayLabel: '' };
   const dday = diffDateKeys(today, dateKey);
   if (dday === 0) return { dday, ddayLabel: 'D-DAY' };
   if (dday > 0) return { dday, ddayLabel: `D-${dday}` };
-  return { dday, ddayLabel: '완료' };
+  return { dday, ddayLabel: getMessages(locale).raceSetup.ddayDone };
 }
 
 /** 대회 로드맵 — 서브 대회(날짜순) → 메인 대회 흐름 */
-export function buildRaceRoadmap(setup: PlanRaceSetup, today: string): RaceRoadmapItem[] {
+export function buildRaceRoadmap(setup: PlanRaceSetup, today: string, locale?: string | null): RaceRoadmapItem[] {
+  const rt = getMessages(locale).raceSetup;
+  const distLabels = subRaceDistanceLabels(locale);
+  const intLabels = subRaceIntensityLabels(locale);
   const items: RaceRoadmapItem[] = [];
   for (const sub of setup.subs) {
-    const { dday, ddayLabel } = formatRaceDday(sub.date, today);
+    const { dday, ddayLabel } = formatRaceDday(sub.date, today, locale);
     items.push({
       id: sub.id,
       kind: 'sub',
       date: sub.date,
       name: sub.name,
-      label: `서브 ${SUB_RACE_DISTANCE_LABELS[sub.distance]}`,
+      label: formatMessage(rt.roadmapSub, { label: distLabels[sub.distance] }),
       dday,
       ddayLabel,
       intensity: sub.intensity,
-      intensityLabel: SUB_RACE_INTENSITY_LABELS[sub.intensity],
+      intensityLabel: intLabels[sub.intensity],
       distanceKm: subRaceDistanceKm(sub.distance),
     });
   }
-  const main = formatRaceDday(setup.mainDate, today);
+  const main = formatRaceDday(setup.mainDate, today, locale);
   items.push({
     id: 'main',
     kind: 'main',
     date: setup.mainDate,
-    name: mainRaceDisplayName(setup),
-    label: `메인 ${eventLabelOf(setup.event)}`,
+    name: mainRaceDisplayName(setup, locale),
+    label: formatMessage(rt.roadmapMain, { label: eventLabelOf(setup.event, locale) }),
     dday: main.dday,
     ddayLabel: main.ddayLabel === 'D-DAY' ? 'D-DAY' : main.ddayLabel,
     intensity: null,

@@ -9,6 +9,7 @@
  *  · 완료 체크(completed_dates) 토글 · 진행률(N/총일) · 달력 그리드 유틸.
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
+import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import type { PlannerDay, PlannerInput, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
 import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
@@ -121,21 +122,35 @@ export type MemberReleaseGateOptions = {
 
 export type AssignedPlanPhase = "upcoming" | "ongoing" | "expired";
 
+const AP_KO = getMessages("ko").assignedPlan;
+
 export const ASSIGNED_PLAN_PHASE_LABELS: Record<AssignedPlanPhase, string> = {
-  ongoing: "진행 중",
-  upcoming: "예정",
-  expired: "종료됨(만료)",
+  ongoing: AP_KO.phaseOngoing,
+  upcoming: AP_KO.phaseUpcoming,
+  expired: AP_KO.phaseExpired,
 };
 
 export type AssignedPlanAdminBadgeKey = AssignedPlanPhase | "paused" | "archived";
 
 export const ASSIGNED_PLAN_ADMIN_BADGE_LABELS: Record<AssignedPlanAdminBadgeKey, string> = {
-  ongoing: "진행 중",
-  upcoming: "예정",
-  expired: "종료됨(만료)",
-  paused: "중지됨",
-  archived: "보관됨",
+  ongoing: AP_KO.phaseOngoing,
+  upcoming: AP_KO.phaseUpcoming,
+  expired: AP_KO.phaseExpired,
+  paused: AP_KO.badgePaused,
+  archived: AP_KO.badgeArchived,
 };
+
+/** 로케일별 단계·배지 라벨 (기본 ko — 기존 한국어 원문 그대로) */
+export function assignedPlanAdminBadgeLabels(locale?: string | null): Record<AssignedPlanAdminBadgeKey, string> {
+  const t = getMessages(locale).assignedPlan;
+  return {
+    ongoing: t.phaseOngoing,
+    upcoming: t.phaseUpcoming,
+    expired: t.phaseExpired,
+    paused: t.badgePaused,
+    archived: t.badgeArchived,
+  };
+}
 
 export type PlanProgress = { done: number; total: number; percent: number };
 
@@ -306,11 +321,13 @@ export function assignedPlanPhase(
 export function assignedPlanAdminBadge(
   plan: Pick<AssignedPlanRow, "status" | "start_date" | "race_date">,
   todayKst: string,
+  locale?: string | null,
 ): { key: AssignedPlanAdminBadgeKey; label: string } {
-  if (plan.status === "paused") return { key: "paused", label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS.paused };
-  if (plan.status === "archived") return { key: "archived", label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS.archived };
+  const labels = assignedPlanAdminBadgeLabels(locale);
+  if (plan.status === "paused") return { key: "paused", label: labels.paused };
+  if (plan.status === "archived") return { key: "archived", label: labels.archived };
   const phase = assignedPlanPhase(plan, todayKst);
-  return { key: phase, label: ASSIGNED_PLAN_ADMIN_BADGE_LABELS[phase] };
+  return { key: phase, label: labels[phase] };
 }
 
 /** 대회까지 D-day — race_date < 오늘이면 null, 당일 D-DAY, 이후 D-N */
@@ -402,10 +419,12 @@ export function applyCompletedDateToggle(
   plan: { start_date: string; race_date: string },
   completedDates: unknown,
   dateKey: string,
+  locale?: string | null,
 ): ToggleCompletedResult {
+  const t = getMessages(locale).assignedPlan;
   const key = String(dateKey ?? "").trim();
-  if (!isDateKey(key)) return { ok: false, error: "날짜 형식이 올바르지 않습니다." };
-  if (!isDateWithinPlan(plan, key)) return { ok: false, error: "이 훈련 기간의 날짜가 아닙니다." };
+  if (!isDateKey(key)) return { ok: false, error: t.errInvalidDate };
+  if (!isDateWithinPlan(plan, key)) return { ok: false, error: t.errDateOutOfPlan };
   const current = normalizeCompletedDates(completedDates, plan.start_date, plan.race_date);
   const next = toggleCompletedDate(current, key);
   return {
@@ -587,11 +606,15 @@ export function resolvePlanRelease(
   };
 }
 
-export function releaseBadgeLabel(release: Pick<PlanReleaseInfo, "deliveryMode" | "totalWeeks" | "releasedUntilWeek">): string {
+export function releaseBadgeLabel(
+  release: Pick<PlanReleaseInfo, "deliveryMode" | "totalWeeks" | "releasedUntilWeek">,
+  locale?: string | null,
+): string {
+  const t = getMessages(locale).assignedPlan;
   if (release.deliveryMode === "weekly") {
-    return `1~${release.releasedUntilWeek}주차 공개 중 / 총 ${release.totalWeeks}주차`;
+    return formatMessage(t.releaseWeekly, { released: release.releasedUntilWeek, total: release.totalWeeks });
   }
-  return `전체 공개 · 총 ${release.totalWeeks}주차`;
+  return formatMessage(t.releaseFull, { total: release.totalWeeks });
 }
 
 /* ------------------------------------------------------------------ */
@@ -683,13 +706,19 @@ export function resolveEffectivePlanRelease(
   };
 }
 
-/** 주간 자동 공개 시각(UTC ms) → "1월 2일 (토) 18:00" (KST) */
-export function formatWeeklyReleaseLabel(ms: number | null | undefined): string | null {
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+/** 주간 자동 공개 시각(UTC ms) → "1월 2일 (토) 18:00" (KST) / EN "Jan 2 (Sat) 18:00" */
+export function formatWeeklyReleaseLabel(ms: number | null | undefined, locale?: string | null): string | null {
   if (ms == null || !Number.isFinite(ms)) return null;
   const kst = new Date(ms + 9 * 3_600_000);
   if (Number.isNaN(kst.getTime())) return null;
-  const wd = ["일", "월", "화", "수", "목", "금", "토"][kst.getUTCDay()];
-  return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 (${wd}) 18:00`;
+  const en = locale === "en";
+  const wd = (en ? WEEKDAYS_EN : WEEKDAYS_KO)[kst.getUTCDay()];
+  const month = en ? MONTHS_EN[kst.getUTCMonth()] : kst.getUTCMonth() + 1;
+  return formatMessage(getMessages(locale).assignedPlan.nextReleaseLabel, { month, day: kst.getUTCDate(), wd });
 }
 
 export type PreparedMemberPlan = {
@@ -1046,8 +1075,9 @@ export function buildAdminAssignedPlanSummary(
   row: Omit<AssignedPlanRow, "plan_json">,
   meta: AdminAssignedPlanMeta,
   todayKst: string,
-  extras?: { weeklySignalsByWeek?: unknown },
+  extras?: { weeklySignalsByWeek?: unknown; locale?: string | null },
 ): AdminAssignedPlanSummary {
+  const locale = extras?.locale ?? "ko";
   const progress = computePlanProgress(row, row.completed_dates);
   const release = resolvePlanRelease(row, row.weeks ?? 1);
   // 엘리트 코칭 엔진 3단계 — RED-S 브레이크 신호 배지(2개↑ 노랑 / 3개↑ 또는 2주 연속 2개↑ 주황)
@@ -1056,6 +1086,7 @@ export function buildAdminAssignedPlanSummary(
       currentWeek: redsWeekNumberForDate(rowStart(row), todayKst),
       signalsByWeek: extras?.weeklySignalsByWeek,
     }),
+    { locale },
   );
   return {
     id: row.id,
@@ -1071,13 +1102,13 @@ export function buildAdminAssignedPlanSummary(
     startDate: rowStart(row),
     raceDate: rowRace(row),
     status: row.status,
-    badge: assignedPlanAdminBadge(row, todayKst),
+    badge: assignedPlanAdminBadge(row, todayKst, locale),
     progress,
     deliveryMode: release.deliveryMode,
     totalWeeks: release.totalWeeks,
     releasedUntilWeek: release.releasedUntilWeek,
     nextLockedWeek: release.nextLockedWeek,
-    releaseBadgeLabel: releaseBadgeLabel(release),
+    releaseBadgeLabel: releaseBadgeLabel(release, locale),
     redsBrake,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1120,10 +1151,12 @@ export type NormalizedAssignPlan = {
  */
 export function normalizeAssignPlanPayload(
   raw: unknown,
+  locale?: string | null,
 ): { ok: true; value: NormalizedAssignPlan } | { ok: false; error: string } {
-  if (!isRecord(raw)) return { ok: false, error: "훈련 스케줄 데이터가 없습니다." };
+  const t = getMessages(locale).assignedPlan;
+  if (!isRecord(raw)) return { ok: false, error: t.errNoSchedule };
   const plan = parseAssignedPlanJson(raw.planJson ?? raw.plan_json);
-  if (!plan) return { ok: false, error: "훈련 스케줄 데이터 형식이 올바르지 않습니다." };
+  if (!plan) return { ok: false, error: t.errInvalidSchedule };
 
   const firstWeek = plan.weeks[0];
   const lastWeek = plan.weeks[plan.weeks.length - 1];
@@ -1131,7 +1164,7 @@ export function normalizeAssignPlanPayload(
   const lastDay = lastWeek.days[lastWeek.days.length - 1];
   const raceDate = String(lastDay?.date ?? lastWeek.endDate ?? "").slice(0, 10);
   if (!isDateKey(startDate) || !isDateKey(raceDate) || raceDate < startDate) {
-    return { ok: false, error: "훈련 기간(시작일·대회일)이 올바르지 않습니다." };
+    return { ok: false, error: t.errInvalidPeriod };
   }
 
   const weeks = Number.isInteger(plan.weeksCount) && plan.weeksCount > 0 ? plan.weeksCount : plan.weeks.length;
@@ -1140,7 +1173,7 @@ export function normalizeAssignPlanPayload(
   const requestedTitle = typeof raw.title === "string" ? raw.title.trim() : "";
   const autoTitle = `${plan.goal.label} ${plan.goal.timeLabel} (${weeks}주)`;
   const title = (requestedTitle || autoTitle).slice(0, 120).trim();
-  if (!title) return { ok: false, error: "훈련 이름을 입력해 주세요." };
+  if (!title) return { ok: false, error: t.errTitleRequired };
 
   const includeStrength =
     raw.includeStrength === true ||
@@ -1307,10 +1340,12 @@ export function buildAdminAssignedPlanDetail(
   row: AssignedPlanRow,
   meta: AdminAssignedPlanMeta,
   todayKst: string,
+  locale?: string | null,
 ): AdminAssignedPlanDetail {
   const rawPlan = parseAssignedPlanJson(row.plan_json);
   const summary = buildAdminAssignedPlanSummary(row, meta, todayKst, {
     weeklySignalsByWeek: rawPlan?.weeklySignalsByWeek,
+    locale,
   });
   const start = rowStart(row);
   const race = rowRace(row);
@@ -1331,28 +1366,40 @@ export function formatPlanKm(v: number | null | undefined): string {
   return `${Number.isInteger(v) ? v : v.toFixed(1)}km`;
 }
 
-/** minutes → "1시간 20분" */
-export function formatPlanDurationLabel(minutes: number | null | undefined): string {
+/** minutes → "1시간 20분" (en: "1h 20m") */
+export function formatPlanDurationLabel(minutes: number | null | undefined, locale?: string | null): string {
   if (minutes == null || minutes <= 0) return "-";
+  const t = getMessages(locale).assignedPlan;
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
-  return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
+  return h > 0 ? formatMessage(t.durationHoursMinutes, { h, m }) : formatMessage(t.durationMinutes, { m });
 }
 
-/** "2026-12-28" → "2026.12.28 (월)" */
-export function formatPlanDateLabel(dateKey: string | null | undefined): string {
+/** "2026-12-28" → "2026.12.28 (월)" (en: "2026.12.28 (Mon)") */
+export function formatPlanDateLabel(dateKey: string | null | undefined, locale?: string | null): string {
   const key = String(dateKey ?? "").slice(0, 10);
   if (!isDateKey(key)) return "-";
-  const wd = ["일", "월", "화", "수", "목", "금", "토"][weekdayOfDateKey(key)];
-  return `${key.slice(0, 4)}.${key.slice(5, 7)}.${key.slice(8, 10)} (${wd})`;
+  const wd = (locale === "en" ? WEEKDAYS_EN : WEEKDAYS_KO)[weekdayOfDateKey(key)];
+  return formatMessage(getMessages(locale).assignedPlan.dateLabel, {
+    date: `${key.slice(0, 4)}.${key.slice(5, 7)}.${key.slice(8, 10)}`,
+    wd,
+  });
 }
 
-/** "2026-12-28" → "2026년 12월 28일 (월)" */
-export function formatPlanDateLong(dateKey: string | null | undefined): string {
+/** "2026-12-28" → "2026년 12월 28일 (월)" (en: "Dec 28, 2026 (Mon)") */
+export function formatPlanDateLong(dateKey: string | null | undefined, locale?: string | null): string {
   const key = String(dateKey ?? "").slice(0, 10);
   if (!isDateKey(key)) return "-";
-  const wd = ["일", "월", "화", "수", "목", "금", "토"][weekdayOfDateKey(key)];
-  return `${Number(key.slice(0, 4))}년 ${Number(key.slice(5, 7))}월 ${Number(key.slice(8, 10))}일 (${wd})`;
+  const en = locale === "en";
+  const wd = (en ? WEEKDAYS_EN : WEEKDAYS_KO)[weekdayOfDateKey(key)];
+  const year = Number(key.slice(0, 4));
+  const monthNum = Number(key.slice(5, 7));
+  return formatMessage(getMessages(locale).assignedPlan.dateLong, {
+    year,
+    month: en ? MONTHS_EN[monthNum - 1] : monthNum,
+    day: Number(key.slice(8, 10)),
+    wd,
+  });
 }
 
 export function resolveNextAssignedPlanStatus(body: {

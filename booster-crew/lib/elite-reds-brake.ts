@@ -19,6 +19,7 @@
  *  · 새 SQL 없음: 주차별 신호는 plan_json 루트의 `weeklySignalsByWeek` 에 저장한다(기존 주간 피드백 API 재사용).
  *  · 서버·클라이언트 공용(부수효과 없음, DB 접근 없음).
  */
+import { EN, KO, formatMessage, getMessages, type Messages } from "@/lib/i18n/messages";
 
 /* ------------------------------------------------------------------ */
 /*  상수 · 타입                                                        */
@@ -58,32 +59,53 @@ export type RedsSignalDef = {
   hint: string
   /** 총관리자 화면 요약 라벨(노하우 보호 — 회원 화면에는 쓰지 않는다) */
   adminLabel: string
+  /** English chip label (locale === "en") */
+  labelEn: string
+  /** English hint under the chip */
+  hintEn: string
+  /** English admin summary label */
+  adminLabelEn: string
 }
+
+const KO_RB = KO.redsBrake
+const EN_RB = EN.redsBrake
 
 export const REDS_SIGNAL_DEFS: readonly RedsSignalDef[] = [
   {
     key: 'sleep',
-    label: '잠을 잘 못 잤다',
-    hint: '자주 깼어요 · 2일 이상',
-    adminLabel: '수면 질 저하 (2일 이상)',
+    label: KO_RB.signalSleepLabel,
+    hint: KO_RB.signalSleepHint,
+    adminLabel: KO_RB.signalSleepAdminLabel,
+    labelEn: EN_RB.signalSleepLabel,
+    hintEn: EN_RB.signalSleepHint,
+    adminLabelEn: EN_RB.signalSleepAdminLabel,
   },
   {
     key: 'morningFatigue',
-    label: '아침에 몸이 무겁다',
-    hint: '무겁게 깨요 · 2일 이상',
-    adminLabel: '아침 피로 (2일 이상)',
+    label: KO_RB.signalMorningFatigueLabel,
+    hint: KO_RB.signalMorningFatigueHint,
+    adminLabel: KO_RB.signalMorningFatigueAdminLabel,
+    labelEn: EN_RB.signalMorningFatigueLabel,
+    hintEn: EN_RB.signalMorningFatigueHint,
+    adminLabelEn: EN_RB.signalMorningFatigueAdminLabel,
   },
   {
     key: 'niggle',
-    label: '뻐근함·아픔이 남는다',
-    hint: '아킬레스·정강이·무릎 등',
-    adminLabel: '잔부상 — 뻐근함·아픔 지속',
+    label: KO_RB.signalNiggleLabel,
+    hint: KO_RB.signalNiggleHint,
+    adminLabel: KO_RB.signalNiggleAdminLabel,
+    labelEn: EN_RB.signalNiggleLabel,
+    hintEn: EN_RB.signalNiggleHint,
+    adminLabelEn: EN_RB.signalNiggleAdminLabel,
   },
   {
     key: 'performanceDrop',
-    label: '같은 페이스에 심박↑',
-    hint: '같은 심박에 페이스↓도',
-    adminLabel: '포인트 페이스·심박 저하',
+    label: KO_RB.signalPerformanceDropLabel,
+    hint: KO_RB.signalPerformanceDropHint,
+    adminLabel: KO_RB.signalPerformanceDropAdminLabel,
+    labelEn: EN_RB.signalPerformanceDropLabel,
+    hintEn: EN_RB.signalPerformanceDropHint,
+    adminLabelEn: EN_RB.signalPerformanceDropAdminLabel,
   },
 ]
 
@@ -92,41 +114,26 @@ export const REDS_SIGNAL_DEFS: readonly RedsSignalDef[] = [
 /* ------------------------------------------------------------------ */
 
 /** 회원 리퓨얼 카드 대표 1줄 — 노랑·주황 공통 */
-export const REDS_MEMBER_HEADLINE =
-  '지금은 먹이는 게 훈련이에요 — 2~3일 탄수 +400kcal, 이번 주는 조금 가볍게'
+export const REDS_MEMBER_HEADLINE = KO_RB.memberHeadline
 
 /** 주황 — 정기 점검 안내 고정 1줄 (진단 아님) */
-export const REDS_MEMBER_CHECKUP_LINE =
-  '오랜 기간 에너지가 부족하면 철(페리틴)·비타민D·혈액(CBC)·호르몬(테스토스테론) 수치가 내려갈 수 있어요. 주기적으로 검사해 보세요.'
+export const REDS_MEMBER_CHECKUP_LINE = KO_RB.memberCheckupLine
 
 /* ------------------------------------------------------------------ */
 /*  문구 — 총관리자 화면 전용 (REDs CAT2 기준 · 근거 · 상세 권고)          */
 /* ------------------------------------------------------------------ */
 
-export const REDS_ADMIN_CRITERIA_LINE =
-  'REDs CAT2 신호등 응용(IOC REDs 2023) — 2개↑ 노랑 / 3개↑ 또는 2주 연속 2개↑ 주황 · 진단이 아니라 브레이크(플랜 임의 변경 없음)'
+export const REDS_ADMIN_CRITERIA_LINE = KO_RB.adminCriteriaLine
 
-export const REDS_ADMIN_EVIDENCE_LINE =
-  '근거: Mountjoy et al.(2023) 2023 IOC consensus statement on REDs, BJSM 57(17):1073–1098 — 총관리자 화면 전용'
+export const REDS_ADMIN_EVIDENCE_LINE = KO_RB.adminEvidenceLine
 
-export const REDS_ADMIN_CHECKUP_LINE =
-  '정기 점검 안내: 페리틴 · 비타민D · CBC · 테스토스테론(남) / 월경 주기(여)'
+export const REDS_ADMIN_CHECKUP_LINE = KO_RB.adminCheckupLine
 
 /** 노랑 상세 권고 — 2개 이상(1주차) */
-export const REDS_ADMIN_ACTIONS_YELLOW: readonly string[] = [
-  '2~3일 +400kcal 탄수 리퓨얼 (단백질 유지 · 탄수 비중↑)',
-  '적자(컷) 즉시 중단 — 회복·리퓨얼 우선',
-  '다음 주 강도 세션 1회 → 이지 전환 · LSD 거리 −20~30%',
-  '2단계 탄력 모드(고중량·플라이오) hold 권고',
-]
+export const REDS_ADMIN_ACTIONS_YELLOW: readonly string[] = [...KO_RB.adminActionsYellow]
 
 /** 주황 상세 권고 — 3개 이상 또는 2주 연속 2개 이상 */
-export const REDS_ADMIN_ACTIONS_ORANGE: readonly string[] = [
-  '+400kcal × 3일 + 회복 주간 — 적자 완전 중단',
-  '강도 세션 · 2단계 탄력 모드(고중량·플라이오) hold — 이지런만',
-  REDS_ADMIN_CHECKUP_LINE,
-  '코치 알림 — 회원에게 정기 점검 안내 전달',
-]
+export const REDS_ADMIN_ACTIONS_ORANGE: readonly string[] = [...KO_RB.adminActionsOrange]
 
 /* ------------------------------------------------------------------ */
 /*  신호 정규화 · 저장 맵                                               */
@@ -349,15 +356,17 @@ export type RedsMemberRefuel = {
  *  · yellow: 대표 1줄만. orange: 대표 1줄 + 정기 점검 안내 1줄.
  *  · REDs CAT2 용어 · 기준 · 근거 문헌 · 2단계 처방 값은 절대 포함하지 않는다(노하우 보호).
  */
-export function buildRedsMemberRefuel(result?: RedsBrakeResult | null): RedsMemberRefuel | null {
+export function buildRedsMemberRefuel(result?: RedsBrakeResult | null, locale?: string | null): RedsMemberRefuel | null {
   if (!result || (result.level !== 'yellow' && result.level !== 'orange')) return null
+  const rb: Messages["redsBrake"] = getMessages(locale).redsBrake
+  const en = locale === "en"
   const level = result.level
-  const signalLabels = REDS_SIGNAL_DEFS.filter((d) => result.activeKeys.includes(d.key)).map((d) => d.label)
+  const signalLabels = REDS_SIGNAL_DEFS.filter((d) => result.activeKeys.includes(d.key)).map((d) => (en ? d.labelEn : d.label))
   return {
     level,
-    headline: REDS_MEMBER_HEADLINE,
-    title: level === 'orange' ? '리퓨얼 모드 — 회복이 먼저예요' : '리퓨얼 모드 — 이번 주는 먹이며 가요',
-    checkupLine: level === 'orange' ? REDS_MEMBER_CHECKUP_LINE : null,
+    headline: rb.memberHeadline,
+    title: level === 'orange' ? rb.memberTitleOrange : rb.memberTitleYellow,
+    checkupLine: level === 'orange' ? rb.memberCheckupLine : null,
     signalLabels,
   }
 }
@@ -394,11 +403,11 @@ export type RedsAdminSummary = {
   evidenceLine: string
 }
 
-function redsPhaseNote(trainingPhase: string | null | undefined, active: boolean): string | null {
+function redsPhaseNote(trainingPhase: string | null | undefined, active: boolean, rb: Messages["redsBrake"]): string | null {
   if (!active) return null
-  if (trainingPhase === 'base') return '기초기 구간 — 적자 없음. 같은 +400kcal 탄수 리퓨얼을 권고해요'
-  if (trainingPhase === 'taper') return '테이퍼 구간 — 컷 금지. 적자 중단 유지 · 리퓨얼 우선'
-  if (trainingPhase === 'race') return '레이스 주 — 리퓨얼 우선 · 강도 세션 hold'
+  if (trainingPhase === 'base') return rb.phaseBase
+  if (trainingPhase === 'taper') return rb.phaseTaper
+  if (trainingPhase === 'race') return rb.phaseRace
   return null
 }
 
@@ -409,12 +418,14 @@ function redsPhaseNote(trainingPhase: string | null | undefined, active: boolean
  */
 export function buildRedsAdminSummary(
   result?: RedsBrakeResult | null,
-  opts?: { trainingPhase?: string | null },
+  opts?: { trainingPhase?: string | null; locale?: string | null },
 ): RedsAdminSummary {
+  const rb: Messages["redsBrake"] = getMessages(opts?.locale).redsBrake
+  const en = opts?.locale === "en"
   const r = result ?? evaluateRedsBrake(null)
   const level = r.level
   const active = level !== 'normal'
-  const phaseNote = redsPhaseNote(opts?.trainingPhase, active)
+  const phaseNote = redsPhaseNote(opts?.trainingPhase, active, rb)
   if (!active) {
     return {
       level,
@@ -431,23 +442,23 @@ export function buildRedsAdminSummary(
       holdElasticMode: false,
       stopDeficit: false,
       phaseNote,
-      criteriaLine: REDS_ADMIN_CRITERIA_LINE,
-      evidenceLine: REDS_ADMIN_EVIDENCE_LINE,
+      criteriaLine: rb.adminCriteriaLine,
+      evidenceLine: rb.adminEvidenceLine,
     }
   }
 
-  const labels = REDS_SIGNAL_DEFS.filter((d) => r.activeKeys.includes(d.key)).map((d) => d.adminLabel)
-  const weekLabel = r.activeWeek != null ? `${r.activeWeek}주차` : '최근'
-  const consecutiveNote = r.consecutive ? ' · 2주 연속 2개↑' : ''
-  const signalLine = `${weekLabel} · ${r.count}개 — ${labels.join(' · ')}${consecutiveNote}`
+  const labels = REDS_SIGNAL_DEFS.filter((d) => r.activeKeys.includes(d.key)).map((d) => (en ? d.adminLabelEn : d.adminLabel))
+  const weekLabel = r.activeWeek != null ? formatMessage(rb.weekLabel, { week: r.activeWeek }) : rb.weekLabelLatest
+  const consecutiveNote = r.consecutive ? rb.consecutiveNote : ''
+  const signalLine = formatMessage(rb.signalLine, { week: weekLabel, count: r.count, labels: labels.join(' · '), consecutive: consecutiveNote })
 
   const orange = level === 'orange'
   const badgeLabel = orange
     ? r.count >= REDS_ORANGE_MIN
-      ? 'RED-S 3개↑ · 주황'
-      : 'RED-S 2주 연속 2개↑ · 주황'
-    : 'RED-S 2개↑ · 노랑'
-  const levelLabel = orange ? '주황 — 3개↑ 또는 2주 연속 2개↑' : '노랑 — 신호 2개↑'
+      ? rb.badgeOrange3
+      : rb.badgeOrangeStreak
+    : rb.badgeYellow
+  const levelLabel = orange ? rb.levelOrange : rb.levelYellow
 
   return {
     level,
@@ -458,13 +469,13 @@ export function buildRedsAdminSummary(
     consecutive: r.consecutive,
     activeWeek: r.activeWeek,
     signalLine,
-    actions: orange ? [...REDS_ADMIN_ACTIONS_ORANGE] : [...REDS_ADMIN_ACTIONS_YELLOW],
-    checkupLine: orange ? REDS_ADMIN_CHECKUP_LINE : null,
+    actions: orange ? [...rb.adminActionsOrange] : [...rb.adminActionsYellow],
+    checkupLine: orange ? rb.adminCheckupLine : null,
     coachAlert: orange,
     holdElasticMode: true,
     stopDeficit: true,
     phaseNote,
-    criteriaLine: REDS_ADMIN_CRITERIA_LINE,
-    evidenceLine: REDS_ADMIN_EVIDENCE_LINE,
+    criteriaLine: rb.adminCriteriaLine,
+    evidenceLine: rb.adminEvidenceLine,
   }
 }

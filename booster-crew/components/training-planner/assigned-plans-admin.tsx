@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { useI18n } from "@/components/i18n/locale-provider";
 import { Card } from "@/components/training-planner/planner-ui";
 import { WeeklyReviewModal } from "@/components/training-planner/weekly-review-modal";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   formatPlanDateLabel,
   type AssignedPlanAdminBadgeKey,
@@ -12,13 +14,7 @@ import {
 
 type FilterKey = "all" | "ongoing" | "upcoming" | "expired" | "stopped";
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: "all", label: "전체" },
-  { key: "ongoing", label: "진행 중" },
-  { key: "upcoming", label: "예정" },
-  { key: "expired", label: "종료됨(만료)" },
-  { key: "stopped", label: "중지·보관" },
-];
+const FILTERS: FilterKey[] = ["all", "ongoing", "upcoming", "expired", "stopped"];
 
 const BADGE_STYLES: Record<AssignedPlanAdminBadgeKey, string> = {
   ongoing: "border-blue-200 bg-blue-50 text-blue-700",
@@ -56,6 +52,21 @@ export function AssignedPlansAdmin({
   /** 카드 본문 탭 · ✏️ 수정 버튼 → 아래 /pace/planner 폼으로 수정 모드 진입 */
   onEditPlan?: (planId: string) => void;
 }) {
+  const { m, locale } = useI18n();
+  const t = m.assignedAdmin;
+  const filterLabel = useCallback(
+    (key: FilterKey) =>
+      key === "all"
+        ? t.filterAll
+        : key === "ongoing"
+          ? t.filterOngoing
+          : key === "upcoming"
+            ? t.filterUpcoming
+            : key === "expired"
+              ? t.filterExpired
+              : t.filterStopped,
+    [t],
+  );
   const [open, setOpen] = useState(false);
   const [plans, setPlans] = useState<AdminAssignedPlanSummary[]>([]);
   const [tableReady, setTableReady] = useState(true);
@@ -91,17 +102,17 @@ export function AssignedPlansAdmin({
         today?: string;
         plans?: AdminAssignedPlanSummary[];
       };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "배정 목록을 불러오지 못했습니다.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || t.errLoadFailed);
       setTableReady(data.tableReady !== false);
       setPlans(Array.isArray(data.plans) ? data.plans : []);
       if (data.today) setToday(data.today);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "배정 목록을 불러오지 못했습니다.");
+      setError(err instanceof Error ? err.message : t.errLoadFailed);
     } finally {
       setLoading(false);
       setLoadedOnce(true);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     // 마운트 · 새 배정(refreshKey 변경) 시 목록을 다시 읽는다
@@ -134,10 +145,10 @@ export function AssignedPlansAdmin({
         body: JSON.stringify({ id, action }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "상태를 변경하지 못했습니다.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || t.errStatusFailed);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "상태를 변경하지 못했습니다.");
+      setError(err instanceof Error ? err.message : t.errStatusFailed);
     } finally {
       setBusyId(null);
     }
@@ -150,11 +161,11 @@ export function AssignedPlansAdmin({
     try {
       const res = await fetch(`/api/admin/training-plans?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || "배정 훈련을 삭제하지 못했습니다.");
+      if (!res.ok || data.ok !== true) throw new Error(data.error || t.errDeleteFailed);
       setConfirmDeleteId(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "배정 훈련을 삭제하지 못했습니다.");
+      setError(err instanceof Error ? err.message : t.errDeleteFailed);
     } finally {
       setBusyId(null);
     }
@@ -171,22 +182,22 @@ export function AssignedPlansAdmin({
       >
         <div className="min-w-0">
           <h3 className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-extrabold text-slate-900 sm:text-sm">
-            <span>👥 배정된 회원 관리</span>
+            <span>{t.heading}</span>
             {loadedOnce ? (
               <span
                 data-testid="assigned-admin-count"
                 className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] leading-none font-extrabold text-blue-700"
               >
-                진행 중 {counts.ongoing + counts.upcoming} · 전체 {plans.length}건
+                {formatMessage(t.countLabel, { active: counts.ongoing + counts.upcoming, total: plans.length })}
               </span>
             ) : null}
           </h3>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-            회원에게 배정한 맞춤 훈련 현황 · 대회 다음 날(대회일 &lt; 오늘 KST)부터 회원 화면에서는 자동 숨김
+            {t.desc}
           </p>
         </div>
         <span className="shrink-0 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-bold text-sky-700">
-          {open ? "접기 ▲" : "펼치기 ▼"}
+          {open ? t.collapse : t.expand}
         </span>
       </button>
 
@@ -195,19 +206,19 @@ export function AssignedPlansAdmin({
           <div className="flex flex-wrap items-center gap-1.5">
             {FILTERS.map((f) => (
               <button
-                key={f.key}
+                key={f}
                 type="button"
-                data-testid={`assigned-filter-${f.key}`}
-                aria-pressed={filter === f.key}
-                onClick={() => setFilter(f.key)}
+                data-testid={`assigned-filter-${f}`}
+                aria-pressed={filter === f}
+                onClick={() => setFilter(f)}
                 className={
                   "rounded-full border px-2.5 py-1 text-[11px] font-bold transition " +
-                  (filter === f.key
+                  (filter === f
                     ? "border-sky-500 bg-sky-500 text-white"
                     : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
                 }
               >
-                {f.label} {counts[f.key]}
+                {filterLabel(f)} {counts[f]}
               </button>
             ))}
             <button
@@ -217,7 +228,7 @@ export function AssignedPlansAdmin({
               onClick={() => void load()}
               className="ml-auto h-7 rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50"
             >
-              {loading ? "불러오는 중…" : "새로고침"}
+              {loading ? t.loading : t.refresh}
             </button>
           </div>
 
@@ -229,19 +240,19 @@ export function AssignedPlansAdmin({
 
           {!tableReady ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-800">
-              맞춤 훈련 DB(062_assigned_training_plans.sql)가 아직 적용되지 않았습니다.
+              {t.tableMissing}
             </p>
           ) : null}
 
           {!loadedOnce && loading ? (
-            <p className="py-4 text-center text-[12px] font-semibold text-slate-400">배정 목록을 불러오는 중…</p>
+            <p className="py-4 text-center text-[12px] font-semibold text-slate-400">{t.loadingList}</p>
           ) : plans.length === 0 ? (
             <p className="rounded-xl bg-sky-50/60 px-3 py-4 text-center text-[12px] font-semibold text-slate-500" data-testid="assigned-admin-empty">
-              아직 배정된 회원이 없습니다. 스케줄을 생성한 뒤 「회원에게 배정」을 눌러 보세요.
+              {t.empty}
             </p>
           ) : visiblePlans.length === 0 ? (
             <p className="rounded-xl bg-sky-50/60 px-3 py-4 text-center text-[12px] font-semibold text-slate-500">
-              이 상태의 배정 훈련이 없습니다.
+              {t.emptyFilter}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -256,8 +267,8 @@ export function AssignedPlansAdmin({
                   ? {
                       role: "button" as const,
                       tabIndex: 0,
-                      "aria-label": `${plan.memberName} 배정 플랜 눌러서 수정`,
-                      title: "눌러서 이 배정 플랜 수정",
+                      "aria-label": formatMessage(t.editAria, { name: plan.memberName }),
+                      title: t.editTitle,
                       onClick: requestEdit,
                       onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -300,7 +311,7 @@ export function AssignedPlansAdmin({
                           ))
                         ) : (
                           <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] leading-none font-bold text-slate-500">
-                            무소속
+                            {t.noCrew}
                           </span>
                         )}
                         <span
@@ -311,15 +322,15 @@ export function AssignedPlansAdmin({
                         </span>
                         {canEdit ? (
                           <span className="ml-auto inline-flex items-center gap-0.5 text-[10px] leading-none font-bold text-sky-500">
-                            {isEditing ? "✏️ 수정 중" : "✏️ 탭해서 수정"}
+                            {isEditing ? t.editing : t.tapToEdit}
                           </span>
                         ) : null}
                       </div>
                       <p className="mt-1 text-[12.5px] leading-snug font-bold text-slate-800">{plan.title}</p>
                       <p className="mt-0.5 text-[11px] font-semibold text-slate-500 tabular-nums">
-                        {formatPlanDateLabel(plan.startDate)} ~ {formatPlanDateLabel(plan.raceDate)}
-                        {plan.weeks ? ` · ${plan.weeks}주` : ""}
-                        {plan.assignedByName ? ` · 배정 ${plan.assignedByName}` : ""}
+                        {formatPlanDateLabel(plan.startDate, locale)} ~ {formatPlanDateLabel(plan.raceDate, locale)}
+                        {plan.weeks ? formatMessage(t.weeksSuffix, { weeks: plan.weeks }) : ""}
+                        {plan.assignedByName ? formatMessage(t.assignedBy, { name: plan.assignedByName }) : ""}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span
@@ -331,10 +342,10 @@ export function AssignedPlansAdmin({
                               : "border-slate-200 bg-white text-slate-600")
                           }
                         >
-                          {plan.releaseBadgeLabel ?? `전체 공개 · 총 ${plan.totalWeeks}주차`}
+                          {plan.releaseBadgeLabel ?? formatMessage(t.releaseFallback, { total: plan.totalWeeks })}
                         </span>
                         {plan.nextLockedWeek ? (
-                          <span className="text-[10px] font-semibold text-slate-400">다음 공개: {plan.nextLockedWeek}주차</span>
+                          <span className="text-[10px] font-semibold text-slate-400">{formatMessage(t.nextRelease, { week: plan.nextLockedWeek })}</span>
                         ) : null}
                       </div>
                     </div>
@@ -359,7 +370,7 @@ export function AssignedPlansAdmin({
                               : "border-sky-300 bg-white text-sky-700 hover:bg-sky-50")
                           }
                         >
-                          {isLoadingEdit ? "불러오는 중…" : "✏️ 수정"}
+                          {isLoadingEdit ? t.editBtnLoading : t.editBtn}
                         </button>
                       ) : null}
                       {plan.status !== "archived" ? (
@@ -369,7 +380,7 @@ export function AssignedPlansAdmin({
                           onClick={() => setWeeklyPlan(plan)}
                           className="h-8 rounded-lg bg-blue-600 px-2.5 text-[11.5px] font-extrabold text-white shadow-[0_8px_16px_-10px_rgba(37,99,235,0.9)] hover:bg-blue-700"
                         >
-                          주간 피드백 · 다음 주 발행
+                          {t.weeklyBtn}
                         </button>
                       ) : null}
                       {plan.status === "active" ? (
@@ -380,7 +391,7 @@ export function AssignedPlansAdmin({
                           onClick={() => void patchStatus(plan.id, "pause")}
                           className="h-8 rounded-lg border border-amber-200 bg-white px-2.5 text-[11.5px] font-bold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
                         >
-                          중지
+                          {t.pause}
                         </button>
                       ) : null}
                       {plan.status === "paused" ? (
@@ -391,7 +402,7 @@ export function AssignedPlansAdmin({
                           onClick={() => void patchStatus(plan.id, "resume")}
                           className="h-8 rounded-lg border border-emerald-200 bg-white px-2.5 text-[11.5px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                         >
-                          재개
+                          {t.resume}
                         </button>
                       ) : null}
                       {confirmDeleteId === plan.id ? (
@@ -403,7 +414,7 @@ export function AssignedPlansAdmin({
                             onClick={() => void removePlan(plan.id)}
                             className="h-8 rounded-lg bg-rose-600 px-2.5 text-[11.5px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-50"
                           >
-                            {busyId === plan.id ? "삭제 중…" : "정말 삭제?"}
+                            {busyId === plan.id ? t.deleting : t.confirmDelete}
                           </button>
                           <button
                             type="button"
@@ -412,7 +423,7 @@ export function AssignedPlansAdmin({
                             onClick={() => setConfirmDeleteId(null)}
                             className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-500"
                           >
-                            취소
+                            {t.cancel}
                           </button>
                         </>
                       ) : (
@@ -423,7 +434,7 @@ export function AssignedPlansAdmin({
                           onClick={() => setConfirmDeleteId(plan.id)}
                           className="h-8 rounded-lg border border-rose-200 bg-white px-2.5 text-[11.5px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                         >
-                          삭제
+                          {t.delete}
                         </button>
                       )}
                     </div>
@@ -440,7 +451,7 @@ export function AssignedPlansAdmin({
                       <div className="h-full rounded-full bg-blue-500" style={{ width: `${plan.progress.percent}%` }} />
                     </div>
                     <span className="shrink-0 text-[10.5px] font-bold text-slate-500 tabular-nums">
-                      {plan.progress.done}/{plan.progress.total}일 · {plan.progress.percent}%
+                      {formatMessage(t.progress, { done: plan.progress.done, total: plan.progress.total, percent: plan.progress.percent })}
                     </span>
                   </div>
                   {/* 엘리트 코칭 엔진 3단계 — RED-S 브레이크 신호 배지 + 상세 권고 요약 (총관리자 화면 전용) */}
@@ -472,7 +483,7 @@ export function AssignedPlansAdmin({
                             data-testid={`assigned-reds-coach-alert-${plan.id}`}
                             className="inline-flex rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-rose-700"
                           >
-                            🔔 코치 알림
+                            {t.coachAlert}
                           </span>
                         ) : null}
                       </div>
@@ -514,7 +525,7 @@ export function AssignedPlansAdmin({
               })}
             </ul>
           )}
-          <p className="px-1 text-[10.5px] text-slate-400">기준일 {formatPlanDateLabel(today)} (KST) · 종료됨(만료) 기록은 여기서 확인·삭제할 수 있어요.</p>
+          <p className="px-1 text-[10.5px] text-slate-400">{formatMessage(t.footer, { date: formatPlanDateLabel(today, locale) })}</p>
         </div>
       ) : null}
 
