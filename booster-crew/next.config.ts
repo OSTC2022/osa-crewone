@@ -31,6 +31,11 @@ const nextConfig: NextConfig = {
     cpus: 1,
     workerThreads: false,
   },
+  // 크루별 OG 이미지 라우터(/og/[type]/[key])가 읽는 한글 폰트(Pretendard)를 서버리스 함수 번들에 포함
+  //  · 키는 picomatch 글롭이다 — 동적 세그먼트([type])를 글자 클래스로 오인하지 않게 /og/** 로 잡는다
+  outputFileTracingIncludes: {
+    "/og/**": ["./public/fonts/crew-og/*.otf"],
+  },
   async headers() {
     return [
       {

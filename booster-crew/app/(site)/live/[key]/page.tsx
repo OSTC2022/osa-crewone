@@ -12,13 +12,19 @@ import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import { loadOfficialRecords } from "@/lib/official-records-data";
 import { officialFinishRecordsForRoom } from "@/lib/race-certificate";
 import {
+  CREW_OG_HEIGHT,
+  CREW_OG_WIDTH,
+  buildCrewOgImageUrl,
+  crewOgAltText,
+  crewOgVersion,
+} from "@/lib/crew-og";
+import { findCrewById } from "@/lib/crew-training-data";
+import {
   SITE_NAME,
   SITE_NAME_EN,
   SITE_LOCALE,
   SITE_OG_IMAGE,
   SITE_OG_IMAGE_ALT,
-  SITE_OG_IMAGE_HEIGHT,
-  SITE_OG_IMAGE_WIDTH,
   SITE_URL,
 } from "@/lib/site-brand";
 
@@ -54,6 +60,23 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     who: runners.length > 0 ? formatMessage(ld.whoRunners, { count: runners.length }) : ld.whoGeneric,
   });
   const url = `${SITE_URL}/live/${room.share_code}`;
+  // 크루 라이브 방이면 그 크루의 엠블럼 + 이름으로 동적 OG 카드 — 플랫폼 공용 방은 기본 배너 유지
+  const crew = room.crew_id ? await findCrewById(room.crew_id) : null;
+  const crewOgImage = crew
+    ? buildCrewOgImageUrl(SITE_URL, {
+        type: "live",
+        key: room.share_code,
+        version: crewOgVersion({
+          crewName: crew.name,
+          crewColor: crew.color,
+          avatarUrl: crew.avatar_url,
+          updatedAt: crew.updated_at,
+          extra: `live:${room.share_code}:${room.title}`,
+        }),
+      })
+    : "";
+  const ogImage = crewOgImage || SITE_OG_IMAGE;
+  const ogImageAlt = crewOgImage && crew ? crewOgAltText(crew.name, "live") : SITE_OG_IMAGE_ALT;
   return {
     title: ogTitle,
     description,
@@ -67,10 +90,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       type: "website",
       images: [
         {
-          url: SITE_OG_IMAGE,
-          width: SITE_OG_IMAGE_WIDTH,
-          height: SITE_OG_IMAGE_HEIGHT,
-          alt: SITE_OG_IMAGE_ALT,
+          url: ogImage,
+          width: CREW_OG_WIDTH,
+          height: CREW_OG_HEIGHT,
+          alt: ogImageAlt,
         },
       ],
     },
@@ -78,7 +101,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       card: "summary_large_image",
       title: `${ogTitle} · ${SITE_NAME}`,
       description,
-      images: [SITE_OG_IMAGE],
+      images: [ogImage],
     },
   };
 }
