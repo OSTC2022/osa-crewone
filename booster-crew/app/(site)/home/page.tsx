@@ -77,11 +77,111 @@ export default async function HomePage({
   const approvedList = approvedMemberships(session);
 
   if (!crew || !isApprovedMember(member) || approvedList.length === 0) {
-    // 가입 신청 현황 · 크루 디렉터리를 병렬 조회 (오늘의 훈련은 상단 헤더 아이콘으로 이동 — 큰 카드 제거)
-    const [myJoin, directory] = await Promise.all([
+    // 무소속·가입 승인 대기 회원의 첫 화면 — MY CARD(이름·프로필·⚙ 내 카드 설정)를 먼저 보여 주고
+    //  옆 카드 = 빈 MY CREW CARD("아직 소속 크루가 없어요" + 광장에서 크루 탐색).
+    const db = getDb();
+    const today = todayKstDateKey();
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const featuredPb = normalizeFeaturedPb(member.featured_pb);
+    const myFeaturedPbValue = featuredPbValue(featuredPb, {
+      pb5k: member.pb_5k,
+      pb10k: member.pb_10k,
+      pbHalf: member.pb_half,
+      pbFull: member.pb_full,
+    });
+    // 가입 신청 현황 · 크루 디렉터리 · MY CARD 실데이터를 병렬 조회
+    const [
+      myJoin,
+      directory,
+      todayLogsRes,
+      monthLogsRes,
+      garminRes,
+      suuntoRes,
+      corosRes,
+      officialRecordsRes,
+      vdotSource,
+      socialRes,
+      badgeTask,
+      teamRes,
+      shoeBoard,
+    ] = await Promise.all([
       getMyJoinApplications(member, crew),
       getCrewDirectory(),
+      db
+        .from("crew_mileage_logs")
+        .select("distance_km")
+        .eq("member_id", member.id)
+        .eq("activity_date", today),
+      db
+        .from("crew_mileage_logs")
+        .select("distance_km")
+        .eq("member_id", member.id)
+        .gte("activity_date", monthStart)
+        .lte("activity_date", today),
+      db
+        .from("crew_garmin_connections")
+        .select("garmin_user_id, connected_at")
+        .eq("member_id", member.id)
+        .maybeSingle(),
+      db
+        .from("crew_suunto_connections")
+        .select("suunto_username, connected_at")
+        .eq("member_id", member.id)
+        .maybeSingle(),
+      db
+        .from("crew_coros_connections")
+        .select("coros_open_id, connected_at")
+        .eq("member_id", member.id)
+        .maybeSingle(),
+      db
+        .from("crew_official_records")
+        .select("id, distance, record_seconds, race_name, race_date, proof_url")
+        .eq("member_id", member.id)
+        .eq("status", "active")
+        .order("record_seconds", { ascending: true }),
+      loadVdotGarminLogs(db, member),
+      getMemberSocialState(member.id, member.id).catch(() => null),
+      loadMemberBadges(db, { id: member.id, crew_id: member.crew_id, team_id: member.team_id }, today),
+      member.team_id
+        ? db.from("crew_teams").select("name, color").eq("id", member.team_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      loadShoeBoard(db, member.id),
     ]);
+
+    const todayLogs = (todayLogsRes.data as { distance_km: number | string }[] | null) ?? [];
+    const todayCount = todayLogs.length;
+    const todayKm = todayLogs.reduce((sum, row) => sum + Number(row.distance_km ?? 0), 0);
+    const monthLogs = (monthLogsRes.data as { distance_km: number | string }[] | null) ?? [];
+    const monthKm = monthLogs.reduce((sum, row) => sum + Number(row.distance_km ?? 0), 0);
+    const garminConn =
+      (garminRes.data as Pick<CrewGarminConnectionRow, "garmin_user_id" | "connected_at"> | null) ?? null;
+    const garminConnected = Boolean(garminConn);
+    const suuntoConn =
+      (suuntoRes.data as { suunto_username: string; connected_at: string } | null) ?? null;
+    const corosConn =
+      (corosRes.data as { coros_open_id: string; connected_at: string } | null) ?? null;
+    const vdot = computeVdotTrainingSummary({ garminLogs: vdotSource.logs, today });
+    const vdotEzones = vdot ? vdot.zones.filter((z) => z.key === "E" || z.key === "T") : [];
+    const { badges: myBadges, summary: myBadgeSummary } = badgeTask;
+    const myCardStats = cardUnlockStats({
+      badges: myBadges,
+      monthKm: myBadgeSummary.monthKm,
+      pbFull: member.pb_full,
+      totalKm: myBadgeSummary.totalKm,
+      totalRuns: myBadgeSummary.totalRuns,
+      attendanceCount: badgeTask.community.attendanceCount,
+    });
+    const myCardCustomization = resolveCardCustomization(parseCardCustomization(member.card_customization), myCardStats);
+    const myCardDefaultShoe = pickMyCardDefaultShoe(shoeBoard.shoes);
+    const myOfficialRows = (officialRecordsRes.data as OfficialRecordRowLite[] | null) ?? [];
+    let featuredPbDetail: PbDetail | null = pbDetailFor(normalizePbDetails(member.pb_details), featuredPb);
+    if (!featuredPbDetail) {
+      const off = myOfficialRows.find((r) => r.distance === featuredPb);
+      if (off?.race_name) featuredPbDetail = { race: off.race_name, date: off.race_date ?? null, shoe: null };
+    }
+    const mySocial = socialRes ?? { likeCount: 0, likedByMe: false, subscriberCount: 0, subscribedByMe: false, isSelf: true };
+    const teamRow = (teamRes.data as { name: string; color: string } | null) ?? null;
+
     return (
       <CrewlessHome
         memberName={member.name}
@@ -89,6 +189,66 @@ export default async function HomePage({
         pendingCrewName={crew?.name ?? null}
         applications={myJoin.applications}
         directory={directory}
+        myCard={
+          <MemberCard
+            testIdPrefix="home-my-card"
+            memberId={member.id}
+            name={member.name}
+            avatarUrl={member.avatar_url ?? null}
+            coverPhotoUrl={member.cover_photo_url ?? null}
+            bio={member.bio ?? null}
+            instagramHandle={member.instagram_handle ?? null}
+            roleLabel={null}
+            team={teamRow}
+            featuredPb={{
+              label: featuredPbLabel(featuredPb),
+              value: myFeaturedPbValue,
+              detail: featuredPbDetail,
+            }}
+            monthKm={monthKm}
+            todayKm={todayKm}
+            todayCount={todayCount}
+            garminConnected={garminConnected}
+            vdot={
+              vdot
+                ? {
+                    vdotLabel: vdot.vdotLabel,
+                    level: vdot.level,
+                    isFallback: vdot.isFallback,
+                    zones: vdotEzones.map((z) => ({ key: z.key, fastPace: z.fastPace, slowPace: z.slowPace })),
+                  }
+                : null
+            }
+            badges={myBadges}
+            cardCustomization={myCardCustomization}
+            crew={null}
+            defaultShoe={myCardDefaultShoe}
+            social={{
+              likeCount: mySocial.likeCount,
+              likedByMe: mySocial.likedByMe,
+              subscriberCount: mySocial.subscriberCount,
+            }}
+            settings={{
+              recordsPublic: member.records_public !== false,
+              garmin: { connected: garminConnected, connectedAt: garminConn?.connected_at ?? null },
+              suunto: {
+                configured: getSuuntoConfig().configured,
+                connected: Boolean(suuntoConn),
+                username: suuntoConn?.suunto_username ?? null,
+                connectedAt: suuntoConn?.connected_at ?? null,
+              },
+              coros: {
+                configured: getCorosConfig().configured,
+                connected: Boolean(corosConn),
+                connectedAt: corosConn?.connected_at ?? null,
+              },
+              cardStats: myCardStats,
+              ddayRaces: [],
+            }}
+            coverUploadHref="/account#cover-photo"
+            vdotHref="/pace"
+          />
+        }
       />
     );
   }

@@ -26,12 +26,15 @@ export function MyJoinApplications({
   canApply = true,
   showApplyForm = true,
   applyLimitReached = false,
+  embedded = false,
 }: {
   items: MyJoinApplicationItem[];
   canApply?: boolean;
   showApplyForm?: boolean;
   /** 승인+대기 합계 2개 크루로 꽉 참 — 추가 신청 폼 대신 안내 */
   applyLimitReached?: boolean;
+  /** 다른 카드 안에 구분선 아래로 들어갈 때 — 자체 panel 상자·여백 없이 내용만 (무소속 러너 통합 카드) */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const { m } = useI18n();
@@ -104,7 +107,10 @@ export function MyJoinApplications({
   }
 
   return (
-    <section className="panel p-4 sm:p-5" data-testid="my-join-applications">
+    <section
+      className={embedded ? "relative mt-4 border-t border-sky-100 pt-4" : "panel p-4 sm:p-5"}
+      data-testid="my-join-applications"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[14.5px] font-extrabold text-slate-900">{jm.title}</h2>
         <span className="text-[11px] text-slate-400">{jm.sub}</span>

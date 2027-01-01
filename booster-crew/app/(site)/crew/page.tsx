@@ -3,7 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { CrewConsole, type ConsoleTab } from "@/components/crew-console";
-import { CrewCreateGate, CrewCreatePanel } from "@/components/crew-create-gate";
+import { CrewCreatePanel } from "@/components/crew-create-gate";
+import { CrewlessSlides } from "@/components/crewless-slides";
 import { crewAchievementGlow } from "@/components/crew-card-utils";
 import { getSession, isApprovedMember, isCrewAdmin, isPendingCrewMember, isPlatformAdmin, resolveManagedCrew } from "@/lib/auth";
 import { countMemberCrews, MAX_CREWS_PER_MEMBER } from "@/lib/crew-memberships";
@@ -13,7 +14,7 @@ import { getCrewDirectory } from "@/lib/crew-directory";
 import { resolveCrewMonthlyTargetKm } from "@/lib/crew-monthly-target";
 import { normalizeExtraRegions } from "@/lib/regions";
 import { getCurrentSeason, getMembersByCrew, getSeasonLogs, getTeamsByCrew } from "@/lib/data";
-import { getPendingJoinRequests } from "@/lib/join-requests";
+import { getPendingJoinRequests, getMyJoinApplications } from "@/lib/join-requests";
 import { loadCrewDdayContext } from "@/lib/crew-events-server";
 import { DEFAULT_CREW_DDAY_SETTING } from "@/lib/crew-events";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
@@ -67,7 +68,24 @@ export default async function CrewConsolePage({
     const crewlessCount = await countMemberCrews(member.id).catch(() => session.memberships.length);
     // 가입 신청만 2개(대기)로 남은 경우에는 개설할 수 없어 홈의 신청 현황으로 보낸다
     if (crewlessCount >= MAX_CREWS_PER_MEMBER) redirect("/home");
-    return <CrewCreateGate memberName={member.name} defaultOpen={sp.create === "1"} />;
+    // 무소속 러너 — 좌우 스와이프 2장 슬라이드:
+    //  1장 = 「무소속 러너 + 📮 내 가입 신청 현황」 통합 카드 · 2장 = 「지역별 인기 크루」
+    const [myJoin, directory] = await Promise.all([
+      getMyJoinApplications(member, null),
+      getCrewDirectory(),
+    ]);
+    return (
+      <div className="space-y-4" data-testid="crewless-crew-page">
+        <CrewlessSlides
+          memberName={member.name}
+          memberStatus={member.join_status ?? "approved"}
+          pendingCrewName={null}
+          applications={myJoin.applications}
+          directory={directory}
+          defaultCreateOpen={sp.create === "1"}
+        />
+      </div>
+    );
   }
 
   // 새 크루 개설 가능 여부(최대 2개) — /api/crew/create 와 같은 기준
