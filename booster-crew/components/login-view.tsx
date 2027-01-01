@@ -479,8 +479,8 @@ export function LoginView({
     <>
       {/* 🌐 지구본 국가/언어 스위처 — 한국(KR) · 싱가포르(SG) · 말레이시아(MY) · 필리핀(PH) */}
       <div className="mb-3 flex items-center justify-between gap-2" data-testid="login-country-row">
-        <span className="min-w-0 truncate pl-1 text-[11.5px] font-semibold text-slate-500">
-          {isKr ? "🌏 Running together, anywhere — country & language" : "🌏 Choose your country for a faster sign-up"}
+        <span className="min-w-0 pl-1 text-[11.5px] leading-snug font-semibold text-slate-500">
+          {isKr ? "🌏 나라와 언어를 골라 주세요" : "🌏 Choose your country & language"}
         </span>
         <CountryGlobeSwitcher country={country} onChange={changeCountry} className="shrink-0" />
       </div>

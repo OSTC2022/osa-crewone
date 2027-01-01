@@ -6,6 +6,7 @@ import { LoginView } from "@/components/login-view";
 import { getSession } from "@/lib/auth";
 import {
   COUNTRY_COOKIE,
+  getLocaleFromCountry,
   isCountryCode,
   normalizeCountryCode,
   type CountryCode,
@@ -14,7 +15,23 @@ import { getOAuthProviderStatus, isOAuthProvider, oauthErrorMessage } from "@/li
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "로그인 · 회원가입" };
+/**
+ * 탭 제목도 화면과 같은 국가 기준으로 — ?country= 우선, 없으면 crewone_country 쿠키.
+ *  · KR(ko): "로그인 · 회원가입 · CrewOne" · 해외(en): "Log in · Sign up · CrewOne"
+ *    (" · CrewOne" 접미사는 루트 레이아웃 title.template 이 붙인다)
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ country?: string }>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const cookieCountryRaw = (await cookies()).get(COUNTRY_COOKIE)?.value;
+  const country: CountryCode = isCountryCode(sp.country?.toUpperCase())
+    ? (sp.country!.toUpperCase() as CountryCode)
+    : normalizeCountryCode(cookieCountryRaw);
+  return { title: getLocaleFromCountry(country) === "en" ? "Log in · Sign up" : "로그인 · 회원가입" };
+}
 
 function sanitizeNext(value: string | undefined): string {
   if (!value) return "";

@@ -25,14 +25,21 @@ export type CoursePin = {
 };
 
 /** 핀 종류별 표시 문구·색 — 왕복 통합 핀은 출발(에메랄드)→골인(블루) 그라디언트 */
-export const COURSE_PIN_META: Record<CoursePinKind, { label: string; color: string }> = {
-  start: { label: "출발", color: "#10b981" },
-  finish: { label: "골인", color: "#2563eb" },
+export const COURSE_PIN_META: Record<CoursePinKind, { label: string; labelEn: string; color: string }> = {
+  start: { label: "출발", labelEn: "Start", color: "#10b981" },
+  finish: { label: "골인", labelEn: "Finish", color: "#2563eb" },
   "round-trip": {
     label: "출발 · 골인",
+    labelEn: "Start · Finish",
     color: "linear-gradient(135deg,#10b981 0%,#0ea5e9 55%,#2563eb 100%)",
   },
 };
+
+/** 핀 종류별 로케일 라벨 — 영문(en)이면 영문, 그 외에는 기존 한국어 */
+export function coursePinLabel(kind: CoursePinKind, locale: string | null | undefined): string {
+  const meta = COURSE_PIN_META[kind];
+  return locale === "en" ? meta.labelEn : meta.label;
+}
 
 type PointLike = readonly number[];
 
@@ -78,13 +85,14 @@ export function isRoundTripCourse(
  */
 export function resolveCoursePins(
   points: readonly PointLike[] | null | undefined,
-  options?: { thresholdM?: number },
+  options?: { thresholdM?: number; locale?: string | null },
 ): CoursePin[] {
   if (!points || points.length < 2) return [];
   const start = points[0];
   const finish = points[points.length - 1];
   if (!isFiniteLatLng(start) || !isFiniteLatLng(finish)) return [];
   const thresholdM = options?.thresholdM ?? ROUND_TRIP_PIN_THRESHOLD_M;
+  const locale = options?.locale;
   const distance = haversineMeters(start, finish);
 
   if (distance <= thresholdM) {
@@ -94,14 +102,14 @@ export function resolveCoursePins(
         kind: "round-trip",
         lat: (start[0] + finish[0]) / 2,
         lng: (start[1] + finish[1]) / 2,
-        label: meta.label,
+        label: coursePinLabel("round-trip", locale),
         color: meta.color,
       },
     ];
   }
 
   return [
-    { kind: "start", lat: start[0], lng: start[1], ...COURSE_PIN_META.start },
-    { kind: "finish", lat: finish[0], lng: finish[1], ...COURSE_PIN_META.finish },
+    { kind: "start", lat: start[0], lng: start[1], label: coursePinLabel("start", locale), color: COURSE_PIN_META.start.color },
+    { kind: "finish", lat: finish[0], lng: finish[1], label: coursePinLabel("finish", locale), color: COURSE_PIN_META.finish.color },
   ];
 }
