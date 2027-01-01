@@ -27,6 +27,8 @@ function prefersReducedMotion(): boolean {
 /**
  * /my-plan 훈련 달력 가로 슬라이드 — 주간(세로형) → 월간 → 페이스 가이드
  *  · 상단 탭 + 도트 인디케이터로 이동, 본문을 좌우로 스와이프(드래그 따라오기 → 임계치/플릭)해도 넘어간다.
+ *  · 양방향 순환(wrap-around) — 첫 장에서 이전 방향(오른쪽) 스와이프 → 마지막 장, 마지막 장에서 다음 방향(왼쪽) → 첫 장.
+ *    인덱스는 `(index + dir + count) % count` 로 감싼다(관리자·일반 회원 모두 실제 슬라이드 개수 기준).
  *  · 활성 슬라이드만 렌더해 슬라이드마다 다른 높이가 아래 여백을 만들지 않는다.
  *  · 세로 스크롤은 양보(가로가 뚜렷할 때만 x 잠금).
  */
@@ -57,16 +59,21 @@ export function MyPlanSlider({
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
   const safeSlides = slides.length > 0 ? slides : [];
-  const current = safeSlides[Math.min(index, safeSlides.length - 1)];
-  const maxIndex = Math.max(0, safeSlides.length - 1);
+  const slideCount = safeSlides.length;
+  const current = safeSlides[Math.min(index, Math.max(0, slideCount - 1))];
+  /** 양방향 순환 — 음수·범위 초과 인덱스도 실제 슬라이드 개수 안으로 감싼다 */
+  const canWrap = slideCount > 1;
+  const wrapIndex = (next: number) => ((next % slideCount) + slideCount) % slideCount;
 
-  function goTo(nextIndex: number) {
-    if (nextIndex < 0 || nextIndex > maxIndex || nextIndex === index) return;
-    const dir: 1 | -1 = nextIndex > index ? 1 : -1;
+  function goTo(nextIndex: number, explicitDir?: 1 | -1) {
+    if (!canWrap) return;
+    const wrapped = wrapIndex(nextIndex);
+    if (wrapped === index) return;
+    const dir: 1 | -1 = explicitDir ?? (wrapped > index ? 1 : -1);
     setSnapping(false);
     setDragDx(0);
     setAnim((prev) => ({ seq: prev.seq + 1, dir }));
-    setIndex(nextIndex);
+    setIndex(wrapped);
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -114,7 +121,7 @@ export function MyPlanSlider({
     d.samples.push({ t: now, x: e.clientX });
     if (d.samples.length > 16) d.samples = d.samples.slice(-16);
     d.rawDx = dx;
-    const offset = daySlideDragOffset(dx, { hasPrev: index > 0, hasNext: index < maxIndex });
+    const offset = daySlideDragOffset(dx, { hasPrev: canWrap, hasNext: canWrap });
     setDragDx(offset);
   }
 
@@ -136,8 +143,8 @@ export function MyPlanSlider({
       dx: d.rawDx,
       velocity,
       slotWidth,
-      hasPrev: index > 0,
-      hasNext: index < maxIndex,
+      hasPrev: canWrap,
+      hasNext: canWrap,
     });
     if (!swipe) {
       const duration = daySlideDurationMs(prefersReducedMotion());
@@ -145,7 +152,8 @@ export function MyPlanSlider({
       setDragDx(0);
       return;
     }
-    goTo(index + swipe.dir);
+    // 순환 이동 — 마지막 장에서 다음이면 첫 장, 첫 장에서 이전이면 마지막 장
+    goTo(index + swipe.dir, swipe.dir);
   }
 
   if (!current) return null;

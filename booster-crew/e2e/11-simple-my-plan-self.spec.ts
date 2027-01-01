@@ -144,6 +144,12 @@ test.describe("/my-plan 내 훈련 플랜(셀프) 결과 화면 (390×844)", () 
     await swipe(150);
     await expect(slider).toHaveAttribute("data-active-slide", "week");
 
+    // 양방향 순환 — 첫 장(주간)에서 오른쪽(이전) → 마지막 장(페이스 가이드), 마지막 장에서 왼쪽(다음) → 첫 장(주간)
+    await swipe(150);
+    await expect(slider).toHaveAttribute("data-active-slide", "guide");
+    await swipe(-150);
+    await expect(slider).toHaveAttribute("data-active-slide", "week");
+
     await expectNoHorizontalOverflow(page, "/my-plan/preview?demo=self");
     expectNoPageIssues(issues, "/my-plan/preview?demo=self");
   });
