@@ -8,7 +8,6 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { getCountry } from "@/lib/i18n/countries";
 import { localizeProvince, localizeRegionFilter, localizeWeekday } from "@/lib/i18n/labels";
 import { formatMessage } from "@/lib/i18n/messages";
-import { globalRaceSourcesFor, type GlobalRaceSourceRole } from "@/lib/global-race-sources";
 import {
   SHARED_MARATHON_COUNTRY_CODES,
   countSharedMarathonByCountry,
@@ -37,22 +36,6 @@ import {
 import { SHARED_SCOPE_SQUARE_VALUE, type SharedViewerCrew } from "@/lib/shared-marathon-scope";
 
 type Message = { type: "ok" | "err"; text: string } | null;
-
-/** 공식 소스 역할 배지 색 — 블루톤 (일정=하늘 · 접수·결제=파랑 · 주최 공식=인디고) */
-const SOURCE_ROLE_CLASS: Record<GlobalRaceSourceRole, string> = {
-  calendar: "border-sky-200 bg-sky-50 text-sky-700",
-  registration: "border-blue-300 bg-blue-50 text-blue-700",
-  organizer: "border-indigo-200 bg-indigo-50 text-indigo-700",
-};
-
-/** 공식 소스 카드에 표시할 도메인 (https://www.pinoyfitness.com/... → pinoyfitness.com) */
-function sourceHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
 
 /** "부스터 러닝크루로 참여" / "원스텝으로 참여" / "광장(무소속)으로" — 마지막 한글 글자의 받침에 맞는 조사 */
 function withRoParticle(name: string): string {
@@ -683,7 +666,7 @@ export function SharedMarathonBoard({
     [events, countryFilter, regionFilter, distanceFilter, query, myOnly, includePast],
   );
 
-  // 국가 칩 건수(다가오는 대회만) · 0건 폴백 판정 · 공식 소스 스트립 대상 국가
+  // 국가 칩 건수(다가오는 대회만) · 0건 폴백 판정
   const countryCounts = useMemo(() => countSharedMarathonByCountry(events), [events]);
   const countryEmpty = isSharedMarathonCountryEmpty(countryCounts, countryFilter);
   const countryLabel =
@@ -693,9 +676,6 @@ export function SharedMarathonBoard({
           const cfg = getCountry(countryFilter);
           return locale === "ko" ? cfg.nameKo : cfg.name;
         })();
-  const sourceCountry = countryFilter === "ALL" ? normalizeSharedMarathonCountry(country) : countryFilter;
-  const sourceCountryConfig = getCountry(sourceCountry);
-  const countrySources = globalRaceSourcesFor(sourceCountry);
 
   function countryChipClass(active: boolean): string {
     return `inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[12px] font-extrabold transition-colors ${
@@ -942,54 +922,9 @@ export function SharedMarathonBoard({
         </div>
       </section>
 
-      {/* 🌐 공식 일정·접수처 스트립 — 선택 국가(전체 보기에서는 지구본 국가)의 공식 캘린더·접수처를 항상 노출.
-          등록 대회가 0건이어도 바로 공식 일정·접수 페이지로 갈 수 있어 유령 화면이 되지 않는다. */}
-      <section className="panel p-4" data-testid="global-race-sources" data-country={sourceCountry}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900">🌐 {ms.sourcesTitle}</h2>
-          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold text-blue-700">
-            {sourceCountryConfig.flag} {locale === "ko" ? sourceCountryConfig.nameKo : sourceCountryConfig.name}
-          </span>
-          <span className="text-[11px] font-semibold text-slate-500">{ms.sourcesNote}</span>
-        </div>
-        <div className="mt-2 flex gap-2 overflow-x-auto pb-1" role="list" aria-label={ms.sourcesAria}>
-          {countrySources.map((source) => (
-            <a
-              key={source.id}
-              role="listitem"
-              href={source.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid={`global-race-source-${source.id}`}
-              data-role={source.role}
-              className="flex w-[196px] shrink-0 flex-col gap-1 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 transition-colors hover:border-blue-300 hover:bg-blue-50/60"
-            >
-              <span className="truncate text-[12px] font-extrabold text-slate-800" title={source.name}>
-                {source.name}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span
-                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${SOURCE_ROLE_CLASS[source.role]}`}
-                >
-                  {source.role === "calendar"
-                    ? ms.sourceRoleCalendar
-                    : source.role === "registration"
-                      ? ms.sourceRoleRegistration
-                      : ms.sourceRoleOrganizer}
-                </span>
-                <span className="truncate text-[10px] font-bold text-blue-600">{sourceHost(source.url)} ↗</span>
-              </span>
-              <span className="line-clamp-2 text-[10.5px] leading-snug text-slate-500">
-                {locale === "en" ? source.descEn : source.descKo}
-              </span>
-            </a>
-          ))}
-        </div>
-      </section>
-
       <section className="space-y-2.5" data-testid="shared-marathon-event-list">
         {countryEmpty ? (
-          /* 선택 국가 0건 폴백 — 안내 + 전체(글로벌) 보기 버튼 (공식 일정·접수처 스트립은 위에 항상 노출) */
+          /* 선택 국가 0건 폴백 — 안내 + 전체(글로벌) 보기 버튼 */
           <div className="panel p-6 text-center" data-testid="shared-marathon-country-empty">
             <p className="text-[14px] font-bold text-slate-900">
               {formatMessage(ms.countryEmpty, { country: countryLabel })}
