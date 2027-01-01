@@ -34,6 +34,8 @@ export const COUNTRY_COOKIE = "crewone_country";
 export const COUNTRY_STORAGE_KEY = "crewone_country";
 export const COUNTRY_CHANGE_EVENT = "crewone:country-change";
 export const DEFAULT_COUNTRY: CountryCode = "KR";
+/** 쿠키 없는 글로벌(영문) 첫 방문의 기본 국가 — KR 로 떨어지지 않게 한다 */
+export const DEFAULT_GLOBAL_COUNTRY: CountryCode = "SG";
 export const COUNTRY_SWITCHER_EVENT = "country-globe-switcher:select";
 export const SUPPORTED_COUNTRY_CODES: CountryCode[] = ["KR", "SG", "MY", "PH"];
 
@@ -284,7 +286,8 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     dialCode: "+60",
     phonePlaceholder: "12-3456 7890",
     phoneExample: "12-3456 7890",
-    phoneMaxDigits: 10,
+    // 트렁크 0 포함 11자리(011-2345 6789)까지 허용 — 마지막 자리가 잘리지 않게 한다
+    phoneMaxDigits: 11,
     validateLocalPhone: (digits) => MY_LOCAL_RE.test(digits),
     regions: [
       "Kuala Lumpur",
@@ -497,16 +500,35 @@ export function normalizePhoneForCountry(code: CountryCode | string, raw: string
   return `${country.dialCode}${local}`;
 }
 
+/**
+ * 입력값에서 국제번호 접두(+65/+60/+63 · 65/60/63)를 떼어낸 로컬 숫자 —
+ *  · 최대 자리수로 자르기 전에 먼저 처리해야 붙여넣은 국제번호가 잘리지 않는다.
+ *  · + 없이 국가번호만 붙여넣은 경우(예: 6591234567)는 국가번호를 뗀 나머지가 유효한 로컬 번호일 때만 뗀다.
+ */
+function stripDialPrefixForInput(country: CountryConfig, raw: string): string {
+  const text = raw.trim();
+  const digits = text.replace(/\D/g, "");
+  if (country.code === "KR") return digits;
+  const dial = country.dialCode.slice(1); // "65" · "60" · "63"
+  if (!digits.startsWith(dial)) return digits;
+  const isValid = country.validateLocalPhone;
+  const isLocal = (value: string) => isValid(value) || (value.startsWith("0") && isValid(value.slice(1)));
+  const rest = digits.slice(dial.length);
+  // + 로 시작한 명시적 국제번호 · 나머지가 유효한 로컬 번호 · 또는 로컬 최대 자리수를 넘긴 입력(타이핑 중 국가번호 포함)
+  if (text.startsWith("+") || isLocal(rest) || digits.length > country.phoneMaxDigits) return rest;
+  return digits;
+}
+
 /** 연락처 입력창 표시용 포맷터 — 숫자만 입력해도 국가별 형식으로 하이픈·공백을 넣는다 */
 export function formatLocalPhoneInput(code: CountryCode | string, raw: string | null | undefined): string {
   const country = getCountry(code);
   const max = country.phoneMaxDigits;
-  const d = String(raw ?? "").replace(/\D/g, "").slice(0, max);
-  if (!d) return "";
   if (country.code === "KR") {
     // KR 은 components/phone-input.tsx 의 formatPhoneInput 이 담당한다
-    return d;
+    return String(raw ?? "").replace(/\D/g, "").slice(0, max);
   }
+  const d = stripDialPrefixForInput(country, String(raw ?? "")).slice(0, max);
+  if (!d) return "";
   const group = (sizes: number[]) => {
     const parts: string[] = [];
     let idx = 0;
@@ -521,10 +543,15 @@ export function formatLocalPhoneInput(code: CountryCode | string, raw: string | 
     return [d.slice(0, 4), d.slice(4, 8)].filter(Boolean).join(" ");
   }
   if (country.code === "MY") {
-    // 012-345 6789 (트렁크 0 포함) · 12-3456 7890 (0 없음)
-    const [a, b, c] = d.startsWith("0")
-      ? [d.slice(0, 3), d.slice(3, 6), d.slice(6, 10)]
-      : [d.slice(0, 2), d.slice(2, 6), d.slice(6, 10)];
+    // 011-2345 6789 (트렁크 0 포함 11자리) · 012-345 6789 (10자리) · 12-3456 7890 (0 없음)
+    if (d.startsWith("0")) {
+      const [a, b, c] = d.length > 10
+        ? [d.slice(0, 3), d.slice(3, 7), d.slice(7, 11)]
+        : [d.slice(0, 3), d.slice(3, 6), d.slice(6, 10)];
+      if (!b) return a;
+      return `${a}-${b}${c ? ` ${c}` : ""}`;
+    }
+    const [a, b, c] = [d.slice(0, 2), d.slice(2, 6), d.slice(6, 10)];
     if (!b) return a;
     return `${a}-${b}${c ? ` ${c}` : ""}`;
   }

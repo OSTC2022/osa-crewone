@@ -169,6 +169,30 @@ test("전화번호 입력 포맷터 — 국가별 표시 형식", () => {
   assert.equal(formatLocalPhoneInput("SG", "912345678999"), "9123 4567"); // 최대 8자리
 });
 
+test("전화번호 입력 포맷터 — 국제번호(+65/+60/+63) 붙여넣기 · MY 011 11자리 보존", () => {
+  // 국제번호를 붙여넣어도 국가번호를 먼저 떼고 로컬 형식으로 표시한다 (최대 자리수로 자르기 전에 처리)
+  assert.equal(formatLocalPhoneInput("SG", "+6591234567"), "9123 4567");
+  assert.equal(formatLocalPhoneInput("SG", "6591234567"), "9123 4567");
+  assert.equal(formatLocalPhoneInput("SG", "+65 9123 4567"), "9123 4567");
+  assert.equal(formatLocalPhoneInput("MY", "+60123456789"), "12-3456 789");
+  assert.equal(formatLocalPhoneInput("MY", "60123456789"), "12-3456 789");
+  assert.equal(formatLocalPhoneInput("PH", "+639171234567"), "917 123 4567");
+  assert.equal(formatLocalPhoneInput("PH", "639171234567"), "917 123 4567");
+
+  // MY 는 트렁크 0 포함 11자리(011-2345 6789)까지 유지 — 마지막 자리 유실 없음
+  assert.equal(COUNTRIES.MY.phoneMaxDigits, 11);
+  assert.equal(formatLocalPhoneInput("MY", "01123456789"), "011-2345 6789");
+  assert.equal(formatLocalPhoneInput("MY", "+601123456789"), "11-2345 6789");
+  assert.equal(formatLocalPhoneInput("MY", "601123456789"), "11-2345 6789");
+  assert.equal(formatLocalPhoneInput("MY", "0112345678"), "011-234 5678"); // 10자리는 기존 형식 유지
+
+  // 포맷 결과가 저장·검증까지 이어진다
+  assert.equal(isValidPhoneForCountry("MY", formatLocalPhoneInput("MY", "01123456789")), true);
+  assert.equal(normalizePhoneForCountry("MY", "011-2345 6789"), "+601123456789");
+  assert.equal(normalizePhoneForCountry("SG", formatLocalPhoneInput("SG", "+6591234567")), "+6591234567");
+  assert.equal(normalizePhoneForCountry("PH", formatLocalPhoneInput("PH", "+639171234567")), "+639171234567");
+});
+
 // ── 4) 생년월일 · 성별 · DB 호환 ────────────────────────────────────────────────
 
 test("생년월일 — KR 은 기존 YYMMDD 6자리, 해외는 YYYY-MM-DD", () => {

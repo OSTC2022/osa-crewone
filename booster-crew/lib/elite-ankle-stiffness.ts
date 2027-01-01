@@ -207,7 +207,9 @@ export const ANKLE_TIER_PROTOCOLS: Record<AnkleStiffnessTier, TierProtocol> = {
       repsLabel: '10회',
       sets: 2,
       cue: '뜨거운 바닥 — 발목만으로 최대한 빨리 튕기기 · 무릎은 살짝 굽힘',
-      libraryId: 'pogo-hop',
+      // 기본 비공개(검수 전) 보강운동 'pogo-hop' 은 라이브러리 매핑을 두지 않는다 —
+      // 발목 프로토콜은 별도 큐레이션 텍스트 루틴으로만 제공(숨김 운동 ID·가이드 노출 0)
+      libraryId: null,
     },
     hillPower: false,
   },
@@ -247,14 +249,15 @@ const ISO_MOVES: ReadonlyArray<{
   name: string
   adminName: string
   cue: string
-  libraryId: string
+  libraryId: string | null
 }> = [
   {
     id: 'iso-gastrocnemius',
     name: '무릎 편 카프 홀드',
     adminName: '무릎 편 카프 홀드 (비복근)',
     cue: '벽·난간 잡고 발끝으로 끝까지 밀어 올려 그대로 버티기',
-    libraryId: 'calf-raise-straight',
+    // 기본 비공개(검수 전) 보강운동 'calf-raise-straight' 는 라이브러리 매핑을 두지 않는다
+    libraryId: null,
   },
   {
     id: 'iso-soleus',

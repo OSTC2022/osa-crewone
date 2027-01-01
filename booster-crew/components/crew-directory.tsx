@@ -66,13 +66,40 @@ export type CrewIntroExtras = {
 
 const SORT_KEYS: SortKey[] = ["score", "members", "km"];
 
+/**
+ * 크루 이름 정렬 — 로케일을 명시("ko")해 서버(SSR)·브라우저(하이드레이션)가 항상 같은 순서를 내게 한다.
+ *  · 로케일 미지정 시 브라우저 기본 로케일(ko-KR ↔ en-US)에 따라 한글/라틴 순서가 달라져
+ *    React hydration mismatch(#418)가 났다.
+ */
+function compareCrewName(a: CrewDirectoryEntry, b: CrewDirectoryEntry): number {
+  return a.name.localeCompare(b.name, "ko");
+}
+
+/** 정렬 키·동점 tie-breaker 는 lib/crew-directory.ts 서버 정렬과 100% 동일하게 맞춘다 */
 function sortEntries(entries: CrewDirectoryEntry[], sort: SortKey): CrewDirectoryEntry[] {
   return [...entries].sort((a, b) => {
     if (sort === "members") {
-      return b.memberCount - a.memberCount || b.score - a.score || a.name.localeCompare(b.name);
+      return (
+        b.memberCount - a.memberCount ||
+        b.score - a.score ||
+        b.recentKm - a.recentKm ||
+        compareCrewName(a, b)
+      );
     }
-    if (sort === "km") return b.recentKm - a.recentKm || b.score - a.score || a.name.localeCompare(b.name);
-    return b.score - a.score || b.memberCount - a.memberCount || a.name.localeCompare(b.name);
+    if (sort === "km") {
+      return (
+        b.recentKm - a.recentKm ||
+        b.score - a.score ||
+        b.memberCount - a.memberCount ||
+        compareCrewName(a, b)
+      );
+    }
+    return (
+      b.score - a.score ||
+      b.memberCount - a.memberCount ||
+      b.recentKm - a.recentKm ||
+      compareCrewName(a, b)
+    );
   });
 }
 

@@ -461,12 +461,14 @@ async function loadCrewDirectory(): Promise<CrewDirectoryData> {
       };
     });
 
+    // 클라이언트 components/crew-directory.tsx sortEntries 와 로케일("ko")·tie-breaker 까지 동일하게 유지
+    //  (로케일 미지정 시 브라우저 기본 로케일에 따라 순서가 달라져 KR /lounge 에서 hydration #418 발생)
     entries.sort(
       (a, b) =>
         b.score - a.score ||
         b.memberCount - a.memberCount ||
         b.recentKm - a.recentKm ||
-        a.name.localeCompare(b.name),
+        a.name.localeCompare(b.name, "ko"),
     );
     // 활성 점수 순위(1 = 최고) — 엠블럼 테두리 '챔피언 골드(TOP 3)' 해금·자동 강조 판정에 사용
     entries.forEach((e, i) => {

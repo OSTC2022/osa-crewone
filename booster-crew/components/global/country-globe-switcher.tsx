@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -9,6 +9,7 @@ import {
   COUNTRY_LIST,
   COUNTRY_STORAGE_KEY,
   DEFAULT_COUNTRY,
+  DEFAULT_GLOBAL_COUNTRY,
   getCountry,
   getCountryLabels,
   isCountryCode,
@@ -29,27 +30,40 @@ export function persistCountryPreference(code: CountryCode) {
   }
 }
 
+/** 현재 브라우저에 저장된 국가 쿠키 — 없으면 null */
+function readCountryCookie(): CountryCode | null {
+  if (typeof document === "undefined") return null;
+  const match = /(?:^|;\s*)crewone_country=([^;]+)/.exec(document.cookie);
+  if (!match) return null;
+  const value = decodeURIComponent(match[1]).trim().toUpperCase();
+  return isCountryCode(value) ? value : null;
+}
+
 /**
  * 국가 상태 훅 — 같은 화면의 여러 스위처(헤더 + 로그인 폼)가 CustomEvent 로 즉시 동기화된다.
  *  · initial 은 서버(쿠키 crewone_country)에서 내려주는 초기 국가 — 없으면 KR.
+ *  · 쿠키 없는 첫 방문자가 /en 에 오면 KR 을 쿠키에 심지 않고 기본 글로벌 국가(SG)로 취급한다.
  */
 export function useCountryPreference(initial?: CountryCode) {
   const router = useRouter();
+  const pathname = usePathname() ?? "";
   const [country, setCountryState] = useState<CountryCode>(initial ?? DEFAULT_COUNTRY);
 
   useEffect(() => {
+    const isEnglishLanding = pathname === "/en" || pathname.startsWith("/en/");
+    const cookieValue = readCountryCookie();
     // ?country=SG 로 들어온 경우처럼 서버 초기값이 쿠키와 다르면 쿠키·localStorage 를 맞추고
     //  · 다른 스위처(헤더 지구본)에도 알린다 — 헤더 리스너가 붙은 뒤 실행되도록 다음 틱에 보낸다.
     let timer: number | undefined;
-    if (initial) {
-      const match = /(?:^|;\s*)crewone_country=([^;]+)/.exec(document.cookie);
-      const cookieValue = match ? decodeURIComponent(match[1]).trim().toUpperCase() : null;
-      if (cookieValue !== initial) {
-        persistCountryPreference(initial);
-        timer = window.setTimeout(() => {
-          window.dispatchEvent(new CustomEvent<CountryCode>(COUNTRY_CHANGE_EVENT, { detail: initial }));
-        }, 0);
-      }
+    if (isEnglishLanding && cookieValue === null && (!initial || initial === DEFAULT_COUNTRY)) {
+      // 🌍 쿠키 없는 첫 방문자가 /en 에 들어온 경우 — 서버 기본값 KR 을 쿠키에 박지 않고
+      //    기본 글로벌 국가로 표시한다(한국어 KR 로그인·가입으로 떨어지는 것 방지).
+      timer = window.setTimeout(() => setCountryState(DEFAULT_GLOBAL_COUNTRY), 0);
+    } else if (initial && cookieValue !== initial) {
+      persistCountryPreference(initial);
+      timer = window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent<CountryCode>(COUNTRY_CHANGE_EVENT, { detail: initial }));
+      }, 0);
     }
     function onSync(event: Event) {
       const detail = (event as CustomEvent<unknown>).detail;
@@ -60,7 +74,7 @@ export function useCountryPreference(initial?: CountryCode) {
       window.removeEventListener(COUNTRY_CHANGE_EVENT, onSync);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [initial]);
+  }, [initial, pathname]);
 
   const setCountry = useCallback(
     (next: CountryCode) => {

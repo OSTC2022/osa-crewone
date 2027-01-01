@@ -13,7 +13,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { NotificationBell } from "@/components/notification-bell";
 import { PlanNavButton } from "@/components/plan-nav-button";
 import type { PlanNavState } from "@/lib/assigned-training-plans";
-import { getLocaleFromCountry, type CountryCode } from "@/lib/i18n/countries";
+import { DEFAULT_GLOBAL_COUNTRY, getLocaleFromCountry, type CountryCode } from "@/lib/i18n/countries";
 import { getMessages } from "@/lib/i18n/messages";
 
 type NavItem = { href: string; label: string; testId?: string; mobileTestId?: string };
@@ -70,6 +70,13 @@ export function SiteNav({
   // 🌍 화면 문구 — KR 은 한국어, SG·MY·PH 는 English (국가를 바꾸면 즉시 리렌더)
   //  · /en 랜딩은 쿠키가 없어도 항상 English (EN 헤더 로그인 버튼 등 남은 한글 제거)
   const forceEn = pathname === "/en" || pathname.startsWith("/en/");
+  // 🌐 비로그인 로그인·가입 링크 — 선택한 글로벌 국가를 함께 넘겨 KR 로그인·가입으로 떨어지지 않게 한다.
+  //  · /en 랜딩(forceEn)은 쿠키가 없어 liveCountry 가 KR 이어도 기본 글로벌 국가(SG)로 보낸다.
+  //  · KR 은 기존 그대로 /login?tab=... (국가 파라미터 없음)
+  const loginCountry: CountryCode | null =
+    liveCountry !== "KR" ? liveCountry : forceEn ? DEFAULT_GLOBAL_COUNTRY : null;
+  const loginHref = loginCountry ? `/login?tab=login&country=${loginCountry}` : "/login?tab=login";
+  const signupHref = loginCountry ? `/login?tab=signup&country=${loginCountry}` : "/login?tab=signup";
   const m = getMessages(forceEn ? "en" : getLocaleFromCountry(liveCountry));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -349,11 +356,11 @@ export function SiteNav({
                 compact
                 className="ml-2"
               />
-              <Link href="/login?tab=login" className={`${linkClass("/login")} ml-1.5`}>
+              <Link href={loginHref} className={`${linkClass("/login")} ml-1.5`}>
                 {m.nav.login}
               </Link>
               <Link
-                href="/login?tab=signup"
+                href={signupHref}
                 className="ml-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-[12.5px] font-bold text-white transition hover:bg-blue-700"
               >
                 {m.nav.signup}
@@ -398,13 +405,13 @@ export function SiteNav({
           <div className="ml-auto flex items-center gap-1 lg:hidden">
             <CountryGlobeSwitcher country={liveCountry} onChange={setLiveCountry} compact iconOnly />
             <Link
-              href="/login?tab=login"
+              href={loginHref}
               className="whitespace-nowrap rounded-lg px-2 py-1.5 text-[12px] font-bold text-slate-700 hover:bg-sky-50"
             >
               {m.nav.login}
             </Link>
             <Link
-              href="/login?tab=signup"
+              href={signupHref}
               className="whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-bold text-white"
             >
               {m.nav.signup}
