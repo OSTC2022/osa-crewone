@@ -1,0 +1,332 @@
+/**
+ * 크루원 /home 하단 「이번 주 훈련 스케줄 ↔ 최근 참가 대회」 슬라이드 단위 테스트
+ *   실행: node --test scripts/home-schedule-race-slider.test.mjs   (booster-crew 폴더에서)
+ *
+ *  · lib/home-weekly-schedule.ts — 활성 플랜(MemberAssignedPlan)에서 오늘(KST)이 속한 공개 주차의
+ *    월~일 7일 러닝 스케줄만 추리고, 플랜이 없으면 empty·시작 전이면 upcoming·미공개 주차면 locked 로만 내려준다.
+ *  · 066 주간 공개 게이트(매주 토요일 18:00 KST) 100% 준수 —
+ *      - 토 17:59 KST 잠김 / 토 18:00 KST 열림 / 월요일은 새 주차
+ *      - 미공개 주차의 날짜·제목·거리·세션은 어떤 상태에서도 모델에 없다
+ *  · 근력·보강운동(strength)은 모델에 담지 않는다 — 러닝 스케줄만
+ *  · 슬라이드 컴포넌트 구성(2장 순서 · snap-x mandatory · 탭 · 2점 인디케이터 · 링크 보존)과
+ *    /home 페이지 연결, KO/EN 문구를 정적으로 검증한다
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@/")) {
+      const base = path.join(root, specifier.slice(2));
+      for (const ext of ["", ".ts", ".tsx", "/index.ts"]) {
+        if (existsSync(base + ext)) return { url: pathToFileURL(base + ext).href, shortCircuit: true };
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const ap = await import("../lib/assigned-training-plans.ts");
+const tp = await import("../lib/training-planner.ts");
+const hws = await import("../lib/home-weekly-schedule.ts");
+const { KO, EN } = await import("../lib/i18n/messages.ts");
+
+const ms = (iso) => Date.parse(iso);
+const HANGUL = /[\uAC00-\uD7A3]/;
+
+// 2026-12-28(월) 시작 4주 플랜 — 1주 12/28~1/3 · 2주 1/4~1/10 · 3주 1/11~1/17 · 4주 1/18~1/24
+const PLAN = tp.buildTrainingPlan({
+  athleteName: "테스트회원",
+  goalDistance: "full",
+  goalSeconds: 3 * 3600 + 30 * 60,
+  currentDistance: null,
+  currentSeconds: null,
+  weeklyKm: null,
+  daysPerWeek: 5,
+  pointDays: ["목", "일"],
+  gender: "male",
+  heightCm: 175,
+  weightKg: 72,
+  strengthLevel: 3,
+  muscleCondition: "good",
+  age: null,
+  bodyFatPct: null,
+  maxHr: null,
+  duration: "1m",
+  startDate: "2026-12-28",
+});
+
+function makeRow({ plan = PLAN, ...overrides } = {}) {
+  return {
+    id: "00000000-0000-4000-8000-000000000707",
+    member_id: "11111111-1111-4111-8111-111111111111",
+    assigned_by: null,
+    title: `${plan.goal.label} ${plan.goal.timeLabel} (${plan.weeksCount}주)`,
+    goal_event: plan.goal.distance,
+    goal_time_sec: Math.round(plan.goal.seconds),
+    weeks: plan.weeksCount,
+    start_date: plan.weeks[0].startDate,
+    race_date: plan.weeks[plan.weeks.length - 1].days.slice(-1)[0].date,
+    plan_json: plan,
+    completed_dates: [],
+    status: "active",
+    delivery_mode: "weekly",
+    released_until_week: 1,
+    created_at: "2026-12-27T00:00:00.000Z",
+    updated_at: "2026-12-27T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+// KST 기준 시각(UTC ms)
+const SAT_1759 = ms("2027-01-02T08:59:59Z"); // 2027-01-02(토) 17:59:59 KST
+const SAT_1800 = ms("2027-01-02T09:00:00Z"); // 2027-01-02(토) 18:00:00 KST
+const SUN_AM = ms("2027-01-03T00:00:00Z"); // 2027-01-03(일) 09:00 KST
+const MON_AM = ms("2027-01-04T00:00:00Z"); // 2027-01-04(월) 09:00 KST
+const FRI_AM = ms("2027-01-01T03:00:00Z"); // 2027-01-01(금) 12:00 KST
+
+test("플랜이 없으면 empty — 안내문·만들기 CTA 상태", () => {
+  const view = hws.buildHomeWeeklySchedule({ plan: null, todayKst: "2027-01-01" });
+  assert.deepEqual(view, { state: "empty" });
+});
+
+test("이번 주(오늘 KST 포함 주차) 월~일 7일 — 오늘 강조 · 휴식 · 거리 라벨", () => {
+  const model = ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM });
+  assert.ok(model);
+  const view = hws.buildHomeWeeklySchedule({ plan: model, todayKst: "2027-01-01" });
+  assert.equal(view.state, "schedule");
+  assert.equal(view.planId, "00000000-0000-4000-8000-000000000707");
+  assert.equal(view.weekIndex, 1);
+  assert.equal(view.totalWeeks, 4);
+  assert.equal(view.weekStart, "2026-12-28");
+  assert.equal(view.weekEnd, "2027-01-03");
+  assert.equal(view.days.length, 7);
+  assert.equal(view.dayCount, 7);
+  assert.equal(view.doneCount, 0);
+
+  // 월~일 순서 · 요일 번호(0=월 … 6=일) · 날짜
+  assert.deepEqual(
+    view.days.map((d) => d.date),
+    ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"],
+  );
+  assert.deepEqual(
+    view.days.map((d) => d.weekday),
+    [0, 1, 2, 3, 4, 5, 6],
+  );
+  // 오늘(금 2027-01-01)만 isToday
+  assert.deepEqual(
+    view.days.map((d) => d.isToday),
+    [false, false, false, false, true, false, false],
+  );
+  assert.equal(view.days[4].month, 1);
+  assert.equal(view.days[4].day, 1);
+
+  // 원본 주차(1주차)와 같은 날·같은 종류·같은 세션 제목
+  const sourceDays = PLAN.weeks[0].days;
+  for (let i = 0; i < 7; i += 1) {
+    const day = view.days[i];
+    const src = sourceDays[i];
+    assert.equal(day.kind, src.kind, `${day.date} 종류`);
+    assert.equal(day.distanceKm, src.distanceKm, `${day.date} 거리`);
+    if (src.kind === "rest") {
+      assert.equal(day.isRest, true);
+      assert.equal(day.summary, "");
+      assert.equal(day.distanceLabel, null);
+    } else {
+      assert.equal(day.isRest, false);
+      assert.equal(day.summary, src.title);
+      // 제목에 이미 km 가 있으면 보조 거리 라벨은 없다(중복 표시 금지)
+      if (/\d+(?:[.,]\d+)?\s*km/i.test(src.title)) assert.equal(day.distanceLabel, null, `${day.date} 중복 거리 금지`);
+      else assert.equal(day.distanceLabel, `${src.distanceKm}km`, `${day.date} 보조 거리`);
+    }
+  }
+  // 실제 샘플: 화(휴식) · 목(템포 — 제목에 km 없음 → 보조 거리) · 금(이지런 10km + 스트라이드 → 중복 없음)
+  assert.equal(view.days[1].isRest, true);
+  assert.equal(view.days[3].kind, "tempo");
+  assert.equal(view.days[3].isKey, true);
+  assert.equal(view.days[3].distanceLabel, `${PLAN.weeks[0].days[3].distanceKm}km`);
+  assert.equal(view.days[4].distanceLabel, null);
+  assert.equal(view.weeklyKm, PLAN.weeks[0].totalKm);
+});
+
+test("완료 체크(completedDates) 표시 — 완료한 날만 isDone · doneCount 반영", () => {
+  const row = makeRow({ completed_dates: ["2026-12-28", "2026-12-30", "2027-02-01"] });
+  const model = ap.buildMemberAssignedPlan(row, "2027-01-01", { nowMs: FRI_AM });
+  const view = hws.buildHomeWeeklySchedule({ plan: model, todayKst: "2027-01-01" });
+  assert.equal(view.state, "schedule");
+  assert.deepEqual(
+    view.days.map((d) => d.isDone),
+    [true, false, true, false, false, false, false],
+  );
+  assert.equal(view.doneCount, 2);
+});
+
+test("플랜 시작 전 — upcoming(시작 D-N) 안내, 미래 주차 날짜·세션은 노출하지 않는다", () => {
+  const nextWeekPlan = tp.buildTrainingPlan({
+    ...PLAN.input,
+    startDate: "2027-01-04",
+  });
+  const model = ap.buildMemberAssignedPlan(makeRow({ plan: nextWeekPlan }), "2027-01-01", { nowMs: FRI_AM });
+  assert.ok(model);
+  const view = hws.buildHomeWeeklySchedule({ plan: model, todayKst: "2027-01-01" });
+  assert.equal(view.state, "upcoming");
+  assert.equal(view.startDate, "2027-01-04");
+  assert.equal(view.daysUntilStart, 3);
+  // 시작일만 안내하고, 그 주의 요일별 날짜·세션·테마는 어떤 필드에도 담지 않는다
+  assert.equal("days" in view, false, "시작 전에는 요일별 스케줄 없음");
+  const json = JSON.stringify(view);
+  assert.equal(json.includes(nextWeekPlan.weeks[0].theme), false, "시작 전 주차 테마 노출 금지");
+  for (const d of nextWeekPlan.weeks[0].days) {
+    // 시작일(startDate) 자체는 D-N 안내에 쓰이므로 허용 — 그 외 날짜·세션 제목은 노출하지 않는다
+    if (d.date !== view.startDate) assert.equal(json.includes(d.date), false, `시작 전 일자 노출 금지(${d.date})`);
+    if (d.title && d.title !== "휴식") assert.equal(json.includes(d.title), false, "시작 전 세션 제목 노출 금지");
+  }
+});
+
+test("066 공개 게이트 — 토요일 18:00 KST 전에는 다음 주차를 절대 보여 주지 않는다(locked)", () => {
+  // 토 17:59 KST 기준 모델(1주차까지만 공개) → 오늘이 2주차 월요일로 넘어간 상황을 가정하면 잠김 상태
+  const gated = ap.buildMemberAssignedPlan(makeRow(), "2027-01-02", { nowMs: SAT_1759 });
+  assert.equal(gated.releasedUntilWeek, 1);
+  assert.equal(gated.plan.weeks.length, 1);
+  assert.equal(gated.nextReleaseAtMs, SAT_1800);
+
+  const week2 = PLAN.weeks[1];
+  const lockedView = hws.buildHomeWeeklySchedule({ plan: gated, todayKst: week2.days[0].date });
+  assert.equal(lockedView.state, "locked");
+  assert.equal(lockedView.nextReleaseAtMs, SAT_1800);
+  const json = JSON.stringify(lockedView);
+  assert.equal(json.includes(week2.days[0].date), false, "미공개 2주차 날짜 노출 금지");
+  for (const d of week2.days) {
+    if (d.title && d.title !== "휴식") assert.equal(json.includes(d.title), false, "미공개 2주차 세션 노출 금지");
+  }
+  for (const day of lockedView.days ?? []) assert.equal(day, undefined);
+});
+
+test("066 공개 게이트 — 모델에 미공개 주차가 섞여 들어와도 일반 회원에게는 locked(방어)", () => {
+  const model = ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM });
+  // 비정상 데이터 가정: releasedUntilWeek=1 인데 2주차까지 들어 있는 모델
+  const tampered = {
+    ...model,
+    releasedUntilWeek: 1,
+    totalWeeks: 4,
+    plan: { ...model.plan, weeks: PLAN.weeks.slice(0, 2) },
+  };
+  const memberView = hws.buildHomeWeeklySchedule({ plan: tampered, todayKst: "2027-01-04" });
+  assert.equal(memberView.state, "locked");
+  assert.equal(JSON.stringify(memberView).includes(PLAN.weeks[1].days[0].date), false);
+  // 관리자는 전체 검수용으로 그대로 본다
+  const adminView = hws.buildHomeWeeklySchedule({ plan: tampered, todayKst: "2027-01-04", isAdmin: true });
+  assert.equal(adminView.state, "schedule");
+  assert.equal(adminView.weekIndex, 2);
+});
+
+test("066 공개 게이트 100% — 시각별 '오늘 표시 주차 = 그 날짜가 속한 주차' 이고, 열린 주차만 보인다", () => {
+  const cases = [
+    // [nowMs, todayKst, 기대 주차]
+    [FRI_AM, "2027-01-01", 1], // 금 — 1주차
+    [SAT_1759, "2027-01-02", 1], // 토 17:59 — 오늘은 아직 1주차(2주차 잠김)
+    [SAT_1800, "2027-01-02", 1], // 토 18:00 — 2주차가 열려도 오늘은 1주차
+    [SUN_AM, "2027-01-03", 1], // 일 09:00 — 1주차 마지막 날
+    [MON_AM, "2027-01-04", 2], // 월 09:00 — 2주차(토 18:00 에 열림)
+  ];
+  for (const [nowMs, todayKst, expectWeek] of cases) {
+    const model = ap.buildMemberAssignedPlan(makeRow(), todayKst, { nowMs });
+    assert.ok(model, `${todayKst} 모델`);
+    const view = hws.buildHomeWeeklySchedule({ plan: model, todayKst });
+    assert.equal(view.state, "schedule", `${todayKst} 상태`);
+    assert.equal(view.weekIndex, expectWeek, `${todayKst} 주차`);
+    assert.ok(view.weekIndex <= model.releasedUntilWeek, `${todayKst} 공개 주차만`);
+    assert.equal(view.days.filter((d) => d.isToday).length, 1, `${todayKst} 오늘 하루만 강조`);
+    // 그 날짜가 속한 실제 주차의 7일과 정확히 일치한다
+    assert.deepEqual(
+      view.days.map((d) => d.date),
+      PLAN.weeks[expectWeek - 1].days.map((d) => d.date),
+      `${todayKst} 7일`,
+    );
+  }
+});
+
+test("근력·보강운동 항목은 모델에 담지 않는다(러닝 스케줄만)", () => {
+  const model = ap.buildMemberAssignedPlan(makeRow(), "2027-01-01", { nowMs: FRI_AM });
+  const withStrength = {
+    ...model,
+    // 강력한 문자열의 보강운동이 붙어 있는 플랜을 가정
+    strengthIncluded: true,
+    plan: {
+      ...model.plan,
+      weeks: model.plan.weeks.map((w) => ({
+        ...w,
+        days: w.days.map((d, i) => (i === 0 ? { ...d, strength: "스쿼트 3세트 · 런지 12회" } : d)),
+      })),
+    },
+  };
+  const view = hws.buildHomeWeeklySchedule({ plan: withStrength, todayKst: "2027-01-01" });
+  assert.equal(view.state, "schedule");
+  const json = JSON.stringify(view);
+  assert.equal(json.includes("스쿼트"), false, "보강운동 문자열 노출 금지");
+  assert.equal("strength" in view.days[0], false, "strength 필드 없음");
+  assert.equal("strengthIncluded" in view, false);
+});
+
+test("슬라이드 컴포넌트 — 2장(스케줄 → 대회) · snap-x mandatory · 탭 · 2점 인디케이터 · 기존 대회 카드 보존", () => {
+  const src = readFileSync(path.join(root, "components/home-schedule-race-slider.tsx"), "utf8");
+  assert.ok(src.includes('"use client"'));
+  assert.ok(src.includes("snap-x snap-mandatory"));
+  assert.ok(src.includes('role="tablist"'));
+  // 슬라이드 순서: 1번 스케줄 → 2번 대회(HomeRaceList 그대로)
+  assert.ok(src.indexOf('id: "schedule"') > -1 && src.indexOf('id: "races"') > src.indexOf('id: "schedule"'));
+  assert.ok(src.includes("<HomeRaceList items={races} />"), "2번 슬라이드는 기존 HomeRaceList 그대로");
+  // data-testid 링크·버튼
+  assert.ok(src.includes('href="/my-plan"'), "전체 보기 → /my-plan");
+  assert.ok(src.includes('href="/my-plan/create"'), "빈 상태 CTA → /my-plan/create");
+  assert.ok(src.includes("home-slider-tab-"), "헤더 탭 전환");
+  assert.ok(src.includes("home-slider-dot-"), "2점 인디케이터");
+  assert.ok(src.includes("home-weekly-day-"), "요일별 행");
+  assert.ok(src.includes("home-weekly-empty"), "빈 상태 안내");
+  assert.ok(src.includes("home-weekly-upcoming"), "시작 전 안내");
+  assert.ok(src.includes("home-weekly-locked"), "미공개 잠김 안내");
+  assert.ok(src.includes("useI18n"), "문구는 i18n 사용");
+  assert.equal(src.includes("strength"), false, "보강운동 렌더링 없음");
+  // 인디케이터·탭 개수는 2장 고정
+  assert.ok(src.includes("const count = 2;"));
+});
+
+test("/home 페이지 — MY CARD 아래 슬라이드를 연결하고, 활성 플랜을 공개 게이트 옵션과 함께 불러온다", () => {
+  const src = readFileSync(path.join(root, "app/(site)/home/page.tsx"), "utf8");
+  assert.ok(src.includes('import { HomeScheduleRaceSlider } from "@/components/home-schedule-race-slider";'));
+  assert.ok(src.includes('import { loadMemberAssignedPlan } from "@/lib/assigned-training-plans-server";'));
+  assert.ok(src.includes("loadMemberAssignedPlan(db, member.id, today, { isAdmin })"));
+  assert.ok(src.includes("const isAdmin = isPlatformAdmin(member);"));
+  assert.ok(src.includes("buildHomeWeeklySchedule({ plan: myAssignedPlan, todayKst: today, isAdmin })"));
+  assert.ok(src.includes("<HomeScheduleRaceSlider weekly={homeWeekly} races={homeRaces} />"));
+  assert.equal(src.includes("<HomeRaceList"), false, "대회 목록은 슬라이드 2번 안에서만 렌더링");
+  // 슬라이드는 MY CARD(HomeDualCarousel) 아래에 온다
+  assert.ok(src.indexOf("<HomeDualCarousel") < src.indexOf("<HomeScheduleRaceSlider"));
+});
+
+test("i18n — homeSchedule KO/EN 키·placeholder 일치, EN 에 한글 없음, 요청 문구 그대로", () => {
+  const ko = KO.homeSchedule;
+  const en = EN.homeSchedule;
+  assert.ok(ko && typeof ko === "object", "KO.homeSchedule 없음");
+  assert.ok(en && typeof en === "object", "EN.homeSchedule 없음");
+  assert.deepEqual(Object.keys(ko).sort(), Object.keys(en).sort());
+  const placeholders = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  for (const key of Object.keys(ko)) {
+    assert.ok(ko[key].trim(), `KO.homeSchedule.${key} 빈 값`);
+    assert.ok(en[key].trim(), `EN.homeSchedule.${key} 빈 값`);
+    assert.deepEqual(placeholders(ko[key]), placeholders(en[key]), `${key} placeholder 불일치`);
+    assert.equal(HANGUL.test(en[key]), false, `EN.homeSchedule.${key} 에 한글`);
+  }
+  assert.equal(ko.title, "이번 주 훈련 스케줄");
+  assert.equal(ko.viewAll, "전체 보기 →");
+  assert.equal(ko.emptyTitle, "아직 설정된 주간 스케줄이 없어요");
+  assert.ok(ko.emptyHint.includes("매주 토요일 18시"), "빈 상태 안내문");
+  assert.ok(ko.emptyCta.includes("주간 러닝 스케줄 만들기"), "빈 상태 CTA");
+  assert.equal(ko.tabSchedule, "이번 주 스케줄");
+  assert.equal(ko.tabRaces, "참가 대회");
+});

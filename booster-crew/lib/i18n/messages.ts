@@ -898,6 +898,29 @@ export const KO = {
     hcTodayRunners: "오늘 {count}명 달림",
   },
 
+  /** /home MY CARD 아래 — 「이번 주 훈련 스케줄 ↔ 최근 참가 대회」 슬라이드 */
+  homeSchedule: {
+    aria: "이번 주 훈련 스케줄 · 최근 참가 대회",
+    tabSchedule: "이번 주 스케줄",
+    tabRaces: "참가 대회",
+    title: "이번 주 훈련 스케줄",
+    viewAll: "전체 보기 →",
+    todayLabel: "오늘",
+    doneAria: "완료",
+    weekLabel: "{week}/{total}주차",
+    weeklyKm: "주간 {km}km",
+    emptyTitle: "아직 설정된 주간 스케줄이 없어요",
+    emptyHint: "목표와 강도를 고르면 매주 토요일 18시에 1주씩 열려요",
+    emptyCta: "🗓 주간 러닝 스케줄 만들기",
+    upcomingTitle: "훈련 스케줄이 곧 시작돼요",
+    upcomingHint: "첫 주차는 {date}에 시작해요 · 시작까지 D-{days}",
+    upcomingCta: "훈련 플랜 보기 →",
+    lockedTitle: "이번 주 스케줄은 아직 잠겨 있어요",
+    lockedHint: "{when}에 다음 주차가 열려요",
+    lockedHintFallback: "매주 토요일 18시에 1주씩 열려요",
+    lockedCta: "내 훈련 플랜 보기 →",
+  },
+
   loungeDir: {
     sortScore: "활성 점수순",
     sortMembers: "규모(인원)순",
@@ -5484,6 +5507,29 @@ export const EN: Messages = {
     hcPending: "Pending approval",
     hcMembers: "Members",
     hcTodayRunners: "{count} ran today",
+  },
+
+  /** /home MY CARD below — "This week's training schedule ↔ recent races" slider */
+  homeSchedule: {
+    aria: "This week's training schedule and recent races",
+    tabSchedule: "This week",
+    tabRaces: "Races",
+    title: "This week's training schedule",
+    viewAll: "See all →",
+    todayLabel: "Today",
+    doneAria: "Done",
+    weekLabel: "Week {week}/{total}",
+    weeklyKm: "{km} km this week",
+    emptyTitle: "No weekly schedule set up yet",
+    emptyHint: "Pick a goal and intensity — a new week opens every Saturday at 18:00",
+    emptyCta: "🗓 Build my weekly running schedule",
+    upcomingTitle: "Your training schedule starts soon",
+    upcomingHint: "Week 1 starts on {date} · D-{days} to go",
+    upcomingCta: "View my training plan →",
+    lockedTitle: "This week's schedule is still locked",
+    lockedHint: "The next week opens {when}",
+    lockedHintFallback: "A new week opens every Saturday at 18:00",
+    lockedCta: "View my training plan →",
   },
 
   loungeDir: {
