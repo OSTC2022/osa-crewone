@@ -6,6 +6,10 @@
       "schedule": "0 19 * * *"
     },
     {
+      "path": "/api/cron/sync-global-races",
+      "schedule": "20 19 * * *"
+    },
+    {
       "path": "/api/cron/send-notifications",
       "schedule": "0 0 * * *"
     },

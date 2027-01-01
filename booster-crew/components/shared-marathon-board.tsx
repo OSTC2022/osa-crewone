@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { getCountry } from "@/lib/i18n/countries";
-import { localizeProvince, localizeRegionFilter } from "@/lib/i18n/labels";
+import { localizeProvince, localizeRegionFilter, localizeWeekday } from "@/lib/i18n/labels";
 import { formatMessage } from "@/lib/i18n/messages";
 import { globalRaceSourcesFor, type GlobalRaceSourceRole } from "@/lib/global-race-sources";
 import {
@@ -323,7 +323,7 @@ function ParticipantsModal({
           <>
             {event.title}
             <span className="ml-1.5 text-[12px] font-bold text-slate-400">
-              {event.weekday_label} · {event.event_date_label} · {event.day_label}
+              {localizeWeekday(event.weekday_label, locale)} · {event.event_date_label} · {event.day_label}
             </span>
           </>
         ) : (
@@ -1034,7 +1034,7 @@ export function SharedMarathonBoard({
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <div className="mt-0.5 flex shrink-0 flex-col items-center gap-0.5">
                       <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-[13px] font-extrabold text-white">
-                        {event.weekday_label}
+                        {localizeWeekday(event.weekday_label, locale)}
                       </span>
                       <span className="text-[10.5px] font-bold tabular-nums text-slate-400">
                         {event.event_date_label}

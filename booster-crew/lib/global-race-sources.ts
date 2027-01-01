@@ -336,7 +336,7 @@ export const GLOBAL_RACE_SEED_EVENTS: GlobalRaceSeedEvent[] = [
     country: "PH",
     title: "BT21 RUN PHILIPPINES 2027",
     event_date: "2027-02-07",
-    location_label: "장소 추후 공지 (Metro Manila)",
+    location_label: "Venue TBA (Metro Manila)",
     region: "Metro Manila",
     distances: ["5km", "10km"],
     registration_url: "https://raceroster.com/events/2027/167970/bt21-run-2027",
@@ -843,7 +843,7 @@ export const GLOBAL_RACE_SEED_EVENTS: GlobalRaceSeedEvent[] = [
     source_platform: "Howei",
     status: "open",
     registration_end_date: "2027-01-23",
-    registration_period: "접수 2026.05.18 ~ 2027.01.23",
+    registration_period: "Registration 2026.05.18 ~ 2027.01.23",
     notes: "Howei·CheckPointSpot 확인 · RM59~159 · 4/30~5/1 · 5K/10K/21K/42K",
   },
   {
