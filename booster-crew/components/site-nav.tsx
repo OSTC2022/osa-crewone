@@ -34,7 +34,7 @@ export type SiteNavProps = {
   canCreateCrew?: boolean;
   /** 스토어 판매자(활성) — 프로필 드롭다운·모바일 메뉴에 🏪 판매자 센터 링크 */
   isSeller?: boolean;
-  /** 오늘의 훈련 아이콘 불 상태 — null 이면 아이콘 자체를 노출하지 않는다(활성 배정 훈련 없음) */
+  /** 「내 훈련 플랜」 아이콘 불 상태 — null 이어도 아이콘은 항상 고정 노출된다(불만 OFF) */
   planNavState?: PlanNavState | null;
   /** 🌐 지구본 국가 스위처 초기값 — 서버 쿠키(crewone_country) 기준 */
   country?: CountryCode;

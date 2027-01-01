@@ -737,6 +737,13 @@ export function VdotDetailView({
               {pm.adminPlanner}
             </Link>
           ) : null}
+          <Link
+            href="/my-plan"
+            data-testid="vdot-my-plan-link"
+            className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-white px-3 py-1.5 text-[11.5px] font-extrabold leading-none text-sky-700 shadow-[var(--shadow-soft)] transition-colors hover:bg-sky-50"
+          >
+            {pm.myTrainingPlanCta}
+          </Link>
         </div>
         <div className="space-y-0.5">
           <h1 className="text-[24px] font-extrabold leading-tight tracking-tight text-slate-900" data-testid="vdot-title">

@@ -36,6 +36,18 @@ import {
   PLANNER_WEEKDAYS,
   type PlannerGender,
 } from '@/lib/training-planner-patterns'
+import {
+  SELF_PLAN_DEFAULT_CONDITION,
+  adjustIntensityForCondition,
+  isSelfPlanCondition,
+  type SelfPlanCondition,
+} from '@/lib/self-plan-v2'
+import {
+  applyMemberRaceSetup,
+  eventFromGoalDistance,
+  normalizeRaceSetupRequest,
+  type NormalizedRaceSetupRequest,
+} from '@/lib/training-plan-race-setup'
 
 /** 회원 셀프 폼에서 고를 수 있는 목표 거리 — 10km · 하프 · 풀 */
 export const SELF_PLAN_EVENTS = ['10k', 'half', 'full'] as const
@@ -115,6 +127,10 @@ export type NormalizedSelfPlanInput = {
   plannerInput: PlannerInput
   /** 대회 날짜(선택) — 있으면 그 날이 플랜 마지막 날 */
   raceDate: string | null
+  /** 컨디션 피드백(객관식) — 강도 자동 조절에 이미 반영된 값 */
+  condition: SelfPlanCondition
+  /** 컨디션 자동 조절 전 회원이 고른 강도(그대로면 null) */
+  intensityChoice: PlannerIntensityMode | null
 }
 
 export type SelfPlanNormalizeResult =
@@ -178,6 +194,18 @@ export function normalizeSelfPlanInput(
     if (!isPlannerIntensityMode(intensityRaw)) return { ok: false, error: t.errorIntensity }
     intensityMode = intensityRaw
   }
+
+  // 내 훈련 플랜 v2 — 컨디션 피드백(객관식 4개) → 강도 자동 조절
+  //  좋음=그대로 · 약간 피곤=한 단계 아래 · 근육통·주의/회복 필요=보수적 상한
+  const conditionRaw = body.condition ?? body.conditionFeedback ?? body.condition_feedback
+  let condition: SelfPlanCondition = SELF_PLAN_DEFAULT_CONDITION
+  if (conditionRaw !== undefined && conditionRaw !== null && String(conditionRaw).trim() !== '') {
+    if (!isSelfPlanCondition(conditionRaw)) return { ok: false, error: t.errorCondition }
+    condition = conditionRaw
+  }
+  const chosenIntensity = intensityMode
+  intensityMode = adjustIntensityForCondition(chosenIntensity, condition)
+  const intensityChoice = intensityMode === chosenIntensity ? null : chosenIntensity
 
   // 러닝 경력(선택) — 없으면 미지정(null) · 기존 계산과 100% 동일
   const experienceRaw = body.runningExperience ?? body.running_experience
@@ -272,7 +300,7 @@ export function normalizeSelfPlanInput(
     return { ok: false, error: validation.errors[0] ?? t.errorGeneric }
   }
 
-  return { ok: true, value: { plannerInput, raceDate } }
+  return { ok: true, value: { plannerInput, raceDate, condition, intensityChoice } }
 }
 
 /**
@@ -304,6 +332,8 @@ export type SelfPlanBuildResult =
       startDate: string
       raceDate: string
       intensityMode: PlannerIntensityMode
+      condition: SelfPlanCondition
+      intensityChoice: PlannerIntensityMode | null
       runningExperience: PlannerRunningExperience | null
       injuryStatus: PlannerInjuryStatus | null
       safetyWarnings: PlannerSafetyWarningItem[]
@@ -313,9 +343,46 @@ export type SelfPlanBuildResult =
   | { ok: false; error: string }
 
 /**
+ * 내 훈련 플랜 v2 — 목표 대회 이름·공용 대회 id·서브 대회(최대 3개) 요청을 069 대회 설정 형식으로 정리한다.
+ *  · 대회 날짜(raceDate)가 있을 때만 의미가 있다 — 없으면 null(대회 설정 없이 기간으로만 진행).
+ *  · 이름·서브 대회가 모두 비어 있으면 null(기존과 동일하게 raceSetup 기본값만).
+ */
+function readSelfRaceSetupRequest(
+  body: Record<string, unknown>,
+  goalRaw: string,
+  raceDate: string | null,
+  todayKey: string,
+  locale?: string | null,
+): { ok: true; request: NormalizedRaceSetupRequest | null } | { ok: false; error: string } {
+  if (!raceDate) return { ok: true, request: null }
+  const mainName = typeof (body.mainName ?? body.main_name ?? body.mainRaceName) === 'string'
+    ? String(body.mainName ?? body.main_name ?? body.mainRaceName).trim().slice(0, 60)
+    : ''
+  const mainRaceIdRaw = body.mainRaceId ?? body.main_race_id
+  const mainRaceId = typeof mainRaceIdRaw === 'string' && mainRaceIdRaw.trim() ? mainRaceIdRaw.trim().slice(0, 80) : null
+  const subsRaw = body.subs ?? body.subRaces ?? body.sub_races
+  const hasSubs = Array.isArray(subsRaw) && subsRaw.length > 0
+  if (!mainName && !mainRaceId && !hasSubs) return { ok: true, request: null }
+  const normalized = normalizeRaceSetupRequest(
+    {
+      event: eventFromGoalDistance(goalRaw),
+      mainName,
+      mainDate: raceDate,
+      mainRaceId,
+      subs: Array.isArray(subsRaw) ? subsRaw : [],
+    },
+    { today: todayKey, locale },
+  )
+  if (!normalized.ok) return { ok: false, error: normalized.error }
+  return { ok: true, request: normalized.value }
+}
+
+/**
  * 회원 셀프용 러닝 전용 주간 프로그램 생성.
  *  · includeStrength 는 언제나 false — 요청 본문에 includeStrength:true 가 있어도 무시된다.
  *  · plan_json 루트: strengthIncluded=false · includeStrength=false · selfGenerated=true · source='self' · intensityMode.
+ *  · 컨디션 피드백으로 강도 자동 조절(약간 피곤=한 단계 아래 · 근육통/회복=보수적 상한).
+ *  · 목표 대회 이름·서브 대회를 보내면 069 대회 설정으로 스케줄에 자동 연결한다(당일 대체 · 미니 테이퍼 · 직후 회복).
  */
 export function buildSelfTrainingPlan(
   raw: unknown,
@@ -324,7 +391,7 @@ export function buildSelfTrainingPlan(
   const normalized = normalizeSelfPlanInput(raw, opts)
   if (!normalized.ok) return normalized
 
-  const { plannerInput } = normalized.value
+  const { plannerInput, condition, intensityChoice, raceDate } = normalized.value
   let plan: TrainingPlan
   try {
     plan = buildTrainingPlan(plannerInput)
@@ -339,7 +406,44 @@ export function buildSelfTrainingPlan(
   plan.source = 'self'
   const intensityMode = plannerInput.intensityMode ?? 'balanced'
   plan.intensityMode = intensityMode
+  plan.conditionFeedback = condition
+  if (intensityChoice) plan.intensityChoice = intensityChoice
   stripStrengthFromPlan(plan)
+
+  // 목표 대회 이름 · 서브 대회 — 069 대회 설정으로 스케줄에 자동 연결
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const raceReq = readSelfRaceSetupRequest(body, String(body.goalDistance ?? body.goal_distance ?? body.event ?? '').trim(), raceDate, opts.todayKey, opts.locale)
+  if (!raceReq.ok) return raceReq
+  if (raceReq.request) {
+    const firstWeek = plan.weeks[0]
+    const lastWeek = plan.weeks[plan.weeks.length - 1]
+    const lastDay = lastWeek.days[lastWeek.days.length - 1]
+    const applied = applyMemberRaceSetup({
+      plan,
+      row: {
+        start_date: String(firstWeek.startDate).slice(0, 10),
+        race_date: String(lastDay?.date ?? lastWeek.endDate).slice(0, 10),
+        weeks: plan.weeksCount,
+      },
+      request: raceReq.request,
+      today: opts.todayKey,
+      nowIso: new Date().toISOString(),
+      updatedBy: 'member',
+      locale: opts.locale,
+    })
+    if (!applied.ok) return { ok: false, error: applied.error }
+    plan = applied.plan
+    plan.selfGenerated = true
+    plan.includeStrength = false
+    plan.source = 'self'
+    plan.intensityMode = intensityMode
+    plan.conditionFeedback = condition
+    if (intensityChoice) plan.intensityChoice = intensityChoice
+    // 069 재생성은 플랜 루트에 strengthIncluded=false 를 남길 수 있다 — 셀프는 항상 러닝 전용
+    plan.strengthIncluded = false
+    plan.eliteStrengthMode = false
+    stripStrengthFromPlan(plan)
+  }
 
   const firstWeek = plan.weeks[0]
   const lastWeek = plan.weeks[plan.weeks.length - 1]
@@ -357,6 +461,8 @@ export function buildSelfTrainingPlan(
     startDate: String(firstWeek.startDate).slice(0, 10),
     raceDate: String(lastDay?.date ?? lastWeek.endDate).slice(0, 10),
     intensityMode,
+    condition,
+    intensityChoice,
     runningExperience: plannerInput.runningExperience ?? null,
     injuryStatus: plannerInput.injuryStatus ?? null,
     safetyWarnings: plan.safetyWarnings ?? [],

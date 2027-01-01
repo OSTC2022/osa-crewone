@@ -9,9 +9,39 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { loadActiveAssignedPlanRow } from "@/lib/assigned-training-plans-server";
 import { getMessages } from "@/lib/i18n/messages";
-import { buildSelfPlanInsertRow, buildSelfTrainingPlan } from "@/lib/self-training-plan";
-import type { PlannerIntensityMode } from "@/lib/training-planner";
+import { buildSelfPlanInsertRow, buildSelfTrainingPlan, stripStrengthFromPlan } from "@/lib/self-training-plan";
+import {
+  SELF_PLAN_DEFAULT_CONDITION,
+  normalizeSelfPlanCondition,
+  type SelfPlanCondition,
+} from "@/lib/self-plan-v2";
+import {
+  applyRaceSetupToPlan,
+  readStoredRaceSetup,
+  type PlanRaceSetup,
+  type SubRaceDistance,
+  type SubRaceIntensity,
+} from "@/lib/training-plan-race-setup";
+import {
+  PLANNER_WEEKDAYS,
+  type PlannerGender,
+} from "@/lib/training-planner-patterns";
+import {
+  buildTrainingPlan,
+  isPlannerIntensityMode,
+  isPlannerInjuryStatus,
+  isPlannerRunningExperience,
+  normalizePlannerIntensityMode,
+  type PlannerDurationKey,
+  type PlannerInput,
+  type PlannerIntensityMode,
+  type PlannerInjuryStatus,
+  type PlannerRunningExperience,
+  type PlannerWeekday,
+  type TrainingPlan,
+} from "@/lib/training-planner";
 
 type DbError = { message?: string; code?: string } | null | undefined;
 
@@ -103,6 +133,8 @@ export type CreateSelfAssignedPlanResult =
       startDate: string;
       raceDate: string;
       intensityMode: PlannerIntensityMode;
+      condition: SelfPlanCondition;
+      intensityChoice: PlannerIntensityMode | null;
       includeStrength: false;
       selfGenerated: true;
       deliveryMode: "weekly";
@@ -235,10 +267,254 @@ export async function createSelfAssignedPlan(
     startDate: built.startDate,
     raceDate: built.raceDate,
     intensityMode: built.intensityMode,
+    condition: built.condition,
+    intensityChoice: built.intensityChoice,
     includeStrength: false,
     selfGenerated: true,
     deliveryMode: "weekly",
     releasedUntilWeek: 1,
     replaced,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/*  내 훈련 플랜 v2 — /my-plan 에서 강도 바로 바꾸기 · 생성 화면 초기값     */
+/* ------------------------------------------------------------------ */
+
+export type UpdateSelfPlanIntensityResult =
+  | { ok: true; intensityMode: PlannerIntensityMode; title: string; condition: SelfPlanCondition | null }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 회원이 /my-plan 에서 「내 훈련 플랜」 강도(4단계)만 바로 바꾼다.
+ *  · 본인(member_id) 의 활성 셀프 플랜(selfGenerated=true)만 대상 — 관리자 배정 플랜·타인 플랜은 건드리지 않는다.
+ *  · 저장된 plan.input 으로 같은 기간·같은 대회 설정 그대로 다시 계산한다(날짜·완료 체크·공개 주차 유지).
+ *  · 새 SQL 없음 — plan_json 루트의 intensityMode 만 다시 계산해 업데이트한다.
+ */
+export async function updateSelfPlanIntensity(
+  db: SupabaseClient,
+  memberId: string,
+  rawIntensity: unknown,
+  todayKst: string,
+  locale?: string | null,
+): Promise<UpdateSelfPlanIntensityResult> {
+  const t = getMessages(locale).selfPlan;
+  if (!memberId) return { ok: false, status: 401, error: t.errorLogin };
+  const nextModeRaw = rawIntensity ?? null;
+  if (!isPlannerIntensityMode(nextModeRaw)) return { ok: false, status: 400, error: t.errorIntensity };
+  const nextMode: PlannerIntensityMode = nextModeRaw;
+
+  const row = await loadActiveAssignedPlanRow(db, memberId, todayKst);
+  if (!row) return { ok: false, status: 404, error: t.errorSelfPlanMissing };
+  const stored = parsePlanJsonRecord(row.plan_json);
+  if (!stored || stored.selfGenerated !== true) {
+    return { ok: false, status: 403, error: t.errorSelfPlanOnly };
+  }
+  const rawInput = stored.input;
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+    return { ok: false, status: 422, error: t.errorGeneric };
+  }
+  const input = rawInput as PlannerInput;
+  let rebuilt;
+  try {
+    rebuilt = buildTrainingPlan({ ...input, intensityMode: nextMode });
+  } catch (err) {
+    console.error('[self-plan] rebuild intensity failed', err);
+    return { ok: false, status: 500, error: t.errorGeneric };
+  }
+  // /my-plan 에서 직접 고른 강도가 우선한다 — 이전 컨디션 자동 조절 표시는 해제
+  const condition: SelfPlanCondition = SELF_PLAN_DEFAULT_CONDITION;
+  rebuilt.strengthIncluded = false;
+  rebuilt.eliteStrengthMode = false;
+  rebuilt.includeStrength = false;
+  rebuilt.selfGenerated = true;
+  rebuilt.source = 'self';
+  rebuilt.intensityMode = nextMode;
+  rebuilt.intensityChoice = null;
+  rebuilt.conditionFeedback = condition;
+  // 주차별 주간 피드백 신호(엘리트 코칭 엔진) · 안전 경고는 저장값 그대로 유지
+  if (stored.weeklySignalsByWeek && typeof stored.weeklySignalsByWeek === 'object') {
+    rebuilt.weeklySignalsByWeek = stored.weeklySignalsByWeek as TrainingPlanWeeklySignals;
+  }
+  const setup = readStoredRaceSetup(stored) as PlanRaceSetup | null;
+  const finalPlan = setup ? applyRaceSetupToPlan(rebuilt, setup) : rebuilt;
+  finalPlan.strengthIncluded = false;
+  finalPlan.eliteStrengthMode = false;
+  finalPlan.includeStrength = false;
+  finalPlan.selfGenerated = true;
+  finalPlan.source = 'self';
+  finalPlan.intensityMode = nextMode;
+  finalPlan.intensityChoice = null;
+  finalPlan.conditionFeedback = condition;
+  stripStrengthFromPlan(finalPlan);
+
+  const nowIso = new Date().toISOString();
+  const title = `${finalPlan.goal.label} ${finalPlan.goal.timeLabel} (${finalPlan.weeksCount}주)`.slice(0, 120);
+  const { error } = await db
+    .from('assigned_training_plans')
+    .update({
+      title,
+      goal_event: finalPlan.goal.distance,
+      goal_time_sec: Math.round(finalPlan.goal.seconds),
+      plan_json: finalPlan as unknown as Record<string, unknown>,
+      updated_at: nowIso,
+    })
+    .eq('id', row.id)
+    .eq('member_id', memberId)
+    .eq('status', 'active');
+  if (error) {
+    if (isMissingAssignedPlanTableError(error)) return { ok: false, status: 404, error: t.errorSelfPlanMissing };
+    console.error('[self-plan] update intensity', error.message);
+    return { ok: false, status: 500, error: t.errorGeneric };
+  }
+  return { ok: true, intensityMode: nextMode, title, condition };
+}
+
+/** 주차별 주간 피드백 신호(엘리트 코칭 엔진) — plan_json 루트 저장값 그대로 유지 */
+type TrainingPlanWeeklySignals = NonNullable<TrainingPlan['weeklySignalsByWeek']>;
+
+/** 생성·수정 화면 초기값 — 저장된 「내 훈련 플랜」(활성 또는 최근 보관)에서 키·체중·요일 등 모든 선택을 그대로 복원한다 */
+export type SelfPlanInitial = {
+  goalDistance: '10k' | 'half' | 'full';
+  goalSeconds: number;
+  currentDistance: '5k' | '10k' | 'half' | 'full' | null;
+  currentSeconds: number | null;
+  daysPerWeek: number;
+  pointDays: PlannerWeekday[];
+  duration: PlannerDurationKey;
+  raceDate: string;
+  mainName: string;
+  mainRaceId: string | null;
+  subs: Array<{ name: string; date: string; distance: SubRaceDistance; intensity: SubRaceIntensity }>;
+  /** 컨디션 자동 조절 전 회원이 고른 강도 */
+  intensityChoice: PlannerIntensityMode;
+  /** 실제 저장된(컨디션 조절 반영) 강도 */
+  intensityMode: PlannerIntensityMode;
+  condition: SelfPlanCondition;
+  runningExperience: PlannerRunningExperience | null;
+  injuryStatus: PlannerInjuryStatus | null;
+  gender: PlannerGender;
+  heightCm: number | null;
+  weightKg: number | null;
+  title: string;
+};
+
+export type SelfPlanPageData = {
+  /** 지금 진행 중인 내 훈련 플랜(활성 · 비만료 · 셀프 생성) — 없으면 null */
+  activePlan: {
+    id: string;
+    title: string;
+    raceDate: string;
+    daysPerWeek: number;
+    intensityMode: PlannerIntensityMode;
+    goalEventLabel: string | null;
+  } | null;
+  /** 저장된 값으로 복원한 초기값(활성 셀프 플랜 → 없으면 최근 셀프 플랜 보관본의 신체·요일 기억값) */
+  initial: SelfPlanInitial | null;
+};
+
+function roundPositive(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+function toInitialFromStored(stored: Record<string, unknown>): SelfPlanInitial | null {
+  const rawInput = stored.input;
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) return null;
+  const input = rawInput as Partial<PlannerInput>;
+  const goalDistance = input.goalDistance === 'half' || input.goalDistance === 'full' ? input.goalDistance : '10k';
+  const goalSeconds = roundPositive(input.goalSeconds);
+  if (!goalSeconds) return null;
+  const setup = readStoredRaceSetup(stored);
+  const savedDays = Number(input.daysPerWeek);
+  const daysPerWeek = Number.isInteger(savedDays) && savedDays >= 3 && savedDays <= 6 ? savedDays : 5;
+  const rawPoint = Array.isArray(input.pointDays) ? input.pointDays : [];
+  let pointDays: PlannerWeekday[] = PLANNER_WEEKDAYS.filter((d) => rawPoint.includes(d));
+  if (pointDays.length < 2 || pointDays.length > 3) pointDays = ['목', '일'];
+  const duration = (input.duration && typeof input.duration === 'string' ? input.duration : '4m') as PlannerDurationKey;
+  const currentDistance =
+    input.currentDistance === '5k' || input.currentDistance === '10k' || input.currentDistance === 'half' || input.currentDistance === 'full'
+      ? input.currentDistance
+      : null;
+  const intensityMode = normalizePlannerIntensityMode(stored.intensityMode ?? input.intensityMode);
+  const choiceRaw = stored.intensityChoice;
+  const intensityChoice = isPlannerIntensityMode(choiceRaw) ? choiceRaw : intensityMode;
+  const gender: PlannerGender = input.gender === 'female' ? 'female' : 'male';
+  const heightCm = roundPositive(input.heightCm);
+  const weightKg = roundPositive(input.weightKg);
+  const raceDate = setup && /^\d{4}-\d{2}-\d{2}$/.test(setup.mainDate) ? setup.mainDate : '';
+  return {
+    goalDistance,
+    goalSeconds,
+    currentDistance,
+    currentSeconds: currentDistance ? roundPositive(input.currentSeconds) : null,
+    daysPerWeek,
+    pointDays,
+    duration,
+    raceDate,
+    mainName: setup?.mainName ?? '',
+    mainRaceId: setup?.mainRaceId ?? null,
+    subs: (setup?.subs ?? []).map((s) => ({ name: s.name, date: s.date, distance: s.distance, intensity: s.intensity })),
+    intensityChoice,
+    intensityMode,
+    condition: normalizeSelfPlanCondition(stored.conditionFeedback ?? SELF_PLAN_DEFAULT_CONDITION),
+    runningExperience: isPlannerRunningExperience(input.runningExperience) ? input.runningExperience : null,
+    injuryStatus: isPlannerInjuryStatus(input.injuryStatus) ? input.injuryStatus : null,
+    gender,
+    heightCm,
+    weightKg,
+    title: '',
+  };
+}
+
+/**
+ * /my-plan/create 페이지 데이터 — 활성 셀프 플랜(있으면 요약) + 저장된 입력(키·체중·요일·강도 기억값).
+ *  · 본인(member_id) 행만 읽는다 — 실패해도 null 로 안전 폴백(화면은 기본값으로 뜬다).
+ */
+export async function loadSelfPlanPageData(db: SupabaseClient, memberId: string, todayKst: string): Promise<SelfPlanPageData> {
+  const empty: SelfPlanPageData = { activePlan: null, initial: null };
+  if (!memberId) return empty;
+  try {
+    const { data, error } = await db
+      .from('assigned_training_plans')
+      .select('id, member_id, title, race_date, plan_json, completed_dates, status, created_at, updated_at')
+      .eq('member_id', memberId)
+      .order('created_at', { ascending: false })
+      .limit(6);
+    if (error) {
+      if (!isMissingAssignedPlanTableError(error)) console.warn('[self-plan] loadSelfPlanPageData', error.message);
+      return empty;
+    }
+    const rows = ((data as Array<Record<string, unknown>> | null) ?? []).filter(Boolean);
+    let activePlan: SelfPlanPageData['activePlan'] = null;
+    let initial: SelfPlanInitial | null = null;
+    for (const row of rows) {
+      const stored = parsePlanJsonRecord(row.plan_json);
+      if (!stored || stored.selfGenerated !== true) continue;
+      const raceDate = String(row.race_date ?? '').slice(0, 10);
+      const isActive = String(row.status ?? '') === 'active' && raceDate >= todayKst;
+      if (isActive && !activePlan) {
+        const initialFromActive = toInitialFromStored(stored);
+        const raceSetup = readStoredRaceSetup(stored);
+        activePlan = {
+          id: String(row.id ?? ''),
+          title: String(row.title ?? ''),
+          raceDate,
+          daysPerWeek: initialFromActive?.daysPerWeek ?? 5,
+          intensityMode: normalizePlannerIntensityMode(stored.intensityMode),
+          goalEventLabel: raceSetup?.mainName?.trim() ? raceSetup.mainName.trim() : null,
+        };
+        if (initialFromActive) initial = { ...initialFromActive, raceDate, title: String(row.title ?? '') };
+      }
+      if (!initial) {
+        const fromStored = toInitialFromStored(stored);
+        if (fromStored) initial = { ...fromStored, raceDate: '', title: String(row.title ?? '') };
+      }
+      if (activePlan && initial) break;
+    }
+    return { activePlan, initial };
+  } catch (err) {
+    console.warn('[self-plan] loadSelfPlanPageData threw', err instanceof Error ? err.message : err);
+    return empty;
+  }
 }

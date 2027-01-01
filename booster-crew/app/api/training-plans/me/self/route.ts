@@ -2,7 +2,7 @@ import { jsonError, jsonOk, readJsonBody, requireSession } from "@/lib/api";
 import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { createSelfAssignedPlan } from "@/lib/self-training-plan-server";
+import { createSelfAssignedPlan, updateSelfPlanIntensity } from "@/lib/self-training-plan-server";
 import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +63,8 @@ export async function POST(request: Request) {
       startDate: result.startDate,
       raceDate: result.raceDate,
       intensityMode: result.intensityMode,
+      condition: result.condition,
+      intensityChoice: result.intensityChoice,
       includeStrength: false,
       selfGenerated: true,
       deliveryMode: "weekly",
@@ -71,6 +73,48 @@ export async function POST(request: Request) {
     },
     201,
   );
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+/**
+ * 내 훈련 플랜 v2 — /my-plan 에서 강도(4단계)만 바로 바꾼다.
+ *   PATCH /api/training-plans/me/self   body: { intensityMode: "conservative"|"balanced"|"aggressive"|"very_aggressive" }
+ *  · 로그인 필수 · 본인 활성 셀프 플랜(selfGenerated=true)만 — 저장된 입력 그대로 같은 기간·대회로 다시 계산한다.
+ *  · 새 SQL 없음 · 레이트리밋 회원당 분당 10회.
+ */
+export async function PATCH(request: Request) {
+  const auth = await requireSession();
+  if (auth.error) return auth.error;
+
+  const limited = await enforceRateLimit(request, "training-plan:self-intensity", {
+    scope: auth.session.member.id,
+  });
+  if (limited) return limited;
+
+  const body = await readJsonBody(request);
+  const locale = await getRequestLocale();
+  const today = todayKstDateKey();
+  const result = await updateSelfPlanIntensity(
+    getDb(),
+    auth.session.member.id,
+    body.intensityMode ?? body.intensity_mode,
+    today,
+    locale,
+  );
+  if (!result.ok) {
+    const err = jsonError(result.error, result.status);
+    err.headers.set("Cache-Control", "no-store");
+    return err;
+  }
+  const response = jsonOk({
+    today,
+    intensityMode: result.intensityMode,
+    title: result.title,
+    condition: result.condition,
+    includeStrength: false,
+    selfGenerated: true,
+  });
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

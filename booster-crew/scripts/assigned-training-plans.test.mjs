@@ -530,9 +530,11 @@ test("헤더 「맞춤 훈련」 아이콘 — 미확인 새 스케줄은 크루
   // 맞춤 훈련(📋): lit → 완전 컬러 + dot / off → 회색 / null → 미노출
   assert.match(plan, /\$\{lit \? HEADER_ICON_FILLED_CLASS : HEADER_ICON_IDLE_CLASS\}/);
   assert.match(plan, /\{lit \? <HeaderIconDot testId=\{`\$\{testId\}-dot`\} \/> : null\}/);
-  assert.match(plan, /const label = lit \? "새 맞춤 훈련 스케줄 도착" : "오늘의 훈련";/);
+  assert.match(plan, /const label = lit \? "새 훈련 스케줄 도착" : "내 훈련 플랜";/);
   assert.match(plan, /aria-label=\{label\}/);
-  assert.match(plan, /if \(!state\) return null;/);
+  // 고정 노출 — 훈련이 없어도(null) 숨기지 않고 항상 보인다(불만 OFF)
+  assert.ok(!plan.includes("if (!state) return null;"));
+  assert.match(plan, /data-state=\{state \?\? "none"\}/);
 
   // 알림 종(🔔): 같은 규칙 — 안 읽음(unread>0) → 완전 컬러 + dot / 0건 → 회색 아웃라인
   assert.match(bell, /unread > 0\s*\?\s*HEADER_ICON_FILLED_CLASS/);
