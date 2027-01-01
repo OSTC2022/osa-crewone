@@ -11,9 +11,7 @@ import {
   sessionMemberForCrew,
 } from "@/lib/auth";
 import { CrewMileagePanel, type CrewMileageMemberItem } from "@/components/crew-mileage-panel";
-import { AttendanceRankingCard, MileageRankingCard } from "@/components/crew-ranking-cards";
-import { RankingCarousel } from "@/components/ranking-carousel";
-import { RankingPrizeRow } from "@/components/ranking-prize-box";
+import { CrewMonthlyRankingPanel } from "@/components/crew-monthly-ranking-panel";
 import { ShoeCloset } from "@/components/shoe-closet";
 import { loadShoeBoard } from "@/lib/member-shoes-server";
 import { BoardViewSwitch } from "@/components/board-view-mode";
@@ -37,9 +35,8 @@ import { isDateKey, todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, isRoomCategory } from "@/lib/room";
-import { aggregateCrewAttendance, rankAttendanceMembers, sortMileageRanking, type CrewRankingMember } from "@/lib/crew-ranking";
-import { loadCrewRouletteConfig } from "@/lib/crew-roulette-server";
-import { loadCrewRankingPrizes } from "@/lib/ranking-prizes-server";
+import { isMonthKey, monthLabel, monthRange, round1, shiftMonth } from "@/lib/crew-monthly-ranking";
+import { loadCrewMonthlyRanking } from "@/lib/crew-monthly-ranking-server";
 import { isRoomTabKey, normalizeRoomTabOrder, type RoomTabKey } from "@/lib/room-tabs";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
@@ -50,34 +47,6 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const gt = getMessages(await getRequestLocale()).crewGate;
   return { title: gt.metaRoom };
-}
-
-function isMonthKey(value: string | undefined): value is string {
-  return Boolean(value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value));
-}
-
-function shiftMonth(monthKey: string, delta: number): string {
-  const [y, m] = monthKey.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-function monthRange(monthKey: string): { start: string; end: string } {
-  const [y, m] = monthKey.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { start: `${monthKey}-01`, end: `${monthKey}-${String(lastDay).padStart(2, "0")}` };
-}
-
-const MONTH_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function monthLabel(monthKey: string, locale?: string | null): string {
-  const [y, m] = monthKey.split("-").map(Number);
-  if (locale === "en") return `${MONTH_SHORT_EN[Math.max(0, Math.min(11, m - 1))]} ${y}`;
-  return `${y}년 ${m}월`;
-}
-
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
 }
 
 /**
@@ -235,78 +204,20 @@ export default async function CrewRoomPage({
   /* ─────────────────────────── 월간 마일리지 랭킹 탭 ─────────────────────────── */
   if (activeTab === "ranking") {
     const monthKey = isMonthKey(sp.month) ? sp.month : currentMonthKey;
-    const { start: monthStart, end: monthEnd } = monthRange(monthKey);
-    const prevMonth = shiftMonth(monthKey, -1);
-    const nextMonth = shiftMonth(monthKey, 1);
     // 단순 크루 마일리지 — 기록의 member_id 가 이 크루 승인 크루원이면 반영(2개 크루 가입 시 양쪽 크루방 모두에 반영).
-    //  · crew_mileage_logs 는 대항전 메인 크루 1곳에만 저장되지만, 단순 랭킹은 크루원 기준으로 집계한다.
+    //  · 월간 랭킹 데이터(랭킹·상품·룰렛 설정)는 API 와 같은 로더(loadCrewMonthlyRanking)로 계산해 첫 화면은 SSR 로 즉시 그리고,
+    //    달력 ◀ ▶ 전환은 CrewMonthlyRankingPanel 이 전용 API 로 그 달 데이터만 바꿔 끼운다(전체 페이지 재로딩 없음).
     const membersList = await getMembersByCrew(crew.id);
-    const memberIds = membersList.map((m) => m.id);
-    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes, rouletteConfig, captainNotice] = await Promise.all([
+    const [directory, hero, crewBadgeTask, captainNotice, rankingInitial] = await Promise.all([
       getCrewDirectory(),
-      memberIds.length > 0
-        ? db
-            .from("crew_mileage_logs")
-            .select("member_id, distance_km, activity_date")
-            .in("member_id", memberIds)
-            .gte("activity_date", monthStart)
-            .lte("activity_date", monthEnd)
-        : Promise.resolve({ data: [] as { member_id: string; distance_km: number | string; activity_date: string }[], error: null }),
-      // 출석 랭킹 — 이 크루(crew_id)의 이번 달 attended 기록만 (아래 aggregateCrewAttendance 에서 크루원·기간 필터를 한 번 더 확인)
-      db
-        .from("crew_attendance_records")
-        .select("crew_id, member_id, status, attended_date")
-        .eq("crew_id", crew.id)
-        .eq("status", "attended")
-        .gte("attended_date", monthStart)
-        .lte("attended_date", monthEnd),
-      // 가민 연동 표시는 대표 크루(crew_id)가 아니라 이 크루 소속 크루원(member_id) 기준 — 2개 크루 소속 회원도 정상 표시
-      memberIds.length > 0
-        ? db.from("crew_garmin_connections").select("member_id").in("member_id", memberIds)
-        : Promise.resolve({ data: [] as { member_id: string }[], error: null }),
       loadRoomHeroExtras(crew),
       loadCrewBadges(db, crew),
-      // 🎁 이달의 마일리지 상품 · 출석 상품 — 크루별 독립 저장(crew_site_settings), 실패해도 빈 상품으로 안전 동작
-      loadCrewRankingPrizes(crew.id),
-      // ⚙ 룰렛 추첨 사용 여부(종목별) — 상단 상품 바의 🎡 룰렛 / 🏆 1등 지급 칩 문구에 사용
-      loadCrewRouletteConfig(crew.id),
       captainNoticePromise,
+      loadCrewMonthlyRanking({ crewId: crew.id, monthKey, currentMonthKey, membersList }),
     ]);
-    if (logsRes.error) console.error("[room-ranking] logs", logsRes.error.message);
-    if (attendanceRes.error) console.error("[room-ranking] attendance", attendanceRes.error.message);
-
-    const kmByMember = new Map<string, number>();
-    const runsByMember = new Map<string, number>();
-    for (const log of (logsRes.data as { member_id: string; distance_km: number | string }[] | null) ?? []) {
-      const km = Number(log.distance_km ?? 0);
-      kmByMember.set(log.member_id, (kmByMember.get(log.member_id) ?? 0) + km);
-      runsByMember.set(log.member_id, (runsByMember.get(log.member_id) ?? 0) + 1);
-    }
-    // 출석 랭킹 집계 — 이 크루(crew_id) · 승인 크루원 · 기간 내 · attended 만 (타 크루 기록 절대 제외)
-    const attendanceByMember = aggregateCrewAttendance(
-      (attendanceRes.data as { crew_id?: string | null; member_id: string; status?: string | null; attended_date?: string | null }[] | null) ?? [],
-      { crewId: crew.id, memberIds, start: monthStart, end: monthEnd },
-    );
-    const garminIds = new Set(((connsRes.data as { member_id: string }[] | null) ?? []).map((c) => c.member_id));
     const crewEntryRaw = directory.entries.find((e) => e.id === crew.id) ?? null;
     // ⚙ 카드 꾸미기·크루원 공개 범위·월간 목표는 TTL 디렉터리 캐시 대신 이 요청의 최신 crews 행 값으로 덮어써 저장 직후 즉시 반영
     const crewEntry = withFreshCrewOverrides(crewEntryRaw, crew);
-
-    const rankingMembers: CrewRankingMember[] = membersList.map((m) => ({
-      id: m.id,
-      name: m.name,
-      avatarUrl: m.avatar_url ?? null,
-      avatarFrame: parseCardCustomization(m.card_customization).avatarFrame ?? null,
-      crewRole: m.crew_role ?? "member",
-      monthlyKm: round1(kmByMember.get(m.id) ?? 0),
-      runCount: runsByMember.get(m.id) ?? 0,
-      attendanceCount: attendanceByMember.get(m.id) ?? 0,
-      garminConnected: garminIds.has(m.id),
-    }));
-    // 카드 1 — 마일리지 랭킹 (월간 km ↓ · 달린 횟수 ↓ · 출석 ↓ · 이름 가나다)
-    const ranked = sortMileageRanking(rankingMembers);
-    // 카드 2 — 출석 랭킹 (출석 1회 이상 · 출석 횟수 ↓ · 동점자는 공동 순위)
-    const attendanceRanking = rankAttendanceMembers(rankingMembers);
     // 🎁 상품 입력·수정 — 크루장·운영진, 그리고 플랫폼 총관리자 (API 와 같은 기준)
     const canEditRankingPrize = canManage || isPlatformAdmin(viewerMember);
 
@@ -333,87 +244,13 @@ export default async function CrewRoomPage({
         {renderCaptainNotice(captainNotice)}
 
         {/* 초컴팩트 3줄 헤더 — ① 제목+월 선택 ② 마일리지↔출석 50:50 탭 ③ 🎁 이번 달 상품·🎡 룰렛 바 → 포디움이 바로 보인다 */}
-        <section className="panel relative overflow-hidden p-3 sm:p-4" data-testid="crew-monthly-ranking">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
-          <div className="relative flex items-center justify-between gap-2">
-            <h2 className="min-w-0 truncate text-[15px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[17px]">
-              {rp.rankingTitle}
-            </h2>
-            <div className="flex shrink-0 items-center gap-1" data-testid="ranking-month-picker">
-              <Link
-                href={`${base}?tab=ranking&month=${prevMonth}`}
-                data-testid="ranking-month-prev"
-                aria-label={rp.prevMonth}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
-              >
-                ◀
-              </Link>
-              <span
-                data-testid="ranking-month-label"
-                className="inline-flex h-7 min-w-[88px] items-center justify-center rounded-lg border border-sky-100 bg-sky-50 px-2 text-[11.5px] font-extrabold tabular-nums text-slate-800"
-              >
-                {monthLabel(monthKey, locale)}
-              </span>
-              {nextMonth <= currentMonthKey ? (
-                <Link
-                  href={`${base}?tab=ranking&month=${nextMonth}`}
-                  data-testid="ranking-month-next"
-                  aria-label={rp.nextMonth}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-100 bg-white text-[11px] font-extrabold text-slate-600 hover:border-sky-300 hover:text-blue-700"
-                >
-                  ▶
-                </Link>
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-sky-50 bg-slate-50 text-[11px] font-extrabold text-slate-300"
-                >
-                  ▶
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* 카드형 슬라이드 — 탭 아래 활성 슬라이드의 🎁 상품 바(상품 입력/수정 · 🎡 룰렛 칩) → 카드는 포디움부터 시작 */}
-          <div className="relative">
-            <RankingCarousel
-              slides={[
-                {
-                  id: "mileage",
-                  label: rp.slideMileage,
-                  icon: "🏅",
-                  bar: (
-                    <RankingPrizeRow
-                      crewId={crew.id}
-                      kind="mileage"
-                      text={rankingPrizes.mileage}
-                      canManage={canEditRankingPrize}
-                      rouletteHref={`/crews/${crew.id}/roulette?mode=month&period=${monthKey}&kind=mileage`}
-                      rouletteEnabled={rouletteConfig.rouletteEnabled.mileage}
-                    />
-                  ),
-                  node: <MileageRankingCard viewerId={viewerId} members={ranked} locale={locale} />,
-                },
-                {
-                  id: "attendance",
-                  label: rp.slideAttendance,
-                  icon: "✅",
-                  bar: (
-                    <RankingPrizeRow
-                      crewId={crew.id}
-                      kind="attendance"
-                      text={rankingPrizes.attendance}
-                      canManage={canEditRankingPrize}
-                      rouletteHref={`/crews/${crew.id}/roulette?mode=month&period=${monthKey}&kind=attendance`}
-                      rouletteEnabled={rouletteConfig.rouletteEnabled.attendance}
-                    />
-                  ),
-                  node: <AttendanceRankingCard viewerId={viewerId} entries={attendanceRanking} locale={locale} />,
-                },
-              ]}
-            />
-          </div>
-        </section>
+        <CrewMonthlyRankingPanel
+          crewId={crew.id}
+          viewerId={viewerId}
+          canEditRankingPrize={canEditRankingPrize}
+          locale={locale}
+          initial={rankingInitial}
+        />
       </div>
     );
   }

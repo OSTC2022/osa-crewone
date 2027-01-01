@@ -1,10 +1,12 @@
+"use client";
+
 import { MemberAvatar } from "@/components/member-avatar";
 import { MemberNameButton } from "@/components/member-profile-modal";
 import type { AttendanceRankingEntry, CrewRankingMember } from "@/lib/crew-ranking";
 import { formatMessage, getMessages, type Messages } from "@/lib/i18n/messages";
 
 /**
- * 크루방 메인(월간 랭킹) 하단 — 마일리지 랭킹 카드 · 출석 랭킹 카드 (서버 컴포넌트)
+ * 크루방 메인(월간 랭킹) 하단 — 마일리지 랭킹 카드 · 출석 랭킹 카드 (클라이언트 컴포넌트 — crew-monthly-ranking-panel 이 달 전환 시 새 데이터로 다시 그린다)
  *  · 카드 안 중복 헤더·상품 박스는 제거 — 제목·기간·탭·상품 바는 캐러셀 위 3줄 초컴팩트 헤더로 올렸다
  *    (components/ranking-carousel.tsx · components/ranking-prize-box.tsx 처럼 RankingPrizeRow)
  *  · 카드는 포디움부터 바로 시작 → 390×844 첫 화면에 1·2·3위와 순위 리스트가 더 많이 보인다
