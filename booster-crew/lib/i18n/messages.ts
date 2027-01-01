@@ -3043,11 +3043,21 @@ export const KO = {
     monthlyExtra: " · {duration}",
     monthlyTitle: "이 달 기록으로 월 마일리지 카드 만들기",
     uploadLabel: "파일 올리기",
+    uploadLabelFull: ".FIT / .GPX 파일 올리기",
     uploadBusyShort: "올리는 중…",
     uploadBusy: "파일을 읽고 기록을 저장하는 중이에요…",
     uploadAria: ".FIT / .GPX 올리기 — 최대 10MB · 한 번에 {max}개까지",
     uploadTitle:
       "가민·애플워치·코로스·스트라바에서 내려받은 .fit / .gpx 파일을 올리면 연동 전 과거 기록도 바로 반영됩니다. 최대 10MB · 한 번에 {max}개까지",
+  },
+
+  /* /me 시계 미연동 · 러닝 기록 0건 빈 상태 카드 (⌚ 아이콘 + 시계 연동하기 + .FIT/.GPX 파일 올리기) */
+  meEmptyState: {
+    title: "아직 연동된 시계·러닝 기록이 없어요",
+    hint: "시계를 연동하면 뛴 기록이 자동으로 올라와요. .FIT / .GPX 파일로 바로 올려도 돼요.",
+    watchButton: "시계 연동하기",
+    badgesTitle: "아직 받은 뱃지가 없어요",
+    badgesHint: "시계를 연동하고 러닝을 기록하면 뱃지가 하나씩 모여요.",
   },
 
   regularRunEditor: {
@@ -7734,11 +7744,21 @@ export const EN: Messages = {
     monthlyExtra: " · {duration}",
     monthlyTitle: "Make a monthly mileage card from this month's runs",
     uploadLabel: "Upload",
+    uploadLabelFull: "Upload .FIT / .GPX file",
     uploadBusyShort: "Uploading…",
     uploadBusy: "Reading your files and saving the runs…",
     uploadAria: "Upload .FIT / .GPX files — up to 10MB · {max} at a time",
     uploadTitle:
       "Upload .fit / .gpx files downloaded from Garmin, Apple Watch, COROS or Strava to add past runs right away. Up to 10MB · {max} at a time",
+  },
+
+  /* /me empty state — no watch linked / no running logs (⌚ icon + connect a watch + upload .FIT/.GPX) */
+  meEmptyState: {
+    title: "No watch linked or running logs yet",
+    hint: "Link a watch and your runs show up automatically. You can also upload a .FIT / .GPX file right away.",
+    watchButton: "Connect a watch",
+    badgesTitle: "No badges yet",
+    badgesHint: "Link a watch and log your runs to start collecting badges.",
   },
 
   regularRunEditor: {

@@ -75,8 +75,9 @@ export function ActivityFileUpload({
   /**
    * "bar" = 기존 1줄 업로드 바(시계 연동 모달) ·
    * "chip" = 부모 그리드(예: /me 상단 컴팩트 액션 바)의 3등분 버튼 1칸 — 버튼·숨은 파일 입력·상태 영역(col-span-full)을 함께 그린다.
+   * "cta" = /me 빈 상태 카드의 보조 버튼(.FIT / .GPX 파일 올리기) — 버튼 클래스는 chipClassName, 진행·결과는 버튼 아래 세로로 펼침.
    */
-  variant?: "bar" | "chip";
+  variant?: "bar" | "chip" | "cta";
   /** variant="chip" 일 때 부모가 넘기는 버튼 클래스 — 옆의 다른 버튼과 같은 모양을 쓴다 */
   chipClassName?: string;
 }) {
@@ -275,6 +276,48 @@ export function ActivityFileUpload({
         </ul>
       </div>
     ) : null;
+
+  if (variant === "cta") {
+    /* 빈 상태 카드 보조 버튼 — 탭하면 .fit/.gpx multiple 파일 선택기 바로 열림 · 진행·결과는 버튼 아래에 펼침 */
+    return (
+      <div data-testid={`${testId}-wrap`} className="w-full text-left">
+        <button
+          type="button"
+          data-testid={`${testId}-button`}
+          disabled={busy}
+          aria-label={formatMessage(qa.uploadAria, { max: MAX_ACTIVITY_FILES_PER_UPLOAD })}
+          title={formatMessage(qa.uploadTitle, { max: MAX_ACTIVITY_FILES_PER_UPLOAD })}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className={`${chipClassName} ${dragging ? "ring-2 ring-blue-400 ring-offset-1" : ""} disabled:opacity-60`}
+        >
+          <span aria-hidden="true" className="shrink-0 text-[13px] leading-none">
+            📁
+          </span>
+          <span className="truncate">{busy ? qa.uploadBusyShort : qa.uploadLabelFull}</span>
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".fit,.gpx"
+          multiple
+          hidden
+          data-testid={`${testId}-input`}
+          onChange={onInputChange}
+        />
+        <div data-testid={testId} className={`min-w-0 ${hasStatus ? "mt-2 space-y-1.5" : "hidden"}`}>
+          {busyNode}
+          {errorNode}
+          {summaryNode}
+        </div>
+      </div>
+    );
+  }
 
   if (variant === "chip") {
     /* 컴팩트 액션 바 1칸 — 부모 그리드의 셋째 칸 버튼. 진행·결과는 그리드 아래 전체 폭(col-span-full)으로 펼침 */
