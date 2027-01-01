@@ -387,11 +387,26 @@ test("크루방 서버 로더 — 실제 출석 집계 함수와 ⭐ 상단 고�
   assert.ok(src.includes("mainRaces,"));
 });
 
-test("크루방 페이지 — 4개 탭 본문 모두 기존 RoomUnifiedHeader 를 그대로 쓴다(회귀 없음)", () => {
+test("크루방 페이지 — 상단 큰 크루 카드(RoomUnifiedHeader)는 크루방 홈(ranking) 탭에서만 그린다(게시판·멤버·마일리지 탭은 메뉴바 아래 탭 본문이 바로 나온다)", () => {
   const page = read("app/(site)/crews/[id]/(tabs)/room/page.tsx");
-  assert.ok((page.match(/<RoomUnifiedHeader/g) ?? []).length >= 4);
+  // 카드 컴포넌트는 크루방 홈(ranking) 분기 한 곳에서만 렌더한다
+  assert.equal((page.match(/<RoomUnifiedHeader/g) ?? []).length, 1);
+  const rankingAt = page.indexOf('if (activeTab === "ranking")');
+  const mileageAt = page.indexOf('if (activeTab === "mileage")');
+  const headerAt = page.indexOf("<RoomUnifiedHeader");
+  assert.ok(rankingAt >= 0 && mileageAt > rankingAt, "ranking 분기 다음에 mileage 분기");
+  assert.ok(headerAt > rankingAt && headerAt < mileageAt, "RoomUnifiedHeader 는 ranking 분기 안에만 있다");
+  // 표시 조건: ranking(크루방 홈)에서만 true
+  assert.ok(page.includes('const showRoomHeader = activeTab === "ranking";'));
+  // 마일리지·멤버·게시판 분기에는 카드/공지 바 렌더가 없고 탭 본문이 곧장 나온다
+  const rest = page.slice(mileageAt);
+  assert.ok(!rest.includes("<RoomUnifiedHeader"));
+  assert.ok(!rest.includes("renderCaptainNotice(captainNotice)"));
+  assert.ok(rest.includes("<ShoeCloset initialBoard={viewerShoeBoard} />"));
+  assert.ok(rest.includes("<CrewMembersPanel"));
+  assert.ok(rest.includes("<RoomBoardList"));
+  // 기존 기능 유지 — 크루방 홈 랭킹(PR #101)·보강운동 블라인드(PR #115) 등 다른 변경과 충돌 없음
   assert.ok(page.includes("loadRoomHeroExtras(crew)"));
-  // 보강운동 블라인드(PR #115)·랭킹 등 다른 변경과 충돌 없음
   assert.ok(page.includes("CrewMonthlyRankingPanel"));
 });
 

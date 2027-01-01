@@ -7,7 +7,7 @@
  *  · 이 달에 정기런이 없으면 다음 일정으로 · 아무것도 없으면 null
  *  · CTA·토스트 문구 ko/en — 같은 키 구조 · 빈 값 없음 · 영문에 한글 음절 없음 · 토스트는 두 줄
  *  · 고른 정기런으로 만든 카톡 공지 문구에 일시·장소·거리/페이스·인원·1탭 링크가 들어간다
- *  · 크루방 페이지는 canManage(크루장·운영진)일 때만 공지 데이터를 불러온다 (일반 크루원 미노출)
+ *  · 크루방 페이지는 canManage(크루장·운영진)일 때만 · 크루방 홈(ranking) 탭에서만 공지 데이터를 불러온다 (일반 크루원·다른 탭 미노출)
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -211,11 +211,17 @@ test("고른 정기런 + /cal/{token} 링크 → 카톡 공지 문구 한 덩어
 test("크루방 페이지 — 크루장·운영진(canManage)일 때만 공지 데이터를 불러온다 (일반 크루원 미노출)", () => {
   const roomPage = fs.readFileSync(path.join(ROOT, "app/(site)/crews/[id]/(tabs)/room/page.tsx"), "utf8");
   assert.match(roomPage, /const canManage = isMember && \(isCrewAdmin\(viewerMember\) \|\| isPlatformAdmin\(viewerMember\)\);/);
-  assert.match(roomPage, /const captainNoticePromise[^=]*=\s*canManage\s*\n\s*\? loadCaptainKakaoNotice\(crew\)/);
+  assert.match(roomPage, /canManage && showRoomHeader\s*\n\s*\? loadCaptainKakaoNotice\(crew\)/);
   assert.match(roomPage, /if \(!notice\) return null;/);
-  // 4개 탭(랭킹·마일리지·멤버·게시판) 모두 헤더 바로 아래에 렌더
+  // 공개 캘린더 공지 바는 크루방 홈(ranking) 탭에서만 RoomUnifiedHeader 바로 아래에 렌더한다
+  //  · 게시판·멤버·마일리지 탭에서는 상단 큰 크루 카드와 함께 이 바도 그리지 않는다
   const renders = roomPage.match(/\{renderCaptainNotice\(captainNotice\)\}/g) ?? [];
-  assert.equal(renders.length, 4);
+  assert.equal(renders.length, 1);
+  const rankingAt = roomPage.indexOf('if (activeTab === "ranking")');
+  const mileageAt = roomPage.indexOf('if (activeTab === "mileage")');
+  const noticeAt = roomPage.indexOf("{renderCaptainNotice(captainNotice)}");
+  assert.ok(rankingAt >= 0 && noticeAt > rankingAt && noticeAt < mileageAt);
+  assert.ok(roomPage.includes('const showRoomHeader = activeTab === "ranking";'));
 
   // CTA 컴포넌트는 기존 공개 공유 API · kakao-entry 문구 빌더 · 공식 주소 빌더를 재사용한다
   const cta = fs.readFileSync(path.join(ROOT, "components/captain-kakao-notice-cta.tsx"), "utf8");
