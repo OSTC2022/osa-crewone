@@ -30,6 +30,7 @@ import {
   type StrengthCategory,
 } from "@/lib/training-strength-library";
 import type { PlannerDay } from "@/lib/training-planner";
+import { REDS_SIGNAL_DEFS, countRedsSignals } from "@/lib/elite-reds-brake";
 
 type EditableDay = PlannerDay & { strength_plan?: PlannedStrengthItem[] | null };
 
@@ -452,6 +453,18 @@ export function WeeklyReviewModal({
                     {data.feedback.memo ? (
                       <p className="mt-1.5 rounded-lg bg-slate-50 px-2 py-1.5 text-[11.5px] leading-relaxed text-slate-700">
                         “{data.feedback.memo}”
+                      </p>
+                    ) : null}
+                    {/* 엘리트 코칭 엔진 3단계 — 이 주차에 회원이 체크한 RED-S 신호 4종 */}
+                    {data.feedback.signals && countRedsSignals(data.feedback.signals) > 0 ? (
+                      <p
+                        data-testid="weekly-feedback-signals"
+                        className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-snug font-bold break-keep text-amber-900"
+                      >
+                        RED-S 신호 {countRedsSignals(data.feedback.signals)}개 —{" "}
+                        {REDS_SIGNAL_DEFS.filter((d) => data.feedback.signals?.[d.key])
+                          .map((d) => d.adminLabel)
+                          .join(" · ")}
                       </p>
                     ) : null}
                   </div>

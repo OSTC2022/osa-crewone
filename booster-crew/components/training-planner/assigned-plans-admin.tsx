@@ -443,6 +443,72 @@ export function AssignedPlansAdmin({
                       {plan.progress.done}/{plan.progress.total}일 · {plan.progress.percent}%
                     </span>
                   </div>
+                  {/* 엘리트 코칭 엔진 3단계 — RED-S 브레이크 신호 배지 + 상세 권고 요약 (총관리자 화면 전용) */}
+                  {plan.redsBrake && plan.redsBrake.active ? (
+                    <div
+                      data-testid={`assigned-reds-${plan.id}`}
+                      data-reds-level={plan.redsBrake.level}
+                      className={
+                        "mt-2 rounded-xl border px-2.5 py-2 " +
+                        (plan.redsBrake.level === "orange"
+                          ? "border-orange-300 bg-orange-50/70"
+                          : "border-amber-300 bg-amber-50/70")
+                      }
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-testid={`assigned-reds-badge-${plan.id}`}
+                          className={
+                            "inline-flex rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-extrabold " +
+                            (plan.redsBrake.level === "orange"
+                              ? "border-orange-400 bg-orange-500 text-white"
+                              : "border-amber-400 bg-amber-400 text-amber-950")
+                          }
+                        >
+                          {plan.redsBrake.badgeLabel}
+                        </span>
+                        {plan.redsBrake.coachAlert ? (
+                          <span
+                            data-testid={`assigned-reds-coach-alert-${plan.id}`}
+                            className="inline-flex rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-rose-700"
+                          >
+                            🔔 코치 알림
+                          </span>
+                        ) : null}
+                      </div>
+                      <p
+                        data-testid={`assigned-reds-signal-${plan.id}`}
+                        className="mt-1 text-[10.5px] leading-snug font-bold break-keep text-slate-700"
+                      >
+                        {plan.redsBrake.signalLine}
+                      </p>
+                      <ul
+                        data-testid={`assigned-reds-actions-${plan.id}`}
+                        className="mt-1.5 space-y-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-700"
+                      >
+                        {plan.redsBrake.actions.map((line) => (
+                          <li key={line} className="flex items-start gap-1">
+                            <span aria-hidden="true" className="shrink-0">
+                              ·
+                            </span>
+                            <span className="min-w-0">{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p
+                        data-testid={`assigned-reds-criteria-${plan.id}`}
+                        className="mt-1.5 text-[10px] leading-snug font-semibold break-keep text-slate-500"
+                      >
+                        {plan.redsBrake.criteriaLine}
+                      </p>
+                      <p
+                        data-testid={`assigned-reds-evidence-${plan.id}`}
+                        className="mt-0.5 text-[10px] leading-snug font-semibold break-keep text-slate-400"
+                      >
+                        {plan.redsBrake.evidenceLine}
+                      </p>
+                    </div>
+                  ) : null}
                 </li>
                 );
               })}

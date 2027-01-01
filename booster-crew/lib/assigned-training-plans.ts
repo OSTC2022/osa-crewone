@@ -18,6 +18,14 @@ import {
   type AdjustmentKind,
   type MemberCondition,
 } from "@/lib/training-planner-adaptive";
+import {
+  buildRedsAdminSummary,
+  evaluateRedsBrake,
+  parseRedsSignalsByWeek,
+  redsWeekNumberForDate,
+  type RedsAdminSummary,
+  type RedsSignals,
+} from "@/lib/elite-reds-brake";
 
 /* ------------------------------------------------------------------ */
 /*  타입                                                                */
@@ -86,6 +94,8 @@ export type MemberWeekFeedback = {
   condition: MemberCondition | null;
   memo: string | null;
   submittedAt: string | null;
+  /** 엘리트 코칭 엔진 3단계 — 그 주차 주간 피드백 신호 4종(수면 질·아침 피로·잔부상·포인트 페이스/심박 저하). 신호 저장 전 피드백이면 없음 */
+  signals?: RedsSignals;
 };
 
 export type MemberPlannerWeek = PlannerWeek & { coachNote: string | null; isAdjusted: boolean };
@@ -252,6 +262,8 @@ export type AdminAssignedPlanSummary = {
   releasedUntilWeek: number;
   nextLockedWeek: number | null;
   releaseBadgeLabel: string;
+  /** 엘리트 코칭 엔진 3단계 — RED-S 신호 배지 + 상세 권고 요약(총관리자 화면 전용 · 신호 없으면 level normal) */
+  redsBrake: RedsAdminSummary;
   createdAt: string;
   updatedAt: string;
 };
@@ -728,6 +740,19 @@ export function prepareMemberPlan(
     }
   }
 
+  // 엘리트 코칭 엔진 3단계 — 주차별 신호(plan_json.weeklySignalsByWeek)를 피드백에 합친다.
+  //  · 공개된 주차만 — 미공개 주차의 신호는 아직 회원에게 노출하지 않는다.
+  //  · 신호만 있고 리뷰 행이 없는 주차(미리보기·QA)도 feedbackByWeek 항목을 만들어 회원 화면이 그대로 읽는다.
+  const signalsByWeek = parseRedsSignalsByWeek(rawPlan.weeklySignalsByWeek);
+  for (const [k, sig] of Object.entries(signalsByWeek)) {
+    const n = Number(k);
+    if (!Number.isInteger(n) || n < 1 || n > release.releasedUntilWeek) continue;
+    const existing = feedbackByWeek[n];
+    feedbackByWeek[n] = existing
+      ? { ...existing, signals: sig }
+      : { condition: null, memo: null, submittedAt: null, signals: sig };
+  }
+
   const releasedRawWeeks = rawPlan.weeks.filter((w) => w.index <= release.releasedUntilWeek);
   const weeks: MemberPlannerWeek[] = releasedRawWeeks.map((w) => {
     const review = byWeek.get(w.index);
@@ -963,14 +988,14 @@ export function buildMemberAssignedPlan(
   const plan =
     !strengthIncluded && !opts?.isAdmin
       ? {
-          ...prepared.plan,
+          ...stripWeeklySignalsFromPlan(prepared.plan),
           eliteStrengthMode: false,
           weeks: prepared.plan.weeks.map((w) => ({
             ...w,
             days: w.days.map((d) => (d.strength ? { ...d, strength: null } : d)),
           })),
         }
-      : prepared.plan;
+      : stripWeeklySignalsFromPlan(prepared.plan);
   const { release } = prepared;
   const start = rowStart(row);
   const race = rowRace(row);
@@ -1008,14 +1033,30 @@ export function buildMemberAssignedPlan(
   };
 }
 
-/** 관리자 목록 요약 행 */
+/** 회원 응답 plan 에서 주차별 신호 저장(plan_json 루트 weeklySignalsByWeek)을 벗긴다 — 회원에게는 feedbackByWeek[n].signals 로만 전달 */
+function stripWeeklySignalsFromPlan(plan: MemberTrainingPlan): MemberTrainingPlan {
+  if (!("weeklySignalsByWeek" in plan)) return plan;
+  const copy = { ...plan };
+  delete copy.weeklySignalsByWeek;
+  return copy;
+}
+
+/** 관리자 목록 요약 행 — redsSignalsByWeek 를 넘기면 RED-S 신호 배지·상세 권고가 채워진다(관리자 목록 API 의 plan_json->weeklySignalsByWeek 선택값) */
 export function buildAdminAssignedPlanSummary(
   row: Omit<AssignedPlanRow, "plan_json">,
   meta: AdminAssignedPlanMeta,
   todayKst: string,
+  extras?: { weeklySignalsByWeek?: unknown },
 ): AdminAssignedPlanSummary {
   const progress = computePlanProgress(row, row.completed_dates);
   const release = resolvePlanRelease(row, row.weeks ?? 1);
+  // 엘리트 코칭 엔진 3단계 — RED-S 브레이크 신호 배지(2개↑ 노랑 / 3개↑ 또는 2주 연속 2개↑ 주황)
+  const redsBrake = buildRedsAdminSummary(
+    evaluateRedsBrake({
+      currentWeek: redsWeekNumberForDate(rowStart(row), todayKst),
+      signalsByWeek: extras?.weeklySignalsByWeek,
+    }),
+  );
   return {
     id: row.id,
     memberId: row.member_id,
@@ -1037,6 +1078,7 @@ export function buildAdminAssignedPlanSummary(
     releasedUntilWeek: release.releasedUntilWeek,
     nextLockedWeek: release.nextLockedWeek,
     releaseBadgeLabel: releaseBadgeLabel(release),
+    redsBrake,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1266,8 +1308,10 @@ export function buildAdminAssignedPlanDetail(
   meta: AdminAssignedPlanMeta,
   todayKst: string,
 ): AdminAssignedPlanDetail {
-  const summary = buildAdminAssignedPlanSummary(row, meta, todayKst);
   const rawPlan = parseAssignedPlanJson(row.plan_json);
+  const summary = buildAdminAssignedPlanSummary(row, meta, todayKst, {
+    weeklySignalsByWeek: rawPlan?.weeklySignalsByWeek,
+  });
   const start = rowStart(row);
   const race = rowRace(row);
   return {
