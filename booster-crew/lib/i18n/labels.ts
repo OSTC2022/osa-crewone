@@ -420,6 +420,10 @@ const PLAN_REQUEST_ERROR_EN: Record<string, string> = {
   "메인 훈련(포인트) 가능한 요일을 하나 이상 골라 주세요.": "Please pick at least one day you can do a key training session.",
   "선호 훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.":
     "Please choose a preferred intensity: Conservative · Balanced · Aggressive · Very aggressive.",
+  "러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.":
+    "Please choose a running experience: Beginner · Intermediate · Experienced.",
+  "최근 부상 상태는 없음 · 가벼운 통증 · 부상 회복 중 중에서 선택해 주세요.":
+    "Please choose a recent injury status: None · Minor pain · Recovering from injury.",
   "기준 종목을 선택해 주세요.": "Please choose a goal event.",
   "기록은 0초보다 커야 합니다.": "Your time must be greater than 0 seconds.",
   "입력한 기록이 너무 깁니다. 시·분·초를 다시 확인해 주세요.": "That time is too long. Please check the hours, minutes and seconds.",

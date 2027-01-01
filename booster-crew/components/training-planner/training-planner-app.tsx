@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PLANNER_GOAL_DISTANCES } from '@/lib/training-planner-patterns'
+import { getMessages } from '@/lib/i18n/messages'
 import {
   buildTrainingPlan,
   formatRaceTime,
@@ -66,6 +67,8 @@ function makeDefaultInput(todayKst: string): PlannerInput {
     duration: '4m',
     startDate: nextMondayFrom(todayKst),
     intensityMode: 'balanced',
+    runningExperience: null,
+    injuryStatus: null,
   }
 }
 
@@ -466,6 +469,12 @@ export function TrainingPlannerApp({ todayKst }: { todayKst: string }) {
             <b className="text-slate-700">월간 · 주간 · 일간</b> 훈련 스케줄을 생성합니다. 관리자 계정에만 노출됩니다. 생성한
             스케줄은 <b className="text-blue-700">「회원에게 배정」</b>으로 선택한 회원에게 바로 배정할 수 있어요(프리셋은 이
             브라우저에만 저장).
+          </p>
+          <p
+            data-testid="planner-basis"
+            className="mt-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
+          >
+            📚 {getMessages('ko').planBasis.line}
           </p>
         </header>
 

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { localizePlanRequestError, localizePlanRequestEventLabel, localizeWeekday } from "@/lib/i18n/labels";
 import { formatMessage } from "@/lib/i18n/messages";
-import { formatKoreanDate } from "@/lib/kst";
+import { diffDateKeys, formatKoreanDate } from "@/lib/kst";
 import {
   MAX_POINT_DAYS,
   PLAN_REQUEST_EVENTS,
@@ -20,12 +20,22 @@ import {
 } from "@/lib/plan-requests";
 import { PLANNER_WEEKDAYS, type PlannerWeekday } from "@/lib/training-planner-patterns";
 import {
+  buildPlannerSafetyWarnings,
   PLANNER_INTENSITY_MODES,
   PLANNER_INTENSITY_PROFILES,
+  PLANNER_INJURY_STATUSES,
+  PLANNER_RUNNING_EXPERIENCES,
   normalizePlannerIntensityMode,
   type PlannerIntensityMode,
+  type PlannerInjuryStatus,
+  type PlannerRunningExperience,
 } from "@/lib/training-planner";
 import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
+import {
+  plannerRunningExperienceLabel,
+  plannerSafetyWarningClass,
+  plannerShortPlanNotice,
+} from "@/lib/planner-safety-i18n";
 
 const inputClass =
   "h-11 w-full min-w-0 rounded-xl border border-sky-200 bg-white px-3 text-[15px] font-semibold text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
@@ -59,6 +69,7 @@ export function PlanRequestForm({
 }) {
   const { locale, m } = useI18n();
   const pm = m.planRequest;
+  const ps = m.plannerSafety;
   const [name, setName] = useState(viewerName);
   const [heightCm, setHeightCm] = useState("");
   const [weightKg, setWeightKg] = useState("");
@@ -76,6 +87,8 @@ export function PlanRequestForm({
   const [pointDays, setPointDays] = useState<PlannerWeekday[]>([]);
   const [weekdayError, setWeekdayError] = useState<string | null>(null);
   const [intensityMode, setIntensityMode] = useState<PlannerIntensityMode>("balanced");
+  const [runningExperience, setRunningExperience] = useState<PlannerRunningExperience | null>(null);
+  const [injuryStatus, setInjuryStatus] = useState<PlannerInjuryStatus | null>(null);
   const [memo, setMemo] = useState("");
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -85,6 +98,18 @@ export function PlanRequestForm({
   const raceMatches = useMemo(
     () => searchPlanRequestRaces(raceOptions, goalRaceName),
     [raceOptions, goalRaceName],
+  );
+
+  // 대회 날짜 기준 주수 — 4~9주면 단기 플랜 안내 배너
+  const raceWeeks = useMemo(() => {
+    if (!goalRaceDate || goalRaceDate < todayKst) return null;
+    const days = diffDateKeys(todayKst, goalRaceDate) + 1;
+    return Math.max(1, Math.floor(days / 7));
+  }, [goalRaceDate, todayKst]);
+  const shortPlanNotice = raceWeeks != null ? plannerShortPlanNotice(raceWeeks, runningExperience, locale) : null;
+  const safetyWarnings = buildPlannerSafetyWarnings(
+    { intensityMode, runningExperience, injuryStatus },
+    locale,
   );
 
   function pickRace(opt: PlanRequestRaceOption) {
@@ -140,6 +165,8 @@ export function PlanRequestForm({
       pointDays,
       memo: memo.trim() || undefined,
       intensityMode,
+      runningExperience: runningExperience ?? undefined,
+      injuryStatus: injuryStatus ?? undefined,
     };
     const validated = validatePlanRequestInput(payload, { todayKey: todayKst });
     if (!validated.ok) {
@@ -179,6 +206,8 @@ export function PlanRequestForm({
     setGoalMinutes("");
     setGoalSecondsPart("");
     setMemo("");
+    setRunningExperience(null);
+    setInjuryStatus(null);
     setFormError(null);
   }
 
@@ -414,6 +443,21 @@ export function PlanRequestForm({
             )}
           </div>
         </div>
+        {shortPlanNotice ? (
+          <p
+            data-testid="plan-request-short-plan-notice"
+            data-tone={shortPlanNotice.tone}
+            className={
+              "rounded-xl border px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep " +
+              (shortPlanNotice.tone === "warn"
+                ? "border-orange-300 bg-orange-50 text-orange-800"
+                : "border-sky-200 bg-sky-50 text-sky-800")
+            }
+          >
+            {shortPlanNotice.tone === "warn" ? "⚠️ " : "ℹ️ "}
+            {shortPlanNotice.text}
+          </p>
+        ) : null}
       </div>
 
       {/* 4. 종목 · 목표 기록 */}
@@ -594,6 +638,84 @@ export function PlanRequestForm({
         ) : (
           <p className="text-[11px] leading-relaxed font-semibold text-slate-400">{pm.intensityHint}</p>
         )}
+      </div>
+
+      {/* 5-3. 러닝 경력 · 최근 부상 상태 (선택) — 조합에 따른 실시간 안전 경고 */}
+      <div className="space-y-2" data-testid="plan-request-safety-section">
+        <span className={labelClass}>{ps.stepSafety}</span>
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-bold text-slate-500">{ps.experienceLabel}</span>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={ps.experienceLabel}>
+            {PLANNER_RUNNING_EXPERIENCES.map((key) => {
+              const active = runningExperience === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`plan-request-experience-${key}`}
+                  onClick={() => {
+                    setRunningExperience((prev) => (prev === key ? null : key));
+                    setFormError(null);
+                  }}
+                  className={
+                    "min-h-10 rounded-xl border px-1.5 py-2 text-[11px] leading-tight font-extrabold break-keep transition " +
+                    (active
+                      ? "border-sky-500 bg-sky-600 text-white shadow-[0_8px_18px_-12px_rgba(37,99,235,0.95)]"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {plannerRunningExperienceLabel(key, locale) ?? key}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-bold text-slate-500">{ps.injuryLabel}</span>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={ps.injuryLabel}>
+            {PLANNER_INJURY_STATUSES.map((key) => {
+              const active = injuryStatus === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`plan-request-injury-${key}`}
+                  onClick={() => {
+                    setInjuryStatus((prev) => (prev === key ? null : key));
+                    setFormError(null);
+                  }}
+                  className={
+                    "min-h-10 rounded-xl border px-1.5 py-2 text-[11px] leading-tight font-extrabold break-keep transition " +
+                    (active
+                      ? key === "recovering"
+                        ? "border-rose-500 bg-rose-500 text-white"
+                        : key === "minor"
+                          ? "border-orange-500 bg-orange-500 text-white"
+                          : "border-sky-500 bg-sky-600 text-white shadow-[0_8px_18px_-12px_rgba(37,99,235,0.95)]"
+                      : key === "recovering"
+                        ? "border-rose-200 bg-rose-50/60 text-rose-800 hover:bg-rose-50"
+                        : key === "minor"
+                          ? "border-orange-200 bg-orange-50/60 text-orange-800 hover:bg-orange-50"
+                          : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {key === "none" ? ps.injuryNone : key === "minor" ? ps.injuryMinor : ps.injuryRecovering}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {safetyWarnings.length > 0 ? (
+          <div className="space-y-1.5" data-testid="plan-request-safety-warnings">
+            {safetyWarnings.map((w) => (
+              <p key={w.code} role="alert" data-testid={`plan-request-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+                ⚠️ {w.text}
+              </p>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {/* 6. 한 줄 메모 */}

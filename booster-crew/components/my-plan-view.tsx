@@ -14,8 +14,9 @@ import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
 import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
-import { normalizePlannerIntensityMode } from "@/lib/training-planner";
+import { buildPlannerSafetyWarnings, normalizePlannerIntensityMode } from "@/lib/training-planner";
 import { plannerIntensityBadge, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
+import { plannerSafetyBadges, plannerSafetyWarningClass } from "@/lib/planner-safety-i18n";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
@@ -307,6 +308,19 @@ export function MyPlanView({
   // 4단계 훈련 강도·양 — 선택한 강도 배지(없는 기존 플랜은 보통) · very_aggressive 면 부상 주의 배너
   const planIntensityMode = normalizePlannerIntensityMode(plan.plan.intensityMode);
   const planIntensityWarningText = plannerIntensityWarning(planIntensityMode, locale);
+  // 러닝 경력 · 부상 상태—— 저장된 플랜에 정보가 있으면 요약 배지와 안전 경고를 보여 준다.
+  const planSafetyBadges = plannerSafetyBadges(
+    { runningExperience: plan.plan.runningExperience, injuryStatus: plan.plan.injuryStatus },
+    locale,
+  );
+  const planSafetyWarnings = buildPlannerSafetyWarnings(
+    {
+      intensityMode: planIntensityMode,
+      runningExperience: plan.plan.runningExperience,
+      injuryStatus: plan.plan.injuryStatus,
+    },
+    locale,
+  );
   // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
   const showStrength = plan.strengthIncluded === true || isAdmin;
   // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴: 「러닝 + 근력·보강운동」 배정(strengthIncluded) + 모드 ON 인 경우에만
@@ -1085,6 +1099,15 @@ export function MyPlanView({
               >
                 {plannerIntensityBadge(planIntensityMode, locale)}
               </span>
+              {planSafetyBadges.map((badge, i) => (
+                <span
+                  key={badge}
+                  data-testid={`my-plan-safety-badge-${i}`}
+                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
+                >
+                  {badge}
+                </span>
+              ))}
               {!isAdmin && plan.totalWeeks > 1 ? (
                 <span
                   data-testid="my-plan-weekly-note"
@@ -1117,6 +1140,12 @@ export function MyPlanView({
                 {formatMessage(t.weekMeta, { index: todayWeek.index, phase: todayWeek.phaseName, phaseWeek: todayWeek.phaseWeek, phaseWeeks: todayWeek.phaseWeeks })}
               </p>
             ) : null}
+            <p
+              data-testid="my-plan-basis"
+              className="mt-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
+            >
+              📚 {m.planBasis.line}
+            </p>
           </div>
         </div>
         <div className="mt-3">
@@ -1140,6 +1169,16 @@ export function MyPlanView({
             className="mt-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
           >
             ⚠️ {planIntensityWarningText}
+          </div>
+        ) : null}
+        {/* 러닝 경력 · 부상 상태 저장 플랜 — safetyWarnings 경고 배너 */}
+        {planSafetyWarnings.length > 0 ? (
+          <div className="mt-3 space-y-1.5" data-testid="my-plan-safety-warnings">
+            {planSafetyWarnings.map((w) => (
+              <p key={w.code} data-testid={`my-plan-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+                ⚠️ {w.text}
+              </p>
+            ))}
           </div>
         ) : null}
         {showLibraryTools ? (

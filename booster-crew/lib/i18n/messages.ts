@@ -1755,6 +1755,8 @@ export const KO = {
     errorDays: "주당 훈련 일수는 3~6일로 선택해 주세요.",
     errorPointDays: "포인트 훈련 요일은 2~3개 골라 주세요.",
     errorIntensity: "훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.",
+    errorRunningExperience: "러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.",
+    errorInjuryStatus: "최근 부상 상태는 없음 · 가벼운 통증 · 부상 회복 중 중에서 선택해 주세요.",
     errorDuration: "훈련 기간을 선택해 주세요.",
     errorStartDate: "시작일을 확인해 주세요.",
     errorRaceDate: "대회 날짜를 확인해 주세요.",
@@ -1769,6 +1771,33 @@ export const KO = {
     successBody: "매주 토요일 18:00에 다음 주차가 공개돼요. 내 훈련 화면으로 이동할게요.",
     goalPresetsAria: "목표 기록 빠른 선택",
     closeLabel: "닫기",
+  },
+
+  /** 훈련 프로그램 근거 한 줄 — /my-plan · /my-plan/create · /pace/planner · /plan-request 공통 */
+  planBasis: {
+    line: "원스텝 현장 커리큘럼 + VDOT 주기화 기반",
+  },
+
+  /** 러닝 경력 · 부상 이력 · 단기 플랜 안전 안내 (lib/training-planner.ts safety guard) */
+  plannerSafety: {
+    title: "러닝 경력 · 부상 이력",
+    stepSafety: "러닝 경력 · 부상 이력",
+    experienceLabel: "러닝 경력 (선택)",
+    experienceBeginner: "입문 · 6개월 미만",
+    experienceIntermediate: "중급 · 6개월~2년",
+    experienceExperienced: "경험자 · 2년 이상",
+    injuryLabel: "최근 부상 상태 (선택)",
+    injuryNone: "없음",
+    injuryMinor: "가벼운 통증 · 주의",
+    injuryRecovering: "부상 회복 중",
+    badgeExperience: "러닝 경력 {label}",
+    badgeInjury: "부상 상태 {label}",
+    recoveringHighRisk: "부상 회복 중에는 공격적·매우 공격적인 강도를 쓸 수 없어요. 고위험 조합이라 주간 볼륨과 포인트 훈련을 보수적 상한(0.85×)으로 낮춰 계산합니다. 통증이 남아 있으면 전문가·병원 확인 후 시작하세요.",
+    recoveringVolumeCap: "부상 회복 중이에요. 주간 볼륨과 포인트 훈련을 보수적 상한(0.85×)으로 조정해 계산합니다. 통증이 2주 이상 이어지면 병원·전문가 확인을 권해요.",
+    minorHighIntensity: "가벼운 통증이 있는 상태에서 공격적·매우 공격적인 강도는 부상 위험이 커요. 볼륨 상승 폭을 한 단계 낮추거나 보수적·보통 강도를 권장해요.",
+    beginnerOverload: "입문자(6개월 미만)에게 매우 공격적인 강도는 과부하 위험이 커요. 보수적 또는 보통 강도를 권장해요.",
+    shortPlanNotice: "1~2개월 단기 플랜은 이미 러닝 베이스가 있는 분 기준이에요. 처음 시작하거나 부상이 있다면 기간을 늘리거나 보수적으로 설정해 주세요.",
+    shortPlanBeginnerWarn: "입문(6개월 미만) + 1~2개월 단기 플랜은 과부하 위험이 커요. 기간을 늘리거나 보수적 강도로 설정해 주세요.",
   },
 
   myCard: {
@@ -4544,6 +4573,8 @@ export const KO = {
     errMaxHr: "최대심박수는 140~210 사이로 입력해 주세요.",
     errWeeklyKm: "현재 주간 마일리지는 5~250km 사이로 입력해 주세요.",
     errIntensityMode: "훈련 강도를 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.",
+    errRunningExperience: "러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.",
+    errInjuryStatus: "최근 부상 상태는 없음 · 가벼운 통증 · 부상 회복 중 중에서 선택해 주세요.",
   },
 
   /** 운영자 콘솔 「총회원」 국가별 필터·배지 (lib/admin-quick-access.ts 와 같은 문구) */
@@ -6312,6 +6343,8 @@ export const EN: Messages = {
     errorDays: "Please choose 3 to 6 training days per week.",
     errorPointDays: "Please choose 2 to 3 key training days.",
     errorIntensity: "Please choose an intensity: Conservative · Balanced · Aggressive · Very aggressive.",
+    errorRunningExperience: "Please choose a running experience: Beginner · Intermediate · Experienced.",
+    errorInjuryStatus: "Please choose a recent injury status: None · Minor pain · Recovering from injury.",
     errorDuration: "Please choose a training period.",
     errorStartDate: "Please check the start date.",
     errorRaceDate: "Please check the race date.",
@@ -6326,6 +6359,33 @@ export const EN: Messages = {
     successBody: "The next week unlocks every Saturday at 18:00 KST. Taking you to My training.",
     goalPresetsAria: "Quick goal time presets",
     closeLabel: "Close",
+  },
+
+  /** One-line basis for training programs — shared by /my-plan · /my-plan/create · /pace/planner · /plan-request */
+  planBasis: {
+    line: "Based on OneStep field curriculum + VDOT periodization",
+  },
+
+  /** Running experience · injury history · short-plan safety notice (lib/training-planner.ts safety guard) */
+  plannerSafety: {
+    title: "Running experience · injury history",
+    stepSafety: "Running experience · injury history",
+    experienceLabel: "Running experience (optional)",
+    experienceBeginner: "Beginner · under 6 months",
+    experienceIntermediate: "Intermediate · 6 months–2 years",
+    experienceExperienced: "Experienced · 2+ years",
+    injuryLabel: "Recent injury status (optional)",
+    injuryNone: "None",
+    injuryMinor: "Minor pain · caution",
+    injuryRecovering: "Recovering from injury",
+    badgeExperience: "Experience: {label}",
+    badgeInjury: "Injury: {label}",
+    recoveringHighRisk: "While recovering from an injury, aggressive or very aggressive intensity isn't safe. This high-risk combination is capped at the conservative volume and key-session limit (0.85×). Get medical clearance if pain persists.",
+    recoveringVolumeCap: "You're recovering from an injury, so weekly volume and key sessions are capped at the conservative limit (0.85×). See a doctor or specialist if pain lasts more than two weeks.",
+    minorHighIntensity: "With minor pain, aggressive or very aggressive intensity raises injury risk. Reduce the volume increase one step, or choose Conservative or Balanced.",
+    beginnerOverload: "Very aggressive intensity risks overload for beginners (under 6 months of running). Conservative or Balanced is recommended.",
+    shortPlanNotice: "1–2 month plans assume you already have a running base. If you're just starting or have an injury, extend the period or choose a conservative setting.",
+    shortPlanBeginnerWarn: "Beginner (under 6 months) plus a 1–2 month plan risks overload. Extend the period or choose a conservative intensity.",
   },
 
   myCard: {
@@ -9101,6 +9161,8 @@ export const EN: Messages = {
     errMaxHr: "Please enter a max heart rate between 140 and 210.",
     errWeeklyKm: "Please enter a current weekly mileage between 5 and 250 km.",
     errIntensityMode: "Please choose an intensity: Conservative · Balanced · Aggressive · Very aggressive.",
+    errRunningExperience: "Please choose a running experience: Beginner · Intermediate · Experienced.",
+    errInjuryStatus: "Please choose a recent injury status: None · Minor pain · Recovering from injury.",
   },
 
   /** Platform admin console 「All members」 country filter · badge */

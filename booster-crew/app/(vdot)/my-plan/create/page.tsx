@@ -41,6 +41,7 @@ export default async function MyPlanCreatePage({
 
   const locale = await getRequestLocale();
   const t = getMessages(locale).selfPlan;
+  const pb = getMessages(locale).planBasis;
   const today = todayKstDateKey();
   const memberName = session?.member.name ?? (locale === "en" ? "Test Runner" : "테스트회원");
 
@@ -58,6 +59,12 @@ export default async function MyPlanCreatePage({
           {t.pageTitle}
         </h1>
         <p className="mt-0.5 text-[11.5px] leading-snug font-semibold text-slate-500">{t.pageSub}</p>
+        <p
+          data-testid="self-plan-basis"
+          className="mt-1.5 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
+        >
+          📚 {pb.line}
+        </p>
         {previewMode ? (
           <p
             data-testid="self-plan-preview-banner"

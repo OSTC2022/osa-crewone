@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { CrewModal } from '@/components/crew-modal'
 import { useI18n } from '@/components/i18n/locale-provider'
 import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, PLANNER_WEIGHT_TIER_IDS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
-import { suggestWeightTierForGoal, normalizePlannerIntensityMode, PLANNER_INTENSITY_MODES, PLANNER_INTENSITY_PROFILES, type PlannerInput } from '@/lib/training-planner'
+import { suggestWeightTierForGoal, normalizePlannerIntensityMode, buildPlannerSafetyWarnings, PLANNER_INTENSITY_MODES, PLANNER_INTENSITY_PROFILES, PLANNER_INJURY_STATUSES, PLANNER_RUNNING_EXPERIENCES, type PlannerInput } from '@/lib/training-planner'
 import { formatMessage } from '@/lib/i18n/messages'
 import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning } from '@/lib/planner-intensity-i18n'
+import { plannerRunningExperienceLabel, plannerSafetyWarningClass, plannerShortPlanNotice } from '@/lib/planner-safety-i18n'
 import { splitHms } from '@/lib/vdot'
 import { Chip, FieldLabel, NumInput, TimeFields } from './planner-ui'
 import { PlannerMemberField } from './planner-member-field'
@@ -94,8 +95,15 @@ export function PlannerForm({
   const currentHms = splitHms(draft.currentSeconds ?? 0)
   const { locale, m } = useI18n()
   const pi = m.plannerIntensity
+  const ps = m.plannerSafety
   const intensityMode = normalizePlannerIntensityMode(draft.intensityMode)
   const intensityWarning = plannerIntensityWarning(intensityMode, locale)
+  const totalWeeks = draft.weeksOverride ?? PLANNER_DURATIONS[draft.duration].weeks
+  const shortPlanNotice = plannerShortPlanNotice(totalWeeks, draft.runningExperience, locale)
+  const safetyWarnings = buildPlannerSafetyWarnings(
+    { intensityMode, runningExperience: draft.runningExperience, injuryStatus: draft.injuryStatus },
+    locale,
+  )
   const goalPresets = PLANNER_GOAL_DISTANCES[draft.goalDistance].presets
   const pointDays = draft.pointDays
   const weightTier = resolveWeightTier(draft.weightTier)
@@ -217,6 +225,21 @@ export function PlannerForm({
                 ? `대회일 기준 ${draft.weeksOverride}주 스케줄로 설정됐어요. 기간 버튼을 누르면 이 기준이 풀려요.`
                 : PLANNER_DURATIONS[draft.duration].note}
             </p>
+            {shortPlanNotice ? (
+              <p
+                data-testid="planner-short-plan-notice"
+                data-tone={shortPlanNotice.tone}
+                className={
+                  'rounded-xl border px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep ' +
+                  (shortPlanNotice.tone === 'warn'
+                    ? 'border-orange-300 bg-orange-50 text-orange-800'
+                    : 'border-sky-200 bg-sky-50 text-sky-800')
+                }
+              >
+                {shortPlanNotice.tone === 'warn' ? '⚠️ ' : 'ℹ️ '}
+                {shortPlanNotice.text}
+              </p>
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="flex flex-col gap-1">
                 <FieldLabel>시작일 (첫 주 월요일 기준)</FieldLabel>
@@ -592,6 +615,49 @@ export function PlannerForm({
                 ⚠️ {intensityWarning}
               </p>
             ) : null}
+
+            {/* 러닝 경력 · 부상 상태 (선택) — 조합에 따른 실시간 안전 경고 */}
+            <div className="mt-3 space-y-2.5 border-t border-sky-100 pt-3" data-testid="planner-safety-section">
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>{ps.experienceLabel}</FieldLabel>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={ps.experienceLabel}>
+                  {PLANNER_RUNNING_EXPERIENCES.map((key) => (
+                    <Chip
+                      key={key}
+                      active={draft.runningExperience === key}
+                      onClick={() =>
+                        onPatch({ runningExperience: draft.runningExperience === key ? null : key })
+                      }
+                      dataTestId={`planner-experience-${key}`}
+                    >
+                      {plannerRunningExperienceLabel(key, locale) ?? key}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>{ps.injuryLabel}</FieldLabel>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={ps.injuryLabel}>
+                  {PLANNER_INJURY_STATUSES.map((key) => (
+                    <Chip
+                      key={key}
+                      active={draft.injuryStatus === key}
+                      onClick={() => onPatch({ injuryStatus: draft.injuryStatus === key ? null : key })}
+                      dataTestId={`planner-injury-${key}`}
+                    >
+                      {key === 'none' ? ps.injuryNone : key === 'minor' ? ps.injuryMinor : ps.injuryRecovering}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5" data-testid="planner-safety-warnings">
+                {safetyWarnings.map((w) => (
+                  <p key={w.code} data-testid={`planner-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+                    ⚠️ {w.text}
+                  </p>
+                ))}
+              </div>
+            </div>
           </Block>
         </div>
       </div>

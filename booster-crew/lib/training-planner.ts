@@ -106,6 +106,18 @@ export type PlannerInput = {
    *  · plan_json 루트 intensityMode 로 저장된다(새 SQL 없음).
    */
   intensityMode?: PlannerIntensityMode | null
+  /**
+   * 러닝 경력(선택) — beginner(입문 · 6개월 미만) | intermediate(중급 · 6개월~2년) | experienced(경험자 · 2년 이상).
+   *  · 없음(null·undefined)이면 기존 계산과 100% 동일하다(하위호환).
+   *  · plan_json 루트 runningExperience 로 저장된다(새 SQL 없음).
+   */
+  runningExperience?: PlannerRunningExperience | null
+  /**
+   * 최근 부상 상태(선택) — none(없음) | minor(가벼운 통증 · 주의) | recovering(부상 회복 중).
+   *  · recovering 이면 주간 볼륨·포인트 훈련을 보수적 상한(0.85×)으로 낮춰 계산한다.
+   *  · plan_json 루트 injuryStatus · safetyWarnings 로 저장된다(새 SQL 없음).
+   */
+  injuryStatus?: PlannerInjuryStatus | null
 }
 
 /* ------------------------------------------------------------------ */
@@ -159,6 +171,149 @@ export function normalizePlannerIntensityMode(value: unknown): PlannerIntensityM
 
 export function intensityProfileFor(value: unknown): PlannerIntensityProfile {
   return PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(value)]
+}
+
+/* ------------------------------------------------------------------ */
+/*  러닝 경력 · 부상 이력 · 안전 가드 (safety guard)                     */
+/* ------------------------------------------------------------------ */
+
+export type PlannerRunningExperience = 'beginner' | 'intermediate' | 'experienced'
+
+export const PLANNER_RUNNING_EXPERIENCES: readonly PlannerRunningExperience[] = [
+  'beginner',
+  'intermediate',
+  'experienced',
+]
+
+/** 기본(한국어) 러닝 경력 라벨 — 화면 문구는 lib/planner-safety-i18n.ts (KO/EN) 를 쓴다. */
+export const PLANNER_RUNNING_EXPERIENCE_LABELS: Record<PlannerRunningExperience, string> = {
+  beginner: '입문 · 6개월 미만',
+  intermediate: '중급 · 6개월~2년',
+  experienced: '경험자 · 2년 이상',
+}
+
+export function isPlannerRunningExperience(value: unknown): value is PlannerRunningExperience {
+  return typeof value === 'string' && (PLANNER_RUNNING_EXPERIENCES as readonly string[]).includes(value)
+}
+
+/** 러닝 경력 정규화 — 없거나 알 수 없는 값이면 null(미지정, 기존 계산과 동일) */
+export function normalizePlannerRunningExperience(value: unknown): PlannerRunningExperience | null {
+  return isPlannerRunningExperience(value) ? value : null
+}
+
+export type PlannerInjuryStatus = 'none' | 'minor' | 'recovering'
+
+export const PLANNER_INJURY_STATUSES: readonly PlannerInjuryStatus[] = ['none', 'minor', 'recovering']
+
+/** 기본(한국어) 부상 상태 라벨 — 화면 문구는 lib/planner-safety-i18n.ts (KO/EN) 를 쓴다. */
+export const PLANNER_INJURY_STATUS_LABELS: Record<PlannerInjuryStatus, string> = {
+  none: '없음',
+  minor: '가벼운 통증 · 주의',
+  recovering: '부상 회복 중',
+}
+
+export function isPlannerInjuryStatus(value: unknown): value is PlannerInjuryStatus {
+  return typeof value === 'string' && (PLANNER_INJURY_STATUSES as readonly string[]).includes(value)
+}
+
+/** 부상 상태 정규화 — 없거나 알 수 없는 값이면 null(미지정, 기존 계산과 동일) */
+export function normalizePlannerInjuryStatus(value: unknown): PlannerInjuryStatus | null {
+  return isPlannerInjuryStatus(value) ? value : null
+}
+
+/** 부상 회복 중(recovering)일 때 적용하는 보수적 볼륨·포인트 상한 배율 */
+export const PLANNER_SAFETY_RECOVERING_CAP = 0.85
+
+/** 4~9주 단기 플랜 안내 대상 최대 주수 */
+export const SHORT_PLAN_MAX_WEEKS = 9
+
+export type PlannerIntensityFactors = {
+  weeklyVolumeFactor: number
+  pointSessionFactor: number
+  /** 부상 회복 중 보수적 상한으로 계산된 강도가 원래 선택보다 낮아졌는지 */
+  recoveringCapped: boolean
+}
+
+/**
+ * 실제 계산에 쓰는 강도·양 배율 — 부상 회복 중(recovering)이면 보수적 상한(0.85×)으로 낮춘다.
+ *  · 부상 상태가 없거나 none 이면 기존 PLANNER_INTENSITY_PROFILES 값과 100% 동일하다.
+ */
+export function resolvePlannerIntensityFactors(
+  input: Pick<PlannerInput, 'intensityMode' | 'injuryStatus'>,
+): PlannerIntensityFactors {
+  const profile = PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(input.intensityMode)]
+  if (normalizePlannerInjuryStatus(input.injuryStatus) === 'recovering') {
+    const weeklyVolumeFactor = Math.min(profile.weeklyVolumeFactor, PLANNER_SAFETY_RECOVERING_CAP)
+    const pointSessionFactor = Math.min(profile.pointSessionFactor, PLANNER_SAFETY_RECOVERING_CAP)
+    return {
+      weeklyVolumeFactor,
+      pointSessionFactor,
+      recoveringCapped:
+        weeklyVolumeFactor !== profile.weeklyVolumeFactor || pointSessionFactor !== profile.pointSessionFactor,
+    }
+  }
+  return {
+    weeklyVolumeFactor: profile.weeklyVolumeFactor,
+    pointSessionFactor: profile.pointSessionFactor,
+    recoveringCapped: false,
+  }
+}
+
+export type PlannerSafetyWarningCode =
+  | 'recovering_high_risk'
+  | 'recovering_volume_cap'
+  | 'minor_high_intensity'
+  | 'beginner_overload'
+
+export type PlannerSafetyWarningItem = {
+  code: PlannerSafetyWarningCode
+  level: 'danger' | 'warn'
+  text: string
+}
+
+/**
+ * 러닝 경력 · 부상 상태 · 강도 조합의 안전 경고 목록.
+ *  · 부상·경력이 미지정이면 빈 배열 — 기존과 100% 동일하다.
+ *  · recovering + aggressive/very_aggressive → 고위험 부상 경고(danger) + 볼륨 보정
+ *  · recovering + conservative/balanced → 보수적 상한(0.85×) 안내(warn)
+ *  · minor + aggressive/very_aggressive → 부상 주의 경고(warn)
+ *  · beginner + very_aggressive → 입문자 과부하 주의 경고(warn)
+ */
+export function buildPlannerSafetyWarnings(
+  input: Pick<PlannerInput, 'intensityMode' | 'runningExperience' | 'injuryStatus'>,
+  locale?: string | null,
+): PlannerSafetyWarningItem[] {
+  const t = getMessages(locale).plannerSafety
+  const mode = normalizePlannerIntensityMode(input.intensityMode)
+  const experience = normalizePlannerRunningExperience(input.runningExperience)
+  const injury = normalizePlannerInjuryStatus(input.injuryStatus)
+  const highIntensity = mode === 'aggressive' || mode === 'very_aggressive'
+  const list: PlannerSafetyWarningItem[] = []
+  if (injury === 'recovering') {
+    if (highIntensity) list.push({ code: 'recovering_high_risk', level: 'danger', text: t.recoveringHighRisk })
+    else list.push({ code: 'recovering_volume_cap', level: 'warn', text: t.recoveringVolumeCap })
+  } else if (injury === 'minor' && highIntensity) {
+    list.push({ code: 'minor_high_intensity', level: 'warn', text: t.minorHighIntensity })
+  }
+  if (experience === 'beginner' && mode === 'very_aggressive') {
+    list.push({ code: 'beginner_overload', level: 'warn', text: t.beginnerOverload })
+  }
+  return list
+}
+
+/** 4~9주 단기 플랜 안내 대상인지 (1개월 4주 · 2개월 9주 · 대회일 기준 4~9주) */
+export function isShortPlanWeeks(weeks: unknown): boolean {
+  const w = Number(weeks)
+  return Number.isFinite(w) && w >= MIN_PLAN_WEEKS && w <= SHORT_PLAN_MAX_WEEKS
+}
+
+/** 단기 플랜 안내 톤 — none(대상 아님) | info(기본) | warn(입문자 + 단기 플랜) */
+export function shortPlanNoticeTone(
+  weeks: unknown,
+  runningExperience?: PlannerRunningExperience | null,
+): 'none' | 'info' | 'warn' {
+  if (!isShortPlanWeeks(weeks)) return 'none'
+  return normalizePlannerRunningExperience(runningExperience) === 'beginner' ? 'warn' : 'info'
 }
 
 export type PlannerValidation = { ok: true; errors: [] } | { ok: false; errors: string[] }
@@ -319,6 +474,12 @@ export function validatePlannerInput(input: PlannerInput, locale?: string | null
   }
   if (input.intensityMode != null && !isPlannerIntensityMode(input.intensityMode)) {
     errors.push(t.errIntensityMode)
+  }
+  if (input.runningExperience != null && !isPlannerRunningExperience(input.runningExperience)) {
+    errors.push(t.errRunningExperience)
+  }
+  if (input.injuryStatus != null && !isPlannerInjuryStatus(input.injuryStatus)) {
+    errors.push(t.errInjuryStatus)
   }
   if (!Number.isInteger(input.daysPerWeek) || input.daysPerWeek < 3 || input.daysPerWeek > 6) {
     errors.push(t.errDaysPerWeek)
@@ -1703,7 +1864,8 @@ function computeWeeklyTrainingKm(input: PlannerInput, weekSlices: WeekSlice[]): 
   if (input.strengthLevel <= 2) conditionFactor *= 0.94
   peak *= conditionFactor
   // 4단계 강도·양 — 주간 총 볼륨 배율. balanced(1)는 곱셈을 건너뛰어 기존 계산과 부동소수점까지 동일하다.
-  const weeklyVolumeFactor = PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(input.intensityMode)].weeklyVolumeFactor
+  //  · 부상 회복 중(recovering)이면 resolvePlannerIntensityFactors 가 보수적 상한(0.85×)으로 낮춘다.
+  const weeklyVolumeFactor = resolvePlannerIntensityFactors(input).weeklyVolumeFactor
   if (weeklyVolumeFactor !== 1) peak *= weeklyVolumeFactor
 
   const totalWeeks = weekSlices.length
@@ -1861,6 +2023,12 @@ export type TrainingPlan = {
   intensityMode?: PlannerIntensityMode
   /** very_aggressive(매우 공격적) 선택 시 true — 부상 주의 경고 배너·문구 노출용 플래그 */
   intensityWarning?: boolean
+  /** 러닝 경력(선택) — plan_json 루트 저장(없는 기존 플랜은 null) */
+  runningExperience?: PlannerRunningExperience | null
+  /** 최근 부상 상태(선택) — plan_json 루트 저장(없는 기존 플랜은 null) */
+  injuryStatus?: PlannerInjuryStatus | null
+  /** 부상·경력·강도 조합 안전 경고 — plan_json 루트 저장(화면 표시는 locale 문구로 다시 만든다) */
+  safetyWarnings?: PlannerSafetyWarningItem[]
   /**
    * 일반 회원 셀프 생성 플랜 표시 — plan_json 루트 selfGenerated: true (없으면 관리자 배정).
    */
@@ -2056,7 +2224,8 @@ function buildWeek(args: {
     }
     const longKm = trainingKm * longShare * scale
     // 4단계 강도·양 — 포인트(품질) 세션 목표 거리 배율. balanced(1)는 곱셈을 건너뛰어 기존과 100% 동일하다.
-    const pointSessionFactor = PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(input.intensityMode)].pointSessionFactor
+    //  · 부상 회복 중(recovering)이면 보수적 상한(0.85×)으로 낮춰 계산한다.
+    const pointSessionFactor = resolvePlannerIntensityFactors(input).pointSessionFactor
     let q1Km = trainingKm * q1Share * scale
     let q2Km = trainingKm * q2Share * scale
     if (pointSessionFactor !== 1) {
@@ -2241,6 +2410,8 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     weightTier: resolveWeightTier(rawInput.weightTier),
     weeksOverride: normalizedWeeksOverride,
     intensityMode: normalizePlannerIntensityMode(rawInput.intensityMode),
+    runningExperience: normalizePlannerRunningExperience(rawInput.runningExperience),
+    injuryStatus: normalizePlannerInjuryStatus(rawInput.injuryStatus),
   }
 
   const dur = PLANNER_DURATIONS[input.duration]
@@ -2383,6 +2554,9 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
   if (intensityProfile.injuryWarning) {
     warnings.push({ level: 'warn', text: getMessages('ko').plannerIntensity.veryAggressiveWarning })
   }
+  // 러닝 경력 · 부상 이력 안전 경고 — 미지정이면 빈 배열(기존 경고 100% 동일).
+  const safetyWarnings = buildPlannerSafetyWarnings(input, 'ko')
+  safetyWarnings.forEach((w) => warnings.push({ level: w.level, text: w.text }))
 
   // goal pace label
   const goalPaceRounded = Math.round(goalPace)
@@ -2411,6 +2585,9 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     eliteStrengthMode: rawInput.eliteStrengthMode === true,
     intensityMode,
     intensityWarning: intensityProfile.injuryWarning,
+    runningExperience: input.runningExperience ?? null,
+    injuryStatus: input.injuryStatus ?? null,
+    safetyWarnings,
   }
 }
 

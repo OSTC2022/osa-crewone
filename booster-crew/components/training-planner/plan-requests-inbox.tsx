@@ -9,6 +9,10 @@ import {
   type PlanRequestAdminItem,
 } from "@/lib/plan-requests";
 import { plannerIntensityLabel } from "@/lib/planner-intensity-i18n";
+import {
+  PLANNER_INJURY_STATUS_LABELS,
+  PLANNER_RUNNING_EXPERIENCE_LABELS,
+} from "@/lib/training-planner";
 import { Card } from "./planner-ui";
 
 /**
@@ -181,6 +185,29 @@ export function PlanRequestsInbox({
                           }
                         >
                           강도 {plannerIntensityLabel(req.intensityMode, "ko")}
+                        </span>
+                      ) : null}
+                      {req.runningExperience ? (
+                        <span
+                          data-testid={`plan-request-experience-badge-${req.id}`}
+                          className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-800"
+                        >
+                          경력 {PLANNER_RUNNING_EXPERIENCE_LABELS[req.runningExperience]}
+                        </span>
+                      ) : null}
+                      {req.injuryStatus ? (
+                        <span
+                          data-testid={`plan-request-injury-badge-${req.id}`}
+                          className={
+                            "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+                            (req.injuryStatus === "recovering"
+                              ? "bg-rose-100 text-rose-800"
+                              : req.injuryStatus === "minor"
+                                ? "bg-orange-100 text-orange-800"
+                                : "bg-slate-100 text-slate-600")
+                          }
+                        >
+                          부상 {PLANNER_INJURY_STATUS_LABELS[req.injuryStatus]}
                         </span>
                       ) : null}
                       {loadedId === req.id ? (

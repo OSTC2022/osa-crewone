@@ -29,7 +29,9 @@ export default async function PlanRequestPage() {
   const session = await getSession().catch(() => null);
   const raceOptions = await loadPlanRequestRaceOptions(getDb(), today).catch(() => []);
   const [locale, initialCountry] = await Promise.all([getRequestLocale(), getRequestCountry()]);
-  const pm = getMessages(locale).planRequest;
+  const msgs = getMessages(locale);
+  const pm = msgs.planRequest;
+  const pb = msgs.planBasis;
 
   return (
     <LocaleProvider initialCountry={initialCountry}>
@@ -46,6 +48,12 @@ export default async function PlanRequestPage() {
             </h1>
             <p className="mt-0.5 text-[11.5px] leading-snug font-semibold text-slate-500">
               {pm.pageSub}
+            </p>
+            <p
+              data-testid="plan-request-basis"
+              className="mt-1.5 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
+            >
+              📚 {pb.line}
             </p>
           </div>
         </header>

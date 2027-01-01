@@ -11,7 +11,7 @@
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import type { PlannerDay, PlannerInput, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
-import { isPlannerIntensityMode } from "@/lib/training-planner";
+import { isPlannerIntensityMode, isPlannerInjuryStatus, isPlannerRunningExperience } from "@/lib/training-planner";
 import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
   adjustedDaysMatchWeek,
@@ -1317,6 +1317,17 @@ export function readPlannerInputForEdit(rawPlan: unknown, fallbackStartDate = ""
       : isPlannerIntensityMode(root.intensityMode)
         ? root.intensityMode
         : "balanced",
+    // 러닝 경력 · 부상 상태 — input 우선, 없으면 루트 저장값, 둘 다 없으면 미지정(null)
+    runningExperience: isPlannerRunningExperience(rawInput.runningExperience)
+      ? rawInput.runningExperience
+      : isPlannerRunningExperience(root.runningExperience)
+        ? root.runningExperience
+        : null,
+    injuryStatus: isPlannerInjuryStatus(rawInput.injuryStatus)
+      ? rawInput.injuryStatus
+      : isPlannerInjuryStatus(root.injuryStatus)
+        ? root.injuryStatus
+        : null,
   };
 }
 
