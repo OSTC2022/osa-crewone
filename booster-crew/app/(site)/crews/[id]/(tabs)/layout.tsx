@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { CrewRoomTabsShell } from "@/components/crew-room-tabs-shell";
+import { CrewRoomSwipeArea } from "@/components/crew-room-swipe-area";
 import { TabContentTransition } from "@/components/tab-content-transition";
 import { approvedMemberships, getSession, isCrewAdmin, isPlatformAdmin, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
 import { getMembersByCrew } from "@/lib/data";
@@ -66,7 +67,10 @@ export default async function CrewTabsLayout({
         activeCrewId={crew.id}
         initialTwoRow={initialTwoRow}
       />
-      <TabContentTransition>{children}</TabContentTransition>
+      {/* 본문 좌우 스와이프 — 상단 메뉴바와 같은 순서(room_tab_order)대로 다음/이전 메뉴 탭으로 넘긴다(양 끝 순환) */}
+      <CrewRoomSwipeArea crewId={crew.id} tabOrder={crew.room_tab_order}>
+        <TabContentTransition>{children}</TabContentTransition>
+      </CrewRoomSwipeArea>
     </div>
   );
 }
