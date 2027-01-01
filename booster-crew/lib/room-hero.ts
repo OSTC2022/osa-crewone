@@ -9,6 +9,13 @@ import { getCrewDirectory } from "@/lib/crew-directory";
 import { parseCardCustomization } from "@/lib/card-custom";
 import { getMembersByCrew } from "@/lib/data";
 import { diffDateKeys, todayKstDateKey, weekdayOfDateKey } from "@/lib/kst";
+import {
+  monthRangeKeys,
+  pickUpcomingMainRaces,
+  summarizeMonthlyAttendance,
+  type RoomMainRace,
+  type RoomMainRaceRow,
+} from "@/lib/room-hero-card";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow } from "@/lib/types";
 
@@ -42,6 +49,8 @@ export type RoomHeroAvatar = {
   avatarFrame?: string | null;
 };
 
+export type { RoomMainRace };
+
 export type RoomHeroExtras = {
   coverImageUrl: string | null;
   regionRank: number;
@@ -49,6 +58,10 @@ export type RoomHeroExtras = {
   nationalRank: number;
   nationalCrewCount: number;
   monthlyAttendanceCount: number;
+  /** 이번 달(KST) 출석한 고유 크루원 수 — MY CREW CARD 하단 「출석」 슬라이드 */
+  monthlyAttendanceMemberCount?: number;
+  /** 크루가 상단 고정한 다가오는 메인 대회(최대 3) — MY CREW CARD 하단 「크루 메인 대회」 슬라이드 */
+  mainRaces?: RoomMainRace[];
   memberBadgeTotal: number;
   nextRegularRun: RoomHeroRegularRun | null;
   todayRunnerCount: number;
@@ -84,13 +97,37 @@ function rankAmong(scoped: EntryLike[], targetId: string) {
 export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras> {
   const db = getDb();
   const today = todayKstDateKey();
-  const monthKey = today.slice(0, 7);
-  const [yearNum, monthNum] = monthKey.split("-").map(Number);
-  const monthStart = `${monthKey}-01`;
-  const monthEnd = `${monthKey}-${String(new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate()).padStart(2, "0")}`;
+  const { monthStart, monthEnd } = monthRangeKeys(today);
+
+  // 크루 메인 대회(⭐ 상단 고정) — 고정 목록을 먼저 읽고 그 id 로 대회 행을 이어서 읽는다(다른 조회와 병렬)
+  const pinnedRacesPromise = db
+    .from("crew_pinned_marathons")
+    .select("event_id")
+    .eq("crew_id", crew.id)
+    .then(async (pinsRes): Promise<{ rows: RoomMainRaceRow[] }> => {
+      if (pinsRes.error) {
+        console.error("[room-hero] pinned races", pinsRes.error.message);
+        return { rows: [] as RoomMainRaceRow[] };
+      }
+      const ids = ((pinsRes.data as { event_id: string | null }[] | null) ?? [])
+        .map((p) => p.event_id)
+        .filter((v): v is string => typeof v === "string" && v.length > 0);
+      if (ids.length === 0) return { rows: [] as RoomMainRaceRow[] };
+      const { data, error } = await db
+        .from("crew_shared_marathons")
+        .select("id, title, event_date, location_label, status, is_hidden")
+        .in("id", ids)
+        .gte("event_date", today)
+        .order("event_date", { ascending: true });
+      if (error) {
+        console.error("[room-hero] main races", error.message);
+        return { rows: [] as RoomMainRaceRow[] };
+      }
+      return { rows: (data ?? []) as RoomMainRaceRow[] };
+    });
 
   // 1차 — 서로 독립적인 크루 단위 조회는 모두 병렬로
-  const [directory, membersRaw, attendanceRes, regularDaysRes, futureSignupsRes, postsRes, challengesRes] =
+  const [directory, membersRaw, attendanceRes, regularDaysRes, futureSignupsRes, postsRes, challengesRes, pinnedRaces] =
     await Promise.all([
       getCrewDirectory().catch(() => null),
       getMembersByCrew(crew.id).catch(() => [] as CrewMemberRow[]),
@@ -116,6 +153,7 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
         .gte("schedule_date", today),
       db.from("crew_posts").select("author_id").eq("crew_id", crew.id),
       db.from("crew_challenges").select("id, mode, created_by").eq("crew_id", crew.id),
+      pinnedRacesPromise,
     ]);
 
   if (attendanceRes.error) console.error("[room-hero] attendance", attendanceRes.error.message);
@@ -176,13 +214,17 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
 
   /* ── 이달 출석 · 크루원별 출석 횟수 ── */
   const attendanceRows = (attendanceRes.data ?? []) as { member_id: string; attended_date: string | null }[];
-  let monthlyAttendanceCount = 0;
+  // 이번 달(KST) 실제 출석 행만 집계 — 헤더 「이달 출석」 지표와 카드 하단 「출석」 슬라이드가 같은 수를 쓴다
+  const monthlyAttendance = summarizeMonthlyAttendance(attendanceRows, monthStart, monthEnd, members.length);
+  const monthlyAttendanceCount = monthlyAttendance.count;
+  const monthlyAttendanceMemberCount = monthlyAttendance.memberCount;
   const attendanceByMember = new Map<string, number>();
   for (const row of attendanceRows) {
-    const dateKey = String(row.attended_date ?? "").slice(0, 10);
-    if (dateKey >= monthStart && dateKey <= monthEnd) monthlyAttendanceCount += 1;
     attendanceByMember.set(row.member_id, (attendanceByMember.get(row.member_id) ?? 0) + 1);
   }
+
+  /* ── 크루 메인 대회 (⭐ 상단 고정 · 오늘 이후 · 최대 3개) ── */
+  const mainRaces: RoomMainRace[] = pickUpcomingMainRaces(pinnedRaces.rows, today, 3);
 
   /* ── 오늘 달린 고유 크루원 수 ── */
   const todayRunners = new Set<string>();
@@ -299,6 +341,8 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
     nationalRank: national.rank,
     nationalCrewCount: national.total,
     monthlyAttendanceCount,
+    monthlyAttendanceMemberCount,
+    mainRaces,
     memberBadgeTotal,
     nextRegularRun,
     todayRunnerCount: todayRunners.size,

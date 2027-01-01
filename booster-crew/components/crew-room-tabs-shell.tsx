@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 import { CrewRoomTabs } from "@/components/crew-room-tabs";
 import type { SwitchCrewItem } from "@/components/crew-switcher";
-import { isRoomTabKey, normalizeRoomTabOrder, type RoomTabKey } from "@/lib/room-tabs";
+import { normalizeRoomTabOrder, resolveActiveRoomTab, type RoomTabKey } from "@/lib/room-tabs";
 
 /**
  * 크루방 탭 공통 레이아웃(`crews/[id]/(tabs)/layout.tsx`)에서 쓰는 클라이언트 셸.
@@ -32,17 +32,8 @@ export function CrewRoomTabsShell({
   const searchParams = useSearchParams();
   const order = normalizeRoomTabOrder(tabOrder);
 
-  let active: RoomTabKey;
-  if (pathname.endsWith("/training")) active = "training";
-  else if (pathname.endsWith("/marathon")) active = "marathon";
-  else if (pathname.endsWith("/calendar")) active = "calendar";
-  else if (pathname.endsWith("/votes")) active = "votes";
-  else if (pathname.endsWith("/challenge")) active = "challenge";
-  else {
-    // 크루방(/crews/[id]/room) — ?tab= 이 없으면 운영진이 저장한 순서의 맨 앞 탭
-    const tab = searchParams.get("tab");
-    active = isRoomTabKey(tab) ? tab : order[0];
-  }
+  // 별도 경로 탭은 경로로, /room 이면 ?tab= (없으면 저장된 순서의 맨 앞 탭) — 스와이프 셸과 같은 규칙
+  const active: RoomTabKey = resolveActiveRoomTab(pathname, searchParams.get("tab"), order);
 
   return (
     <CrewRoomTabs

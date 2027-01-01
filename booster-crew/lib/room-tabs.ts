@@ -133,6 +133,45 @@ export function roomTabLabel(key: RoomTabKey, memberCount?: number, locale?: str
   }
 }
 
+/**
+ * 현재 주소(pathname · ?tab=)에서 활성 탭을 해석한다 — 상단 메뉴바(CrewRoomTabsShell)와
+ * 크루방 좌우 스와이프(CrewRoomSwipeArea)가 같은 규칙을 쓰도록 한 곳에 둔다.
+ *  · 별도 경로 탭(/training · /marathon · /calendar · /votes · /challenge)은 경로로 판정
+ *  · /room 이면 ?tab= (없으면 운영진이 저장한 순서의 맨 앞 탭)
+ */
+export function resolveActiveRoomTab(
+  pathname: string | null | undefined,
+  tabParam: string | null | undefined,
+  order?: unknown,
+): RoomTabKey {
+  const p = pathname ?? "";
+  if (p.endsWith("/training")) return "training";
+  if (p.endsWith("/marathon")) return "marathon";
+  if (p.endsWith("/calendar")) return "calendar";
+  if (p.endsWith("/votes")) return "votes";
+  if (p.endsWith("/challenge")) return "challenge";
+  const list = Array.isArray(order) && order.length > 0 ? (order as RoomTabKey[]) : normalizeRoomTabOrder(order);
+  return isRoomTabKey(tabParam) ? tabParam : list[0];
+}
+
+/**
+ * 크루방 메뉴 좌우 스와이프 — 지금 메뉴에 보이는 순서(order)를 그대로 따라
+ * 현재 탭에서 dir(+1 = 다음/오른쪽, -1 = 이전/왼쪽) 방향의 탭을 돌려준다.
+ *  · 양 끝 순환: 첫 탭에서 -1 이면 마지막 탭, 마지막 탭에서 +1 이면 첫 탭
+ *  · order 가 바뀌면(크루장이 순서 편집을 저장하면) 다음 스와이프부터 바로 그 순서를 따른다
+ */
+export function resolveRoomTabSwipeTarget(
+  order: readonly RoomTabKey[],
+  active: RoomTabKey,
+  dir: 1 | -1,
+): { key: RoomTabKey; index: number } {
+  const list = order.length > 0 ? order : DEFAULT_ROOM_TAB_ORDER;
+  const n = list.length;
+  const cur = list.indexOf(active);
+  const nextIndex = cur < 0 ? (dir === 1 ? 0 : n - 1) : ((((cur + dir) % n) + n) % n);
+  return { key: list[nextIndex], index: nextIndex };
+}
+
 /** 탭 클릭 이동 경로 — room 에서 렌더링하는 탭은 ?tab=, 별도 페이지 탭은 해당 경로 */
 export function roomTabHref(crewId: string, key: RoomTabKey): string {
   switch (key) {

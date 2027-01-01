@@ -5,6 +5,7 @@ import { CrewDdayPill } from "@/components/crew-dday-pill";
 import { CrewBadgeSummary } from "@/components/crew-badge-summary";
 import { MileageThemeBox, MonthlyMileageGauge, Sub3Badge } from "@/components/crew-card";
 import { crewAchievementGlow } from "@/components/crew-card-utils";
+import { RoomHeroCardSlider } from "@/components/room-hero-card-slider";
 import { CrewSettingsGear } from "@/components/crew-settings-gear";
 import { CrewCardFlipBack } from "@/components/crew-card-flip-back";
 import { CompetitionStarButton } from "@/components/competition-star-button";
@@ -19,6 +20,7 @@ import {
   resolveCrewCardCustomization,
 } from "@/lib/crew-card-custom";
 import { countEarnedCrewBadges } from "@/lib/crew-badges";
+import { getCrewMileageTheme } from "@/lib/crew-mileage-themes";
 import { resolveCrewEmblemDisplay, type CrewEmblemStats } from "@/lib/crew-emblem-frames";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -74,6 +76,19 @@ export async function RoomUnifiedHeader({
     },
   );
   const glow = crewCardGlowClass(cardCustom.glow) ? cardCustom.glow : achievementGlow;
+  // MY CREW CARD 하단 3장 슬라이드(마일리지 → 출석 → 크루 메인 대회) — 테마 박스 색을 세 장이 함께 쓴다
+  const mileageTheme = getCrewMileageTheme(cardCustom.mileageTheme);
+  const attendanceCount = hero.monthlyAttendanceCount;
+  const attendanceMembers = hero.monthlyAttendanceMemberCount ?? 0;
+  const crewMemberTotal = e.memberCount > 0 ? e.memberCount : 0;
+  const attendanceRatePct =
+    crewMemberTotal > 0 ? Math.min(100, Math.round((attendanceMembers / crewMemberTotal) * 100)) : 0;
+  const mainRaces = hero.mainRaces ?? [];
+  const cardSlideBoxStyle = {
+    background: mileageTheme.boxBackground,
+    borderColor: mileageTheme.boxBorder,
+    boxShadow: mileageTheme.boxShadow,
+  };
   const glowClass = glow ? `crew-card-glow crew-card-glow--${glow}` : "";
   // 원형 엠블럼 테두리 — 저장된 업적 테두리 또는 기존 자동(TOP 3 골드 · 목표 달성 글로우 · 화이트)
   const emblemStatsEff: CrewEmblemStats = {
@@ -429,21 +444,143 @@ export async function RoomUnifiedHeader({
         </div>
         ) : null}
 
-        {/* 마일리지 게이지 — 카드 제일 하단 (마일리지 창 색상 테마 적용) */}
+        {/* MY CREW CARD 하단 3장 슬라이드 — 마일리지 → 출석 → 크루 메인 대회 (양 끝 순환 · 점 인디케이터 · 좌우 스와이프) */}
         {!hideCrewItem("gauge") ? (
-          <MileageThemeBox
-            theme={cardCustom.mileageTheme}
-            href={`/crews/${crew.id}/room?tab=mileage`}
-            data-testid="room-hero-gauge"
-          >
-            <MonthlyMileageGauge
-              km={e.monthlyKm}
-              targetKm={e.monthlyTargetKm}
-              large
-              variant="simple"
-              theme={cardCustom.mileageTheme}
-            />
-          </MileageThemeBox>
+          <RoomHeroCardSlider
+            slides={[
+              {
+                id: "mileage",
+                label: rh.cardSlideMileage,
+                content: (
+                  <MileageThemeBox
+                    theme={cardCustom.mileageTheme}
+                    href={`/crews/${crew.id}/room?tab=mileage`}
+                    data-testid="room-hero-gauge"
+                    className="!mt-0 flex h-full flex-col justify-center"
+                  >
+                    <MonthlyMileageGauge
+                      km={e.monthlyKm}
+                      targetKm={e.monthlyTargetKm}
+                      large
+                      variant="simple"
+                      theme={cardCustom.mileageTheme}
+                    />
+                  </MileageThemeBox>
+                ),
+              },
+              {
+                id: "attendance",
+                label: rh.cardSlideAttendance,
+                content: (
+                  <Link
+                    href={`/crews/${crew.id}/room?tab=members`}
+                    data-testid="room-hero-card-attendance"
+                    aria-label={rh.cardAttendanceCta}
+                    title={rh.cardAttendanceCta}
+                    className="flex h-full flex-col justify-center rounded-2xl border px-3.5 py-3 backdrop-blur-sm transition duration-150 hover:brightness-[0.97] active:scale-[0.99]"
+                    style={cardSlideBoxStyle}
+                  >
+                    <span className="text-[13px] leading-none font-semibold" style={{ color: mileageTheme.labelColor }}>
+                      {rh.cardAttendanceTitle}
+                    </span>
+                    <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 tabular-nums">
+                      <span className="text-[15px] leading-none font-extrabold" style={{ color: mileageTheme.targetColor }}>
+                        {formatMessage(rh.cardAttendanceValue, { count: attendanceCount })}
+                      </span>
+                      <span className="text-[12px] leading-none font-bold" style={{ color: mileageTheme.subColor }}>
+                        {attendanceCount > 0
+                          ? formatMessage(rh.cardAttendanceMembers, {
+                              count: attendanceMembers,
+                              pct: attendanceRatePct,
+                            })
+                          : rh.cardAttendanceEmpty}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-2 h-3 w-full overflow-hidden rounded-full"
+                      style={{ background: mileageTheme.trackColor }}
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={attendanceRatePct}
+                      aria-label={rh.cardAttendanceTitle}
+                    >
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${attendanceRatePct > 0 ? Math.max(attendanceRatePct, 4) : 0}%`,
+                          background: mileageTheme.barBackground,
+                          ...(mileageTheme.barGlow !== "none" ? { boxShadow: mileageTheme.barGlow } : {}),
+                        }}
+                      />
+                    </div>
+                  </Link>
+                ),
+              },
+              {
+                id: "main-races",
+                label: rh.cardSlideMainRaces,
+                content: (
+                  <Link
+                    href={`/crews/${crew.id}/marathon`}
+                    data-testid="room-hero-card-races"
+                    aria-label={rh.cardRacesCta}
+                    title={rh.cardRacesCta}
+                    className="flex h-full flex-col justify-center rounded-2xl border px-3.5 py-3 backdrop-blur-sm transition duration-150 hover:brightness-[0.97] active:scale-[0.99]"
+                    style={cardSlideBoxStyle}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] leading-none font-semibold" style={{ color: mileageTheme.labelColor }}>
+                        {rh.cardRacesTitle}
+                      </span>
+                      <span className="shrink-0 text-[11px] leading-none font-extrabold" style={{ color: mileageTheme.pctColor }}>
+                        {rh.cardRacesCta}
+                      </span>
+                    </div>
+                    {mainRaces.length > 0 ? (
+                      <ul className="mt-1.5 space-y-1" data-testid="room-hero-card-races-list">
+                        {mainRaces.map((race) => (
+                          <li
+                            key={race.id}
+                            data-testid={`room-hero-card-race-${race.id}`}
+                            className="flex min-w-0 items-center gap-1.5 text-[12px] leading-none"
+                          >
+                            <span
+                              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] leading-none font-extrabold tabular-nums"
+                              style={{ background: mileageTheme.trackColor, color: mileageTheme.pctColor }}
+                            >
+                              {race.ddayLabel}
+                            </span>
+                            <span
+                              className="min-w-0 flex-1 truncate font-bold"
+                              style={{ color: mileageTheme.targetColor }}
+                            >
+                              {race.title}
+                            </span>
+                            <span
+                              className="shrink-0 text-[10.5px] leading-none font-bold tabular-nums"
+                              style={{ color: mileageTheme.subColor }}
+                            >
+                              {race.dateShort}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="mt-1.5" data-testid="room-hero-card-races-empty">
+                        <p className="text-[12.5px] leading-tight font-bold" style={{ color: mileageTheme.targetColor }}>
+                          {rh.cardRacesEmpty}
+                        </p>
+                        <p className="mt-1 text-[10.5px] leading-tight font-semibold" style={{ color: mileageTheme.subColor }}>
+                          {rh.cardRacesEmptyHint}
+                        </p>
+                      </div>
+                    )}
+                  </Link>
+                ),
+              },
+            ]}
+          />
         ) : null}
         </div>
       </div>
