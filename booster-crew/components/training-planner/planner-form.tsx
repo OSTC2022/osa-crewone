@@ -2,8 +2,11 @@
 
 import { useState } from 'react'
 import { CrewModal } from '@/components/crew-modal'
+import { useI18n } from '@/components/i18n/locale-provider'
 import { PLANNER_DURATIONS, PLANNER_GOAL_DISTANCES, PLANNER_WEEKDAYS, MUSCLE_CONDITION_LABELS, STRENGTH_LEVEL_LABELS, PLANNER_WEIGHT_TIER_IDS, PLANNER_WEIGHT_TIERS, resolveWeightTier, weightTierBandFor, type PlannerDurationKey, type PlannerGoalDistance, type PlannerMuscleCondition, type PlannerStrengthLevel, type PlannerWeekday } from '@/lib/training-planner-patterns'
-import { suggestWeightTierForGoal, type PlannerInput } from '@/lib/training-planner'
+import { suggestWeightTierForGoal, normalizePlannerIntensityMode, PLANNER_INTENSITY_MODES, PLANNER_INTENSITY_PROFILES, type PlannerInput } from '@/lib/training-planner'
+import { formatMessage } from '@/lib/i18n/messages'
+import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning } from '@/lib/planner-intensity-i18n'
 import { splitHms } from '@/lib/vdot'
 import { Chip, FieldLabel, NumInput, TimeFields } from './planner-ui'
 import { PlannerMemberField } from './planner-member-field'
@@ -89,6 +92,10 @@ export function PlannerForm({
 }) {
   const goalHms = splitHms(draft.goalSeconds)
   const currentHms = splitHms(draft.currentSeconds ?? 0)
+  const { locale, m } = useI18n()
+  const pi = m.plannerIntensity
+  const intensityMode = normalizePlannerIntensityMode(draft.intensityMode)
+  const intensityWarning = plannerIntensityWarning(intensityMode, locale)
   const goalPresets = PLANNER_GOAL_DISTANCES[draft.goalDistance].presets
   const pointDays = draft.pointDays
   const weightTier = resolveWeightTier(draft.weightTier)
@@ -521,6 +528,72 @@ export function PlannerForm({
             </div>
           </div>
         </Block>
+
+        {/* 5. 훈련 강도 · 양 — 4단계 프로필 (balanced 가 기존 계산과 100% 동일) */}
+        <div className="lg:col-span-2">
+          <Block step="5" title={pi.title}>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label={pi.title} data-testid="planner-intensity-group">
+              {PLANNER_INTENSITY_MODES.map((mode) => {
+                const profile = PLANNER_INTENSITY_PROFILES[mode]
+                const active = intensityMode === mode
+                const warn = profile.injuryWarning
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`planner-intensity-${mode}`}
+                    onClick={() => onPatch({ intensityMode: mode })}
+                    className={
+                      'rounded-xl border px-2 py-2 text-left transition ' +
+                      (active
+                        ? warn
+                          ? 'border-orange-500 bg-orange-500 text-white shadow-sm'
+                          : 'border-sky-500 bg-sky-500 text-white shadow-sm'
+                        : warn
+                          ? 'border-orange-300 bg-orange-50/70 text-orange-900 hover:border-orange-400 hover:bg-orange-50'
+                          : 'border-sky-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50')
+                    }
+                  >
+                    <span className="block text-[13px] leading-none font-extrabold">{plannerIntensityLabel(mode, locale)}</span>
+                    <span
+                      className={
+                        'mt-1 block text-[10.5px] leading-tight font-semibold tabular-nums ' +
+                        (active ? 'text-white/85' : 'text-slate-500')
+                      }
+                    >
+                      {formatMessage(pi.volumeLine, {
+                        weekly: profile.weeklyVolumeFactor.toFixed(2),
+                        point: profile.pointSessionFactor.toFixed(2),
+                      })}
+                    </span>
+                    {warn ? (
+                      <span
+                        className={
+                          'mt-1 block text-[10px] leading-tight font-extrabold ' +
+                          (active ? 'text-white' : 'text-orange-700')
+                        }
+                      >
+                        ⚠️
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600" data-testid="planner-intensity-hint">
+              {plannerIntensityHint(intensityMode, locale)}
+            </p>
+            {intensityWarning ? (
+              <p
+                data-testid="planner-intensity-warning"
+                className="mt-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
+              >
+                ⚠️ {intensityWarning}
+              </p>
+            ) : null}
+          </Block>
+        </div>
       </div>
 
       {errors.length > 0 ? (

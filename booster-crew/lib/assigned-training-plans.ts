@@ -11,6 +11,7 @@
 import { addDaysToDateKey, diffDateKeys, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import type { PlannerDay, PlannerInput, PlannerMonth, PlannerWeek, TrainingPlan } from "@/lib/training-planner";
+import { isPlannerIntensityMode } from "@/lib/training-planner";
 import { readPlanRaceSetup, type PlanRaceSetup } from "@/lib/training-plan-race-setup";
 import {
   adjustedDaysMatchWeek,
@@ -1310,6 +1311,12 @@ export function readPlannerInputForEdit(rawPlan: unknown, fallbackStartDate = ""
     startDate,
     weeksOverride,
     eliteStrengthMode: root.eliteStrengthMode === true || rawInput.eliteStrengthMode === true,
+    // 4단계 훈련 강도·양 — plan_json.input 우선, 없으면 루트 intensityMode, 둘 다 없으면 balanced 로 하위호환
+    intensityMode: isPlannerIntensityMode(rawInput.intensityMode)
+      ? rawInput.intensityMode
+      : isPlannerIntensityMode(root.intensityMode)
+        ? root.intensityMode
+        : "balanced",
   };
 }
 

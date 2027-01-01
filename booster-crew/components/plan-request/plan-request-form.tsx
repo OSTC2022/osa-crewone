@@ -19,6 +19,13 @@ import {
   type PlanRequestRaceOption,
 } from "@/lib/plan-requests";
 import { PLANNER_WEEKDAYS, type PlannerWeekday } from "@/lib/training-planner-patterns";
+import {
+  PLANNER_INTENSITY_MODES,
+  PLANNER_INTENSITY_PROFILES,
+  normalizePlannerIntensityMode,
+  type PlannerIntensityMode,
+} from "@/lib/training-planner";
+import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
 
 const inputClass =
   "h-11 w-full min-w-0 rounded-xl border border-sky-200 bg-white px-3 text-[15px] font-semibold text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
@@ -30,6 +37,7 @@ type SubmittedSummary = {
   raceName: string | null;
   raceDate: string | null;
   pointDays: PlannerWeekday[];
+  intensityMode: PlannerIntensityMode;
 };
 
 /**
@@ -67,6 +75,7 @@ export function PlanRequestForm({
 
   const [pointDays, setPointDays] = useState<PlannerWeekday[]>([]);
   const [weekdayError, setWeekdayError] = useState<string | null>(null);
+  const [intensityMode, setIntensityMode] = useState<PlannerIntensityMode>("balanced");
   const [memo, setMemo] = useState("");
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -130,6 +139,7 @@ export function PlanRequestForm({
       goalRaceId: goalRaceId || undefined,
       pointDays,
       memo: memo.trim() || undefined,
+      intensityMode,
     };
     const validated = validatePlanRequestInput(payload, { todayKey: todayKst });
     if (!validated.ok) {
@@ -152,6 +162,7 @@ export function PlanRequestForm({
         raceName: validated.value.goalRaceName,
         raceDate: validated.value.goalRaceDate,
         pointDays: validated.value.pointDays,
+        intensityMode: normalizePlannerIntensityMode(validated.value.intensityMode),
       });
     } catch (err) {
       setFormError(err instanceof Error ? localizePlanRequestError(err.message, locale) : pm.errSubmit);
@@ -207,6 +218,10 @@ export function PlanRequestForm({
             <dd className="font-extrabold text-slate-800">
               {submitted.pointDays.map((d) => localizeWeekday(d, locale)).join(" · ")}
             </dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="font-semibold text-slate-500">{pm.fIntensity}</dt>
+            <dd className="font-extrabold text-slate-800">{plannerIntensityLabel(submitted.intensityMode, locale)}</dd>
           </div>
         </dl>
         <button
@@ -528,6 +543,56 @@ export function PlanRequestForm({
           <p className="text-[11px] leading-relaxed font-semibold text-slate-400">
             {pm.daysHint}
           </p>
+        )}
+      </div>
+
+      {/* 5-2. 원하는 훈련 강도 · 양 (4단계 · 기본 보통) */}
+      <div className="space-y-2">
+        <span className={labelClass}>{pm.intensityLabel}</span>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label={pm.intensityLabel}>
+          {PLANNER_INTENSITY_MODES.map((mode) => {
+            const profile = PLANNER_INTENSITY_PROFILES[mode]
+            const active = intensityMode === mode
+            const warn = profile.injuryWarning
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                data-testid={`plan-request-intensity-${mode}`}
+                onClick={() => {
+                  setIntensityMode(mode)
+                  setFormError(null)
+                }}
+                className={
+                  "rounded-xl border px-2 py-2 text-center text-[12.5px] font-extrabold transition " +
+                  (active
+                    ? warn
+                      ? "border-orange-500 bg-orange-500 text-white shadow-[0_8px_18px_-12px_rgba(234,88,12,0.95)]"
+                      : "border-sky-500 bg-sky-600 text-white shadow-[0_8px_18px_-12px_rgba(37,99,235,0.95)]"
+                    : warn
+                      ? "border-orange-300 bg-orange-50/70 text-orange-900 hover:bg-orange-50"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                }
+              >
+                {plannerIntensityLabel(mode, locale)}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] leading-relaxed font-semibold text-slate-500" data-testid="plan-request-intensity-hint">
+          {plannerIntensityHint(intensityMode, locale)}
+        </p>
+        {plannerIntensityWarning(intensityMode, locale) ? (
+          <p
+            role="alert"
+            data-testid="plan-request-intensity-warning"
+            className="rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
+          >
+            ⚠️ {plannerIntensityWarning(intensityMode, locale)}
+          </p>
+        ) : (
+          <p className="text-[11px] leading-relaxed font-semibold text-slate-400">{pm.intensityHint}</p>
         )}
       </div>
 

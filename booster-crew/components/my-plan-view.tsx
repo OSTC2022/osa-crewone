@@ -14,6 +14,8 @@ import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
 import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
+import { normalizePlannerIntensityMode } from "@/lib/training-planner";
+import { plannerIntensityBadge, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
 import type { StrengthMotionOverrides } from "@/lib/strength-motion-overrides";
@@ -302,6 +304,9 @@ export function MyPlanView({
   const { m, locale } = useI18n();
   const t = m.myPlan;
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
+  // 4단계 훈련 강도·양 — 선택한 강도 배지(없는 기존 플랜은 보통) · very_aggressive 면 부상 주의 배너
+  const planIntensityMode = normalizePlannerIntensityMode(plan.plan.intensityMode);
+  const planIntensityWarningText = plannerIntensityWarning(planIntensityMode, locale);
   // 070 — 보강운동 포함: 관리자가 「러닝 + 근력·보강운동 포함」으로 배정한 플랜(또는 관리자 검수)에만 노출
   const showStrength = plan.strengthIncluded === true || isAdmin;
   // 엘리트 코칭 엔진 2단계 — ⚡ 발목 탄성·짧은 접지 루틴: 「러닝 + 근력·보강운동」 배정(strengthIncluded) + 모드 ON 인 경우에만
@@ -1069,6 +1074,25 @@ export function MyPlanView({
                   {formatMessage(t.releaseFull, { total: plan.totalWeeks })}
                 </span>
               )}
+              <span
+                data-testid="my-plan-intensity-badge"
+                className={
+                  "rounded-full border px-2.5 py-1 text-[10.5px] leading-none font-extrabold " +
+                  (planIntensityMode === "very_aggressive"
+                    ? "border-orange-300 bg-orange-50 text-orange-800"
+                    : "border-sky-200 bg-white text-slate-600")
+                }
+              >
+                {plannerIntensityBadge(planIntensityMode, locale)}
+              </span>
+              {!isAdmin && plan.totalWeeks > 1 ? (
+                <span
+                  data-testid="my-plan-weekly-note"
+                  className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] leading-none font-bold text-sky-700"
+                >
+                  {t.weeklyReleaseNote}
+                </span>
+              ) : null}
               <span className="text-[11px] font-semibold text-slate-400">{formatMessage(t.memberName, { name: memberName })}</span>
             </div>
             <div className="mt-2 flex items-start justify-between gap-2">
@@ -1109,6 +1133,15 @@ export function MyPlanView({
             />
           </div>
         </div>
+        {/* very_aggressive(매우 공격적) 선택 플랜 — 부상 주의 경고 배너 */}
+        {planIntensityWarningText ? (
+          <div
+            data-testid="my-plan-intensity-warning"
+            className="mt-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
+          >
+            ⚠️ {planIntensityWarningText}
+          </div>
+        ) : null}
         {showLibraryTools ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="my-plan-video-library-wrap">
             <Link

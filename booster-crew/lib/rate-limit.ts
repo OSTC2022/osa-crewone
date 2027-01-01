@@ -213,6 +213,8 @@ export const RATE_LIMIT_POLICIES = {
   "training-plan:feedback": { limit: 30, windowMs: 60_000 },
   // 069 — 회원 「내 대회 설정」(메인 대회·종목·서브 대회) 저장 — 종목/날짜 변경 시 스케줄 재생성
   "training-plan:race-setup": { limit: 20, windowMs: 60_000 },
+  // 일반 회원 러닝 전용 셀프 주간 프로그램 생성 (POST /api/training-plans/me/self)
+  "training-plan:self-create": { limit: 10, windowMs: 60_000 },
   "admin:training-plan-write": { limit: 30, windowMs: 60_000 },
   // 간편 스케줄 신청 링크(/plan-request) 제출 — 비로그인 포함 공개 POST · 관리자 받은 신청 삭제
   "plan-request:submit": { limit: 10, windowMs: 60_000 },
