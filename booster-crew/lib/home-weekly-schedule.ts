@@ -35,6 +35,16 @@ export type HomeWeeklyDayModel = {
   summary: string;
   /** 제목에 거리가 이미 들어 있지 않을 때만 보여 줄 보조 거리 라벨(예: "13.3km") */
   distanceLabel: string | null;
+  /** 목표 페이스 한 줄 — 예: "M 1km당 4'51\"~5'18\"/km · 400m(1바퀴) 1'56\"~2'07\"" (없으면 null) */
+  paceText: string | null;
+  /** 목표 심박 한 줄 — 예: "131~144 bpm (Z3)" (없으면 null) */
+  hrText: string | null;
+  /** 실행 방법 — 워밍업·본훈련·회복·쿨다운 단계와 「📖 용어 설명」 줄 (옛 플랜은 짧은 문장 · 휴식일은 빈 배열) */
+  main: string[];
+  /** 코칭 메모 (없으면 null) */
+  note: string | null;
+  /** 예상 소요 시간(분) (없으면 null) */
+  durationMin: number | null;
 };
 
 export type HomeWeeklyScheduleModel =
@@ -75,12 +85,43 @@ export type HomeWeeklyScheduleModel =
 /** 제목 안에 이미 거리(km)가 들어 있는지 — "이지런 11km + 스트라이드", "LSD 24.5km (후반 빌드업)" */
 const KM_IN_TITLE_RE = /\d+(?:[.,]\d+)?\s*km/i;
 
+/** 실행 방법(main) 직렬화 상한 — 긴 옛 플랜·비정상 데이터로도 모달이 무너지지 않게 */
+const MAX_MAIN_LINES = 24;
+const MAX_MAIN_LINE_CHARS = 400;
+
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
 function datePart(value: unknown): string {
   return String(value ?? "").trim().slice(0, 10);
+}
+
+/** 비어 있지 않은 문자열만 남기고 앞뒤 공백 제거 — 없으면 null */
+function safeText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const s = value.trim();
+  return s ? s : null;
+}
+
+/** main 문자열 배열 안전 직렬화 — 옛 플랜(짧은 문장) · 누락 · 비문자열 항목도 버틴다 */
+function safeLines(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const s = safeText(item);
+    if (!s) continue;
+    out.push(s.length > MAX_MAIN_LINE_CHARS ? `${s.slice(0, MAX_MAIN_LINE_CHARS - 1)}…` : s);
+    if (out.length >= MAX_MAIN_LINES) break;
+  }
+  return out;
+}
+
+/** durationMin 안전 직렬화 — 양의 유한수만 정수(분)로, 아니면 null */
+function safeDurationMin(value: unknown): number | null {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n);
 }
 
 /**
@@ -172,6 +213,13 @@ export function buildHomeWeeklySchedule(args: {
       distanceKm,
       summary: isRest ? "" : title,
       distanceLabel: !isRest && distanceKm > 0 && !KM_IN_TITLE_RE.test(title) ? `${distanceKm}km` : null,
+      // 상세(목표 페이스·실행 방법·코칭 메모·심박·예상 시간) — 휴식일은 조용한 안내 한 줄만 보여 주므로 비운다.
+      // 근력·보강운동(day.strength)은 어떤 필드에도 담지 않는다(러닝 스케줄만).
+      paceText: isRest ? null : safeText(day.paceText),
+      hrText: isRest ? null : safeText(day.hrText),
+      main: isRest ? [] : safeLines(day.main),
+      note: isRest ? null : safeText(day.note),
+      durationMin: isRest ? null : safeDurationMin(day.durationMin),
     };
   });
 
