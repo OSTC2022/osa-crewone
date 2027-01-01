@@ -15,7 +15,8 @@ import {
   type CalendarParticipationState,
 } from "@/lib/crew-attendance-sync";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
-import { pickNextEntryRun, type EntryRunInfo } from "@/lib/kakao-entry";
+import { type EntryRunInfo } from "@/lib/kakao-entry";
+import { pickCaptainNoticeRun } from "@/lib/captain-kakao-notice";
 import {
   CALENDAR_WEEKDAY_LABELS,
   CREW_EVENT_LOCATION_MAX,
@@ -321,42 +322,7 @@ export function CrewCalendarBoard({
    */
   const kakaoNextRun = useMemo<EntryRunInfo | null>(() => {
     if (isPublicView) return null;
-    const regularCandidates: Array<EntryRunInfo & { dateKey: string }> = [];
-    for (const run of month.regularRuns) {
-      regularCandidates.push({
-        dateKey: run.dateKey,
-        startTime: run.time,
-        location: run.location,
-        title: run.summary || "정기런",
-        distance: run.targetDistance,
-        pace: run.pace ?? null,
-        attendeeCount: run.guestRsvps?.length ?? 0,
-        isRegularRun: true,
-      });
-    }
-    for (const ev of month.events) {
-      if (!ev.isRegularRun) continue;
-      regularCandidates.push({
-        dateKey: ev.dateKey,
-        startTime: ev.startTime,
-        location: ev.location,
-        title: ev.title,
-        attendeeCount: ev.guestRsvps?.length ?? 0,
-        isRegularRun: true,
-      });
-    }
-    const nextRegular = pickNextEntryRun(regularCandidates, month.todayKey);
-    if (nextRegular) return nextRegular;
-    const eventCandidates: Array<EntryRunInfo & { dateKey: string }> = month.events.map((ev) => ({
-      dateKey: ev.dateKey,
-      startTime: ev.startTime,
-      location: ev.location,
-      title: ev.title,
-      eventType: ev.eventType,
-      attendeeCount: ev.guestRsvps?.length ?? 0,
-      isRegularRun: false,
-    }));
-    return pickNextEntryRun(eventCandidates, month.todayKey);
+    return pickCaptainNoticeRun(month);
   }, [isPublicView, month]);
 
   const eventsByDate = useMemo(() => {

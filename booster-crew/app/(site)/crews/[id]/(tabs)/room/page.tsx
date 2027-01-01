@@ -21,11 +21,13 @@ import { CrewMembersPanel, type RoomMemberItem } from "@/components/crew-members
 import { HChipStrip } from "@/components/h-scroll-chips";
 import { RoomBoardList } from "@/components/room-board-list";
 import { RoomUnifiedHeader } from "@/components/room-unified-header";
+import { CaptainKakaoNoticeCta } from "@/components/captain-kakao-notice-cta";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { buildBoardShareUrl } from "@/lib/share-links";
 import { SITE_URL } from "@/lib/site-brand";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
 import { getCrewDirectory, type CrewDirectoryEntry } from "@/lib/crew-directory";
+import { loadCaptainKakaoNotice, type CaptainKakaoNoticeData } from "@/lib/captain-kakao-notice-server";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/crew-monthly-target";
 import { parseCardCustomization } from "@/lib/card-custom";
@@ -96,6 +98,24 @@ function withFreshCrewOverrides(
     monthlyTargetKm: resolveCrewMonthlyTargetKm(monthlyKm, crew.monthly_target_km),
     monthlyTargetIsCustom: parseStoredMonthlyTargetKm(crew.monthly_target_km) !== null,
   };
+}
+
+/**
+ * 크루장·운영진 전용 '첫 3초 카톡 공지' CTA — 크루방 첫 화면 상단(RoomUnifiedHeader 바로 아래).
+ *  · 캡틴 공지 데이터가 없으면(일반 크루원 · canManage=false) 아무것도 그리지 않는다.
+ */
+function renderCaptainNotice(notice: CaptainKakaoNoticeData | null | undefined) {
+  if (!notice) return null;
+  return (
+    <CaptainKakaoNoticeCta
+      crewId={notice.crewId}
+      crewName={notice.crewName}
+      initialShareEnabled={notice.shareEnabled}
+      initialToken={notice.token}
+      run={notice.run}
+      regularRunInfo={notice.regularRunInfo}
+    />
+  );
 }
 
 export default async function CrewRoomPage({
@@ -188,6 +208,13 @@ export default async function CrewRoomPage({
   }
 
   const canManage = isMember && (isCrewAdmin(viewerMember) || isPlatformAdmin(viewerMember));
+  // 크루장·운영진에게만: 공개 공유 상태 + 다음 정기런(카톡 공지 CTA 데이터)을 먼저 불러 두고 각 탭의 Promise.all 에 합류한다
+  const captainNoticePromise: Promise<CaptainKakaoNoticeData | null> = canManage
+    ? loadCaptainKakaoNotice(crew).catch((error) => {
+        console.error("[room] captain notice", error instanceof Error ? error.message : error);
+        return null;
+      })
+    : Promise.resolve(null);
   const tabOrder = normalizeRoomTabOrder(crew.room_tab_order);
   // 쿼리스트링 tab 이 없으면 운영진이 저장한 순서의 맨 앞 탭이 기본 진입 화면
   const activeTab: RoomTabKey = isRoomTabKey(sp.tab) ? sp.tab : tabOrder[0];
@@ -215,7 +242,7 @@ export default async function CrewRoomPage({
     //  · crew_mileage_logs 는 대항전 메인 크루 1곳에만 저장되지만, 단순 랭킹은 크루원 기준으로 집계한다.
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes, rouletteConfig] = await Promise.all([
+    const [directory, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, rankingPrizes, rouletteConfig, captainNotice] = await Promise.all([
       getCrewDirectory(),
       memberIds.length > 0
         ? db
@@ -243,6 +270,7 @@ export default async function CrewRoomPage({
       loadCrewRankingPrizes(crew.id),
       // ⚙ 룰렛 추첨 사용 여부(종목별) — 상단 상품 바의 🎡 룰렛 / 🏆 1등 지급 칩 문구에 사용
       loadCrewRouletteConfig(crew.id),
+      captainNoticePromise,
     ]);
     if (logsRes.error) console.error("[room-ranking] logs", logsRes.error.message);
     if (attendanceRes.error) console.error("[room-ranking] attendance", attendanceRes.error.message);
@@ -302,6 +330,7 @@ export default async function CrewRoomPage({
             isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
           />
         ) : null}
+        {renderCaptainNotice(captainNotice)}
 
         {/* 초컴팩트 3줄 헤더 — ① 제목+월 선택 ② 마일리지↔출석 50:50 탭 ③ 🎁 이번 달 상품·🎡 룰렛 바 → 포디움이 바로 보인다 */}
         <section className="panel relative overflow-hidden p-3 sm:p-4" data-testid="crew-monthly-ranking">
@@ -398,7 +427,7 @@ export default async function CrewRoomPage({
     // 실제 개인 마일리지(crew_mileage_logs.distance_km 100%) — 이 크루 승인 크루원 기록을 크루원 기준으로 합산
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, logsRes, hero, crewBadgeTask, viewerShoeBoard] = await Promise.all([
+    const [directory, logsRes, hero, crewBadgeTask, viewerShoeBoard, captainNotice] = await Promise.all([
       getCrewDirectory(),
       memberIds.length > 0
         ? db
@@ -412,6 +441,7 @@ export default async function CrewRoomPage({
       loadCrewBadges(db, crew),
       // 👟 내 신발장 (보는 사람 본인) — 마일리지 탭 상단
       loadShoeBoard(db, viewerId),
+      captainNoticePromise,
     ]);
     if (logsRes.error) console.error("[room-mileage] logs", logsRes.error.message);
 
@@ -466,6 +496,7 @@ export default async function CrewRoomPage({
             isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
           />
         ) : null}
+        {renderCaptainNotice(captainNotice)}
         <ShoeCloset initialBoard={viewerShoeBoard} />
         <CrewMileagePanel
           crewId={crew.id}
@@ -493,7 +524,7 @@ export default async function CrewRoomPage({
     // 단순 크루 마일리지 — 이 크루 승인 크루원의 기록을 크루원 기준으로 집계(2개 크루 가입 시 양쪽 반영)
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    const [directory, pendingRequests, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, attDayRes] = await Promise.all([
+    const [directory, pendingRequests, logsRes, attendanceRes, connsRes, hero, crewBadgeTask, attDayRes, captainNotice] = await Promise.all([
       getCrewDirectory(),
       canManage ? getPendingJoinRequests(crew.id) : Promise.resolve([]),
       memberIds.length > 0
@@ -524,6 +555,7 @@ export default async function CrewRoomPage({
         .eq("crew_id", crew.id)
         .eq("schedule_date", attendanceDate)
         .maybeSingle(),
+      captainNoticePromise,
     ]);
     if (attDayRes.error) console.error("[room-members] attendance day", attDayRes.error.message);
     const attDayRow = (attDayRes.data as { id: string; is_regular_run?: boolean | null; is_hidden?: boolean | null } | null) ?? null;
@@ -605,6 +637,7 @@ export default async function CrewRoomPage({
             isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
           />
         ) : null}
+        {renderCaptainNotice(captainNotice)}
         <CrewMembersPanel
           crewId={crew.id}
           members={roomMembers}
@@ -626,12 +659,13 @@ export default async function CrewRoomPage({
   }
 
   /* ─────────────────────────────── 게시판 탭 ─────────────────────────────── */
-  const [posts, directory, pendingJoinCount, hero, crewBadgeTask] = await Promise.all([
+  const [posts, directory, pendingJoinCount, hero, crewBadgeTask, captainNotice] = await Promise.all([
     getCrewRoomPosts({ crewId: crew.id, category, q, viewerId }),
     getCrewDirectory(),
     canManage ? getPendingJoinRequestCount(crew.id) : Promise.resolve(0),
     loadRoomHeroExtras(crew),
     loadCrewBadges(db, crew),
+    captainNoticePromise,
   ]);
   const crewEntryRaw = directory.entries.find((e) => e.id === crew.id) ?? null;
   const crewEntry = withFreshCrewOverrides(crewEntryRaw, crew);
@@ -662,6 +696,7 @@ export default async function CrewRoomPage({
           isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
         />
       ) : null}
+      {renderCaptainNotice(captainNotice)}
       {canManage && pendingJoinCount > 0 ? (
         <Link
           href={`/crew?crewId=${encodeURIComponent(crew.id)}&tab=approvals#approvals`}
