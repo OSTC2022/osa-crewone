@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 /**
  * /api/strength/guides — 보강운동 자세 가이드 글 수정값 (관리자 전용 쓰기)
  *
- *  · GET    : 로그인 회원 — 지금 적용 중인 수정값 맵 { overrides } 을 돌려준다.
+ *  · GET    : 플랫폼 관리자만 — 지금 적용 중인 수정값 맵 { overrides } 을 돌려준다(일반 회원 403).
  *             저장소에 닿지 못해도 200 + 빈 맵(storage: "unavailable") — 화면은 기본 문구로 그대로 동작.
  *  · PATCH  : 플랫폼 관리자(platform_role === "admin")만 — body { exerciseId, override } 저장.
  *  · DELETE : 플랫폼 관리자만 — ?exerciseId=... (또는 body) 수정값 삭제 = 기본값으로 되돌리기.
@@ -24,6 +24,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const auth = await requireSession();
   if (auth.error) return auth.error;
+  // 🔒 보강운동 자세 가이드 조회는 플랫폼 관리자 전용 (일반 회원 차단)
+  if (!isPlatformAdmin(auth.session.member)) {
+    return jsonError("플랫폼 관리자만 자세 가이드 수정값을 볼 수 있습니다.", 403);
+  }
   const { overrides, storage } = await loadStrengthGuideOverrides();
   const response = jsonOk({ overrides, storage });
   response.headers.set("Cache-Control", "no-store");

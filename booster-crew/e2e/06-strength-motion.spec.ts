@@ -223,12 +223,12 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     expectNoPageIssues(issues, "/strength?preview=admin&motion=single-leg-hip-thrust");
   });
 
-  test("일반 회원 /my-plan/preview — 루틴 모달이 저장된 3D 모션을 먼저 재생 · 실사 영상 전환 · 관리자 도구 비노출", async ({
+  test("관리자 /my-plan/preview?admin=1 — 루틴 모달이 저장된 3D 모션을 먼저 재생 · 실사 영상 전환 · 관리자 도구 노출", async ({
     page,
   }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
-    await page.goto("/my-plan/preview?motion=plank", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?admin=1&motion=plank", { waitUntil: "networkidle" });
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
 
     // 2027-01-01 루틴(공개 85종 조합) — 클램쉘 · 플랭크 업다운 · 발목 돌리기 · 플랭크(3D 모션 저장본)
@@ -240,13 +240,12 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     await expect(modal).toBeVisible();
     await expect(page.locator('[data-testid="pose-guide-name"]')).toContainText("플랭크");
 
-    // 3D 모션 먼저 재생 — 실사 영상 아님 · 관리자 버튼 없음
+    // 3D 모션 먼저 재생 — 실사 영상 아님 · 관리자 도구(글 수정·모션 해제·스튜디오) 노출
     await expect(page.locator('[data-testid="pose-motion-badge"]')).toHaveText("🧊 3D 모션 · 자동 반복");
     await page.waitForSelector('[data-testid="pose-motion-stage"] canvas', { timeout: 20000 });
     await expect(page.locator('[data-testid="pose-video"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="pose-motion-reset"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="pose-studio-link"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pose-motion-reset"]')).toBeVisible();
     await expect(page.locator('[data-testid="pose-media-toggle-motion"]')).toHaveAttribute("aria-pressed", "true");
 
     // 3D 모션 재생/일시정지
@@ -281,8 +280,8 @@ test.describe("3D 모션 저장본 → 자세 가이드 모달 반영 (390×844)
     await expect(page.locator('[data-testid="pose-media-toggle"]')).toHaveCount(0);
     await page.locator('[data-testid="pose-guide-close"]').click();
 
-    await expectNoHorizontalOverflow(page, "일반 회원 3D 모션 모달");
-    expectNoPageIssues(issues, "/my-plan/preview?motion=plank");
+    await expectNoHorizontalOverflow(page, "관리자 3D 모션 모달");
+    expectNoPageIssues(issues, "/my-plan/preview?admin=1&motion=plank");
   });
 
   test("실사 재현 3컷 저장 — 참조 시트·개별 3컷 PNG + manifest JSON 다운로드 · 원래 재생 상태 복원", async ({ page }) => {

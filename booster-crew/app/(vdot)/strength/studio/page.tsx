@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
 import { StrengthMotionStudioLoader } from "@/components/strength-motion-studio-loader";
-import { StrengthLibraryAdminOnlyNotice } from "@/components/strength-video-library";
+import { StrengthComingSoonNotice } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -20,8 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * /strength/studio — 보강운동 3D 모션 에디터 MVP (관리자 전용)
  *  · 접근 정책은 /strength 보관함과 동일한 resolveStrengthLibraryAccess 를 그대로 재사용한다.
- *      - 비로그인 → /login?next=/strength/studio (vdot 레이아웃이라 실제 307 redirect)
- *      - 로그인·비관리자 → 「관리자 전용 메뉴예요.」 안내만 (에디터·3D 청크 비노출)
+ *      - 🔒 비로그인 · 로그인·비관리자 → 「보강운동은 현재 준비 중입니다」 안내만 (에디터·3D 청크 비노출)
  *      - 플랫폼 총관리자(platform_role === "admin") → 3D 모션 스튜디오
  *  · 저장된 3D 모션은 crew_site_settings(key=strength_motion_overrides)에서 서버가 미리 읽어 내려보낸다 —
  *    저장(PATCH)·삭제(DELETE)는 /api/strength/motions (관리자 전용) · 모든 회원 자세 가이드 모달에 즉시 반영.
@@ -51,7 +49,7 @@ export default async function StrengthMotionStudioPage({
     );
   }
   if (preview === "member") {
-    return <StrengthLibraryAdminOnlyNotice />;
+    return <StrengthComingSoonNotice />;
   }
 
   const session = await getSession();
@@ -59,8 +57,8 @@ export default async function StrengthMotionStudioPage({
     hasSession: Boolean(session),
     isPlatformAdmin: isPlatformAdmin(session?.member),
   });
-  if (access === "login" || !session) redirect("/login?next=/strength/studio");
-  if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
+  // 🔒 일반 유저 전체 블라인드 — 비로그인·비관리자 모두 준비 중 안내만
+  if (access !== "admin" || !session) return <StrengthComingSoonNotice />;
 
   // 관리자가 저장한 3D 모션 맵(crew_site_settings) — 실패해도 빈 맵으로 내려가 기본 프리셋을 보여 준다
   const motionOverrides = (await loadStrengthMotionOverrides()).overrides;

@@ -229,7 +229,48 @@ function LibraryGrid({
 }
 
 /* ------------------------------------------------------------------ */
-/*  관리자 전용 안내 (일반 회원이 /strength 에 들어온 경우)              */
+/*  🔒 보강운동 준비 중 안내 — 일반 회원(비로그인 포함)이 /strength ·      */
+/*  /strength/studio 에 들어온 경우: 영상·목록·3D 스튜디오 없이 이 화면만 */
+/* ------------------------------------------------------------------ */
+
+export function StrengthComingSoonNotice() {
+  const { m } = useI18n();
+  const st = m.strength;
+  return (
+    <div className="mx-auto max-w-lg" data-testid="strength-coming-soon">
+      <div className="panel relative overflow-hidden p-6 text-center sm:p-8">
+        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-slate-400 via-slate-300 to-slate-200" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-slate-600">
+          {st.comingSoonBadge}
+        </span>
+        <h1
+          data-testid="strength-coming-soon-title"
+          className="mt-3 text-[18px] leading-snug font-extrabold tracking-tight text-slate-900"
+        >
+          {st.comingSoonTitle}
+        </h1>
+        <p
+          data-testid="strength-coming-soon-body"
+          className="mt-1.5 text-[12.5px] leading-relaxed font-semibold break-keep text-slate-500"
+        >
+          {st.comingSoonBody}
+        </p>
+        <div className="mt-5 flex justify-center">
+          <Link
+            href="/home"
+            data-testid="strength-coming-soon-home"
+            className="inline-flex h-10 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-[12.5px] leading-none font-extrabold text-sky-700 hover:bg-sky-50"
+          >
+            {st.comingSoonHome}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  관리자 전용 안내 (기존 컴포넌트 — 현행 /strength 는 준비 중 안내를 쓴다) */
 /* ------------------------------------------------------------------ */
 
 export function StrengthLibraryAdminOnlyNotice() {

@@ -3,7 +3,14 @@ import Link from "next/link";
 import { IconArrowRight, IconCheck } from "@/components/crewone-icons";
 import { GuideCard, GuideCategoryBadge } from "@/components/guides/guide-card";
 import { GuidesCta } from "@/components/guides/guides-cta";
-import { getGuideCategory, isAllowedGuideHref, type Guide, type GuideCardData, type GuideSection } from "@/lib/guides";
+import {
+  STRENGTH_BLIND_HREF,
+  getGuideCategory,
+  isAllowedGuideHref,
+  type Guide,
+  type GuideCardData,
+  type GuideSection,
+} from "@/lib/guides";
 import { localizeGuideCategoryLabel } from "@/lib/i18n/labels";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -104,9 +111,12 @@ function GuideSectionBlock({ section }: { section: GuideSection }) {
 export async function GuideArticleView({
   guide,
   related,
+  hideStrength = false,
 }: {
   guide: Guide;
   related: GuideCardData[];
+  /** 🔒 일반 회원(비관리자) — 보강운동(/strength) 내부 링크를 숨긴다 */
+  hideStrength?: boolean;
 }) {
   const locale = await getRequestLocale();
   const gt = getMessages(locale).guides;
@@ -117,7 +127,9 @@ export async function GuideArticleView({
     { id: "checklist", label: guide.checklist.title },
     { id: "faq", label: gt.faqTitle },
   ];
-  const resources = guide.resources.filter((resource) => isAllowedGuideHref(resource.href));
+  const resources = guide.resources.filter(
+    (resource) => isAllowedGuideHref(resource.href) && !(hideStrength && resource.href === STRENGTH_BLIND_HREF),
+  );
 
   return (
     <article className="mx-auto max-w-3xl" data-testid="guide-article">

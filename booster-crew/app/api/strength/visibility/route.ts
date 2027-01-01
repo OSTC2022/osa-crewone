@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 /**
  * /api/strength/visibility — 보강운동 공개/비공개 목록 (관리자 전용 쓰기)
  *
- *  · GET   : 로그인 회원 — 지금 적용 중인 비공개 목록 { hiddenIds, storage, source } 을 돌려준다.
+ *  · GET   : 플랫폼 관리자만 — 지금 적용 중인 비공개 목록 { hiddenIds, storage, source } 을 돌려준다(일반 회원 403).
  *            저장값이 없으면 기본 15종 숨김(DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS).
  *            저장소에 닿지 못해도 200 + 기본 15종(storage: "unavailable").
  *  · PATCH : 플랫폼 관리자(platform_role === "admin")만 — body { hiddenIds: string[] } 저장(전체 덮어쓰기).
@@ -23,6 +23,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const auth = await requireSession();
   if (auth.error) return auth.error;
+  // 🔒 보강운동 조회는 플랫폼 관리자 전용 (일반 회원 차단)
+  if (!isPlatformAdmin(auth.session.member)) {
+    return jsonError("플랫폼 관리자만 보강운동 공개 설정을 볼 수 있습니다.", 403);
+  }
   const { hiddenIds, storage, source } = await loadStrengthHiddenExerciseIds();
   const response = jsonOk({ hiddenIds, storage, source });
   response.headers.set("Cache-Control", "no-store");

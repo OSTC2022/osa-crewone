@@ -39,6 +39,7 @@ export function PlannerOverview({
   totalPeriod,
   showEliteNutrition = false,
   showEliteStrength = false,
+  blindStrength = false,
 }: {
   plan: TrainingPlan
   /** 주간 공개 모드에서 plan.weeks 가 공개 주차만 담긴 때 — 전체 기간 표시용 */
@@ -47,8 +48,14 @@ export function PlannerOverview({
   showEliteNutrition?: boolean
   /** 총관리자 플래너(/pace/planner) 전용 — ⚡ 엘리트 탄력·발목 강성 모드 주간 배치 요약(회원 화면·가이드 탭에서는 숨김) */
   showEliteStrength?: boolean
+  /** 🔒 일반 회원(비관리자) 보강운동 블라인드 — 근력 원칙·근력 문구를 숨긴다 */
+  blindStrength?: boolean
 }) {
   const [showPrinciples, setShowPrinciples] = useState(false)
+  const principles = blindStrength ? plan.principles.filter((rule) => rule.id !== 'strength') : plan.principles
+  // 🔒 일반 회원 보강운동 블라인드 — 근력·보강 문구가 들어간 경고·근거 줄과 분석 출처 표는 숨긴다
+  const textBlind = (text: string) => !blindStrength || !/(근력|보강)/.test(text)
+  const warnings = plan.warnings.filter((item) => textBlind(item.text))
   const dur = PLANNER_DURATIONS[plan.input.duration]
   const w = plan.weight
   const eliteNutrition = showEliteNutrition
@@ -135,9 +142,9 @@ export function PlannerOverview({
       </div>
 
       {/* 경고 */}
-      {plan.warnings.length > 0 ? (
+      {warnings.length > 0 ? (
         <div className="space-y-1.5" data-testid="planner-warnings">
-          {plan.warnings.map((item, i) => (
+          {warnings.map((item, i) => (
             <p
               key={i}
               className={`rounded-xl border px-3 py-2 text-[12px] font-semibold leading-relaxed ${WARN_STYLES[item.level]}`}
@@ -153,7 +160,11 @@ export function PlannerOverview({
         <Card className="p-3 sm:p-4" dataTestId="weight-card">
           <CardTitle
             title="추천 감량 · 컨디션 분석"
-            hint="성별·키·체중·수준·근력/근육 상태·기간을 반영한 권장치 (의학적 진단 아님)"
+            hint={
+              blindStrength
+                ? "성별·키·체중·수준·기간을 반영한 권장치 (의학적 진단 아님)"
+                : "성별·키·체중·수준·근력/근육 상태·기간을 반영한 권장치 (의학적 진단 아님)"
+            }
             right={
               <span
                 data-testid="weight-tier-badge"
@@ -235,7 +246,7 @@ export function PlannerOverview({
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{w.safeRateNote}</p>
 
           <ul className="mt-2 space-y-1 text-[11.5px] leading-relaxed text-slate-600">
-            {w.rationale.map((r, i) => (
+            {w.rationale.filter(textBlind).map((r, i) => (
               <li key={i}>· {r}</li>
             ))}
           </ul>
@@ -256,9 +267,9 @@ export function PlannerOverview({
             </div>
           ) : null}
 
-          {w.warnings.length > 0 ? (
+          {w.warnings.filter(textBlind).length > 0 ? (
             <ul className="mt-2.5 space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-amber-800">
-              {w.warnings.map((t, i) => (
+              {w.warnings.filter(textBlind).map((t, i) => (
                 <li key={i}>· {t}</li>
               ))}
             </ul>
@@ -623,7 +634,7 @@ export function PlannerOverview({
         {showPrinciples ? (
           <div className="mt-3 space-y-3" data-testid="principles-panel">
             <ul className="grid gap-1.5 sm:grid-cols-2">
-              {plan.principles.map((rule) => (
+              {principles.map((rule) => (
                 <li key={rule.id} className="rounded-xl border border-sky-100 bg-sky-50/40 px-2.5 py-2">
                   <p className="text-[12px] font-bold text-slate-800">{rule.title}</p>
                   <p className="text-[11px] leading-relaxed text-slate-600">{rule.detail}</p>
@@ -631,6 +642,7 @@ export function PlannerOverview({
                 </li>
               ))}
             </ul>
+            {!blindStrength ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-left text-[11px]">
                 <thead>
@@ -661,6 +673,7 @@ export function PlannerOverview({
                 </tbody>
               </table>
             </div>
+            ) : null}
             <p className="text-[10.5px] leading-relaxed text-slate-400">
               페이스 기준값은 공개된 Daniels&apos; Running Formula를 참고했습니다 (VDOT®는 The Run SMART Project, LLC의 등록상표).
               심박 구간·LT1/LT2·E·M·T·I·R 훈련 페이스는 CrewOne 트레이닝 랩 모듈을 그대로 사용합니다.
@@ -668,13 +681,13 @@ export function PlannerOverview({
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {plan.principles.slice(0, 4).map((r) => (
+            {principles.slice(0, 4).map((r) => (
               <span key={r.id} className="rounded-full border border-sky-100 bg-sky-50/50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                 {r.title}
               </span>
             ))}
             <span className="rounded-full border border-sky-100 bg-sky-50/50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-              +{plan.principles.length - 4}
+              +{Math.max(0, principles.length - 4)}
             </span>
           </div>
         )}

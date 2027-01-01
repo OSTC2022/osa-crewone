@@ -643,12 +643,21 @@ test("070 회원 응답 강제 — 러닝만(플래그 없음/false) 플랜은 �
   assert.equal(adminView.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
 });
 
-test("070 보강운동 포함(true) 배정 회원만 근력·보강운동 데이터가 보인다", () => {
+test("070 · 🔒 보강운동 블라인드 — strengthIncluded(true) 여도 일반 회원 응답은 벗겨지고 관리자만 원본 유지", () => {
   const onPlan = { ...makePlan(), strengthIncluded: true };
   const on = ap.buildMemberAssignedPlan(makeRowWithPlan(onPlan), "2026-12-31");
   assert.ok(on);
-  assert.equal(on.strengthIncluded, true);
-  assert.equal(on.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
+  assert.equal(on.strengthIncluded, false, "일반 회원 응답 strengthIncluded=false");
+  assert.equal(on.plan.strengthIncluded, false);
+  assert.equal(on.plan.weeks.every((w) => w.days.every((d) => d.strength === null)), true, "일반 회원 응답에 day.strength 없음");
+  assert.equal(on.plan.principles.some((p) => p.id === "strength"), false, "근력 원칙 없음");
+
+  // 관리자(isAdmin)는 저장된 원본 그대로 — 보강운동 포함 플랜의 근력 데이터가 보인다
+  const adminOn = ap.buildMemberAssignedPlan(makeRowWithPlan(onPlan), "2026-12-31", { isAdmin: true });
+  assert.ok(adminOn);
+  assert.equal(adminOn.strengthIncluded, true);
+  assert.equal(adminOn.plan.weeks.some((w) => w.days.some((d) => Boolean(d.strength))), true);
+  assert.equal(adminOn.plan.principles.some((p) => p.id === "strength"), true);
 
   // 대회 설정으로 스케줄을 다시 짜도 「보강운동 포함」 표시가 유지된다
   const row = { start_date: onPlan.weeks[0].startDate, race_date: onPlan.weeks[onPlan.weeks.length - 1].endDate, weeks: onPlan.weeksCount };

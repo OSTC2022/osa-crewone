@@ -86,39 +86,39 @@ test.describe("광장 대회 일정 공개 보기 (390×844)", () => {
 });
 
 /**
- * 2단계 QA — 러닝 가이드(/guides) 허브 · 상세 6편 비로그인 공개
+ * 2단계 QA — 러닝 가이드(/guides) 허브 · 상세 비로그인 공개
  *  · /guides 는 (site) 레이아웃 아래 비로그인 200 — SEO 핵심 라우트
- *  · 허브: 카테고리 필터(전체 · 크루 운영 · 러닝·마라톤 · 보강운동 · 서비스 안내)가 카드 목록을 거른다
+ *  · 허브: 카테고리 필터(전체 · 크루 운영 · 러닝·마라톤 · 서비스 안내)가 카드 목록을 거른다
+ *  · 🔒 보강운동 블라인드 — 일반(비로그인)에게는 「보강운동」 카테고리·가이드가 숨고(상세 404),
+ *    관리자 미리보기(?preview=admin)에는 그대로 보인다.
  */
 test.describe("러닝 가이드 허브 · 상세 (390×844 · 비로그인 200)", () => {
   const GUIDE_SLUGS = [
     "running-crew-schedule-management",
     "marathon-vdot-pace-guide",
-    "runner-strength-routine-100",
     "half-marathon-12-week-plan",
     "running-crew-onboarding-guide",
     "crewone-features-guide",
   ];
 
-  test("/guides 허브 — 카테고리 필터가 카드 목록을 거른다 · 390px 가로 넘침 0", async ({ page }) => {
+  test("/guides 허브 — 카테고리 필터가 카드 목록을 거른다 · 🔒 보강운동 카테고리/카드 비노출 · 390px 가로 넘침 0", async ({ page }) => {
     const issues = trackPageIssues(page);
     const res = await page.goto("/guides", { waitUntil: "networkidle" });
     expect(res?.status(), "/guides HTTP 200 (비로그인)").toBe(200);
 
     await expect(page.locator('[data-testid="guides-hub"]')).toBeVisible();
-    await expect(page.locator('[data-testid="guides-count"]')).toContainText("전체 · 6편");
-    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(6);
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("전체 · 5편");
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(5);
+    // 🔒 보강운동 필터 칩·카드가 없다
+    await expect(page.locator('[data-testid="guide-filter-strength"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="guide-card-runner-strength-routine-100"]')).toHaveCount(0);
 
     await page.locator('[data-testid="guide-filter-crew"]').click();
     await expect(page.locator('[data-testid="guides-count"]')).toContainText("크루 운영 · 2편");
     await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(2);
 
-    await page.locator('[data-testid="guide-filter-strength"]').click();
-    await expect(page.locator('[data-testid="guides-count"]')).toContainText("보강운동 · 1편");
-    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(1);
-
     await page.locator('[data-testid="guide-filter-all"]').click();
-    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(6);
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(5);
 
     // 공개 푸터에 러닝 가이드 링크
     await expect(page.locator('[data-testid="footer-guides"]').first()).toBeVisible();
@@ -127,7 +127,7 @@ test.describe("러닝 가이드 허브 · 상세 (390×844 · 비로그인 200)"
     expectNoPageIssues(issues, "/guides");
   });
 
-  test("가이드 상세 6편 — 모두 비로그인 200 · Article/BreadcrumbList/FAQPage JSON-LD", async ({ request }) => {
+  test("가이드 상세 5편 — 모두 비로그인 200 · Article/BreadcrumbList/FAQPage JSON-LD · 🔒 보강운동 가이드는 404", async ({ request }) => {
     for (const slug of GUIDE_SLUGS) {
       const res = await request.get(`/guides/${slug}`);
       expect(res.status(), `/guides/${slug} HTTP 200`).toBe(200);
@@ -137,8 +137,29 @@ test.describe("러닝 가이드 허브 · 상세 (390×844 · 비로그인 200)"
       expect(html, `${slug}: FAQPage JSON-LD`).toContain('"@type":"FAQPage"');
       expect(html, `${slug}: canonical`).toContain(`/guides/${slug}`);
     }
+    // 🔒 보강운동 가이드 상세는 일반(비로그인)에게 404
+    const hiddenStrength = await request.get("/guides/runner-strength-routine-100");
+    expect(hiddenStrength.status(), "보강운동 가이드 비로그인 404").toBe(404);
     // 없는 슬러그는 404
     const missing = await request.get("/guides/not-a-real-guide");
     expect(missing.status(), "없는 슬러그 404").toBe(404);
+  });
+
+  test("관리자 미리보기(?preview=admin) /guides — 🔒 보강운동 카테고리·가이드 6편 그대로 보인다(대조군)", async ({ page }) => {
+    const issues = trackPageIssues(page);
+    const res = await page.goto("/guides?preview=admin", { waitUntil: "networkidle" });
+    expect(res?.status(), "/guides?preview=admin HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("전체 · 6편");
+    await expect(page.locator('[data-testid^="guide-card-"]')).toHaveCount(6);
+    await page.locator('[data-testid="guide-filter-strength"]').click();
+    await expect(page.locator('[data-testid="guides-count"]')).toContainText("보강운동 · 1편");
+    await expect(page.locator('[data-testid="guide-card-runner-strength-routine-100"]')).toBeVisible();
+
+    const articleRes = await page.goto("/guides/runner-strength-routine-100?preview=admin", { waitUntil: "networkidle" });
+    expect(articleRes?.status(), "관리자 보강운동 가이드 HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="guide-article"]')).toContainText("85종");
+
+    await expectNoHorizontalOverflow(page, "/guides?preview=admin");
+    expectNoPageIssues(issues, "/guides?preview=admin");
   });
 });

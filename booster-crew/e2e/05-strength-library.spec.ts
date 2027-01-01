@@ -6,12 +6,10 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  * 2단계 QA — ⑤ 보강운동 영상 보관함(/strength · 관리자 전용) · 보강운동 불러오기(관리자)
  *
  *  · /strength
- *      - 비로그인 → /login?next=/strength 이동 (그리드 비노출)
- *      - 일반 회원(preview=member) → 그리드 없이 「관리자 전용 메뉴예요.」 + ← 내 플랜 / ← 홈
+ *      - 🔒 비로그인 · 일반 회원(preview=member) → 「보강운동은 현재 준비 중입니다」 안내만 (그리드·영상 비노출)
  *      - 관리자(preview=admin) → 100/100 카드 그리드 · 필터 칩 · 검색 · 모달 영상 재생 · 오늘 루틴 담기
  *  · /my-plan/preview (일반 회원)
- *      - 보관함 링크 · ＋ 보강운동 불러오기 버튼/피커 숨김
- *      - 본인 스케줄 루틴에 뜬 운동(수건 집기 포함)의 영상 모달은 정상 재생
+ *      - 🔒 보강운동 전체 블라인드 — 보관함 링크 · 보강운동 불러오기 · 보강운동 섹션/루틴 모두 0
  *  · /my-plan/preview?admin=1 (관리자)
  *      - 보관함 링크 · ＋ 보강운동 불러오기 피커 → 다중 선택 → 그 날 루틴에 추가 → 체크 → 새로고침 유지 → 제거 ×
  *  · 실DB 0 — 미리보기 라우트 + 로컬 localStorage 만 사용한다.
@@ -27,42 +25,46 @@ async function stubPlanApis(page: Page) {
 }
 
 test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (390×844)", () => {
-  test("비로그인 /strength — 그리드 대신 /login?next=/strength 로 이동", async ({ page }) => {
+  test("비로그인 /strength — 🔒 「보강운동은 현재 준비 중입니다」 안내만 · 그리드 비노출(HTTP 200)", async ({ page }) => {
     const issues = trackPageIssues(page);
-    await page.goto("/strength", { waitUntil: "networkidle" });
-    await expect(page).toHaveURL(/\/login\?next=%2Fstrength|\/login\?next=\/strength/);
-    await expect(page.locator("#login-form")).toBeVisible();
+    const res = await page.goto("/strength", { waitUntil: "networkidle" });
+    expect(res?.status(), "/strength 비로그인 HTTP 200").toBe(200);
+    // 로그인으로 보내지 않고 준비 중 안내만 보여 준다
+    expect(page.url()).not.toContain("/login");
+    const notice = page.locator('[data-testid="strength-coming-soon"]');
+    await expect(notice).toBeVisible();
+    await expect(page.locator('[data-testid="strength-coming-soon-title"]')).toHaveText("보강운동은 현재 준비 중입니다");
     await expect(page.locator('[data-testid="strength-library-grid"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="strength-library-admin-only"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="strength-coming-soon-home"]')).toHaveAttribute("href", "/home");
     await expectNoHorizontalOverflow(page, "/strength 비로그인");
-    expectNoPageIssues(issues, "/login?next=/strength");
+    expectNoPageIssues(issues, "/strength 비로그인");
   });
 
-  test("일반 회원 /strength?preview=member — 「관리자 전용 메뉴예요.」 안내만 · 그리드 비노출", async ({ page }) => {
+  test("일반 회원 /strength?preview=member · /strength/studio?preview=member — 🔒 「보강운동은 현재 준비 중입니다」 안내만 · 영상·목록·3D 비노출", async ({ page }) => {
     const issues = trackPageIssues(page);
     const res = await page.goto("/strength?preview=member", { waitUntil: "networkidle" });
     expect(res?.status(), "HTTP 200").toBe(200);
 
-    const notice = page.locator('[data-testid="strength-library-admin-only"]');
+    const notice = page.locator('[data-testid="strength-coming-soon"]');
     await expect(notice).toBeVisible();
-    await expect(page.locator('[data-testid="strength-library-admin-only-title"]')).toHaveText("관리자 전용 메뉴예요.");
+    await expect(page.locator('[data-testid="strength-coming-soon-title"]')).toHaveText("보강운동은 현재 준비 중입니다");
+    await expect(page.locator('[data-testid="strength-library-admin-only"]')).toHaveCount(0);
     // 영상 보관함 그리드·카드·검색·필터 모두 노출되지 않는다
     await expect(page.locator('[data-testid="strength-library-grid"]')).toHaveCount(0);
     await expect(page.locator('[data-testid^="strength-library-card-"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="strength-library-search"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="strength-library-chips"]')).toHaveCount(0);
-
-    // ← 내 플랜 / ← 홈 버튼
-    const myPlanLink = page.locator('[data-testid="strength-library-admin-only-my-plan"]');
-    const homeLink = page.locator('[data-testid="strength-library-admin-only-home"]');
-    await expect(myPlanLink).toBeVisible();
-    await expect(myPlanLink).toContainText("← 내 플랜");
-    expect(await myPlanLink.getAttribute("href")).toBe("/my-plan");
-    await expect(homeLink).toBeVisible();
-    await expect(homeLink).toContainText("← 홈");
-    expect(await homeLink.getAttribute("href")).toBe("/home");
-
     await expectNoHorizontalOverflow(page, "/strength 일반 회원");
+
+    // 3D 모션 스튜디오도 같은 준비 중 안내만 — 캔버스·컨트롤러 없음
+    const studioRes = await page.goto("/strength/studio?preview=member", { waitUntil: "networkidle" });
+    expect(studioRes?.status(), "/strength/studio 일반 회원 HTTP 200").toBe(200);
+    await expect(page.locator('[data-testid="strength-coming-soon-title"]')).toHaveText("보강운동은 현재 준비 중입니다");
+    await expect(page.locator('[data-testid="strength-motion-studio"]')).toHaveCount(0);
+    await expect(page.locator("canvas")).toHaveCount(0);
+
     expectNoPageIssues(issues, "/strength?preview=member");
   });
 
@@ -253,7 +255,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expectNoPageIssues(issues, "/strength");
   });
 
-  test("일반 회원 /my-plan/preview — 보관함 링크 숨김 · ＋ 보강운동 불러오기 잠금(disabled·관리자 권한 필요) · 스케줄에 뜬 운동 영상 모달은 정상 재생", async ({
+  test("일반 회원 /my-plan/preview — 🔒 보강운동 전체 블라인드: 보관함 링크·불러오기 버튼·보강운동 섹션/루틴 모두 0", async ({
     page,
   }) => {
     await stubPlanApis(page);
@@ -266,52 +268,23 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     await expect(page.locator('[data-testid="my-plan-video-library-link"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="my-plan-video-library-wrap"]')).toHaveCount(0);
 
-    // 오늘의 루틴 불러오기 버튼 — 숨기지 않고 잠금(disabled) 상태로 보여 주며 관리자 권한 안내를 띄운다
-    const todayImportBtn = page.locator('[data-testid="my-plan-today-import-btn"]');
-    await expect(todayImportBtn).toBeVisible();
-    await expect(todayImportBtn).toBeDisabled();
-    await expect(todayImportBtn).toHaveAttribute("data-locked", "1");
-    await expect(page.locator('[data-testid="my-plan-today-import-lock"]')).toHaveText("🔒 관리자 권한 필요 (준비 중)");
-    // 비활성 버튼 — 강제로 눌러도 피커가 열리지 않는다
-    await todayImportBtn.click({ force: true });
-    await expect(page.locator('[data-testid="strength-picker-modal"]')).toHaveCount(0);
+    // 🔒 보강운동 섹션·루틴·보강운동 불러오기 버튼 자체가 렌더되지 않는다 (잠금 버튼도 없음)
+    await expect(page.locator('[data-testid="my-plan-strength-section"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="strength-routine-card-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-today-import-btn"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-today-import"]')).toHaveCount(0);
+    const todayText = await page.locator('[data-testid="my-plan-today-card"]').innerText();
+    expect(todayText).not.toContain("보강운동");
+    expect(todayText).not.toContain("근력");
 
-    // 날짜 상세 시트 — ＋ 보강운동 불러오기 버튼도 잠금 · 안내 문구는 관리자 권한 안내로 교체
+    // 날짜 상세 시트 — 보강운동 루틴·불러오기 없음
     await page.locator('[data-testid="plan-day-2026-12-28"]').click();
     const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
     await expect(sheet).toBeVisible();
-    const sheetImportBtn = page.locator('[data-testid="my-plan-sheet-import-btn"]');
-    await expect(sheetImportBtn).toBeVisible();
-    await expect(sheetImportBtn).toBeDisabled();
-    await expect(sheetImportBtn).toHaveAttribute("data-locked", "1");
-    await expect(page.locator('[data-testid="my-plan-sheet-import-note"]')).toHaveText("🔒 관리자 권한 필요 (준비 중)");
-    await expect(sheet.locator('[data-testid="my-plan-sheet-import"]')).not.toContainText("영상 보관함에서");
-    await sheetImportBtn.click({ force: true });
-    await expect(page.locator('[data-testid="strength-picker-modal"]')).toHaveCount(0);
-
-    // 본인 스케줄 루틴에 뜬 운동 — 4차 배치로 영상이 붙은 수건 집기(index 1) 영상 모달이 정상 재생된다
-    const towelThumb = sheet.locator('[data-testid="strength-exercise-thumb-2026-12-28-1"] img');
-    await expect(towelThumb).toHaveAttribute("src", "/strength/videos/towel-toe-curl.webp");
-    await expect(sheet.locator('[data-testid="strength-exercise-video-badge-2026-12-28-1"]')).toHaveText("▶ 영상");
-    await sheet.locator('[data-testid="strength-exercise-2026-12-28-1"]').click();
-    await expect(page.locator('[data-testid="pose-guide-modal"]')).toBeVisible();
-    const video = page.locator('[data-testid="pose-video"]');
-    await expect(video).toBeVisible();
-    await expect(page.locator('[data-testid="pose-video-badge"]')).toContainText("실사 영상");
-    await expect(video).toHaveAttribute("src", "/strength/videos/towel-toe-curl.mp4");
-    await expect(video).toHaveAttribute("poster", "/strength/videos/towel-toe-curl.webp");
-    // 일반 회원에게는 관리자 「✏️ 글 수정」 버튼이 절대 보이지 않는다
-    await expect(page.locator('[data-testid="pose-guide-edit-btn"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="pose-guide-edit-card"]')).toHaveCount(0);
-    await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 10000 }).toBeGreaterThanOrEqual(2);
-    await expect.poll(async () => video.evaluate((el) => (el as HTMLVideoElement).currentTime), { timeout: 6000 }).toBeGreaterThan(0);
-    await page.locator('[data-testid="pose-guide-close"]').click();
-    await expect(page.locator('[data-testid="pose-guide-modal"]')).toHaveCount(0);
-
-    // 스케줄에 뜬 다른 운동(한 발 카프레이즈 · 공개 85종 조합)도 그대로 영상 모달 — 비공개 양발 카프레이즈는 뜨지 않는다
-    await sheet.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
-    await expect(page.locator('[data-testid="pose-video"]')).toHaveAttribute("src", "/strength/videos/single-leg-calf-raise.mp4");
-    await page.locator('[data-testid="pose-guide-close"]').click();
+    await expect(sheet.locator('[data-testid^="strength-routine-card-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-sheet-import"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-sheet-import-btn"]')).toHaveCount(0);
+    await expect(sheet).not.toContainText("보강운동");
     await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
     await expect(sheet).toHaveCount(0);
 
@@ -435,12 +408,12 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expectNoPageIssues(issues, "/my-plan/preview?admin=1");
   });
 
-  test("자세 가이드 카드 넘김 — 루틴 카드 ‹/› 버튼·키보드 ←/→·좌우 스와이프·카드 크기 고정·완료 체크 연동·스크롤 초기화", async ({
+  test("관리자 자세 가이드 카드 넘김 — 루틴 카드 ‹/› 버튼·키보드 ←/→·좌우 스와이프·카드 크기 고정·완료 체크 연동·스크롤 초기화", async ({
     page,
   }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
-    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
     await page.locator('[data-testid="strength-routine-toggle-2026-12-28"]').click();
     await page.locator('[data-testid="strength-exercise-2026-12-28-0"]').click();
@@ -923,40 +896,32 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     expect(get.status(), "비로그인 GET 401").toBe(401);
   });
 
-  test("일반 회원 공개 85종 — /my-plan/preview 추천 루틴에 비공개 15종 미노출 · 공개 가이드는 검수 85종 문구", async ({
+  test("관리자 추천 루틴 — 공개 85종 조합(비공개 15종 미노출)", async ({
     page,
   }) => {
     await stubPlanApis(page);
     const issues = trackPageIssues(page);
-    await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
+    await page.goto("/my-plan/preview?admin=1", { waitUntil: "networkidle" });
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
     await page.locator('[data-testid="plan-day-2026-12-28"]').click();
     const sheet = page.locator('[data-testid="my-plan-day-sheet"]');
     await expect(sheet).toBeVisible();
     const card = sheet.locator('[data-testid="strength-routine-card-2026-12-28"]');
     await expect(card).toContainText("완료 0/4");
-    // 공개 85종 조합 A — 한 발 카프레이즈 · 수건 집기 · 데드버그 · 힙 서클
+    // 공개 85종 조합 A — 한 발 카프레이즈 · 수건 집기 · 데드버그 · 힙 써클
     await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-0"]')).toContainText("한 발 카프레이즈");
     await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-1"]')).toContainText("수건 집기");
     await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-2"]')).toContainText("데드버그");
     await expect(sheet.locator('[data-testid="strength-exercise-item-2026-12-28-3"]')).toContainText("힙 써클");
-    // 비공개 15종(양발 카프레이즈·버드독·스텝다운 등)은 회원 루틴에 없다
+    // 비공개 15종(양발 카프레이즈·버드독·스텝다운 등)은 기본 추천 루틴에 없다
     for (const hiddenName of ["양발 카프레이즈", "버드독", "스텝다운", "포고 점프", "복식호흡 연습"]) {
       await expect(sheet).not.toContainText(hiddenName);
     }
     await page.locator('[data-testid="my-plan-day-sheet-close"]').click();
     await expect(sheet).toHaveCount(0);
 
-    // 비로그인 공개 가이드 — 검수 완료 85종 수치 안내
-    const res = await page.goto("/guides/runner-strength-routine-100", { waitUntil: "networkidle" });
-    expect(res?.status(), "/guides 보강운동 가이드 HTTP 200").toBe(200);
-    const article = page.locator('[data-testid="guide-article"]');
-    await expect(article).toContainText("85종");
-    await expect(article).toContainText("하체 33");
-    await expect(article).not.toContainText("보강운동 100종");
-
-    await expectNoHorizontalOverflow(page, "일반 회원 85종");
-    expectNoPageIssues(issues, "/my-plan/preview (85종)");
+    await expectNoHorizontalOverflow(page, "관리자 85종 추천 루틴");
+    expectNoPageIssues(issues, "/my-plan/preview?admin=1 (85종)");
   });
 });
 

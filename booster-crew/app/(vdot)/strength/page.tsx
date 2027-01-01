@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
-import { StrengthLibraryAdminOnlyNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
+import { StrengthComingSoonNotice, StrengthVideoLibraryView } from "@/components/strength-video-library";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
@@ -23,9 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * /strength — 보강운동 영상만 모아 둔 전용 보관함 (관리자 전용)
  *  · 100종 라이브러리 전부 실사 루프 영상 — 2열 카드 그리드 · 부위 필터 칩 · 검색 · 자세 가이드 모달
- *  · 비로그인 → /login?next=/strength 로 보낸다 (vdot 레이아웃이라 실제 307)
- *  · 일반 회원(비관리자) → 그리드 없이 「관리자 전용 메뉴예요.」 안내 + ← 내 플랜 / ← 홈
- *    (일반 회원은 본인 /my-plan 스케줄에 뜬 운동의 영상 모달만 본다)
+ *  · 🔒 비로그인 · 일반 회원(비관리자) → 「보강운동은 현재 준비 중입니다」 안내만 (그리드·영상·자세 가이드 미노출)
  *  · 관리자(platform_role === "admin") → 100/100 보관함 + 「+ 오늘 루틴에 담기」(localStorage) · DB 쓰기 0
  *
  *  · QA 전용: Vercel production 이 아닌 환경에서는 `?preview=admin` · `?preview=member` 로
@@ -52,7 +49,7 @@ export default async function StrengthVideosPage({
     );
   }
   if (preview === "member") {
-    return <StrengthLibraryAdminOnlyNotice />;
+    return <StrengthComingSoonNotice />;
   }
 
   const session = await getSession();
@@ -60,8 +57,8 @@ export default async function StrengthVideosPage({
     hasSession: Boolean(session),
     isPlatformAdmin: isPlatformAdmin(session?.member),
   });
-  if (access === "login" || !session) redirect("/login?next=/strength");
-  if (access === "member") return <StrengthLibraryAdminOnlyNotice />;
+  // 🔒 일반 유저 전체 블라인드 — 비로그인·비관리자 모두 준비 중 안내만 (로그인 리다이렉트 없음)
+  if (access !== "admin" || !session) return <StrengthComingSoonNotice />;
 
   // 관리자가 고친 자세 가이드 글 수정값·저장된 3D 모션·공개/비공개 목록(crew_site_settings) — 실패해도 기본값으로 내려간다
   const [guideLoad, motionLoad, visibilityLoad] = await Promise.all([
