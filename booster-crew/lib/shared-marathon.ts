@@ -3,7 +3,14 @@
  * (원스텝 OneStep-Coach center_marathon_events 의 종목·상태 구조를 크루원 공용 일정으로 이식)
  */
 import { diffDateKeys, todayKstDateKey } from "@/lib/kst";
+import type { SharedMarathonCountry } from "@/lib/shared-marathon-country";
 import { isSharedScopeToken, type SharedScopeViewer, type SharedViewerCrew } from "@/lib/shared-marathon-scope";
+
+export type {
+  SharedMarathonCountry,
+  SharedMarathonCountryCounts,
+  SharedMarathonCountryFilter,
+} from "@/lib/shared-marathon-country";
 
 export type SharedMarathonStatus = "open" | "closed" | "cancelled" | "unknown";
 
@@ -199,6 +206,12 @@ export type SharedMarathonEventView = {
   day_label: string;
   days_until: number;
   is_past: boolean;
+  /** 🌏 지역(지구본) 필터용 국가 코드 — 070 미적용 DB 행은 "KR"(레거시) */
+  country: SharedMarathonCountry;
+  /** 접수·일정 출처 플랫폼 표시명(예: Race Roster · JustRunLah Connect · Howei) — 없으면 null */
+  source_platform: string | null;
+  /** DB 행이 아니라 lib/global-race-sources.ts 정적 시드로 표시되는 대회인지(참여 신청·알림 대상 아님) */
+  is_seed: boolean;
   region: string;
   location_label: string;
   registration_url: string | null;

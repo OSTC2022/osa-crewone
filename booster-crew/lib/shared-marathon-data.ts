@@ -1,4 +1,10 @@
 import { isCrewManager } from "@/lib/crew-training-data";
+import { GLOBAL_RACE_SEED_EVENTS, type GlobalRaceSeedEvent } from "@/lib/global-race-sources";
+import {
+  filterUnlistedSeedEvents,
+  sharedMarathonCountryFields,
+  type SharedMarathonCountry,
+} from "@/lib/shared-marathon-country";
 import {
   compareSharedMarathonEvents,
   formatSharedMarathonDateLabel,
@@ -139,6 +145,61 @@ function normalizeStatus(value: string | null | undefined): SharedMarathonStatus
   return "unknown";
 }
 
+/** 시드 대회 id — 딥링크 ?event= 허용 문자(A-Za-z0-9_-)만 쓰고 64자 안으로 자른다 */
+function seedEventId(seed: GlobalRaceSeedEvent): string {
+  const slug = seed.source_key.replace(/[^A-Za-z0-9_-]+/g, "-");
+  return `seed-${slug}`.slice(0, 64);
+}
+
+/**
+ * 🌏 2027 정적 시드(PH·SG·MY — lib/global-race-sources.ts, URL 검증 완료분)를 화면용 대회 뷰로 만든다.
+ *  · 070 마이그레이션 전·DB 시드 전에도 지구본 국가별 대회 일정·공식 접수 링크가 보이도록 하는 안전망.
+ *  · DB 행이 아니다 → 참여 신청·접수 알림·크루 고정 대상이 아니다(is_seed=true → 카드는 공식 신청 아웃링크만).
+ */
+function buildSeedEventViews(todayKey: string): SharedMarathonEventView[] {
+  return GLOBAL_RACE_SEED_EVENTS.map((seed) => {
+    const eventDate = seed.event_date.slice(0, 10);
+    const { day_label, days_until } = formatSharedMarathonDayLabel(eventDate, todayKey);
+    const registrationUrl = seed.registration_url?.trim() ?? "";
+    const infoUrl = seed.detail_url?.trim() ?? "";
+    const status = seed.status === "open" || seed.status === "closed" ? seed.status : "unknown";
+    return {
+      id: seedEventId(seed),
+      source_key: seed.source_key,
+      title: seed.title.trim(),
+      event_date: eventDate,
+      event_date_label: formatSharedMarathonDateLabel(eventDate),
+      weekday_label: sharedMarathonWeekdayLabel(eventDate),
+      day_label,
+      days_until,
+      is_past: days_until < 0,
+      country: seed.country as SharedMarathonCountry,
+      source_platform: seed.source_platform?.trim() || null,
+      is_seed: true,
+      region: seed.region ?? "",
+      location_label: seed.location_label ?? "",
+      registration_url: registrationUrl || null,
+      registration_href: resolveSharedMarathonHref(registrationUrl),
+      registration_info_href: resolveSharedMarathonHref(infoUrl),
+      registration_end_date: seed.registration_end_date ? seed.registration_end_date.slice(0, 10) : null,
+      registration_period: seed.registration_period?.trim() || null,
+      distances: normalizeSharedDistances(seed.distances),
+      status,
+      organizer: seed.organizer?.trim() || null,
+      notes: seed.notes ?? "",
+      is_crew_pinned: false,
+      signup_count: 0,
+      signups: [],
+      is_signed_up: false,
+      my_distances: [],
+      my_signup_scope_crew_id: null,
+      my_signup_scope_crew_name: null,
+      my_other_scope_crew_name: null,
+      is_alert_subscribed: false,
+    };
+  });
+}
+
 /**
  * 전역 공용 마라톤 대회 일정 불러오기 — 참여 명단·카운트는 보는 범위로 격리한다.
  * · mode = "crew"   : 크루방 대회 일정 탭 — 그 크루(crew.id) 스코프 참여자만
@@ -213,6 +274,8 @@ export async function loadSharedMarathonBundle(
       const distances = resolveSharedDistanceOptions(row.distances);
       const registrationUrl = row.registration_url?.trim() || row.homepage_url?.trim() || "";
       const infoUrl = row.detail_url?.trim() || "";
+      // 070 마이그레이션 미적용 호환 — country·source_platform 컬럼이 없으면 undefined → "KR" / null
+      const countryFields = sharedMarathonCountryFields(row);
       return {
         id: row.id,
         source_key: row.source_key ?? null,
@@ -223,6 +286,9 @@ export async function loadSharedMarathonBundle(
         day_label,
         days_until,
         is_past: days_until < 0,
+        country: countryFields.country,
+        source_platform: countryFields.source_platform,
+        is_seed: false,
         region: row.region ?? "",
         location_label: row.location_label ?? "",
         registration_url: registrationUrl || null,
@@ -248,6 +314,13 @@ export async function loadSharedMarathonBundle(
     })
     .sort(compareSharedMarathonEvents);
 
+  // 🌏 2027 정적 시드(PH·SG·MY) — DB 에 아직 없는 대회만 더한다(같은 source_key·접수 URL 은 DB 행 우선)
+  const seedEvents = filterUnlistedSeedEvents<SharedMarathonEventView, SharedMarathonEventView>(
+    events,
+    buildSeedEventViews(todayKey),
+  );
+  const allEvents: SharedMarathonEventView[] = [...events, ...seedEvents].sort(compareSharedMarathonEvents);
+
   const canPinCrew = Boolean(
     crew && viewer && viewer.crew_id === crew.id && isCrewManager(viewer),
   );
@@ -267,7 +340,7 @@ export async function loadSharedMarathonBundle(
     canViewSignups: visibleScopePolicy(viewerScope).canView,
     isLoggedIn: Boolean(viewer),
     canPinCrew,
-    events,
+    events: allEvents,
     lastSyncedAt,
     todayKey,
   };
