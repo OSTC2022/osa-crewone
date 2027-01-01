@@ -69,7 +69,13 @@ const {
 // ── 1) 메일 EN 발송 ─────────────────────────────────────────────────────────
 
 test("EN 이메일 인증번호 메일 — 제목·본문·HTML 한글 0건, 코드·유효시간·브랜드 포함", () => {
-  const mail = buildEmailVerificationEmail({ code: "482913", expiresMinutes: 10, locale: "en" });
+  // siteUrl 을 명시해 환경변수(NEXT_PUBLIC_SITE_URL)에 따라 결과가 달라지지 않게 한다
+  const mail = buildEmailVerificationEmail({
+    code: "482913",
+    expiresMinutes: 10,
+    locale: "en",
+    siteUrl: "https://crewone.co.kr",
+  });
   assert.equal(mail.subject, EMAIL_VERIFICATION_SUBJECT_EN);
   assert.equal(mail.subject, "[CrewOne] Your sign-up verification code");
   for (const [name, body] of [["subject", mail.subject], ["html", mail.html], ["text", mail.text]]) {
@@ -89,6 +95,7 @@ test("EN 비밀번호 재설정 메일 — 제목·본문·HTML 한글 0건, 링
     username: "alextan",
     resetUrl: url,
     expiresMinutes: 30,
+    siteUrl: "https://crewone.co.kr",
     locale: "en",
   });
   assert.equal(mail.subject, PASSWORD_RESET_SUBJECT_EN);
