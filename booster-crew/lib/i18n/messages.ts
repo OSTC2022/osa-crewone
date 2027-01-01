@@ -3958,6 +3958,14 @@ export const KO = {
     kakaoShareCopied: "카톡 공유 문구를 복사했어요! 카톡방에 그대로 붙여 넣으세요",
     kakaoShareFailed: "공유 문구를 복사하지 못했어요. 잠시 후 다시 시도해 주세요.",
     linkFailed: "링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.",
+    shareOnWhatsapp: "💬 와츠앱 공유",
+    shareOnMessenger: "💬 메신저 공유",
+    whatsappShareTitle: "정기런·참석 현황·링크가 담긴 WhatsApp 공유 문구를 복사하고 WhatsApp을 엽니다 — 그룹 채팅에 붙여 넣으세요",
+    whatsappShareCopied: "WhatsApp 공유 문구를 복사하고 WhatsApp을 열었어요 — 그룹 채팅에 붙여 넣으세요",
+    whatsappShareCopiedPopup: "WhatsApp 공유 문구를 복사했어요 — WhatsApp을 열어 그룹 채팅에 붙여 넣으세요",
+    messengerShareTitle: "정기런·참석 현황·링크가 담긴 공유 문구를 복사해 Messenger로 보냅니다",
+    messengerShareCopied: "Messenger 공유 문구를 복사했어요 — Messenger 채팅에 붙여 넣으세요",
+    messengerShareShared: "Messenger로 공유했어요",
   },
 
   /** /my-plan — 배정 맞춤 훈련 회원 화면 (PR #74 파일 스위프) */
@@ -8415,6 +8423,14 @@ export const EN: Messages = {
     kakaoShareCopied: "Kakao message copied — paste it straight into the chat",
     kakaoShareFailed: "Couldn't copy the share message. Please try again.",
     linkFailed: "Couldn't create the link. Please try again.",
+    shareOnWhatsapp: "💬 Share on WhatsApp",
+    shareOnMessenger: "💬 Share on Messenger",
+    whatsappShareTitle: "Copy the run details and open WhatsApp — paste it into your group chat",
+    whatsappShareCopied: "WhatsApp message copied — WhatsApp opened. Paste it into your group chat.",
+    whatsappShareCopiedPopup: "WhatsApp message copied — open WhatsApp and paste it into your group chat.",
+    messengerShareTitle: "Copy the run details and send them to Messenger",
+    messengerShareCopied: "Messenger message copied — paste it into your chat.",
+    messengerShareShared: "Shared to Messenger",
   },
 
   myPlan: {
