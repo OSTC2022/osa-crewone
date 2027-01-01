@@ -2,7 +2,7 @@
  * 4단계 훈련 강도·양(intensityMode) 표시 문구 도우미 — KO/EN (lib/i18n/messages.ts plannerIntensity).
  *
  *  · 순수 모듈(React·DOM 없음) — 서버·클라이언트·단위 테스트가 함께 쓴다.
- *  · 알 수 없는 값·없음(null/undefined)은 기존과 같은 balanced(보통) 로 하위호환한다.
+ *  · 알 수 없는 값·없음(null/undefined)은 기존과 같은 balanced(표준) 로 하위호환한다.
  */
 import { formatMessage, getMessages } from '@/lib/i18n/messages'
 
@@ -22,7 +22,7 @@ export function plannerIntensityCopyKey(mode: unknown): PlannerIntensityCopyKey 
   return 'balanced'
 }
 
-/** 표시 라벨 — 보수적 / 보통 / 공격적 / 매우 공격적 (EN: Conservative / Balanced / Aggressive / Very aggressive) */
+/** 표시 라벨 — 안정 / 표준 / 강화 / 집중 (EN: Steady / Standard / Build / Peak) */
 export function plannerIntensityLabel(mode: unknown, locale?: string | null): string {
   const t = getMessages(locale).plannerIntensity
   return t[plannerIntensityCopyKey(mode)]

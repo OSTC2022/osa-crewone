@@ -377,8 +377,8 @@ test("beginner + very_aggressive — 입문자 과부하 주의 경고(계산 �
   assert.ok(warn);
   assert.equal(warn.level, "warn");
   assert.equal(warn.text, messages.KO.plannerSafety.beginnerOverload);
-  assert.match(warn.text, /보수적/);
-  assert.match(warn.text, /보통/);
+  assert.match(warn.text, /안정/);
+  assert.match(warn.text, /표준/);
   assert.ok(beginner.warnings.some((w) => w.text === messages.KO.plannerSafety.beginnerOverload));
 
   for (const [mode, experience] of [
@@ -677,8 +677,8 @@ test("i18n — 근거 한 줄·러닝 경력·부상 안전 문구 KO/EN 일치 
   compareShape(messages.KO.plannerIntensity, messages.EN.plannerIntensity, "plannerIntensity", errors);
   assert.deepEqual(errors, []);
 
-  assert.equal(messages.KO.planBasis.line, "원스텝 현장 커리큘럼 + VDOT 주기화 기반");
-  assert.equal(messages.EN.planBasis.line, "Based on OneStep field curriculum + VDOT periodization");
+  assert.equal(messages.KO.planBasis.line, "원스텝 현장 커리큘럼 + 주기화 기반");
+  assert.equal(messages.EN.planBasis.line, "Based on OneStep field curriculum + periodization");
   assert.equal(/[\uAC00-\uD7A3]/.test(messages.EN.planBasis.line), false);
   assert.equal(/[\uAC00-\uD7A3]/.test(JSON.stringify(messages.EN.plannerSafety)), false);
   assert.equal(messages.KO.plannerSafety.experienceBeginner, "입문 · 6개월 미만");

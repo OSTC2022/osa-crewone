@@ -33,7 +33,7 @@ test.describe("/my-plan 리디자인 — 통합 컴팩트 카드 · 가로 슬�
     await expect(line).toContainText("풀 마라톤 3:30:00");
     await expect(line).toContainText("D-118");
     await expect(line).toContainText("주 5일");
-    await expect(line).toContainText("보통");
+    await expect(line).toContainText("표준");
     await expect(page.locator('[data-testid="my-plan-hero-subline"]')).toContainText("오늘의 훈련");
     await expect(page.locator('[data-testid="my-plan-hero-subline"]')).toContainText("이지런");
     await expect(page.locator('[data-testid="my-plan-hero-toggle"]')).toHaveText(/펼치기/);
@@ -129,6 +129,13 @@ test.describe("/my-plan 리디자인 — 통합 컴팩트 카드 · 가로 슬�
     await expect(slider).toHaveAttribute("data-active-slide", "guide");
     await swipe(150);
     await expect(slider).toHaveAttribute("data-active-slide", "month");
+    // 양방향 순환 — 월간에서 오른쪽(이전) → 주간(첫 장), 주간에서 오른쪽(이전) → 페이스 가이드(마지막 장) → 왼쪽(다음) → 주간
+    await swipe(150);
+    await expect(slider).toHaveAttribute("data-active-slide", "week");
+    await swipe(150);
+    await expect(slider).toHaveAttribute("data-active-slide", "guide");
+    await swipe(-150);
+    await expect(slider).toHaveAttribute("data-active-slide", "week");
 
     await expectNoHorizontalOverflow(page, "훈련 달력 슬라이드");
     expectNoPageIssues(issues, "/my-plan/preview?admin=1&hero=collapsed");

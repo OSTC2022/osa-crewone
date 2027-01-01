@@ -418,8 +418,8 @@ const PLAN_REQUEST_ERROR_EN: Record<string, string> = {
     "High-intensity (key) sessions need recovery, so they can't be on back-to-back days. Please leave at least one day between them.",
   "메인 훈련 요일은 최대 3일까지 고를 수 있어요.": "You can pick up to 3 key training days.",
   "메인 훈련(포인트) 가능한 요일을 하나 이상 골라 주세요.": "Please pick at least one day you can do a key training session.",
-  "선호 훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.":
-    "Please choose a preferred intensity: Conservative · Balanced · Aggressive · Very aggressive.",
+  "선호 훈련 강도는 안정 · 표준 · 강화 · 집중 중에서 선택해 주세요.":
+    "Please choose a preferred intensity: Steady · Standard · Build · Peak.",
   "러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.":
     "Please choose a running experience: Beginner · Intermediate · Experienced.",
   "최근 부상 상태는 없음 · 가벼운 통증 · 부상 회복 중 중에서 선택해 주세요.":
