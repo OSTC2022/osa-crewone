@@ -15,7 +15,7 @@ import { PlannerOverview } from "@/components/training-planner/planner-overview"
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
 import { SelfPaceGuide, SelfPlanSummaryBar } from "@/components/self-plan/self-plan-summary";
 import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
-import { buildPlannerSafetyWarnings, normalizePlannerIntensityMode } from "@/lib/training-planner";
+import { buildPlannerSafetyWarnings, normalizePlannerIntensityMode, plannerProgramTierLabel } from "@/lib/training-planner";
 import { plannerIntensityBadge, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
 import { plannerSafetyBadges, plannerSafetyWarningClass } from "@/lib/planner-safety-i18n";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
@@ -313,6 +313,7 @@ export function MyPlanView({
   // 4단계 훈련 강도·양 — 선택한 강도 배지(없는 기존 플랜은 보통) · very_aggressive 면 부상 주의 배너
   const planIntensityMode = normalizePlannerIntensityMode(plan.plan.intensityMode);
   const planIntensityWarningText = plannerIntensityWarning(planIntensityMode, locale);
+  const planProgramTierLabel = plannerProgramTierLabel(plan.plan.programTier, locale);
   // 러닝 경력 · 부상 상태—— 저장된 플랜에 정보가 있으면 요약 배지와 안전 경고를 보여 준다.
   const planSafetyBadges = plannerSafetyBadges(
     { runningExperience: plan.plan.runningExperience, injuryStatus: plan.plan.injuryStatus },
@@ -1105,6 +1106,14 @@ export function MyPlanView({
               >
                 {plannerIntensityBadge(planIntensityMode, locale)}
               </span>
+              {planProgramTierLabel ? (
+                <span
+                  data-testid="my-plan-program-tier-badge"
+                  className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-indigo-700"
+                >
+                  {planProgramTierLabel}
+                </span>
+              ) : null}
               {planSafetyBadges.map((badge, i) => (
                 <span
                   key={badge}
