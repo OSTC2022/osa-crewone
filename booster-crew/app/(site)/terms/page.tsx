@@ -1,14 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = {
-  title: "이용약관",
-  description: "CrewOne(크루원) 서비스 이용약관 — 서비스 이용, 크루 운영, 게시판 이용 제한, 면책 사항을 안내합니다.",
-};
+import { TermsPageEn } from "@/components/legal/terms-en";
+import { getRequestLocale } from "@/lib/i18n/server";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getRequestLocale();
+  if (locale === "en") {
+    return {
+      title: "Terms of Service",
+      description:
+        "CrewOne Terms of Service — using the service, running crews, community rules, anti-spam limits and disclaimers.",
+    };
+  }
+  return {
+    title: "이용약관",
+    description: "CrewOne(크루원) 서비스 이용약관 — 서비스 이용, 크루 운영, 게시판 이용 제한, 면책 사항을 안내합니다.",
+  };
+}
 
 const UPDATED = "2026년 12월 21일";
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  // 🌐 crewone_country 쿠키가 SG·MY·PH(en)면 English Terms of Service, KR·없음이면 기존 한국어 원문 그대로
+  const locale = await getRequestLocale();
+  if (locale === "en") return <TermsPageEn />;
   return (
     <div className="mx-auto max-w-3xl space-y-5" data-testid="terms-page">
       <section className="panel relative overflow-hidden p-5 sm:p-8">

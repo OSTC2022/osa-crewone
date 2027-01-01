@@ -38,5 +38,26 @@ export const SITE_OG_IMAGE_ALT = `${SITE_NAME_EN} — 전국 러닝 크루가 �
 export const SITE_LOCALE = "ko_KR";
 export const SITE_LANG = "ko";
 
+/** 🌏 English (SG · MY · PH) — /en 랜딩·글로벌 로케일 메타·OG (한국어 기본값은 위 상수 그대로 유지) */
+export const SITE_TITLE_EN = "CrewOne — Run together, anywhere";
+export const SITE_DESCRIPTION_EN =
+  "CrewOne is a free platform for running crews — crew boards, shared calendars, weekly runs and RSVPs, races and rankings in one place. Pick your country and sign up in under a minute.";
+export const SITE_KEYWORDS_EN = [
+  "CrewOne",
+  "running crew",
+  "run club",
+  "running community",
+  "marathon",
+  "running calendar",
+  "weekly run",
+  "running crew Singapore",
+  "running crew Malaysia",
+  "running crew Philippines",
+];
+export const SITE_OG_IMAGE_EN = "/brand/crewone-og-en.png";
+export const SITE_OG_IMAGE_ALT_EN = `${SITE_NAME_EN} — Run together, anywhere`;
+export const SITE_LOCALE_EN = "en_US";
+export const SITE_LANG_EN = "en";
+
 /** Organization JSON-LD 로고 (정사각 아이콘) */
 export const SITE_LOGO_PATH = "/icon-512.png?v=9";

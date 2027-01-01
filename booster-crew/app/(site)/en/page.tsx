@@ -3,27 +3,43 @@ import Link from "next/link";
 
 import { CrewOneWordmark } from "@/components/crewone-logo";
 import { COUNTRY_LIST } from "@/lib/i18n/countries";
-import { SITE_NAME_EN, SITE_OG_IMAGE, SITE_OG_IMAGE_ALT, SITE_OG_IMAGE_HEIGHT, SITE_OG_IMAGE_WIDTH, SITE_URL } from "@/lib/site-brand";
+import {
+  SITE_LOCALE_EN,
+  SITE_NAME_EN,
+  SITE_OG_IMAGE_ALT_EN,
+  SITE_OG_IMAGE_EN,
+  SITE_OG_IMAGE_HEIGHT,
+  SITE_OG_IMAGE_WIDTH,
+  SITE_URL,
+} from "@/lib/site-brand";
 
 export const metadata: Metadata = {
   title: "CrewOne — Run together, anywhere",
   description:
     "CrewOne is a free running-crew platform: crew boards, shared calendars, weekly runs, races and more. Sign up in seconds for Singapore, Malaysia and the Philippines.",
-  alternates: { canonical: "/en" },
+  // 🌐 한/영 상호 연결 — /en ↔ / (x-default 는 한국어 홈)
+  alternates: {
+    canonical: "/en",
+    languages: {
+      ko: "/",
+      en: "/en",
+      "x-default": "/",
+    },
+  },
   openGraph: {
     title: `CrewOne — Run together, anywhere · ${SITE_NAME_EN}`,
     description:
       "A free running-crew platform for crews everywhere — crew boards, shared calendars, weekly runs and races.",
     url: `${SITE_URL}/en`,
     siteName: SITE_NAME_EN,
-    locale: "en_US",
+    locale: SITE_LOCALE_EN,
     type: "website",
     images: [
       {
-        url: SITE_OG_IMAGE,
+        url: SITE_OG_IMAGE_EN,
         width: SITE_OG_IMAGE_WIDTH,
         height: SITE_OG_IMAGE_HEIGHT,
-        alt: SITE_OG_IMAGE_ALT,
+        alt: SITE_OG_IMAGE_ALT_EN,
       },
     ],
   },
@@ -31,7 +47,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `CrewOne — Run together, anywhere · ${SITE_NAME_EN}`,
     description: "A free running-crew platform for crews everywhere.",
-    images: [SITE_OG_IMAGE],
+    images: [SITE_OG_IMAGE_EN],
   },
 };
 

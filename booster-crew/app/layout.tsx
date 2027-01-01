@@ -6,17 +6,24 @@ import { getRequestLocale } from "@/lib/i18n/server";
 
 import {
   SITE_DESCRIPTION,
+  SITE_DESCRIPTION_EN,
   SITE_KEYWORDS,
+  SITE_KEYWORDS_EN,
   SITE_LANG,
+  SITE_LANG_EN,
   SITE_LOCALE,
+  SITE_LOCALE_EN,
   SITE_LOGO_PATH,
   SITE_NAME,
   SITE_NAME_EN,
   SITE_OG_IMAGE,
   SITE_OG_IMAGE_ALT,
+  SITE_OG_IMAGE_ALT_EN,
+  SITE_OG_IMAGE_EN,
   SITE_OG_IMAGE_HEIGHT,
   SITE_OG_IMAGE_WIDTH,
   SITE_TITLE,
+  SITE_TITLE_EN,
   SITE_URL,
 } from "@/lib/site-brand";
 import "./globals.css";
@@ -49,19 +56,25 @@ const NAVER_SITE_VERIFICATION =
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getRequestLocale();
-  const siteName = locale === "en" ? SITE_NAME_EN : SITE_NAME;
+  const en = locale === "en";
+  const siteName = en ? SITE_NAME_EN : SITE_NAME;
+  const titleDefault = en ? SITE_TITLE_EN : SITE_TITLE;
+  const description = en ? SITE_DESCRIPTION_EN : SITE_DESCRIPTION;
+  const keywords = en ? SITE_KEYWORDS_EN : SITE_KEYWORDS;
+  const ogImage = en ? SITE_OG_IMAGE_EN : SITE_OG_IMAGE;
+  const ogImageAlt = en ? SITE_OG_IMAGE_ALT_EN : SITE_OG_IMAGE_ALT;
   return {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: locale === "en" ? SITE_NAME_EN : SITE_TITLE,
+    default: en ? SITE_NAME_EN : SITE_TITLE,
     template: `%s · ${siteName}`,
   },
-  description: SITE_DESCRIPTION,
-  keywords: SITE_KEYWORDS,
-  applicationName: SITE_NAME,
-  authors: [{ name: SITE_NAME, url: SITE_URL }],
-  creator: SITE_NAME,
-  publisher: SITE_NAME,
+  description,
+  keywords,
+  applicationName: siteName,
+  authors: [{ name: siteName, url: SITE_URL }],
+  creator: siteName,
+  publisher: siteName,
   alternates: { canonical: "/" },
   ...(NAVER_SITE_VERIFICATION
     ? { verification: { other: { "naver-site-verification": NAVER_SITE_VERIFICATION } } }
@@ -85,26 +98,26 @@ export async function generateMetadata(): Promise<Metadata> {
   },
   manifest: "/manifest.webmanifest",
   openGraph: {
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
+    title: titleDefault,
+    description,
     url: SITE_URL,
-    siteName: SITE_NAME,
-    locale: SITE_LOCALE,
+    siteName,
+    locale: en ? SITE_LOCALE_EN : SITE_LOCALE,
     type: "website",
     images: [
       {
-        url: SITE_OG_IMAGE,
+        url: ogImage,
         width: SITE_OG_IMAGE_WIDTH,
         height: SITE_OG_IMAGE_HEIGHT,
-        alt: SITE_OG_IMAGE_ALT,
+        alt: ogImageAlt,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: SITE_TITLE,
-    description: SITE_DESCRIPTION,
-    images: [SITE_OG_IMAGE],
+    title: titleDefault,
+    description,
+    images: [ogImage],
   },
   };
 }
@@ -145,16 +158,50 @@ const SITE_JSON_LD = {
   ],
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+/** 🌏 English (SG · MY · PH) JSON-LD — /en 기준 영문 사이트명·설명·inLanguage(en-US) */
+const SITE_JSON_LD_EN = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: `${SITE_URL}/en`,
+      name: SITE_NAME_EN,
+      alternateName: [SITE_NAME, SITE_TITLE_EN],
+      description: SITE_DESCRIPTION_EN,
+      inLanguage: "en-US",
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: SITE_NAME_EN,
+      alternateName: SITE_NAME,
+      url: SITE_URL,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_URL}${SITE_LOGO_PATH}`,
+        width: 512,
+        height: 512,
+      },
+    },
+  ],
+};
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // 🌐 문서 언어 — 요청 로케일(crewone_country 쿠키)에 맞춰 <html lang="en"> ↔ <html lang="ko">
+  const locale = await getRequestLocale();
+  const en = locale === "en";
+  const jsonLd = en ? SITE_JSON_LD_EN : SITE_JSON_LD;
   return (
-    <html lang={SITE_LANG} className={`${geistSans.variable} ${geistMono.variable} ${notoSansKr.variable} h-full`}>
+    <html lang={en ? SITE_LANG_EN : SITE_LANG} className={`${geistSans.variable} ${geistMono.variable} ${notoSansKr.variable} h-full`}>
       <body className="flex min-h-full flex-col bg-[#f2f7ff] font-sans text-slate-900 antialiased">
         <InviteTracker />
         {children}
         <script
           type="application/ld+json"
           // JSON 안의 '<' 가 HTML 로 해석되지 않도록 이스케이프한다
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD).replace(/</g, "\\u003c") }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
         />
       </body>
     </html>

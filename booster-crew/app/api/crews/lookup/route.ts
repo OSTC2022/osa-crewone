@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { jsonError, jsonOk } from "@/lib/api";
+import { apiMessage, requestLocale } from "@/lib/i18n/api-messages";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow, CrewTeamRow } from "@/lib/types";
 
@@ -8,12 +9,14 @@ export const dynamic = "force-dynamic";
 
 /** 크루 코드로 크루 정보 + 팀 목록 조회 (입장 화면 미리보기용) */
 export async function GET(request: NextRequest) {
+  // 🌐 요청 로케일 — crewone_country 쿠키 기준 (KR·없음 = ko 기존 한국어 그대로 · SG·MY·PH = en)
+  const locale = requestLocale(request);
   const code = (request.nextUrl.searchParams.get("code") ?? "").trim().toUpperCase();
-  if (!code) return jsonError("크루 코드를 입력해 주세요.");
+  if (!code) return jsonError(apiMessage("crewCodeRequired", locale));
 
   const db = getDb();
   const { data: crew } = await db.from("crews").select("*").eq("invite_code", code).maybeSingle();
-  if (!crew) return jsonError("크루 코드에 해당하는 크루가 없습니다.", 404);
+  if (!crew) return jsonError(apiMessage("crewNotFound", locale), 404);
   const row = crew as CrewRow;
 
   const { data: teams } = await db
