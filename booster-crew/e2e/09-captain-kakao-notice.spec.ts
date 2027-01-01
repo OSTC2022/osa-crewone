@@ -14,6 +14,8 @@ import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from 
  */
 
 const SHARE_TOKEN = "e2ecaptaintoken0123456789ab";
+/** 미리보기 페이지가 ON 상태에 미리 넣어 두는 토큰(/preview/captain-kakao-notice PREVIEW_TOKEN) */
+const PREVIEW_TOKEN = "previewtoken0123456789abcdef";
 const CREW_ID = "preview-crew-1";
 
 test.describe("💬 크루장 첫 3초 카톡 공지 CTA (390×844)", () => {
@@ -108,7 +110,8 @@ test.describe("💬 크루장 첫 3초 카톡 공지 CTA (390×844)", () => {
 
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain("🏃 데모 러닝크루 정기런");
-    expect(copied).toContain(`/cal/${SHARE_TOKEN}?month=2027-01&date=2027-01-02`);
+    // 이미 받은 토큰(PREVIEW_TOKEN)을 그대로 재사용 — 새 토큰을 만들지 않는다
+    expect(copied).toContain(`/cal/${PREVIEW_TOKEN}?month=2027-01&date=2027-01-02`);
     expect(shareRequests, "이미 켜진 상태 복사는 공유 API 를 다시 부르지 않는다").toEqual([]);
     await expect(cta).toHaveAttribute("data-state", "on");
     await expectNoPageIssues(issues, "크루장 CTA ON 복사");
