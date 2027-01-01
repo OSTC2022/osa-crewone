@@ -63,6 +63,21 @@ type OfficialRecordRowLite = {
 /** 공식 인증 최고 기록 정렬 순서 (Full → Half → 10K → 5K) */
 const OFFICIAL_DISTANCE_ORDER: OfficialDistanceId[] = ["full", "half", "10k", "5k"];
 
+/** crew_shared_marathon_signups 임베드 행 → buildHomeRaces 입력 */
+type RawSignupRow = {
+  event_id: string;
+  distances: string[] | null;
+  event: HomeRaceSignupSource["event"] | HomeRaceSignupSource["event"][] | null;
+};
+
+function mapSignupSources(data: unknown): HomeRaceSignupSource[] {
+  return ((data as RawSignupRow[] | null) ?? []).map((r) => ({
+    eventId: r.event_id,
+    distances: r.distances ?? null,
+    event: Array.isArray(r.event) ? (r.event[0] ?? null) : (r.event ?? null),
+  }));
+}
+
 export default async function HomePage({
   searchParams,
 }: {
@@ -78,8 +93,10 @@ export default async function HomePage({
 
   if (!crew || !isApprovedMember(member) || approvedList.length === 0) {
     // 무소속·가입 승인 대기 회원의 첫 화면 — MY CARD(이름·프로필·⚙ 내 카드 설정)를 먼저 보여 주고
-    //  옆 카드 = 빈 MY CREW CARD("아직 소속 크루가 없어요" + 광장에서 크루 탐색).
+    //  옆 카드 = 빈 MY CREW CARD + 무소속 러너 + 내 가입 신청 현황(크루 코드 입력).
+    //  그 아래는 크루원 홈과 같은 「이번 주 훈련 스케줄 ↔ 내가 참가신청한 대회」 좌우 슬라이드.
     const db = getDb();
+    const isAdmin = isPlatformAdmin(member);
     const today = todayKstDateKey();
     const monthStart = `${today.slice(0, 7)}-01`;
     const featuredPb = normalizeFeaturedPb(member.featured_pb);
@@ -89,10 +106,9 @@ export default async function HomePage({
       pbHalf: member.pb_half,
       pbFull: member.pb_full,
     });
-    // 가입 신청 현황 · 크루 디렉터리 · MY CARD 실데이터를 병렬 조회
+    // 가입 신청 현황 · MY CARD 실데이터 · 주간 스케줄 · 참가신청 대회를 병렬 조회
     const [
       myJoin,
-      directory,
       todayLogsRes,
       monthLogsRes,
       garminRes,
@@ -104,9 +120,10 @@ export default async function HomePage({
       badgeTask,
       teamRes,
       shoeBoard,
+      myAssignedPlan,
+      signupsRes,
     ] = await Promise.all([
       getMyJoinApplications(member, crew),
-      getCrewDirectory(),
       db
         .from("crew_mileage_logs")
         .select("distance_km")
@@ -146,6 +163,20 @@ export default async function HomePage({
         ? db.from("crew_teams").select("name, color").eq("id", member.team_id).maybeSingle()
         : Promise.resolve({ data: null }),
       loadShoeBoard(db, member.id),
+      // /home 하단 「이번 주 훈련 스케줄」 — 크루원 홈과 같은 활성 플랜(토요일 18:00 KST 공개 게이트 적용). 없으면 null
+      loadMemberAssignedPlan(db, member.id, today, { isAdmin }).catch((err) => {
+        console.error("[home] assigned plan (crewless)", err instanceof Error ? err.message : err);
+        return null;
+      }),
+      // 내가 참여 신청한 공용 마라톤 대회 — 대회 정보를 임베드해 1쿼리로
+      db
+        .from("crew_shared_marathon_signups")
+        .select(
+          "event_id, distances, created_at, event:crew_shared_marathons!crew_shared_marathon_signups_event_id_fkey(id, title, event_date, location_label, region, distances, status, detail_url, homepage_url, registration_url, notes, custom_labels, is_hidden)",
+        )
+        .eq("member_id", member.id)
+        .order("created_at", { ascending: false })
+        .limit(30),
     ]);
 
     const todayLogs = (todayLogsRes.data as { distance_km: number | string }[] | null) ?? [];
@@ -181,14 +212,25 @@ export default async function HomePage({
     }
     const mySocial = socialRes ?? { likeCount: 0, likedByMe: false, subscriberCount: 0, subscribedByMe: false, isSelf: true };
     const teamRow = (teamRes.data as { name: string; color: string } | null) ?? null;
+    // 하단 슬라이드 1번 — 이번 주(KST 오늘 포함 공개 주차) 러닝 스케줄. 플랜이 없으면 empty 안내 상태
+    const homeWeekly = buildHomeWeeklySchedule({ plan: myAssignedPlan, todayKst: today, isAdmin });
+    // 하단 슬라이드 2번 — 내가 참가신청한 대회 · 공식 인증 기록 (무소속은 시즌 없음)
+    const homeRaces = buildHomeRaces({
+      today,
+      season: null,
+      signups: mapSignupSources(signupsRes.data),
+      officialRecords: myOfficialRows,
+      maxItems: 5,
+      locale,
+    });
 
     return (
       <CrewlessHome
-        memberName={member.name}
         memberStatus={member.join_status ?? "approved"}
         pendingCrewName={crew?.name ?? null}
         applications={myJoin.applications}
-        directory={directory}
+        weekly={homeWeekly}
+        races={homeRaces}
         myCard={
           <MemberCard
             testIdPrefix="home-my-card"
@@ -484,16 +526,7 @@ export default async function HomePage({
   const roleLabel = member.crew_role === "owner" ? hm.roleOwner : member.crew_role === "manager" ? hm.roleManager : null;
 
   // 최근 참가 대회 · 시즌 목록 바 (크루대항전 / 메이저 / 일반 색상 구분 + 상세 모달)
-  type RawSignupRow = {
-    event_id: string;
-    distances: string[] | null;
-    event: HomeRaceSignupSource["event"] | HomeRaceSignupSource["event"][] | null;
-  };
-  const signupSources: HomeRaceSignupSource[] = ((signupsRes.data as RawSignupRow[] | null) ?? []).map((r) => ({
-    eventId: r.event_id,
-    distances: r.distances ?? null,
-    event: Array.isArray(r.event) ? (r.event[0] ?? null) : (r.event ?? null),
-  }));
+  const signupSources: HomeRaceSignupSource[] = mapSignupSources(signupsRes.data);
   const homeRaces = buildHomeRaces({
     today,
     season: season
