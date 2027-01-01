@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { MyPlanView } from "@/components/my-plan-view";
 import { loadMemberAssignedPlan, loadMemberMileageLogsForRange, loadRaceOptionsForPlan } from "@/lib/assigned-training-plans-server";
 import { getSession, isPlatformAdmin } from "@/lib/auth";
+import { getMessages } from "@/lib/i18n/messages";
+import { getRequestLocale } from "@/lib/i18n/server";
 import { todayKstDateKey } from "@/lib/kst";
 import { summarizeActualLogs } from "@/lib/plan-actual-match";
 import { loadStrengthGuideOverrides } from "@/lib/strength-guide-overrides-server";
@@ -43,6 +45,7 @@ export default async function MyPlanPage() {
   const actualsByDate = summarizeActualLogs(mileageLogs);
 
   if (!plan) {
+    const sp = getMessages(await getRequestLocale()).selfPlan;
     return (
       <div
         className="panel mx-auto max-w-lg px-6 py-12 text-center sm:py-16"
@@ -57,6 +60,17 @@ export default async function MyPlanPage() {
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">
           코치가 맞춤 훈련을 배정하면 이곳에서 오늘의 훈련과 공개된 주차 스케줄을 바로 확인할 수 있어요.
         </p>
+        {/* 일반 회원 러닝 전용 셀프 주간 프로그램 — 배정이 없어도 바로 만들 수 있다 */}
+        <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-3">
+          <Link
+            href="/my-plan/create"
+            data-testid="my-plan-self-create-link"
+            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-sky-600 px-4 text-[13px] font-extrabold text-white shadow-sm transition-colors hover:bg-sky-700"
+          >
+            {sp.emptyCta}
+          </Link>
+          <p className="mt-2 text-[11px] leading-relaxed font-semibold text-slate-500">{sp.emptyHint}</p>
+        </div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Link href="/home" className="btn-primary !px-5 !py-2.5 !text-[13px]">
             홈으로

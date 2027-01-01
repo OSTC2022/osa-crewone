@@ -8,6 +8,7 @@ import {
   formatGoalTimeLabel,
   type PlanRequestAdminItem,
 } from "@/lib/plan-requests";
+import { plannerIntensityLabel } from "@/lib/planner-intensity-i18n";
 import { Card } from "./planner-ui";
 
 /**
@@ -169,6 +170,19 @@ export function PlanRequestsInbox({
                       <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
                         {PLAN_REQUEST_EVENT_LABELS[req.goalEvent]} {formatGoalTimeLabel(req.goalSeconds)}
                       </span>
+                      {req.intensityMode ? (
+                        <span
+                          data-testid={`plan-request-intensity-badge-${req.id}`}
+                          className={
+                            "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+                            (req.intensityMode === "very_aggressive"
+                              ? "bg-orange-100 text-orange-800"
+                              : "bg-sky-100 text-sky-800")
+                          }
+                        >
+                          강도 {plannerIntensityLabel(req.intensityMode, "ko")}
+                        </span>
+                      ) : null}
                       {loadedId === req.id ? (
                         <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] leading-none font-extrabold text-emerald-700">
                           불러옴 ✓

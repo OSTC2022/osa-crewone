@@ -65,6 +65,7 @@ function makeDefaultInput(todayKst: string): PlannerInput {
     maxHr: null,
     duration: '4m',
     startDate: nextMondayFrom(todayKst),
+    intensityMode: 'balanced',
   }
 }
 

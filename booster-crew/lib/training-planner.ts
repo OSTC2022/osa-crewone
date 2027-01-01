@@ -100,6 +100,65 @@ export type PlannerInput = {
    *  · plan_json 루트 eliteStrengthMode 로 저장된다(새 SQL 없음).
    */
   eliteStrengthMode?: boolean
+  /**
+   * 4단계 훈련 강도·양 프로필 — conservative(보수적) | balanced(보통) | aggressive(공격적) | very_aggressive(매우 공격적).
+   *  · 없음(null·undefined)이면 기존과 100% 동일한 balanced 로 하위호환된다.
+   *  · plan_json 루트 intensityMode 로 저장된다(새 SQL 없음).
+   */
+  intensityMode?: PlannerIntensityMode | null
+}
+
+/* ------------------------------------------------------------------ */
+/*  4단계 훈련 강도·양 프로필 (intensityMode)                           */
+/* ------------------------------------------------------------------ */
+
+export type PlannerIntensityMode = 'conservative' | 'balanced' | 'aggressive' | 'very_aggressive'
+
+export const PLANNER_INTENSITY_MODES: readonly PlannerIntensityMode[] = [
+  'conservative',
+  'balanced',
+  'aggressive',
+  'very_aggressive',
+]
+
+export const DEFAULT_PLANNER_INTENSITY_MODE: PlannerIntensityMode = 'balanced'
+
+export type PlannerIntensityProfile = {
+  id: PlannerIntensityMode
+  /** 주간 총 볼륨(피크 주간 거리) 배율 — balanced 는 정확히 1 (기존 계산과 100% 동일) */
+  weeklyVolumeFactor: number
+  /** 포인트(품질) 세션 목표 거리 배율 — balanced 는 정확히 1 */
+  pointSessionFactor: number
+  /** 부상 주의 경고 대상 여부(very_aggressive 만 true) */
+  injuryWarning: boolean
+}
+
+export const PLANNER_INTENSITY_PROFILES: Record<PlannerIntensityMode, PlannerIntensityProfile> = {
+  conservative: { id: 'conservative', weeklyVolumeFactor: 0.85, pointSessionFactor: 0.85, injuryWarning: false },
+  balanced: { id: 'balanced', weeklyVolumeFactor: 1, pointSessionFactor: 1, injuryWarning: false },
+  aggressive: { id: 'aggressive', weeklyVolumeFactor: 1.12, pointSessionFactor: 1.1, injuryWarning: false },
+  very_aggressive: { id: 'very_aggressive', weeklyVolumeFactor: 1.25, pointSessionFactor: 1.2, injuryWarning: true },
+}
+
+/** 기본(한국어) 강도 라벨 — 화면 문구는 lib/planner-intensity-i18n.ts (KO/EN) 를 쓴다. */
+export const PLANNER_INTENSITY_MODE_LABELS: Record<PlannerIntensityMode, string> = {
+  conservative: '보수적',
+  balanced: '보통',
+  aggressive: '공격적',
+  very_aggressive: '매우 공격적',
+}
+
+export function isPlannerIntensityMode(value: unknown): value is PlannerIntensityMode {
+  return typeof value === 'string' && (PLANNER_INTENSITY_MODES as readonly string[]).includes(value)
+}
+
+/** intensityMode 정규화 — 없거나 알 수 없는 값이면 기존과 같은 balanced 로 하위호환 */
+export function normalizePlannerIntensityMode(value: unknown): PlannerIntensityMode {
+  return isPlannerIntensityMode(value) ? value : DEFAULT_PLANNER_INTENSITY_MODE
+}
+
+export function intensityProfileFor(value: unknown): PlannerIntensityProfile {
+  return PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(value)]
 }
 
 export type PlannerValidation = { ok: true; errors: [] } | { ok: false; errors: string[] }
@@ -257,6 +316,9 @@ export function validatePlannerInput(input: PlannerInput, locale?: string | null
   }
   if (!['good', 'fatigued', 'sore', 'recovering'].includes(input.muscleCondition)) {
     errors.push(t.errMuscleCondition)
+  }
+  if (input.intensityMode != null && !isPlannerIntensityMode(input.intensityMode)) {
+    errors.push(t.errIntensityMode)
   }
   if (!Number.isInteger(input.daysPerWeek) || input.daysPerWeek < 3 || input.daysPerWeek > 6) {
     errors.push(t.errDaysPerWeek)
@@ -1640,6 +1702,9 @@ function computeWeeklyTrainingKm(input: PlannerInput, weekSlices: WeekSlice[]): 
   if (input.muscleCondition === 'fatigued') conditionFactor *= 0.96
   if (input.strengthLevel <= 2) conditionFactor *= 0.94
   peak *= conditionFactor
+  // 4단계 강도·양 — 주간 총 볼륨 배율. balanced(1)는 곱셈을 건너뛰어 기존 계산과 부동소수점까지 동일하다.
+  const weeklyVolumeFactor = PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(input.intensityMode)].weeklyVolumeFactor
+  if (weeklyVolumeFactor !== 1) peak *= weeklyVolumeFactor
 
   const totalWeeks = weekSlices.length
   const raw: number[] = weekSlices.map((w) => {
@@ -1790,6 +1855,20 @@ export type TrainingPlan = {
    *  · 회원 응답(buildMemberAssignedPlan)에서는 벗겨 내고 feedbackByWeek[n].signals 로만 전달한다.
    */
   weeklySignalsByWeek?: import('@/lib/elite-reds-brake').RedsSignalsByWeek
+  /**
+   * 4단계 훈련 강도·양 프로필 — plan_json 루트에 저장된다(없는 기존 플랜은 balanced 로 하위호환).
+   */
+  intensityMode?: PlannerIntensityMode
+  /** very_aggressive(매우 공격적) 선택 시 true — 부상 주의 경고 배너·문구 노출용 플래그 */
+  intensityWarning?: boolean
+  /**
+   * 일반 회원 셀프 생성 플랜 표시 — plan_json 루트 selfGenerated: true (없으면 관리자 배정).
+   */
+  selfGenerated?: boolean
+  /** 셀프 생성은 항상 false(러닝 전용). plan_json 루트 includeStrength 에도 같은 값을 기록한다. */
+  includeStrength?: boolean
+  /** 플랜 생성 출처 — 'self'(회원 셀프 생성) | 없음/기타(관리자 배정) */
+  source?: string
 }
 
 function weekVdotFor(input: PlannerInput, week: WeekSlice, vdotPlan: VdotPlan): number {
@@ -1976,8 +2055,14 @@ function buildWeek(args: {
       easyShare = 0.15 / total
     }
     const longKm = trainingKm * longShare * scale
-    const q1Km = trainingKm * q1Share * scale
-    const q2Km = trainingKm * q2Share * scale
+    // 4단계 강도·양 — 포인트(품질) 세션 목표 거리 배율. balanced(1)는 곱셈을 건너뛰어 기존과 100% 동일하다.
+    const pointSessionFactor = PLANNER_INTENSITY_PROFILES[normalizePlannerIntensityMode(input.intensityMode)].pointSessionFactor
+    let q1Km = trainingKm * q1Share * scale
+    let q2Km = trainingKm * q2Share * scale
+    if (pointSessionFactor !== 1) {
+      q1Km *= pointSessionFactor
+      q2Km *= pointSessionFactor
+    }
 
     const easyList = [...easyDays]
     const weights = easyList.map((_, i) => (i === 0 ? 1 : 0.9))
@@ -2155,6 +2240,7 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     currentSeconds: rawInput.currentSeconds ? Number(rawInput.currentSeconds) : null,
     weightTier: resolveWeightTier(rawInput.weightTier),
     weeksOverride: normalizedWeeksOverride,
+    intensityMode: normalizePlannerIntensityMode(rawInput.intensityMode),
   }
 
   const dur = PLANNER_DURATIONS[input.duration]
@@ -2291,6 +2377,12 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     })
   }
   volumeNotes.forEach((text) => warnings.push({ level: 'info', text }))
+  // 4단계 강도·양 — very_aggressive(매우 공격적)는 부상 주의 경고를 함께 남긴다(intensityWarning 플래그).
+  const intensityMode = normalizePlannerIntensityMode(input.intensityMode)
+  const intensityProfile = PLANNER_INTENSITY_PROFILES[intensityMode]
+  if (intensityProfile.injuryWarning) {
+    warnings.push({ level: 'warn', text: getMessages('ko').plannerIntensity.veryAggressiveWarning })
+  }
 
   // goal pace label
   const goalPaceRounded = Math.round(goalPace)
@@ -2317,6 +2409,8 @@ export function buildTrainingPlan(rawInput: PlannerInput): TrainingPlan {
     sources: PLANNER_SOURCE_SERIES,
     sourceTotals: PLANNER_SOURCE_TOTALS,
     eliteStrengthMode: rawInput.eliteStrengthMode === true,
+    intensityMode,
+    intensityWarning: intensityProfile.injuryWarning,
   }
 }
 

@@ -34,7 +34,7 @@ import {
   validateRaceInput,
   type RaceDistanceKey,
 } from '@/lib/vdot';
-import { normalizePointDays, type PlannerInput } from '@/lib/training-planner';
+import { normalizePointDays, isPlannerIntensityMode, PLANNER_INTENSITY_MODE_LABELS, type PlannerInput, type PlannerIntensityMode } from '@/lib/training-planner';
 
 /* ------------------------------------------------------------------ */
 /*  상수                                                               */
@@ -47,6 +47,8 @@ export const MIN_POINT_DAYS = 1;
 export const MAX_NAME_LEN = 30;
 export const MAX_GOAL_RACE_NAME_LEN = 60;
 export const MAX_MEMO_LEN = 200;
+export const PLAN_REQUEST_INTENSITY_ERROR =
+  '선호 훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.';
 export const MEMBER_SEARCH_LIMIT = 8;
 export const RACE_SEARCH_LIMIT = 6;
 export const MIN_HEIGHT_CM = 120;
@@ -169,6 +171,8 @@ export type PlanRequestInput = {
   goalRaceId: string | null;
   pointDays: PlannerWeekday[];
   memo: string | null;
+  /** 회원이 고른 선호 훈련 강도·양(선택) — 없으면 기존과 같은 보통(balanced)으로 해석한다. */
+  intensityMode?: PlannerIntensityMode;
 };
 
 export type PlanRequestRecord = PlanRequestInput & {
@@ -265,21 +269,30 @@ export function validatePlanRequestInput(
     return { ok: false, error: `메모는 ${MAX_MEMO_LEN}자 이내로 적어 주세요.` };
   }
 
-  return {
-    ok: true,
-    value: {
-      name,
-      heightCm: Math.round(heightRaw),
-      weightKg: Math.round(weightRaw * 10) / 10,
-      goalEvent,
-      goalSeconds,
-      goalRaceName: goalRaceNameRaw || null,
-      goalRaceDate,
-      goalRaceId: goalRaceNameRaw ? goalRaceId : null,
-      pointDays,
-      memo: memoRaw || null,
-    },
+  // 선호 훈련 강도·양(선택) — 비어 있으면 기록하지 않는다(기존 신청서·레코드 형식 그대로 유지).
+  const intensityRaw = body.intensityMode ?? body.intensity_mode;
+  let intensityMode: PlannerIntensityMode | undefined = undefined;
+  if (intensityRaw !== undefined && intensityRaw !== null && String(intensityRaw).trim() !== '') {
+    const value = String(intensityRaw).trim();
+    if (!isPlannerIntensityMode(value)) return { ok: false, error: PLAN_REQUEST_INTENSITY_ERROR };
+    intensityMode = value;
+  }
+
+  const value: PlanRequestInput = {
+    name,
+    heightCm: Math.round(heightRaw),
+    weightKg: Math.round(weightRaw * 10) / 10,
+    goalEvent,
+    goalSeconds,
+    goalRaceName: goalRaceNameRaw || null,
+    goalRaceDate,
+    goalRaceId: goalRaceNameRaw ? goalRaceId : null,
+    pointDays,
+    memo: memoRaw || null,
+    ...(intensityMode ? { intensityMode } : {}),
   };
+
+  return { ok: true, value };
 }
 
 /** 저장용 신청서 레코드 생성 */
@@ -343,6 +356,7 @@ export function normalizeStoredPlanRequests(raw: unknown): PlanRequestRecord[] {
       goalRaceId: typeof rec.goalRaceId === 'string' && UUID_LIKE_RE.test(rec.goalRaceId) ? rec.goalRaceId : null,
       pointDays,
       memo: cleanText(rec.memo).slice(0, MAX_MEMO_LEN) || null,
+      ...(isPlannerIntensityMode(rec.intensityMode) ? { intensityMode: rec.intensityMode } : {}),
     });
   }
   return out;
@@ -604,12 +618,14 @@ export function buildPlannerPatchFromPlanRequest(
     weightKg: request.weightKg,
     pointDays: normalizePointDays(request.pointDays || []),
   };
+  if (request.intensityMode) patch.intensityMode = request.intensityMode;
 
   let raceDate: string | null = null;
   let weeks: number | null = null;
   const parts: string[] = [
     `${PLAN_REQUEST_EVENT_LABELS[request.goalEvent]} ${formatRaceTime(request.goalSeconds)}`,
   ];
+  if (request.intensityMode) parts.push(`강도 ${PLANNER_INTENSITY_MODE_LABELS[request.intensityMode] ?? request.intensityMode}`);
 
   if (isValidDateKey(request.goalRaceDate)) {
     raceDate = request.goalRaceDate;
