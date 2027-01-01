@@ -962,12 +962,14 @@ export function SharedMarathonBoard({
               rel="noopener noreferrer"
               data-testid={`global-race-source-${source.id}`}
               data-role={source.role}
-              className="flex w-[188px] shrink-0 flex-col gap-1 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 transition-colors hover:border-blue-300 hover:bg-blue-50/60"
+              className="flex w-[196px] shrink-0 flex-col gap-1 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 transition-colors hover:border-blue-300 hover:bg-blue-50/60"
             >
+              <span className="truncate text-[12px] font-extrabold text-slate-800" title={source.name}>
+                {source.name}
+              </span>
               <span className="flex items-center gap-1.5">
-                <span className="truncate text-[12px] font-extrabold text-slate-800">{source.name}</span>
                 <span
-                  className={`ml-auto shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${SOURCE_ROLE_CLASS[source.role]}`}
+                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${SOURCE_ROLE_CLASS[source.role]}`}
                 >
                   {source.role === "calendar"
                     ? ms.sourceRoleCalendar
@@ -975,11 +977,11 @@ export function SharedMarathonBoard({
                       ? ms.sourceRoleRegistration
                       : ms.sourceRoleOrganizer}
                 </span>
+                <span className="truncate text-[10px] font-bold text-blue-600">{sourceHost(source.url)} ↗</span>
               </span>
               <span className="line-clamp-2 text-[10.5px] leading-snug text-slate-500">
                 {locale === "en" ? source.descEn : source.descKo}
               </span>
-              <span className="truncate text-[10px] font-bold text-blue-600">{sourceHost(source.url)} ↗</span>
             </a>
           ))}
         </div>
