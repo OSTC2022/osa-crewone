@@ -674,7 +674,9 @@ test("㉔ 회원 /my-plan 화면 소스 계약 — 1탭 체크 칩 4종 · 리�
   // i18n 최종 스위프 — 회원 locale 을 함께 넘긴다(KO 원문은 messages.ts redsBrake.memberHeadline 그대로)
   assert.match(mv, /buildRedsMemberRefuel\(redsBrake(?:,\s*locale)?\)/);
   assert.match(mv, /evaluateRedsBrake\(\{ currentWeek: currentWeekNumber, signalsByWeek: redsSignalsByWeek \}\)/);
-  assert.match(mv, /signals: feedbackSignals/, "기존 피드백 저장 API 로 signals 를 함께 보낸다");
+  // 일별 컨디션 체크(증상 2일 이상)가 주간 신호로 합쳐져 리퓨얼 카드에 반영된다 · 전용 저장 API 사용
+  assert.match(mv, /const rec = conditionRecords\[d\.date\]/);
+  assert.match(mv, /\/api\/training-plans\/me\/condition/);
   // 회원 화면은 관리자 요약(기준·근거·권고 액션)을 렌더하지 않는다
   assert.equal(mv.includes("buildRedsAdminSummary"), false);
   assert.equal(mv.includes("REDS_ADMIN_"), false);
@@ -705,7 +707,7 @@ test("㉖ /my-plan/preview QA 파라미터 — ?reds=yellow|orange|streak (기�
   assert.match(page, /reds\?: string/);
   assert.match(page, /reds === "yellow" \|\| reds === "orange" \|\| reds === "streak"/);
   assert.match(page, /plan\.weeklySignalsByWeek = \{/);
-  assert.match(page, /buildPreviewPlan\(isAdmin, sp\.demo, sp\.strength === "off", sp\.ankle === "1", ankleWeek, sp\.reds\)/);
+  assert.match(page, /buildPreviewPlan\(isAdmin, sp\.demo, sp\.strength === "off", sp\.ankle === "1", ankleWeek, sp\.reds, sp\.conditions\)/);
   // 기본(파라미터 없음)에는 신호를 심지 않는다
   assert.equal(/plan\.weeklySignalsByWeek\s*=\s*\{\s*\}/.test(page), false);
 });

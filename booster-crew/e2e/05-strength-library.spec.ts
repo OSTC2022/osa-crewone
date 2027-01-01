@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
+import { expandMyPlanHero, expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
 
 /**
  * 2단계 QA — ⑤ 보강운동 영상 보관함(/strength · 관리자 전용) · 보강운동 불러오기(관리자)
@@ -263,6 +263,7 @@ test.describe("보강운동 영상 보관함(관리자 전용) · 불러오기 (
     const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
     expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expandMyPlanHero(page);
 
     // 영상 보관함 링크는 비관리자에게 노출되지 않는다
     await expect(page.locator('[data-testid="my-plan-video-library-link"]')).toHaveCount(0);

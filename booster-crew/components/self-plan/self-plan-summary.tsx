@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useI18n } from "@/components/i18n/locale-provider";
+import { PlanCollapsibleHero } from "@/components/plan-collapsible-hero";
 import { formatMessage } from "@/lib/i18n/messages";
 import { plannerIntensityLabel } from "@/lib/planner-intensity-i18n";
 import type { MemberAssignedPlan, MemberTrainingPlan } from "@/lib/assigned-training-plans";
@@ -17,18 +18,27 @@ import {
 import { PLANNER_INTENSITY_MODES, buildPaceTable, normalizePlannerIntensityMode, type PlannerIntensityMode } from "@/lib/training-planner";
 
 /**
- * /my-plan — 내 훈련 플랜(셀프 생성) 한 줄 요약 바 + 강도 4단계 바로 바꾸기
- *  · 신발장 간소화처럼 입력 창을 한 줄로 접는다: [목표 · D-N · 주N일 · 강도] [수정]
- *  · [수정] → /my-plan/create?edit=1 (저장된 값 그대로 다시 열어 고친다)
+ * /my-plan — 상단 통합 컴팩트 카드(내 훈련 플랜 / 셀프 생성)
+ *  · 기본은 접힘: [🎯 목표 · D-N · 주N일 · 강도] + 오늘/첫 훈련 요약 1줄 + [펼치기]
+ *  · 펼치면: 강도 4단계 컨트롤 · [수정] → /my-plan/create?edit=1 · 대회 로드맵 · 오늘의 훈련(첫 훈련 미리보기)
  *  · 강도 4단계 버튼 → PATCH /api/training-plans/me/self → 같은 기간·대회로 스케줄을 바로 다시 맞춘다.
  */
 export function SelfPlanSummaryBar({
   plan,
   onChanged,
+  todaySummary,
+  defaultExpanded = false,
+  children,
 }: {
   plan: MemberAssignedPlan;
   /** 강도 저장 성공 후 서버 데이터를 다시 읽게 한다(router.refresh) */
   onChanged: () => void;
+  /** 접힘 상태에서 보여 주는 오늘/첫 훈련 요약 1줄 */
+  todaySummary?: ReactNode;
+  /** QA 미리보기 등에서 펼친 상태로 시작 */
+  defaultExpanded?: boolean;
+  /** 펼침 영역 아래에 붙는 대회 로드맵 · 오늘의 훈련(첫 훈련 미리보기) */
+  children?: ReactNode;
 }) {
   const { m, locale } = useI18n();
   const t = m.selfPlan;
@@ -84,19 +94,42 @@ export function SelfPlanSummaryBar({
   }
 
   return (
-    <header
-      data-testid="self-plan-summary"
-      className="rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-blue-50/60 p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
+    <PlanCollapsibleHero
+      rootTestId="self-plan-summary"
+      lineTestId="self-plan-summary-line"
+      headline={`🎯 ${summaryLine}`}
+      subline={todaySummary ?? ""}
+      expandLabel={m.myPlan.expand}
+      collapseLabel={m.myPlan.collapse}
+      defaultExpanded={defaultExpanded}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div
-          data-testid="self-plan-summary-line"
-          aria-label={t.summaryAria}
-          className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1"
-        >
-          <span className="text-[12.5px] leading-snug font-extrabold break-keep text-slate-900">
-            🎯 {summaryLine}
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="self-plan-intensity-control" role="group" aria-label={t.intensityControlLabel}>
+          <span className="text-[10.5px] font-extrabold text-slate-400">{t.intensityControlLabel}</span>
+          {PLANNER_INTENSITY_MODES.map((mode) => {
+            const active = activeMode === mode;
+            const busy = savingMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                disabled={savingMode !== null}
+                data-testid={`self-plan-intensity-${mode}`}
+                onClick={() => void changeIntensity(mode)}
+                className={
+                  "h-8 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition disabled:opacity-60 " +
+                  (active
+                    ? mode === "very_aggressive"
+                      ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                      : "border-sky-500 bg-sky-600 text-white shadow-sm"
+                    : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                }
+              >
+                {busy ? "…" : plannerIntensityLabel(mode, locale)}
+              </button>
+            );
+          })}
         </div>
         <Link
           href="/my-plan/create?edit=1"
@@ -106,53 +139,26 @@ export function SelfPlanSummaryBar({
           {t.summaryEdit}
         </Link>
       </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="self-plan-intensity-control" role="group" aria-label={t.intensityControlLabel}>
-        <span className="text-[10.5px] font-extrabold text-slate-400">{t.intensityControlLabel}</span>
-        {PLANNER_INTENSITY_MODES.map((mode) => {
-          const active = activeMode === mode;
-          const busy = savingMode === mode;
-          return (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={active}
-              disabled={savingMode !== null}
-              data-testid={`self-plan-intensity-${mode}`}
-              onClick={() => void changeIntensity(mode)}
-              className={
-                "h-7 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition disabled:opacity-60 " +
-                (active
-                  ? mode === "very_aggressive"
-                    ? "border-orange-500 bg-orange-500 text-white shadow-sm"
-                    : "border-sky-500 bg-sky-600 text-white shadow-sm"
-                  : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
-              }
-            >
-              {busy ? "…" : plannerIntensityLabel(mode, locale)}
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-1 text-[10.5px] leading-snug font-semibold text-slate-400">{t.intensityControlHint}</p>
+      <p className="text-[10.5px] leading-snug font-semibold text-slate-400">{t.intensityControlHint}</p>
       {condition && condition !== "good" ? (
-        <p data-testid="self-plan-condition-note" className="mt-1 text-[10.5px] leading-snug font-bold text-sky-700">
+        <p data-testid="self-plan-condition-note" className="text-[10.5px] leading-snug font-bold text-sky-700">
           {formatMessage(t.conditionAppliedNote, { label: selfPlanConditionLabel(condition, locale) })}
           {conditionNote ? ` · ${conditionNote}` : ""}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" data-testid="self-plan-intensity-error" className="mt-1.5 text-[11px] font-bold text-rose-600">
+        <p role="alert" data-testid="self-plan-intensity-error" className="text-[11px] font-bold text-rose-600">
           {error}
         </p>
       ) : null}
       <p
         data-testid="self-plan-summary-basis"
-        className="mt-1.5 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-800"
+        className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-800"
       >
         📚 {m.planBasis.line}
       </p>
-    </header>
+      {children}
+    </PlanCollapsibleHero>
   );
 }
 

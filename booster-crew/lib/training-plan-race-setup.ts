@@ -492,6 +492,8 @@ export function applyMemberRaceSetup(args: {
   if (plan.eliteStrengthMode !== undefined) rebuilt.eliteStrengthMode = plan.eliteStrengthMode;
   // 엘리트 코칭 엔진 3단계 — 주차별 주간 피드백 신호(plan_json 루트 weeklySignalsByWeek)도 그대로 유지한다
   if (plan.weeklySignalsByWeek !== undefined) rebuilt.weeklySignalsByWeek = plan.weeklySignalsByWeek;
+  // 일별 컨디션 체크 기록도 대회/종목 재설정에서 그대로 유지한다
+  if (plan.dailyConditionsByDate !== undefined) rebuilt.dailyConditionsByDate = plan.dailyConditionsByDate;
   // 회원 셀프 생성 플랜(러닝 전용 · selfGenerated) 표시는 종목/대회 변경 재생성에서도 유지하고
   // 근력 텍스트가 다시 섞이지 않게 결과에서 제거한다(셀프 플랜은 항상 러닝 전용).
   if (plan.selfGenerated === true) {

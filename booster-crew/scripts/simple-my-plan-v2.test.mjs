@@ -539,10 +539,11 @@ test("생성 폼 — 슬라이드 4스텝(목표·훈련 요일·몸·경력·�
   assert.ok(form.includes("adjustIntensityForCondition"));
 });
 
-test("/my-plan 결과 — 한 줄 요약 바[수정] + 강도 4단계 컨트롤 + 스케줄표·페이스 가이드 함께", () => {
+test("/my-plan 결과 — 접힘 요약[수정] + 펼침 강도 4단계 컨트롤 + 가로 슬라이드(주간·월간·페이스 가이드) · 하단 중복 가이드 없음", () => {
   const summary = readFileSync(path.join(root, "components/self-plan/self-plan-summary.tsx"), "utf8");
   const view = readFileSync(path.join(root, "components/my-plan-view.tsx"), "utf8");
-  assert.ok(summary.includes('data-testid="self-plan-summary"'));
+  assert.ok(summary.includes('rootTestId="self-plan-summary"'));
+  assert.ok(summary.includes('lineTestId="self-plan-summary-line"'));
   assert.ok(summary.includes('data-testid="self-plan-summary-edit"'));
   assert.ok(summary.includes('href="/my-plan/create?edit=1"'));
   assert.ok(summary.includes('data-testid="self-plan-intensity-control"'));
@@ -550,6 +551,8 @@ test("/my-plan 결과 — 한 줄 요약 바[수정] + 강도 4단계 컨트롤 
   assert.ok(summary.includes('method: "PATCH"'));
   assert.ok(view.includes("<SelfPlanSummaryBar"));
   assert.ok(view.includes("<SelfPaceGuide"));
-  assert.ok(view.includes('data-testid="self-plan-emphasis"'));
+  assert.ok(view.includes("<MyPlanSlider"));
+  assert.ok(view.includes('data-testid="my-plan-condition-card"'));
+  assert.equal(view.includes('data-testid="self-plan-emphasis"'), false, "중복 강조 토글 제거");
   assert.ok(view.includes("isSelfPlan"));
 });

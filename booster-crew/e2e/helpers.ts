@@ -144,3 +144,13 @@ export function createWriteTracker(page: Page): WriteTracker {
     },
   };
 }
+
+/** /my-plan 상단 통합 컴팩트 카드가 접혀 있으면 펼친다(펼침 영역이 보일 때까지) */
+export async function expandMyPlanHero(page: Page) {
+  const toggle = page.locator('[data-testid="my-plan-hero-toggle"]');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+  }
+  await expect(page.locator('[data-testid="my-plan-hero-expanded"]')).toBeVisible();
+}

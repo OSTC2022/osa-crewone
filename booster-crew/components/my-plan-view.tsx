@@ -14,10 +14,12 @@ import { AnkleStiffnessCard } from "@/components/ankle-stiffness-card";
 import { StrengthImportPickerModal } from "@/components/strength-video-library";
 import { PlannerOverview } from "@/components/training-planner/planner-overview";
 import { MyPlanRaceSetup, RaceRoadmapBar, type RaceOptionLite } from "@/components/my-plan-race-setup";
+import { PlanCollapsibleHero } from "@/components/plan-collapsible-hero";
+import { MyPlanSlider } from "@/components/my-plan-slider";
 import { SelfPaceGuide, SelfPlanSummaryBar } from "@/components/self-plan/self-plan-summary";
 import { subRaceIntensityLabels, summarizePlanIntensity } from "@/lib/training-plan-race-setup";
 import { buildPlannerSafetyWarnings, normalizePlannerIntensityMode, plannerProgramTierLabel } from "@/lib/training-planner";
-import { plannerIntensityBadge, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
+import { plannerIntensityBadge, plannerIntensityLabel, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
 import { plannerSafetyBadges, plannerSafetyWarningClass } from "@/lib/planner-safety-i18n";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 import type { StrengthGuideOverride, StrengthGuideOverrides } from "@/lib/strength-guide-overrides";
@@ -45,13 +47,25 @@ import {
   planMonthKeys,
   type MemberAssignedPlan,
   type MemberPlannerWeek,
-  type MemberWeekFeedback,
 } from "@/lib/assigned-training-plans";
 import {
-  MEMBER_CONDITIONS,
   summarizeWeekCompletion,
-  type MemberCondition,
 } from "@/lib/training-planner-adaptive";
+import {
+  applyConditionAdjustmentToDays,
+  buildConditionOverview,
+  normalizeDailyConditionsByDate,
+  type ConditionSymptomKey,
+  type DailyConditionLevel,
+  type DailyConditionRecord,
+  type DailyConditionsByDate,
+  type PainAreaKey,
+} from "@/lib/condition-scoring";
+import {
+  buildCrossTrainingMap,
+  type CrossTrainingMachineGuide,
+  type CrossTrainingSession,
+} from "@/lib/cross-training";
 import {
   applyImportedExercises,
   buildWeekStrengthPlan,
@@ -99,7 +113,6 @@ import {
   REDS_SIGNAL_DEFS,
   buildRedsMemberRefuel,
   evaluateRedsBrake,
-  normalizeRedsSignals,
   type RedsSignals,
 } from "@/lib/elite-reds-brake";
 import { resolveWeightTier } from "@/lib/training-planner-patterns";
@@ -117,6 +130,8 @@ function compactKm(v: number): string {
 
 const WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"];
 const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAILY_CONDITION_LEVEL_KEYS: DailyConditionLevel[] = ["good", "normal", "tired", "pain"];
+const PAIN_AREA_KEYS: PainAreaKey[] = ["calf", "stress_fracture", "plantar", "achilles", "knee", "hamstring", "other"];
 
 /** "2026-12-28" → "12월 28일 (월)" (en: "Dec 28 (Mon)") — 날짜 상세 시트·보강운동 피커 라벨 */
 function compactDateLabel(dateKey: string, locale: string): string {
@@ -280,6 +295,8 @@ export function MyPlanView({
   initialMotionOverrides,
   initialHiddenIds,
   raceOptions = [],
+  initialHeroExpanded = false,
+  conditionApiEnabled = true,
 }: {
   plan: MemberAssignedPlan;
   today: string;
@@ -298,14 +315,16 @@ export function MyPlanView({
   initialHiddenIds?: string[];
   /** 069 — 「내 대회 설정」 메인 대회 선택지(공용 대회 일정, 오늘 이후) */
   raceOptions?: RaceOptionLite[];
+  /** QA 미리보기 등에서 상단 통합 카드를 펼친 상태로 시작 */
+  initialHeroExpanded?: boolean;
+  /** 일별 컨디션 저장 API 호출 여부 — 미리보기(비로그인)에서는 false 로 로컬 저장만 한다 */
+  conditionApiEnabled?: boolean;
 }) {
   const router = useRouter();
   const { m, locale } = useI18n();
   const t = m.myPlan;
-  const sp = m.selfPlan;
-  // 내 훈련 플랜(셀프 생성) — 한 줄 요약 바 + 강도 바로 바꾸기 + 스케줄표·페인 페이스 가이드 함께 보기
+  // 내 훈련 플랜(셀프 생성) — 상단 통합 카드(접힘) + 강도 바로 바꾸기 + 가로 슬라이드 달력
   const isSelfPlan = plan.plan.selfGenerated === true;
-  const [selfEmphasis, setSelfEmphasis] = useState<"schedule" | "guide">("schedule");
   const planIntensitySummary = useMemo(() => summarizePlanIntensity(plan.plan), [plan.plan]);
   // 4단계 훈련 강도·양 — 선택한 강도 배지(없는 기존 플랜은 보통) · very_aggressive 면 부상 주의 배너
   const planIntensityMode = normalizePlannerIntensityMode(plan.plan.intensityMode);
@@ -358,10 +377,6 @@ export function MyPlanView({
   const [completedDates, setCompletedDates] = useState<string[]>(plan.completedDates);
   const [savingDate, setSavingDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"schedule" | "guide">("schedule");
-  const [calView, setCalView] = useState<"week" | "month">("week");
-  // 066 — 일반 회원은 주간 달력만(월간 달력 숨김). 관리자만 주간·월간 전환을 본다.
-  const effectiveCalView = isAdmin ? calView : "week";
   const [weekLockNotice, setWeekLockNotice] = useState<string | null>(null);
 
   // /my-plan 에 들어온 순간(헤더 아이콘 클릭 또는 주소로 직접 진입) → 헤더 「오늘의 훈련」 불 즉시 OFF
@@ -383,22 +398,117 @@ export function MyPlanView({
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  // ── 주간 적응형 코칭 (063) — 현재 공개 주차 · 컨디션 피드백 · 근력·보강 완료 체크 ──
+  // ── 주간 적응형 코칭 (063) — 현재 공개 주차 · 일별 컨디션 기록 · 근력·보강 완료 체크 ──
   const lastReleasedWeek = plan.plan.weeks[plan.plan.weeks.length - 1] ?? plan.plan.weeks[0];
   const currentWeekNumber = findPlanWeek(plan.plan, today)?.index ?? lastReleasedWeek?.index ?? 1;
-  const [feedbackByWeek, setFeedbackByWeek] = useState<Record<number, MemberWeekFeedback>>(
-    plan.feedbackByWeek ?? {},
-  );
-  const initialFeedback = feedbackByWeek[currentWeekNumber] ?? null;
-  const [feedbackCondition, setFeedbackCondition] = useState<MemberCondition | null>(initialFeedback?.condition ?? null);
-  const [feedbackMemo, setFeedbackMemo] = useState(initialFeedback?.memo ?? "");
-  // 엘리트 코칭 엔진 3단계 — 주간 피드백 1탭 체크 신호 4종(수면 질·아침 피로·잔부상·포인트 페이스/심박 저하)
-  const [feedbackSignals, setFeedbackSignals] = useState<RedsSignals>(() => normalizeRedsSignals(initialFeedback?.signals));
-  const [feedbackBusy, setFeedbackBusy] = useState(false);
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+  const feedbackByWeek = useMemo(() => plan.feedbackByWeek ?? {}, [plan.feedbackByWeek]);
 
-  // 엘리트 코칭 엔진 3단계 — 저장된 주차별 신호로 RED-S 브레이크(리퓨얼) 결과 계산.
+  // ── 일별 컨디션 체크 — 날짜별 자동 저장(낙관적 UI + localStorage · 로그인 회원은 서버 plan_json 저장) ──
+  const CONDITION_STORAGE_KEY = `crewone:daily-condition:${memberId ?? plan.id}`;
+  const [conditionRecords, setConditionRecords] = useState<DailyConditionsByDate>(() =>
+    normalizeDailyConditionsByDate(plan.dailyConditionsByDate),
+  );
+  const [conditionSavedAt, setConditionSavedAt] = useState<string | null>(null);
+  const conditionRefreshTimer = useRef<number | null>(null);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CONDITION_STORAGE_KEY);
+      if (!raw) return;
+      const local = normalizeDailyConditionsByDate(raw);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setConditionRecords((prev) => {
+        const merged: DailyConditionsByDate = { ...local };
+        for (const [date, rec] of Object.entries(prev)) {
+          const old = merged[date];
+          if (!old || String(rec.updatedAt) >= String(old.updatedAt)) merged[date] = rec;
+        }
+        return merged;
+      });
+    } catch {
+      // ignore storage errors
+    }
+  }, [CONDITION_STORAGE_KEY]);
+  useEffect(() => {
+    return () => {
+      if (conditionRefreshTimer.current !== null) window.clearTimeout(conditionRefreshTimer.current);
+    };
+  }, []);
+
+  function scheduleConditionRefresh() {
+    if (!conditionApiEnabled) return;
+    if (conditionRefreshTimer.current !== null) window.clearTimeout(conditionRefreshTimer.current);
+    conditionRefreshTimer.current = window.setTimeout(() => {
+      conditionRefreshTimer.current = null;
+      router.refresh();
+    }, 800);
+  }
+
+  function saveConditionRecord(nextRecords: DailyConditionsByDate, next: DailyConditionRecord) {
+    setConditionRecords(nextRecords);
+    setConditionSavedAt(next.updatedAt);
+    try {
+      window.localStorage.setItem(CONDITION_STORAGE_KEY, JSON.stringify(nextRecords));
+    } catch {
+      // ignore quota / private mode
+    }
+    if (!conditionApiEnabled) return;
+    void fetch("/api/training-plans/me/condition", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: next.date,
+        condition: next.condition,
+        symptoms: next.symptoms,
+        painAreas: next.painAreas,
+      }),
+    })
+      .then((res) => {
+        if (res.ok) {
+          setConditionSavedAt(new Date().toISOString());
+          scheduleConditionRefresh();
+        }
+      })
+      .catch(() => {
+        // 서버 저장 실패 시에도 기기(localStorage) 저장은 유지한다
+      });
+  }
+
+  function updateTodayCondition(patch: Partial<Pick<DailyConditionRecord, "condition" | "symptoms" | "painAreas">>) {
+    const now = new Date().toISOString();
+    const prev = conditionRecords[today];
+    const base: DailyConditionRecord = prev ?? {
+      date: today,
+      condition: null,
+      symptoms: [],
+      painAreas: [],
+      updatedAt: now,
+    };
+    const next: DailyConditionRecord = { ...base, ...patch, date: today, updatedAt: now };
+    saveConditionRecord({ ...conditionRecords, [today]: next }, next);
+  }
+
+  function selectConditionLevel(level: DailyConditionLevel) {
+    updateTodayCondition({ condition: level });
+  }
+
+  function toggleConditionSymptom(key: ConditionSymptomKey) {
+    const cur = conditionRecords[today]?.symptoms ?? [];
+    const symptoms = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    updateTodayCondition({ symptoms });
+  }
+
+  function toggleConditionPainArea(area: PainAreaKey) {
+    const cur = conditionRecords[today] ?? null;
+    const list = cur?.painAreas ?? [];
+    const adding = !list.includes(area);
+    const painAreas = adding ? [...list, area] : list.filter((k) => k !== area);
+    const patch: Partial<Pick<DailyConditionRecord, "condition" | "painAreas">> = { painAreas };
+    // 통증 부위를 새로 고르면 컨디션도 '통증'으로 맞춘다
+    if (adding && cur?.condition !== "pain") patch.condition = "pain";
+    updateTodayCondition(patch);
+  }
+
+  // 엘리트 코칭 엔진 3단계 — 저장된 주간 신호 + 일별 컨디션 증상(2일 이상)을 합쳐 RED-S 브레이크 결과를 계산.
   //  · 2개↑ → 노랑 / 3개↑ 또는 2주 연속 2개↑ → 주황 · 0~1개·신호 없음 → 정상(카드 미표시)
   //  · 회원 화면에는 buildRedsMemberRefuel 의 실행 문구만 쓴다(기준·근거 미노출 — 노하우 보호).
   const redsSignalsByWeek = useMemo(() => {
@@ -406,8 +516,32 @@ export function MyPlanView({
     for (const [wk, fb] of Object.entries(feedbackByWeek)) {
       if (fb?.signals) out[String(wk)] = fb.signals;
     }
+    const signalKeyMap: Record<ConditionSymptomKey, keyof RedsSignals> = {
+      sleep: "sleep",
+      morningFatigue: "morningFatigue",
+      niggle: "niggle",
+      performanceDrop: "performanceDrop",
+    };
+    for (const w of plan.plan.weeks) {
+      const counts: Record<keyof RedsSignals, number> = { sleep: 0, morningFatigue: 0, niggle: 0, performanceDrop: 0 };
+      for (const d of w.days) {
+        const rec = conditionRecords[d.date];
+        if (!rec) continue;
+        for (const s of rec.symptoms) counts[signalKeyMap[s]] += 1;
+      }
+      const anyActive = (Object.keys(counts) as Array<keyof RedsSignals>).some((k) => counts[k] >= 2);
+      if (anyActive) {
+        const prev = out[String(w.index)];
+        out[String(w.index)] = {
+          sleep: counts.sleep >= 2 || Boolean(prev?.sleep),
+          morningFatigue: counts.morningFatigue >= 2 || Boolean(prev?.morningFatigue),
+          niggle: counts.niggle >= 2 || Boolean(prev?.niggle),
+          performanceDrop: counts.performanceDrop >= 2 || Boolean(prev?.performanceDrop),
+        };
+      }
+    }
     return out;
-  }, [feedbackByWeek]);
+  }, [feedbackByWeek, conditionRecords, plan.plan.weeks]);
   const redsBrake = useMemo(
     () => evaluateRedsBrake({ currentWeek: currentWeekNumber, signalsByWeek: redsSignalsByWeek }),
     [redsSignalsByWeek, currentWeekNumber],
@@ -554,11 +688,53 @@ export function MyPlanView({
     () => computePlanProgress({ start_date: plan.startDate, race_date: plan.raceDate }, completedDates),
     [plan.startDate, plan.raceDate, completedDates],
   );
+  // ── 일별 컨디션 점수 → 적용 대상 주(다음 주 또는 시작 전 → 첫 주) 자동 조정 ──
+  const conditionOverview = useMemo(
+    () =>
+      buildConditionOverview({
+        weeks: plan.plan.weeks,
+        totalWeeks: plan.totalWeeks,
+        today,
+        records: conditionRecords,
+      }),
+    [plan.plan.weeks, plan.totalWeeks, today, conditionRecords],
+  );
+  // 서버가 이미 조정한 주차(conditionAdjusted)는 그대로 두고, 이번 세션에 바꾼 기록은 화면에서 바로 반영한다.
+  const effectivePlan = useMemo(() => {
+    const targetIndex = conditionOverview.targetWeekIndex;
+    const summary = conditionOverview.summary;
+    const adjustment = summary?.hasData ? summary.adjustment : null;
+    if (!adjustment || targetIndex == null) return plan.plan;
+    const needsChange = adjustment.volumePct !== 100 || adjustment.intensityAction !== "keep";
+    if (!needsChange) return plan.plan;
+    const weeks = plan.plan.weeks.map((w) => {
+      if (w.index !== targetIndex || w.conditionAdjusted || w.isAdjusted) return w;
+      const days = applyConditionAdjustmentToDays(w.days, adjustment);
+      return {
+        ...w,
+        days,
+        totalKm: Math.round(days.reduce((sum, d) => sum + (Number.isFinite(Number(d.distanceKm)) ? Number(d.distanceKm) : 0), 0) * 10) / 10,
+        conditionAdjusted: true,
+        conditionScore: summary?.score ?? null,
+        conditionAdjustmentLabel: adjustment.shortLabel,
+      };
+    });
+    return { ...plan.plan, weeks };
+  }, [plan.plan, conditionOverview]);
   const dayMap = useMemo(() => {
     const map = new Map<string, PlannerDay>();
-    for (const w of plan.plan.weeks) for (const d of w.days) map.set(d.date, d);
+    for (const w of effectivePlan.weeks) for (const d of w.days) map.set(d.date, d);
     return map;
-  }, [plan.plan]);
+  }, [effectivePlan]);
+  // 하체 부상(종아리 · 피로골절 의심 · 발바닥 · 아킬레스) 회복 기간의 러닝 세션을 실내 자전거·일립티컬 가이드로 변환
+  const crossTrainingByDate = useMemo(
+    () => buildCrossTrainingMap(listPlanDays(effectivePlan), conditionRecords, { locale }),
+    [effectivePlan, conditionRecords, locale],
+  );
+  const crossTrainingSessions = useMemo(
+    () => Array.from(crossTrainingByDate.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    [crossTrainingByDate],
+  );
 
   // 주간 근력·보강 일정 엔진 (운동생리학 빈도·48시간·고강도 전날 보호·부위 피로 회피·로테이션)
   //  · 주차를 순서대로 이어 계산해 직전 주 마지막 배치일과도 48시간 간격을 보장한다.
@@ -623,8 +799,8 @@ export function MyPlanView({
     return weekPlan ? ankleRoutineSessionForDate(weekPlan, dateKey) : null;
   }
 
-  const week = (plan.plan.weeks.find((w) => w.index === weekIndex) ?? plan.plan.weeks[0]) as MemberPlannerWeek;
-  const lastReleasedWeekIndex = plan.plan.weeks[plan.plan.weeks.length - 1]?.index ?? week.index;
+  const week = (effectivePlan.weeks.find((w) => w.index === weekIndex) ?? effectivePlan.weeks[0]) as MemberPlannerWeek;
+  const lastReleasedWeekIndex = effectivePlan.weeks[effectivePlan.weeks.length - 1]?.index ?? week.index;
   const hasNextVisibleWeek = week.index < lastReleasedWeekIndex;
   // 066 — 일반 회원: 마지막 공개 주차에서 '다음 주 →'는 잠금(토요일 저녁 18:00 공개) 안내로 바뀐다
   const nextWeekLocked = !isAdmin && !hasNextVisibleWeek && plan.nextLockedWeek != null;
@@ -635,14 +811,14 @@ export function MyPlanView({
   );
   const monthIdx = monthKeys.indexOf(monthKey);
 
-  const todayDay = findPlanDay(plan.plan, today);
-  const todayWeek = findPlanWeek(plan.plan, today);
+  const todayDay = findPlanDay(effectivePlan, today);
+  const todayWeek = findPlanWeek(effectivePlan, today);
   const todayDone = completedSet.has(today);
-  const firstDay = plan.plan.weeks[0]?.days[0] ?? null;
+  const firstDay = effectivePlan.weeks[0]?.days[0] ?? null;
 
-  const selectedDay = selectedDate ? findPlanDay(plan.plan, selectedDate) : null;
+  const selectedDay = selectedDate ? findPlanDay(effectivePlan, selectedDate) : null;
   // 날짜 상세 시트 — 카드가 옆으로 넘어가는 슬라이드(이전 날 · 현재 날 · 다음 날 3장 트랙)
-  const allPlanDays = useMemo(() => listPlanDays(plan.plan), [plan.plan]);
+  const allPlanDays = useMemo(() => listPlanDays(effectivePlan), [effectivePlan]);
   const selectedDayIndex = selectedDate ? allPlanDays.findIndex((d) => d.date === selectedDate) : -1;
   const prevPlanDay = selectedDayIndex > 0 ? allPlanDays[selectedDayIndex - 1] : null;
   const nextPlanDay = selectedDayIndex >= 0 && selectedDayIndex < allPlanDays.length - 1 ? allPlanDays[selectedDayIndex + 1] : null;
@@ -921,7 +1097,7 @@ export function MyPlanView({
       finishSlideCommit(targetDate, swipe.dir);
     }, duration + 16);
   }
-  const selectedWeek = selectedDate ? findPlanWeek(plan.plan, selectedDate) : null;
+  const selectedWeek = selectedDate ? findPlanWeek(effectivePlan, selectedDate) : null;
   const selectedDone = selectedDate ? completedSet.has(selectedDate) : false;
   const firstPhase = plan.plan.weeks[0]?.phase ?? null;
   const todayStrength = strengthByDate.byDate.get(today)?.dayPlan ?? null;
@@ -935,9 +1111,9 @@ export function MyPlanView({
 
   // 날짜 상세 시트 카드 1장의 데이터 — 가운데(현재) 카드와 양옆에 비치는 이웃 카드가 같은 함수를 쓴다
   function daySheetCardModel(dateKey: string) {
-    const cardDay = findPlanDay(plan.plan, dateKey);
+    const cardDay = findPlanDay(effectivePlan, dateKey);
     if (!cardDay) return null;
-    const cardWeek = findPlanWeek(plan.plan, dateKey);
+    const cardWeek = findPlanWeek(effectivePlan, dateKey);
     const strengthDay = strengthByDate.byDate.get(dateKey)?.dayPlan ?? null;
     const routineBase = strengthDay?.routine ?? null;
     const phaseGroup: StrengthPhaseGroup = phaseGroupForPhase(cardWeek?.phase ?? firstPhase);
@@ -951,6 +1127,7 @@ export function MyPlanView({
       routine: applyImportedExercises(routineBase, dateKey, importsByDate[dateKey], phaseGroup),
       doneKeys: doneKeysByDate.get(dateKey) ?? new Set<string>(),
       comparison: comparePlanVsActual(cardDay, actualsByDate[dateKey] ?? null),
+      crossTraining: crossTrainingByDate.get(dateKey) ?? null,
     };
   }
   const importPickerBaseIds = useMemo(() => {
@@ -992,42 +1169,6 @@ export function MyPlanView({
     });
   })();
 
-  async function submitFeedback() {
-    if (!feedbackCondition || feedbackBusy) return;
-    setFeedbackBusy(true);
-    setFeedbackError(null);
-    setFeedbackToast(null);
-    try {
-      const res = await fetch("/api/training-plans/me/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ condition: feedbackCondition, memo: feedbackMemo, weekNumber: currentWeekNumber, signals: feedbackSignals }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        weekNumber?: number;
-        feedback?: MemberWeekFeedback;
-      };
-      if (!res.ok || data.ok !== true) throw new Error(data.error || t.feedbackSaveError);
-      const wk = data.weekNumber ?? currentWeekNumber;
-      const saved: MemberWeekFeedback = data.feedback ?? {
-        condition: feedbackCondition,
-        memo: feedbackMemo.trim() || null,
-        submittedAt: new Date().toISOString(),
-        signals: feedbackSignals,
-      };
-      setFeedbackByWeek((prev) => ({ ...prev, [wk]: saved }));
-      // 저장된 신호(서버 정규화값)로 칩 상태를 맞춘다 — 새 신호가 2개↑면 리퓨얼 결과 카드가 바로 나타난다
-      if (saved.signals) setFeedbackSignals(normalizeRedsSignals(saved.signals));
-      setFeedbackToast(t.feedbackSent);
-    } catch (err) {
-      setFeedbackError(err instanceof Error ? err.message : t.feedbackSaveError);
-    } finally {
-      setFeedbackBusy(false);
-    }
-  }
-
   async function toggleDate(dateKey: string) {
     if (savingDate) return;
     const prev = completedDates;
@@ -1065,835 +1206,883 @@ export function MyPlanView({
     setSelectedDate(dateKey);
   }
 
-  return (
-    <div className="min-w-0 space-y-4" data-testid="my-plan-view">
-      {/* 헤더 — 플랜 요약 (내 훈련 플랜은 한 줄 요약 바 + 강도 4단계 컨트롤로 간소화) */}
-      {!isSelfPlan ? (
-      <header className="panel relative overflow-hidden p-4 sm:p-5" data-testid="my-plan-header">
-        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400" />
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">
-                {t.eyebrow}
-              </span>
-              {plan.deliveryMode === "weekly" ? (
-                <span
-                  data-testid="my-plan-release-badge"
-                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums"
-                >
-                  {formatMessage(t.releaseWeekly, { released: plan.releasedUntilWeek, total: plan.totalWeeks })}
-                </span>
-              ) : (
-                <span
-                  data-testid="my-plan-release-badge"
-                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums"
-                >
-                  {formatMessage(t.releaseFull, { total: plan.totalWeeks })}
-                </span>
-              )}
-              <span
-                data-testid="my-plan-intensity-badge"
-                className={
-                  "rounded-full border px-2.5 py-1 text-[10.5px] leading-none font-extrabold " +
-                  (planIntensityMode === "very_aggressive"
-                    ? "border-orange-300 bg-orange-50 text-orange-800"
-                    : "border-sky-200 bg-white text-slate-600")
-                }
-              >
-                {plannerIntensityBadge(planIntensityMode, locale)}
-              </span>
-              {planProgramTierLabel ? (
-                <span
-                  data-testid="my-plan-program-tier-badge"
-                  className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-indigo-700"
-                >
-                  {planProgramTierLabel}
-                </span>
-              ) : null}
-              {planSafetyBadges.map((badge, i) => (
-                <span
-                  key={badge}
-                  data-testid={`my-plan-safety-badge-${i}`}
-                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
-                >
-                  {badge}
-                </span>
-              ))}
-              {!isAdmin && plan.totalWeeks > 1 ? (
-                <span
-                  data-testid="my-plan-weekly-note"
-                  className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] leading-none font-bold text-sky-700"
-                >
-                  {t.weeklyReleaseNote}
-                </span>
-              ) : null}
-              <span className="text-[11px] font-semibold text-slate-400">{formatMessage(t.memberName, { name: memberName })}</span>
-            </div>
-            <div className="mt-2 flex items-start justify-between gap-2">
-              <h1 className="min-w-0 text-xl leading-snug font-extrabold tracking-tight break-keep text-slate-900 sm:text-2xl">
-                {plan.title}
-              </h1>
-              <span
-                data-testid="my-plan-dday"
-                className="mt-0.5 shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[12.5px] leading-none font-extrabold text-white shadow-sm"
-              >
-                {plan.phase === "upcoming" ? formatMessage(t.startDday, { dday: plan.startDdayLabel ?? "" }) : plan.ddayLabel}
-              </span>
-            </div>
-            <p className="mt-1 text-[11.5px] font-semibold text-slate-500 tabular-nums">
-              {formatMessage(t.dateRange, { start: formatPlanDateLabel(plan.startDate, locale), end: formatPlanDateLabel(plan.raceDate, locale), weeks: plan.weeks })}
-            </p>
-            {todayWeek ? (
-              <p
-                data-testid="my-plan-header-week"
-                className="mt-1.5 inline-flex items-center rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700"
-              >
-                {formatMessage(t.weekMeta, { index: todayWeek.index, phase: todayWeek.phaseName, phaseWeek: todayWeek.phaseWeek, phaseWeeks: todayWeek.phaseWeeks })}
-              </p>
-            ) : null}
-            <p
-              data-testid="my-plan-basis"
-              className="mt-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800"
-            >
-              📚 {m.planBasis.line}
-            </p>
-          </div>
-        </div>
-        <div className="mt-3">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
-            <span data-testid="my-plan-progress-text">
-              {formatMessage(t.progress, { done: progress.done, total: progress.total, percent: progress.percent })}
-            </span>
-            <span className="shrink-0 tabular-nums">{formatMessage(t.raceDate, { date: formatPlanDateLabel(plan.raceDate, locale) })}</span>
-          </div>
-          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sky-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400 transition-all"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-        </div>
-        {/* very_aggressive(매우 공격적) 선택 플랜 — 부상 주의 경고 배너 */}
-        {planIntensityWarningText ? (
-          <div
-            data-testid="my-plan-intensity-warning"
-            className="mt-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800"
+  const todayConditionRecord = conditionRecords[today] ?? null;
+  const conditionSaveLabel = conditionSavedAt || todayConditionRecord ? t.conditionSaved : t.conditionAutoSaveIdle;
+  const conditionSummary = conditionOverview.summary;
+  const conditionAdjustment = conditionSummary?.hasData ? conditionSummary.adjustment : null;
+  const targetWeekObj =
+    conditionOverview.targetWeekIndex != null
+      ? effectivePlan.weeks.find((w) => w.index === conditionOverview.targetWeekIndex) ?? null
+      : null;
+  const conditionApplied = Boolean(targetWeekObj?.conditionAdjusted);
+  const conditionScoreTitleText = conditionOverview.isPreStart
+    ? t.conditionScoreTitlePre
+    : formatMessage(t.conditionScoreTitle, { week: conditionOverview.currentWeekIndex ?? currentWeekNumber });
+  const conditionNextLabel = conditionOverview.isPreStart
+    ? formatMessage(t.conditionFirstWeekLabel, { week: conditionOverview.targetWeekIndex ?? 1 })
+    : conditionOverview.targetWeekIndex != null
+      ? formatMessage(t.conditionNextWeekLabel, { week: conditionOverview.targetWeekIndex })
+      : t.conditionLastWeek;
+  const crossTrainingPrimary =
+    crossTrainingByDate.get(today) ??
+    crossTrainingSessions.find((s) => s.date >= today) ??
+    crossTrainingSessions[0] ??
+    null;
+  const crossTrainingOtherDates = crossTrainingPrimary
+    ? crossTrainingSessions.filter((s) => s.date !== crossTrainingPrimary.date).map((s) => compactDate(s.date))
+    : [];
+  const heroSubline = (() => {
+    const dayText = (d: PlannerDay) => {
+      if (d.kind === "rest") return d.kindLabel;
+      return d.title.startsWith(d.kindLabel) ? d.title : `${d.kindLabel} · ${d.title}`;
+    };
+    if (plan.phase === "upcoming" && firstDay) {
+      return `📋 ${formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })} · ${dayText(firstDay)}`;
+    }
+    if (todayDay) {
+      return `${t.todayTitle} · ${dayText(todayDay)}${todayDone ? " · 완료 ✓" : ""}`;
+    }
+    return `${t.todayTitle} · ${t.noScheduleToday}`;
+  })();
+  const assignedHeadline = `🎯 ${plan.title} · ${
+    plan.phase === "upcoming"
+      ? formatMessage(t.startDday, { dday: plan.startDdayLabel ?? "" })
+      : (plan.ddayLabel ?? "")
+  } · 주 ${plan.plan.input?.daysPerWeek ?? "-"}일 · ${plannerIntensityLabel(planIntensityMode, locale)}`;
+
+  const todayDetailBlock = (
+    <>
+          <section
+            data-testid="my-plan-today-card"
+            className="rounded-xl border border-sky-100 bg-white/85 p-3"
           >
-            ⚠️ {planIntensityWarningText}
-          </div>
-        ) : null}
-        {/* 러닝 경력 · 부상 상태 저장 플랜 — safetyWarnings 경고 배너 */}
-        {planSafetyWarnings.length > 0 ? (
-          <div className="mt-3 space-y-1.5" data-testid="my-plan-safety-warnings">
-            {planSafetyWarnings.map((w) => (
-              <p key={w.code} data-testid={`my-plan-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
-                ⚠️ {w.text}
-              </p>
-            ))}
-          </div>
-        ) : null}
-        {showLibraryTools ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="my-plan-video-library-wrap">
-            <Link
-              href="/strength"
-              data-testid="my-plan-video-library-link"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50"
-            >
-              {t.videoLibrary}
-              <span className="font-bold text-slate-400 tabular-nums">{formatMessage(t.videoCount, { n: STRENGTH_VIDEO_IDS.length })}</span>
-            </Link>
-            <span className="text-[10.5px] leading-snug font-semibold text-slate-400">
-              {t.videoLibraryHint}
-            </span>
-          </div>
-        ) : null}
-      </header>
-      ) : (
-        <SelfPlanSummaryBar plan={plan} onChanged={() => router.refresh()} />
-      )}
-
-      {/* 069 — 대회 로드맵(서브 → 메인) · 내 대회 설정(종목 풀/하프/10km · 메인 대회 · 서브 대회) */}
-      <RaceRoadmapBar setup={plan.raceSetup} today={today} />
-      {!isSelfPlan ? (
-      <MyPlanRaceSetup
-        key={`${plan.id}-${plan.raceSetup.updatedAt || "default"}`}
-        setup={plan.raceSetup}
-        today={today}
-        raceOptions={raceOptions}
-        summary={planIntensitySummary}
-        onSaved={() => router.refresh()}
-      />
-      ) : null}
-
-      {/* 오늘의 훈련 카드 */}
-      <section
-        data-testid="my-plan-today-card"
-        className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 via-white to-blue-50/70 p-4 shadow-[0_12px_30px_-22px_rgba(37,99,235,0.65)] sm:p-5"
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-white">
-            {t.todayTitle}
-          </span>
-          <span className="text-[11.5px] font-bold text-slate-500">{formatPlanDateLong(today, locale)}</span>
-        </div>
-
-        {plan.phase === "upcoming" ? (
-          <div className="mt-3 space-y-2" data-testid="my-plan-today-upcoming">
-            <p className="text-[15px] leading-snug font-extrabold text-slate-900">
-              {formatMessage(t.upcomingLine, { start: formatPlanDateLabel(plan.startDate, locale), dday: plan.startDdayLabel ?? "", race: formatPlanDateLabel(plan.raceDate, locale) })}
-            </p>
-            {firstDay ? (
-              <div className="rounded-xl border border-sky-100 bg-white px-3 py-2.5">
-                <p className="text-[10.5px] font-bold text-slate-400">{formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${planKindStyle(firstDay.kind).chip}`}
-                  >
-                    {firstDay.kindLabel}
-                  </span>
-                  <span className="text-[13px] font-extrabold break-keep text-slate-900">{firstDay.title}</span>
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  <MetricChip tone="slate">📏 {formatPlanKm(firstDay.distanceKm)}</MetricChip>
-                  {firstDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: firstDay.paceText })}</MetricChip> : null}
-                </div>
-              </div>
-            ) : null}
-            <p className="text-[11.5px] leading-relaxed text-slate-500">
-              {t.upcomingNote}
-            </p>
-          </div>
-        ) : todayDay ? (
-          <div className="mt-3" data-testid="my-plan-today-detail">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] leading-none font-bold ${planKindStyle(todayDay.kind).chip}`}
-              >
-                {todayDay.kindLabel}
+              <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-white">
+                {t.todayTitle}
               </span>
-              {todayDay.isKey && !todayDay.isRace ? (
-                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">{t.point}</span>
-              ) : null}
-              {todayDay.isRace ? (
-                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">RACE DAY</span>
-              ) : null}
-            </div>
-            <h2 className="mt-1.5 text-[17px] leading-snug font-extrabold break-keep text-slate-900 sm:text-lg">
-              {todayDay.title}
-            </h2>
-
-            {todayDay.main.length > 0 ? (
-              <ul className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
-                {todayDay.main.map((line, i) => (
-                  <li key={i} className="flex gap-1.5">
-                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
-                    <span className="min-w-0 break-keep">{line}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {todayDay.kind !== "rest" ? (
-                <MetricChip tone="slate">
-                  📏 {formatPlanKm(todayDay.distanceKm)}
-                  {todayDay.durationMin ? ` · ⏱ ${formatPlanDurationLabel(todayDay.durationMin, locale)}` : ""}
-                </MetricChip>
-              ) : null}
-              {todayDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: todayDay.paceText })}</MetricChip> : null}
-              {todayDay.hrText ? <MetricChip tone="rose">{formatMessage(t.hrChip, { hr: todayDay.hrText })}</MetricChip> : null}
+              <span className="text-[11.5px] font-bold text-slate-500">{formatPlanDateLong(today, locale)}</span>
             </div>
 
-            {/* 계획 vs 실제 — 오늘 실제 기록(crew_mileage_logs 읽기 전용 조인)이 있으면 매칭 배지 */}
-            {todayComparison ? (
-              <div
-                data-testid="my-plan-today-actual"
-                className="mt-2.5 rounded-xl border border-blue-200 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
-                    {t.actualBadge}
-                  </span>
-                  <span
-                    data-testid="my-plan-today-actual-line"
-                    className="text-[12.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums"
-                  >
-                    {formatPlanActualLine(todayComparison)}
-                  </span>
-                </div>
-                <p className="mt-1 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
-                  {[
-                    formatDurationKorean(todayComparison.durationSec),
-                    formatPacePerKm(todayComparison.avgPaceSecPerKm),
-                    todayComparison.runCount > 1 ? formatMessage(t.summedRuns, { n: todayComparison.runCount }) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+            {plan.phase === "upcoming" ? (
+              <div className="mt-3 space-y-2" data-testid="my-plan-today-upcoming">
+                <p className="text-[15px] leading-snug font-extrabold text-slate-900">
+                  {formatMessage(t.upcomingLine, { start: formatPlanDateLabel(plan.startDate, locale), dday: plan.startDdayLabel ?? "", race: formatPlanDateLabel(plan.raceDate, locale) })}
                 </p>
-              </div>
-            ) : null}
-
-            {todayDay.note ? (
-              <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-500">※ {todayDay.note}</p>
-            ) : null}
-
-            {/* 통합 근력·보강 섹션 — 완료 체크 버튼 위에 한 번만 (중복 제거 · 참고 웨이트 가이드는 카드 안 1줄 접기)
-                070 — 「러닝만」 배정 회원에게는 이 블록 자체를 숨긴다 */}
-            {showStrength ? (
-            <div className="mt-3" data-testid="my-plan-strength-section">
-              {todayRoutine ? (
-                <StrengthRoutineCard
-                  routine={todayRoutine}
-                  doneKeys={todayDoneKeys}
-                  onToggleExercise={(key) => toggleStrengthDone(today, key)}
-                  coachMemo={todayStrength?.hasStrength ? todayDay.strength : null}
-                  soreParts={sorePartsByDate[today] ?? []}
-                  onToggleSorePart={(key) => toggleSorePart(today, key)}
-                  onClearSoreParts={() => clearSoreParts(today)}
-                  onRemoveExercise={(ex) => {
-                    if (ex.exerciseId) removeImported(today, ex.exerciseId);
-                  }}
-                  guideOverrides={guideOverrides}
-                  onGuideOverrideChange={handleGuideOverrideChange}
-                  motionOverrides={motionOverrides}
-                  onMotionOverrideChange={handleMotionOverrideChange}
-                  canEditGuide={isAdmin}
-                />
-              ) : todayOffNotice ? (
-                <div
-                  data-testid="my-plan-strength-off"
-                  className="rounded-2xl border border-slate-200 bg-white/85 px-3 py-2.5"
-                >
-                  <div className="flex items-start gap-2">
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"
-                      aria-hidden="true"
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
-                        <path
-                          d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p
-                        data-testid="my-plan-strength-off-title"
-                        className="text-[12px] leading-snug font-extrabold text-slate-700"
+                {firstDay ? (
+                  <div className="rounded-xl border border-sky-100 bg-white px-3 py-2.5">
+                    <p className="text-[10.5px] font-bold text-slate-400">{formatMessage(t.firstPreview, { date: formatPlanDateLabel(firstDay.date, locale) })}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-bold ${planKindStyle(firstDay.kind).chip}`}
                       >
-                        {todayOffNotice.title}
-                      </p>
-                      <p
-                        data-testid="my-plan-strength-off-detail"
-                        className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
-                      >
-                        {todayOffNotice.detail}
-                      </p>
-                      {todayOffNotice.optional ? (
-                        <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
-                          {todayOffNotice.optional}
-                        </span>
-                      ) : null}
+                        {firstDay.kindLabel}
+                      </span>
+                      <span className="text-[13px] font-extrabold break-keep text-slate-900">{firstDay.title}</span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <MetricChip tone="slate">📏 {formatPlanKm(firstDay.distanceKm)}</MetricChip>
+                      {firstDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: firstDay.paceText })}</MetricChip> : null}
                     </div>
                   </div>
-                </div>
-              ) : null}
-              {todayAnkleSession ? (
-                <AnkleStiffnessCard session={todayAnkleSession} testIdPrefix="my-plan-today-ankle-routine" />
-              ) : null}
-              <div data-testid="my-plan-today-import">
-                <button
-                  type="button"
-                  data-testid="my-plan-today-import-btn"
-                  onClick={() => openImportPicker(today)}
-                  className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
-                >
-                  {t.importStrength}
-                  {(importsByDate[today] ?? []).length > 0 ? (
-                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
-                      {formatMessage(t.importCount, { n: (importsByDate[today] ?? []).length })}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            </div>
-            ) : null}
-
-            <div className="mt-3.5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="my-plan-today-check"
-                aria-pressed={todayDone}
-                disabled={savingDate === today}
-                onClick={() => toggleDate(today)}
-                className={
-                  "inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-[13.5px] font-extrabold transition active:scale-95 disabled:opacity-60 sm:w-auto"
-                  + (todayDone
-                    ? " border border-emerald-300 bg-emerald-50 text-emerald-700"
-                    : " bg-blue-600 text-white shadow-[0_10px_22px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
-                }
-              >
-                {savingDate === today ? t.saving : todayDone ? t.todayDoneLabel : t.todayCheckLabel}
-              </button>
-            </div>
-
-            {/* 스포츠영양학 기반 오늘의 영양 팁 — 1줄 요약 + 펼치기 근거 */}
-            {todayNutritionTip ? (
-              <div
-                data-testid="my-plan-nutrition-tip"
-                className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 px-3 py-2"
-              >
-                <button
-                  type="button"
-                  data-testid="my-plan-nutrition-toggle"
-                  aria-expanded={nutritionOpen}
-                  onClick={() => setNutritionOpen((v) => !v)}
-                  className="flex w-full items-start gap-2 text-left"
-                >
-                  <span className="mt-0.5 text-[15px] leading-none" aria-hidden="true">
-                    🥗
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10.5px] leading-none font-extrabold text-emerald-700">{t.nutritionTip}</span>
-                      <span className="text-[10px] leading-none font-bold text-emerald-600/80">
-                        {todayNutritionTip.title}
-                      </span>
-                    </span>
-                    <span className="mt-1 block text-[11px] leading-snug font-semibold break-keep text-slate-700">
-                      {todayNutritionTip.headline}
-                    </span>
-                  </span>
-                  <span className="shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700">
-                    {nutritionOpen ? t.collapse : t.expand}
-                  </span>
-                </button>
-                {todayEliteNutrition ? (
-                  <p
-                    data-testid="my-plan-nutrition-elite-line"
-                    className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-white/80 px-2 py-1.5 text-[11px] leading-snug font-extrabold break-keep text-emerald-800 tabular-nums"
-                  >
-                    <span className="shrink-0" aria-hidden="true">
-                      🎯
-                    </span>
-                    <span className="min-w-0">{todayEliteNutrition.memberOneLiner}</span>
-                  </p>
                 ) : null}
-                {nutritionOpen ? (
-                  <div className="mt-2 border-t border-emerald-100 pt-2" data-testid="my-plan-nutrition-details">
-                    <ul className="space-y-1">
-                      {todayNutritionTip.details.map((line, i) => (
-                        <li key={i} className="flex gap-1.5 text-[10.5px] leading-relaxed text-slate-600">
-                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
-                          <span className="min-w-0 break-keep">{line}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="mt-1.5 rounded-lg bg-white/70 px-2 py-1 text-[10px] leading-relaxed font-semibold text-emerald-800">
-                      ℹ️ {todayNutritionTip.note}
+                <p className="text-[11.5px] leading-relaxed text-slate-500">
+                  {t.upcomingNote}
+                </p>
+              </div>
+            ) : todayDay ? (
+              <div className="mt-3" data-testid="my-plan-today-detail">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] leading-none font-bold ${planKindStyle(todayDay.kind).chip}`}
+                  >
+                    {todayDay.kindLabel}
+                  </span>
+                  {todayDay.isKey && !todayDay.isRace ? (
+                    <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">{t.point}</span>
+                  ) : null}
+                  {todayDay.isRace ? (
+                    <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">RACE DAY</span>
+                  ) : null}
+                </div>
+                <h2 className="mt-1.5 text-[17px] leading-snug font-extrabold break-keep text-slate-900 sm:text-lg">
+                  {todayDay.title}
+                </h2>
+
+                {todayDay.main.length > 0 ? (
+                  <ul className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-slate-700">
+                    {todayDay.main.map((line, i) => (
+                      <li key={i} className="flex gap-1.5">
+                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-sky-400" />
+                        <span className="min-w-0 break-keep">{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {todayDay.kind !== "rest" ? (
+                    <MetricChip tone="slate">
+                      📏 {formatPlanKm(todayDay.distanceKm)}
+                      {todayDay.durationMin ? ` · ⏱ ${formatPlanDurationLabel(todayDay.durationMin, locale)}` : ""}
+                    </MetricChip>
+                  ) : null}
+                  {todayDay.paceText ? <MetricChip>{formatMessage(t.paceChip, { pace: todayDay.paceText })}</MetricChip> : null}
+                  {todayDay.hrText ? <MetricChip tone="rose">{formatMessage(t.hrChip, { hr: todayDay.hrText })}</MetricChip> : null}
+                </div>
+
+                {/* 계획 vs 실제 — 오늘 실제 기록(crew_mileage_logs 읽기 전용 조인)이 있으면 매칭 배지 */}
+                {todayComparison ? (
+                  <div
+                    data-testid="my-plan-today-actual"
+                    className="mt-2.5 rounded-xl border border-blue-200 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+                        {t.actualBadge}
+                      </span>
+                      <span
+                        data-testid="my-plan-today-actual-line"
+                        className="text-[12.5px] leading-snug font-extrabold break-keep text-blue-900 tabular-nums"
+                      >
+                        {formatPlanActualLine(todayComparison)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-snug font-semibold text-slate-500 tabular-nums">
+                      {[
+                        formatDurationKorean(todayComparison.durationSec),
+                        formatPacePerKm(todayComparison.avgPaceSecPerKm),
+                        todayComparison.runCount > 1 ? formatMessage(t.summedRuns, { n: todayComparison.runCount }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
                 ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <p className="mt-2 text-[12.5px] font-semibold text-slate-600">{t.noScheduleToday}</p>
-        )}
-        {error ? (
-          <p data-testid="my-plan-check-error" className="mt-2 text-[11.5px] font-semibold text-rose-600">
-            {error}
-          </p>
-        ) : null}
-      </section>
 
-      {/* 내 훈련 플랜(셀프) — 강조 조절: 스케줄표 ↔ 페이스 코칭 가이드 */}
-      {isSelfPlan ? (
-        <div className="flex items-center justify-end gap-1.5" data-testid="self-plan-emphasis" role="group" aria-label={sp.emphasisLabel}>
-          <span className="text-[10.5px] font-extrabold text-slate-400">{sp.emphasisLabel}</span>
+                {todayDay.note ? (
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-slate-500">※ {todayDay.note}</p>
+                ) : null}
+
+                {/* 통합 근력·보강 섹션 — 완료 체크 버튼 위에 한 번만 (중복 제거 · 참고 웨이트 가이드는 카드 안 1줄 접기)
+                    070 — 「러닝만」 배정 회원에게는 이 블록 자체를 숨긴다 */}
+                {showStrength ? (
+                <div className="mt-3" data-testid="my-plan-strength-section">
+                  {todayRoutine ? (
+                    <StrengthRoutineCard
+                      routine={todayRoutine}
+                      doneKeys={todayDoneKeys}
+                      onToggleExercise={(key) => toggleStrengthDone(today, key)}
+                      coachMemo={todayStrength?.hasStrength ? todayDay.strength : null}
+                      soreParts={sorePartsByDate[today] ?? []}
+                      onToggleSorePart={(key) => toggleSorePart(today, key)}
+                      onClearSoreParts={() => clearSoreParts(today)}
+                      onRemoveExercise={(ex) => {
+                        if (ex.exerciseId) removeImported(today, ex.exerciseId);
+                      }}
+                      guideOverrides={guideOverrides}
+                      onGuideOverrideChange={handleGuideOverrideChange}
+                      motionOverrides={motionOverrides}
+                      onMotionOverrideChange={handleMotionOverrideChange}
+                      canEditGuide={isAdmin}
+                    />
+                  ) : todayOffNotice ? (
+                    <div
+                      data-testid="my-plan-strength-off"
+                      className="rounded-2xl border border-slate-200 bg-white/85 px-3 py-2.5"
+                    >
+                      <div className="flex items-start gap-2">
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"
+                          aria-hidden="true"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+                            <path
+                              d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            data-testid="my-plan-strength-off-title"
+                            className="text-[12px] leading-snug font-extrabold text-slate-700"
+                          >
+                            {todayOffNotice.title}
+                          </p>
+                          <p
+                            data-testid="my-plan-strength-off-detail"
+                            className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
+                          >
+                            {todayOffNotice.detail}
+                          </p>
+                          {todayOffNotice.optional ? (
+                            <span className="mt-1.5 inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                              {todayOffNotice.optional}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                  {todayAnkleSession ? (
+                    <AnkleStiffnessCard session={todayAnkleSession} testIdPrefix="my-plan-today-ankle-routine" />
+                  ) : null}
+                  <div data-testid="my-plan-today-import">
+                    <button
+                      type="button"
+                      data-testid="my-plan-today-import-btn"
+                      onClick={() => openImportPicker(today)}
+                      className="mt-2 flex h-10 w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-[12.5px] font-extrabold text-blue-700 transition hover:bg-blue-100"
+                    >
+                      {t.importStrength}
+                      {(importsByDate[today] ?? []).length > 0 ? (
+                        <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-white tabular-nums">
+                          {formatMessage(t.importCount, { n: (importsByDate[today] ?? []).length })}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                </div>
+                ) : null}
+
+                <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="my-plan-today-check"
+                    aria-pressed={todayDone}
+                    disabled={savingDate === today}
+                    onClick={() => toggleDate(today)}
+                    className={
+                      "inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-[13.5px] font-extrabold transition active:scale-95 disabled:opacity-60 sm:w-auto"
+                      + (todayDone
+                        ? " border border-emerald-300 bg-emerald-50 text-emerald-700"
+                        : " bg-blue-600 text-white shadow-[0_10px_22px_-12px_rgba(37,99,235,0.9)] hover:bg-blue-700")
+                    }
+                  >
+                    {savingDate === today ? t.saving : todayDone ? t.todayDoneLabel : t.todayCheckLabel}
+                  </button>
+                </div>
+
+                {/* 스포츠영양학 기반 오늘의 영양 팁 — 1줄 요약 + 펼치기 근거 */}
+                {todayNutritionTip ? (
+                  <div
+                    data-testid="my-plan-nutrition-tip"
+                    className="mt-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 px-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      data-testid="my-plan-nutrition-toggle"
+                      aria-expanded={nutritionOpen}
+                      onClick={() => setNutritionOpen((v) => !v)}
+                      className="flex w-full items-start gap-2 text-left"
+                    >
+                      <span className="mt-0.5 text-[15px] leading-none" aria-hidden="true">
+                        🥗
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10.5px] leading-none font-extrabold text-emerald-700">{t.nutritionTip}</span>
+                          <span className="text-[10px] leading-none font-bold text-emerald-600/80">
+                            {todayNutritionTip.title}
+                          </span>
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-snug font-semibold break-keep text-slate-700">
+                          {todayNutritionTip.headline}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700">
+                        {nutritionOpen ? t.collapse : t.expand}
+                      </span>
+                    </button>
+                    {todayEliteNutrition ? (
+                      <p
+                        data-testid="my-plan-nutrition-elite-line"
+                        className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-white/80 px-2 py-1.5 text-[11px] leading-snug font-extrabold break-keep text-emerald-800 tabular-nums"
+                      >
+                        <span className="shrink-0" aria-hidden="true">
+                          🎯
+                        </span>
+                        <span className="min-w-0">{todayEliteNutrition.memberOneLiner}</span>
+                      </p>
+                    ) : null}
+                    {nutritionOpen ? (
+                      <div className="mt-2 border-t border-emerald-100 pt-2" data-testid="my-plan-nutrition-details">
+                        <ul className="space-y-1">
+                          {todayNutritionTip.details.map((line, i) => (
+                            <li key={i} className="flex gap-1.5 text-[10.5px] leading-relaxed text-slate-600">
+                              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-400" />
+                              <span className="min-w-0 break-keep">{line}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-1.5 rounded-lg bg-white/70 px-2 py-1 text-[10px] leading-relaxed font-semibold text-emerald-800">
+                          ℹ️ {todayNutritionTip.note}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-[12.5px] font-semibold text-slate-600">{t.noScheduleToday}</p>
+            )}
+            {error ? (
+              <p data-testid="my-plan-check-error" className="mt-2 text-[11.5px] font-semibold text-rose-600">
+                {error}
+              </p>
+            ) : null}
+          </section>
+    </>
+  );
+
+  const assignedHeaderDetails = (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-blue-700">{t.eyebrow}</span>
+        {plan.deliveryMode === "weekly" ? (
+          <span data-testid="my-plan-release-badge" className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700 tabular-nums">
+            {formatMessage(t.releaseWeekly, { released: plan.releasedUntilWeek, total: plan.totalWeeks })}
+          </span>
+        ) : (
+          <span data-testid="my-plan-release-badge" className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-bold text-slate-500 tabular-nums">
+            {formatMessage(t.releaseFull, { total: plan.totalWeeks })}
+          </span>
+        )}
+        <span
+          data-testid="my-plan-intensity-badge"
+          className={
+            "rounded-full border px-2.5 py-1 text-[10.5px] leading-none font-extrabold " +
+            (planIntensityMode === "very_aggressive"
+              ? "border-orange-300 bg-orange-50 text-orange-800"
+              : "border-sky-200 bg-white text-slate-600")
+          }
+        >
+          {plannerIntensityBadge(planIntensityMode, locale)}
+        </span>
+        {planProgramTierLabel ? (
+          <span data-testid="my-plan-program-tier-badge" className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-indigo-700">
+            {planProgramTierLabel}
+          </span>
+        ) : null}
+        {planSafetyBadges.map((badge, i) => (
+          <span key={badge} data-testid={`my-plan-safety-badge-${i}`} className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800">
+            {badge}
+          </span>
+        ))}
+        {!isAdmin && plan.totalWeeks > 1 ? (
+          <span data-testid="my-plan-weekly-note" className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[10.5px] leading-none font-bold text-sky-700">
+            {t.weeklyReleaseNote}
+          </span>
+        ) : null}
+        <span className="text-[11px] font-semibold text-slate-400">{formatMessage(t.memberName, { name: memberName })}</span>
+      </div>
+      <div className="flex items-start justify-between gap-2">
+        <h1 className="min-w-0 text-lg leading-snug font-extrabold tracking-tight break-keep text-slate-900">{plan.title}</h1>
+        <span data-testid="my-plan-dday" className="mt-0.5 shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[12.5px] leading-none font-extrabold text-white shadow-sm">
+          {plan.phase === "upcoming" ? formatMessage(t.startDday, { dday: plan.startDdayLabel ?? "" }) : plan.ddayLabel}
+        </span>
+      </div>
+      <p className="text-[11.5px] font-semibold text-slate-500 tabular-nums">
+        {formatMessage(t.dateRange, { start: formatPlanDateLabel(plan.startDate, locale), end: formatPlanDateLabel(plan.raceDate, locale), weeks: plan.weeks })}
+      </p>
+      {todayWeek ? (
+        <p data-testid="my-plan-header-week" className="inline-flex items-center rounded-full border border-sky-200 bg-white px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-sky-700">
+          {formatMessage(t.weekMeta, { index: todayWeek.index, phase: todayWeek.phaseName, phaseWeek: todayWeek.phaseWeek, phaseWeeks: todayWeek.phaseWeeks })}
+        </p>
+      ) : null}
+      <p data-testid="my-plan-basis" className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] leading-none font-extrabold text-emerald-800">
+        📚 {m.planBasis.line}
+      </p>
+      <div>
+        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+          <span data-testid="my-plan-progress-text">
+            {formatMessage(t.progress, { done: progress.done, total: progress.total, percent: progress.percent })}
+          </span>
+          <span className="shrink-0 tabular-nums">{formatMessage(t.raceDate, { date: formatPlanDateLabel(plan.raceDate, locale) })}</span>
+        </div>
+        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sky-100">
+          <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400 transition-all" style={{ width: `${progress.percent}%` }} />
+        </div>
+      </div>
+      {planIntensityWarningText ? (
+        <div data-testid="my-plan-intensity-warning" className="rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep text-orange-800">
+          ⚠️ {planIntensityWarningText}
+        </div>
+      ) : null}
+      {planSafetyWarnings.length > 0 ? (
+        <div className="space-y-1.5" data-testid="my-plan-safety-warnings">
+          {planSafetyWarnings.map((w) => (
+            <p key={w.code} data-testid={`my-plan-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+              ⚠️ {w.text}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {showLibraryTools ? (
+        <div className="flex flex-wrap items-center gap-2" data-testid="my-plan-video-library-wrap">
+          <Link href="/strength" data-testid="my-plan-video-library-link" className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-[12px] leading-none font-extrabold text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-blue-50">
+            {t.videoLibrary}
+            <span className="font-bold text-slate-400 tabular-nums">{formatMessage(t.videoCount, { n: STRENGTH_VIDEO_IDS.length })}</span>
+          </Link>
+          <span className="text-[10.5px] leading-snug font-semibold text-slate-400">{t.videoLibraryHint}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  function renderWeekRow(day: PlannerDay, index: number) {
+    const style = day.isSubRace
+      ? { cell: "border-sky-400 bg-sky-100 text-sky-900", chip: "border-sky-500 bg-sky-600 text-white", dot: "bg-sky-600", short: t.cellSubShort }
+      : planKindStyle(day.kind);
+    const completed = completedSet.has(day.date);
+    const actual = actualsByDate[day.date] ?? null;
+    const actualKm = actual && actual.distanceKm > 0 ? actual.distanceKm : null;
+    const strength = Boolean(strengthByDate.byDate.get(day.date)?.dayPlan.hasStrength);
+    const cross = crossTrainingByDate.get(day.date) ?? null;
+    const dayBadge = doneBadge(day, t);
+    const prevKey = index > 0 ? week.days[index - 1].date : null;
+    const weekday = locale === "en" ? (WEEKDAYS_EN[index] ?? day.weekday) : (WEEKDAYS_KO[index] ?? day.weekday);
+    return (
+      <div key={day.date} className="flex items-stretch gap-1.5" data-testid={`plan-day-row-${day.date}`}>
+        <button
+          type="button"
+          data-testid={`plan-day-${day.date}`}
+          data-completed={completed ? "1" : "0"}
+          data-strength={showStrength && strength ? "1" : "0"}
+          data-actual={actualKm ? "1" : "0"}
+          data-race={day.isRace ? "1" : "0"}
+          data-subrace={day.isSubRace ? "1" : "0"}
+          data-race-adjust={day.raceAdjust ?? undefined}
+          data-cross-training={cross ? "1" : "0"}
+          aria-label={
+            `${formatPlanDateLabel(day.date, locale)} ${day.kindLabel} ${day.title}` +
+            (day.kind !== "rest" ? ` ${formatPlanKm(day.distanceKm)}` : "") +
+            (dayBadge ? ` ${dayBadge}` : "") +
+            (completed ? t.a11yCompleted : "") +
+            (showStrength && strength ? t.a11yStrength : "") +
+            (actualKm ? formatMessage(t.a11yActual, { km: compactActualKm(actualKm) }) : "")
+          }
+          onClick={() => openDay(day.date)}
+          className={
+            "relative flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-xl border px-2.5 py-2 text-left transition hover:shadow-sm active:scale-[0.99] " +
+            style.cell +
+            (cross ? " !border-amber-300" : "") +
+            (day.date === today ? " ring-2 ring-blue-500 ring-offset-1" : "")
+          }
+        >
+          <span className="flex w-8 shrink-0 flex-col items-center leading-none">
+            <span className="text-[9.5px] font-bold text-slate-400">{weekday}</span>
+            <span className="mt-0.5 text-[15px] font-extrabold tabular-nums">{dayNumberLabel(day.date, prevKey)}</span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-1">
+              <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold whitespace-nowrap ${style.chip}`}>
+                {day.isRace ? t.cellMainShort : day.isSubRace ? t.cellSubRaceShort : day.kindLabel}
+              </span>
+              {day.isKey && !day.isRace ? (
+                <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[9px] leading-none font-bold text-white">{t.point}</span>
+              ) : null}
+              {day.isRace ? (
+                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] leading-none font-bold text-white">RACE</span>
+              ) : null}
+              {cross ? (
+                <span data-testid={`plan-day-cross-${day.date}`} className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-amber-800">
+                  🚴 {t.crossTrainingRowBadge}
+                </span>
+              ) : null}
+              {completed ? (
+                <span data-testid={`plan-day-done-${day.date}`} className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-[8px] leading-none font-extrabold text-white">
+                  ✓
+                </span>
+              ) : null}
+              {actualKm ? (
+                <span data-testid={`plan-day-actual-${day.date}`} className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden="true" title={formatMessage(t.titleActual, { km: compactActualKm(actualKm) })} />
+              ) : null}
+            </span>
+            <span className="mt-1 block truncate text-[11.5px] leading-snug font-bold text-slate-800">{day.title}</span>
+            {dayBadge ? <span className="mt-0.5 block truncate text-[9.5px] font-semibold text-slate-500">{dayBadge}</span> : null}
+          </span>
+          <span className="flex shrink-0 flex-col items-end gap-0.5 leading-none">
+            <span className="text-[11px] font-extrabold tabular-nums text-slate-800">
+              {cross ? `${cross.machines[0].durationMin}분` : day.isRace ? "RACE" : day.kind === "rest" ? "—" : compactKm(day.distanceKm)}
+            </span>
+            {cross ? (
+              <span className="text-[9px] font-bold text-amber-700">대체</span>
+            ) : day.durationMin ? (
+              <span className="text-[9px] font-semibold text-slate-400">{formatPlanDurationLabel(day.durationMin, locale)}</span>
+            ) : null}
+            {showStrength && strength ? (
+              <span data-testid={`plan-day-strength-${day.date}`} className="text-[8px]" aria-hidden="true" title={t.strengthPresent}>
+                💪
+              </span>
+            ) : null}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid={`plan-quickcheck-${day.date}`}
+          aria-pressed={completed}
+          aria-label={`${formatPlanDateLabel(day.date, locale)} ${completed ? t.a11yCompleted.trim() : t.todayCheckLabel}`}
+          disabled={savingDate === day.date}
+          onClick={() => void toggleDate(day.date)}
+          className={
+            "flex w-9 shrink-0 items-center justify-center rounded-xl border text-[13px] font-extrabold transition active:scale-95 disabled:opacity-60 " +
+            (completed ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-white text-slate-300 hover:text-sky-600")
+          }
+        >
+          {completed ? "✓" : "○"}
+        </button>
+      </div>
+    );
+  }
+
+  const weekSlideContent = (
+    <div className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]" data-testid="my-plan-week-view">
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="my-plan-week-prev"
+          aria-label={t.prevWeekAria}
+          disabled={week.index <= effectivePlan.weeks[0].index}
+          onClick={() => {
+            setWeekLockNotice(null);
+            setWeekIndex(Math.max(effectivePlan.weeks[0].index, week.index - 1));
+          }}
+          className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+        >
+          {t.prevWeek}
+        </button>
+        <div className="min-w-0 text-center">
+          <p className="truncate text-[13px] font-extrabold text-slate-900">
+            {formatMessage(t.weekTitle, { index: week.index, theme: week.theme })}
+          </p>
+          <p className="truncate text-[10.5px] font-semibold text-slate-500 tabular-nums">
+            {compactDate(week.startDate)}~{compactDate(week.endDate)} · {formatPlanKm(week.totalKm)}
+            {week.isDeload ? t.deload : ""}
+          </p>
+        </div>
+        {nextWeekLocked ? (
           <button
             type="button"
-            aria-pressed={selfEmphasis === "schedule"}
-            data-testid="self-plan-emphasis-schedule"
-            onClick={() => setSelfEmphasis("schedule")}
-            className={
-              "h-7 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition " +
-              (selfEmphasis === "schedule"
-                ? "border-sky-500 bg-sky-600 text-white shadow-sm"
-                : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
-            }
+            data-testid="my-plan-week-next"
+            data-locked="1"
+            aria-label={t.nextWeekLockedAria}
+            title={t.nextWeekLockedTitle}
+            onClick={() => setWeekLockNotice(formatMessage(t.nextWeekLockedNotice, { when: nextReleaseLabel ?? t.saturdayEvening }))}
+            className="h-8 shrink-0 rounded-lg border border-sky-100 bg-sky-50/70 px-1.5 text-[10px] font-extrabold whitespace-nowrap text-sky-600/90 tabular-nums"
           >
-            {sp.emphasisSchedule}
+            {t.nextWeekLockedBtn}
           </button>
+        ) : (
           <button
             type="button"
-            aria-pressed={selfEmphasis === "guide"}
-            data-testid="self-plan-emphasis-guide"
-            onClick={() => setSelfEmphasis("guide")}
-            className={
-              "h-7 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition " +
-              (selfEmphasis === "guide"
-                ? "border-sky-500 bg-sky-600 text-white shadow-sm"
-                : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
-            }
+            data-testid="my-plan-week-next"
+            aria-label={t.nextWeekAria}
+            disabled={!hasNextVisibleWeek}
+            onClick={() => {
+              setWeekLockNotice(null);
+              setWeekIndex(Math.min(lastReleasedWeekIndex, week.index + 1));
+            }}
+            className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
           >
-            {sp.emphasisGuide}
+            {t.nextWeek}
           </button>
+        )}
+      </div>
+
+      {week.days.some((d) => d.isSubRace) || week.days.some((d) => d.isRace) ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="my-plan-week-race-badges">
+          {week.days.some((d) => d.isSubRace) ? (
+            <>
+              <span data-testid="week-subrace-badge" className="inline-flex items-center rounded-full border border-sky-500 bg-sky-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+                {t.subRaceBadge}
+              </span>
+              {week.days.some((d) => d.raceAdjust === "mini_taper") ? (
+                <span data-testid="week-minitaper-badge" className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700">
+                  {t.miniTaperBadge}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+          {week.days.some((d) => d.isRace) ? (
+            <span data-testid="week-mainrace-badge" className="inline-flex items-center rounded-full border border-red-600 bg-red-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+              {t.mainRaceBadge}
+            </span>
+          ) : null}
         </div>
       ) : null}
 
-      {/* 탭 — 스케줄 | 페이스 & 코칭 가이드 (셀프 플랜은 탭 없이 둘 다 함께 보여 준다) */}
-      {!isSelfPlan ? (
-      <div role="tablist" aria-label={t.tabsAria} className="grid grid-cols-2 gap-1 rounded-xl bg-sky-100/70 p-1">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "schedule"}
-          data-testid="my-plan-tab-schedule"
-          onClick={() => setTab("schedule")}
-          className={
-            "h-9 rounded-lg text-[12.5px] font-bold transition-colors " +
-            (tab === "schedule" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500 hover:text-slate-700")
-          }
-        >
-          {t.tabSchedule}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "guide"}
-          data-testid="my-plan-tab-guide"
-          onClick={() => setTab("guide")}
-          className={
-            "h-9 rounded-lg text-[12.5px] font-bold transition-colors " +
-            (tab === "guide" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500 hover:text-slate-700")
-          }
-        >
-          {t.tabGuide}
-        </button>
-      </div>
+      {week.coachNote ? (
+        <div data-testid="my-plan-coach-note" className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2">
+          <p className="text-[11px] font-extrabold text-blue-700">{formatMessage(t.coachMemo, { week: week.index })}</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed font-semibold break-keep text-slate-800">{week.coachNote}</p>
+        </div>
       ) : null}
 
-      <div className={isSelfPlan ? "flex flex-col gap-4" : "contents"}>
-      {(isSelfPlan || tab === "schedule") ? (
-        <div style={isSelfPlan ? { order: selfEmphasis === "schedule" ? 1 : 2 } : undefined}>
-        <div className="space-y-4" data-testid="my-plan-schedule-wrap">
-        <section className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4" data-testid="my-plan-schedule">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[13.5px] font-extrabold text-slate-900">{t.calendarTitle}</h2>
-            {isAdmin ? (
-              <div className="inline-flex rounded-lg bg-sky-100/70 p-0.5" role="group" aria-label={t.calViewAria}>
-                <button
-                  type="button"
-                  data-testid="my-plan-cal-week"
-                  aria-pressed={calView === "week"}
-                  onClick={() => setCalView("week")}
-                  className={
-                    "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
-                    (calView === "week" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
-                  }
-                >
-                  {t.calWeek}
-                </button>
-                <button
-                  type="button"
-                  data-testid="my-plan-cal-month"
-                  aria-pressed={calView === "month"}
-                  onClick={() => setCalView("month")}
-                  className={
-                    "h-7 rounded-md px-2.5 text-[11.5px] font-bold transition " +
-                    (calView === "month" ? "bg-white text-sky-700 shadow-sm" : "text-slate-500")
-                  }
-                >
-                  {t.calMonth}
-                </button>
-              </div>
-            ) : (
-              <span
-                data-testid="my-plan-cal-week-only"
-                className="inline-flex h-7 items-center rounded-lg bg-sky-50 px-2.5 text-[11px] leading-none font-bold text-sky-700"
-              >
-                {t.calWeek}
-              </span>
+      {weekLockNotice ? (
+        <p data-testid="my-plan-week-lock-notice" className="mt-2 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-[11px] leading-snug font-bold break-keep text-sky-800">
+          🔒 {weekLockNotice}
+        </p>
+      ) : null}
+
+      {showStrength && weekStrengthPlan ? (
+        <p data-testid="my-plan-week-why" className="mt-2 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-1.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-600">
+          🧪 {weekStrengthPlan.whyLine}
+        </p>
+      ) : null}
+
+      {week.conditionAdjusted && week.conditionAdjustmentLabel ? (
+        <p data-testid="my-plan-week-condition-note" className="mt-2 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-[10.5px] leading-snug font-extrabold text-blue-800">
+          {formatMessage(t.conditionAutoAppliedNote, { label: week.conditionAdjustmentLabel })}
+        </p>
+      ) : null}
+
+      <div className="mt-2 space-y-1.5" data-testid="my-plan-week-grid">
+        {week.days.map((day, i) => renderWeekRow(day, i))}
+      </div>
+      <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">{week.focus}</p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-semibold text-slate-500">
+        {(["easy", "tempo", "threshold", "interval", "long", "race", "rest"] as const).map((k) => (
+          <span key={k} className="inline-flex items-center gap-1">
+            <span className={`h-2 w-2 rounded-full ${planKindStyle(k).dot}`} />
+            {t.kindShort[k]}
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-sky-500" />
+          {t.point}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white">✓</span>
+          {t.legendDone}
+        </span>
+        {showStrength ? <span className="inline-flex items-center gap-1">{t.legendStrength}</span> : null}
+        <span className="inline-flex items-center gap-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+          {t.actualBadge}
+        </span>
+      </div>
+      <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
+        {showStrength ? t.calendarHintStrength : t.calendarHint}
+      </p>
+
+      {plan.nextLockedWeek ? (
+        <section data-testid="my-plan-locked-next" className="mt-3 rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 px-4 py-4 text-center">
+          <span className="text-[24px]" aria-hidden="true">🔒</span>
+          {isAdmin ? (
+            <>
+              <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
+                {formatMessage(t.lockedAdminTitle, { week: plan.nextLockedWeek })}
+              </p>
+              <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
+                {formatMessage(t.lockedAdminDetail, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
+              </p>
+            </>
+          ) : (
+            <>
+              <p data-testid="my-plan-locked-next-title" className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
+                {formatMessage(t.lockedTitle, { week: plan.nextLockedWeek })}
+              </p>
+              <p data-testid="my-plan-locked-next-detail" className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
+                {nextReleaseLabel ? formatMessage(t.lockedDetailPrefix, { when: nextReleaseLabel }) : t.lockedDetailPrefixFallback}
+                {formatMessage(t.lockedDetailRest, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
+    </div>
+  );
+
+  const monthSlideContent = isAdmin ? (
+    <div className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]" data-testid="my-plan-month-view">
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="my-plan-month-prev"
+          aria-label={t.prevMonthAria}
+          disabled={monthIdx <= 0}
+          onClick={() => setMonthKey(monthKeys[Math.max(0, monthIdx - 1)] ?? monthKey)}
+          className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+        >
+          {t.prevMonth}
+        </button>
+        <p className="text-[13px] font-extrabold text-slate-900 tabular-nums">
+          {locale === "en"
+            ? formatMessage(t.monthTitle, { year: monthKey.slice(0, 4), month: monthKey.slice(5, 7).replace(/^0/, "") })
+            : formatMessage(t.monthTitle, { year: Number(monthKey.slice(0, 4)), month: Number(monthKey.slice(5, 7)) })}
+        </p>
+        <button
+          type="button"
+          data-testid="my-plan-month-next"
+          aria-label={t.nextMonthAria}
+          disabled={monthIdx < 0 || monthIdx >= monthKeys.length - 1}
+          onClick={() => setMonthKey(monthKeys[Math.min(monthKeys.length - 1, monthIdx + 1)] ?? monthKey)}
+          className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
+        >
+          {t.nextMonth}
+        </button>
+      </div>
+      <div className="mt-2 grid grid-cols-7 gap-1">
+        {WEEKDAYS_KO.map((w, wi) => (
+          <p key={w} className="text-center text-[9.5px] font-bold text-slate-400">
+            {locale === "en" ? WEEKDAYS_EN[wi] : w}
+          </p>
+        ))}
+      </div>
+      <div className="mt-1 space-y-1" data-testid="my-plan-month-grid">
+        {monthGrid.map((cells, ri) => (
+          <div key={ri} className="grid grid-cols-7 gap-1">
+            {cells.map((cell) =>
+              cell.inMonth && cell.day ? (
+                <CalendarDayCell
+                  key={cell.dateKey}
+                  day={cell.day}
+                  dateLabel={dayNumberLabel(cell.dateKey, null)}
+                  compact
+                  isToday={cell.dateKey === today}
+                  completed={completedSet.has(cell.dateKey)}
+                  hasStrength={Boolean(strengthByDate.byDate.get(cell.dateKey)?.dayPlan.hasStrength)}
+                  actual={actualsByDate[cell.dateKey] ?? null}
+                  onOpen={openDay}
+                />
+              ) : cell.inMonth ? (
+                <div key={cell.dateKey} className="flex min-h-[54px] items-start justify-start rounded-lg border border-slate-100 bg-slate-50/40 px-1 py-1 text-[9.5px] font-bold text-slate-300">
+                  {cell.dayOfMonth}
+                </div>
+              ) : (
+                <div key={cell.dateKey} className="min-h-[54px] rounded-lg bg-slate-50/30" aria-hidden="true" />
+              ),
             )}
           </div>
+        ))}
+      </div>
+    </div>
+  ) : (
+    <div data-testid="my-plan-month-locked" className="rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 px-4 py-9 text-center">
+      <span className="text-[26px]" aria-hidden="true">🔒</span>
+      <p className="mt-1.5 text-[13px] leading-snug font-extrabold break-keep text-slate-800">{t.monthLockedTitle}</p>
+      <p className="mt-1 text-[11.5px] leading-relaxed font-semibold break-keep text-slate-500">{t.monthLockedDetail}</p>
+    </div>
+  );
+
+  const guideSlideContent = isSelfPlan ? (
+    <SelfPaceGuide plan={effectivePlan} />
+  ) : (
+    <section data-testid="my-plan-guide" className="min-w-0 rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50 via-white to-sky-50/70 p-3 sm:p-4">
+      <div className="mb-3 px-1">
+        <h2 className="text-[14px] font-extrabold text-slate-900">{t.guideTitle}</h2>
+        <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">{t.guideDesc}</p>
+      </div>
+      <PlannerOverview
+        plan={effectivePlan}
+        totalPeriod={{ startDate: plan.startDate, endDate: plan.raceDate, weeksCount: plan.weeks }}
+        blindStrength={!isAdmin}
+      />
+    </section>
+  );
+
+  return (
+    <div className="min-w-0 space-y-4" data-testid="my-plan-view">
+      {/* ① 상단 통합 컴팩트 카드 — 기본 접힘(핵심 1~2줄), [펼치기] 로 강도·로드맵·오늘의 훈련 */}
+      {!isSelfPlan ? (
+        <PlanCollapsibleHero
+          rootTestId="my-plan-header"
+          lineTestId="my-plan-hero-line"
+          headline={assignedHeadline}
+          subline={heroSubline}
+          expandLabel={t.expand}
+          collapseLabel={t.collapse}
+          defaultExpanded={initialHeroExpanded}
+        >
+          {assignedHeaderDetails}
+          <RaceRoadmapBar setup={plan.raceSetup} today={today} embedded />
+          <MyPlanRaceSetup
+            key={`${plan.id}-${plan.raceSetup.updatedAt || "default"}`}
+            setup={plan.raceSetup}
+            today={today}
+            raceOptions={raceOptions}
+            summary={planIntensitySummary}
+            onSaved={() => router.refresh()}
+            embedded
+          />
+          {todayDetailBlock}
+        </PlanCollapsibleHero>
+      ) : (
+        <SelfPlanSummaryBar
+          plan={plan}
+          onChanged={() => router.refresh()}
+          todaySummary={heroSubline}
+          defaultExpanded={initialHeroExpanded}
+        >
+          <RaceRoadmapBar setup={plan.raceSetup} today={today} embedded />
+          {todayDetailBlock}
+        </SelfPlanSummaryBar>
+      )}
+
+      {/* ② 훈련 달력 가로 슬라이드 — 주간(세로형) → 월간 → 페이스 가이드 */}
+      <div data-testid="my-plan-schedule-wrap" className="space-y-3">
+        <div className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]" data-testid="my-plan-schedule">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[13.5px] font-extrabold text-slate-900">{t.calendarTitle}</h2>
+            <span className="text-[10.5px] font-bold text-slate-400 tabular-nums">
+              {formatMessage(t.weekTitle, { index: week.index, theme: week.theme })}
+            </span>
+          </div>
           {isAdmin ? (
-            <p
-              data-testid="my-plan-admin-gate-note"
-              className="mt-1.5 text-[10px] leading-snug font-semibold text-slate-400"
-            >
+            <p data-testid="my-plan-admin-gate-note" className="mt-1.5 text-[10px] leading-snug font-semibold text-slate-400">
               {t.adminGateNote}
             </p>
           ) : null}
-
-          {week.coachNote ? (
-            <div
-              data-testid="my-plan-coach-note"
-              className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-3 py-2.5"
-            >
-              <p className="text-[11px] font-extrabold text-blue-700">{formatMessage(t.coachMemo, { week: week.index })}</p>
-              <p className="mt-0.5 text-[12.5px] leading-relaxed font-semibold break-keep text-slate-800">{week.coachNote}</p>
-            </div>
-          ) : null}
-
-          {effectiveCalView === "week" ? (
-            <div className="mt-3" data-testid="my-plan-week-view">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  data-testid="my-plan-week-prev"
-                  aria-label={t.prevWeekAria}
-                  disabled={week.index <= plan.plan.weeks[0].index}
-                  onClick={() => {
-                    setWeekLockNotice(null);
-                    setWeekIndex(Math.max(plan.plan.weeks[0].index, week.index - 1));
-                  }}
-                  className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
-                >
-                  {t.prevWeek}
-                </button>
-                <div className="min-w-0 text-center">
-                  <p className="truncate text-[13px] font-extrabold text-slate-900">
-                    {formatMessage(t.weekTitle, { index: week.index, theme: week.theme })}
-                  </p>
-                  <p className="truncate text-[10.5px] font-semibold text-slate-500 tabular-nums">
-                    {compactDate(week.startDate)}~{compactDate(week.endDate)} · {formatPlanKm(week.totalKm)}
-                    {week.isDeload ? t.deload : ""}
-                  </p>
-                </div>
-                {nextWeekLocked ? (
-                  <button
-                    type="button"
-                    data-testid="my-plan-week-next"
-                    data-locked="1"
-                    aria-label={t.nextWeekLockedAria}
-                    title={t.nextWeekLockedTitle}
-                    onClick={() =>
-                      setWeekLockNotice(
-                        formatMessage(t.nextWeekLockedNotice, { when: nextReleaseLabel ?? t.saturdayEvening }),
-                      )
-                    }
-                    className="h-8 shrink-0 rounded-lg border border-sky-100 bg-sky-50/70 px-1.5 text-[10px] font-extrabold whitespace-nowrap text-sky-600/90 tabular-nums"
-                  >
-                    {t.nextWeekLockedBtn}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="my-plan-week-next"
-                    aria-label={t.nextWeekAria}
-                    disabled={!hasNextVisibleWeek}
-                    onClick={() => {
-                      setWeekLockNotice(null);
-                      setWeekIndex(Math.min(lastReleasedWeekIndex, week.index + 1));
-                    }}
-                    className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
-                  >
-                    {t.nextWeek}
-                  </button>
-                )}
-              </div>
-
-              {/* 069 — 이 주의 대회 연결 배지: 서브 대회(훈련 연결) · 메인 대회 */}
-              {week.days.some((d) => d.isSubRace) || week.days.some((d) => d.isRace) ? (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="my-plan-week-race-badges">
-                  {week.days.some((d) => d.isSubRace) ? (
-                    <>
-                      <span
-                        data-testid="week-subrace-badge"
-                        className="inline-flex items-center rounded-full border border-sky-500 bg-sky-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
-                      >
-                        {t.subRaceBadge}
-                      </span>
-                      {week.days.some((d) => d.raceAdjust === "mini_taper") ? (
-                        <span
-                          data-testid="week-minitaper-badge"
-                          className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] leading-none font-bold text-sky-700"
-                        >
-                          {t.miniTaperBadge}
-                        </span>
-                      ) : null}
-                    </>
-                  ) : null}
-                  {week.days.some((d) => d.isRace) ? (
-                    <span
-                      data-testid="week-mainrace-badge"
-                      className="inline-flex items-center rounded-full border border-red-600 bg-red-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white"
-                    >
-                      {t.mainRaceBadge}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {weekLockNotice ? (
-                <p
-                  data-testid="my-plan-week-lock-notice"
-                  className="mt-2 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-[11px] leading-snug font-bold break-keep text-sky-800"
-                >
-                  🔒 {weekLockNotice}
-                </p>
-              ) : null}
-
-              {/* 주간 근력 빈도 · 운동생리학 근거 1줄 (070 — 러닝만 배정 회원에게는 숨김) */}
-              {showStrength && weekStrengthPlan ? (
-                <p
-                  data-testid="my-plan-week-why"
-                  className="mt-2 rounded-xl border border-sky-100 bg-sky-50/70 px-2.5 py-1.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-600"
-                >
-                  🧪 {weekStrengthPlan.whyLine}
-                </p>
-              ) : null}
-
-              <div className="mt-2 grid grid-cols-7 gap-1" data-testid="my-plan-week-grid">
-                {week.days.map((day, i) => (
-                  <div key={day.date} className="min-w-0">
-                    <p className="mb-1 text-center text-[9.5px] font-bold text-slate-400">{locale === "en" ? (WEEKDAYS_EN[i] ?? day.weekday) : (WEEKDAYS_KO[i] ?? day.weekday)}</p>
-                    <CalendarDayCell
-                      day={day}
-                      dateLabel={dayNumberLabel(day.date, i > 0 ? week.days[i - 1].date : null)}
-                      isToday={day.date === today}
-                      completed={completedSet.has(day.date)}
-                      hasStrength={Boolean(strengthByDate.byDate.get(day.date)?.dayPlan.hasStrength)}
-                      actual={actualsByDate[day.date] ?? null}
-                      onOpen={openDay}
-                    />
-                  </div>
-                ))}
-              </div>
-              <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
-                {week.focus}
-              </p>
-            </div>
-          ) : (
-            <div className="mt-3" data-testid="my-plan-month-view">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  data-testid="my-plan-month-prev"
-                  aria-label={t.prevMonthAria}
-                  disabled={monthIdx <= 0}
-                  onClick={() => setMonthKey(monthKeys[Math.max(0, monthIdx - 1)] ?? monthKey)}
-                  className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
-                >
-                  {t.prevMonth}
-                </button>
-                <p className="text-[13px] font-extrabold text-slate-900 tabular-nums">
-                  {locale === "en"
-                    ? formatMessage(t.monthTitle, { year: monthKey.slice(0, 4), month: monthKey.slice(5, 7).replace(/^0/, "") })
-                    : formatMessage(t.monthTitle, { year: Number(monthKey.slice(0, 4)), month: Number(monthKey.slice(5, 7)) })}
-                </p>
-                <button
-                  type="button"
-                  data-testid="my-plan-month-next"
-                  aria-label={t.nextMonthAria}
-                  disabled={monthIdx < 0 || monthIdx >= monthKeys.length - 1}
-                  onClick={() => setMonthKey(monthKeys[Math.min(monthKeys.length - 1, monthIdx + 1)] ?? monthKey)}
-                  className="h-8 shrink-0 rounded-lg border border-sky-200 bg-white px-2 text-[11.5px] font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-40"
-                >
-                  {t.nextMonth}
-                </button>
-              </div>
-
-              <div className="mt-2 grid grid-cols-7 gap-1">
-                {WEEKDAYS_KO.map((w, wi) => (
-                  <p key={w} className="text-center text-[9.5px] font-bold text-slate-400">
-                    {locale === "en" ? WEEKDAYS_EN[wi] : w}
-                  </p>
-                ))}
-              </div>
-              <div className="mt-1 space-y-1" data-testid="my-plan-month-grid">
-                {monthGrid.map((cells, ri) => (
-                  <div key={ri} className="grid grid-cols-7 gap-1">
-                    {cells.map((cell) =>
-                      cell.inMonth && cell.day ? (
-                        <CalendarDayCell
-                          key={cell.dateKey}
-                          day={cell.day}
-                          dateLabel={dayNumberLabel(cell.dateKey, null)}
-                          compact
-                          isToday={cell.dateKey === today}
-                          completed={completedSet.has(cell.dateKey)}
-                          hasStrength={Boolean(strengthByDate.byDate.get(cell.dateKey)?.dayPlan.hasStrength)}
-                          actual={actualsByDate[cell.dateKey] ?? null}
-                          onOpen={openDay}
-                        />
-                      ) : cell.inMonth ? (
-                        <div
-                          key={cell.dateKey}
-                          className="flex min-h-[54px] items-start justify-start rounded-lg border border-slate-100 bg-slate-50/40 px-1 py-1 text-[9.5px] font-bold text-slate-300"
-                        >
-                          {cell.dayOfMonth}
-                        </div>
-                      ) : (
-                        <div key={cell.dateKey} className="min-h-[54px] rounded-lg bg-slate-50/30" aria-hidden="true" />
-                      ),
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 범례 */}
-          <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-semibold text-slate-500">
-            {(["easy", "tempo", "threshold", "interval", "long", "race", "rest"] as const).map((k) => (
-              <span key={k} className="inline-flex items-center gap-1">
-                <span className={`h-2 w-2 rounded-full ${planKindStyle(k).dot}`} />
-                {t.kindShort[k]}
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-sky-500" />
-              {t.point}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 text-[7px] leading-none font-extrabold text-white">✓</span>
-              {t.legendDone}
-            </span>
-            {showStrength ? <span className="inline-flex items-center gap-1">{t.legendStrength}</span> : null}
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-              {t.actualBadge}
-            </span>
+          <div className="mt-2">
+            <MyPlanSlider
+              dotsAria={t.slideDotsAria}
+              slides={[
+                { key: "week", label: t.slideWeek, content: weekSlideContent },
+                { key: "month", label: t.slideMonth, content: monthSlideContent },
+                { key: "guide", label: t.slideGuide, content: guideSlideContent },
+              ]}
+            />
           </div>
-          <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-            {showStrength ? t.calendarHintStrength : t.calendarHint}
-          </p>
-        </section>
+          <p className="mt-2 text-center text-[10px] font-semibold text-slate-400">{t.slideSwipeHint}</p>
+        </div>
+      </div>
 
-        {/* 주간 컨디션 피드백 — 현재 공개 주차 아래에 노출 */}
-        <section
-          data-testid="weekly-feedback-card"
-          className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 via-white to-blue-50/60 p-3 sm:p-4"
-        >
+      {/* ③ 일별 컨디션 체크 자동 저장 → 주간 점수 → 다음 주 훈련 강도·볼륨 자동 조정 */}
+      <section data-testid="my-plan-condition-card" className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h2 className="text-[13.5px] font-extrabold text-slate-900">
-              {formatMessage(t.feedbackTitle, { week: currentWeekNumber })}
-            </h2>
-            {initialFeedback?.submittedAt ? (
-              <span data-testid="feedback-saved-badge" className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] leading-none font-extrabold text-emerald-700">
-                {t.feedbackSaved}
-              </span>
-            ) : null}
+            <h2 className="text-[13.5px] font-extrabold text-slate-900">🩺 {t.conditionTitle}</h2>
+            <span className="text-[11px] font-bold text-slate-500">{formatPlanDateLong(today, locale)}</span>
           </div>
-          <p className="mt-0.5 text-[11px] leading-relaxed font-semibold text-slate-500">
-            {t.feedbackDesc}
-          </p>
-          <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="group" aria-label={t.feedbackCondAria}>
-            {MEMBER_CONDITIONS.map((c) => (
+          <span
+            data-testid="condition-save-state"
+            className={
+              "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+              (conditionSavedAt || todayConditionRecord
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-sky-50 text-sky-600")
+            }
+          >
+            {conditionSaveLabel}
+          </span>
+        </div>
+        <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="group" aria-label={t.conditionCondAria}>
+          {DAILY_CONDITION_LEVEL_KEYS.map((c) => {
+            const on = todayConditionRecord?.condition === c;
+            return (
               <button
                 key={c}
                 type="button"
-                data-testid={`feedback-cond-${c}`}
-                aria-pressed={feedbackCondition === c}
-                onClick={() => setFeedbackCondition(c)}
+                data-testid={`condition-${c}`}
+                aria-pressed={on}
+                onClick={() => selectConditionLevel(c)}
                 className={
                   "h-11 rounded-xl border text-[11.5px] font-extrabold transition active:scale-95 " +
-                  (feedbackCondition === c
+                  (on
                     ? c === "pain"
                       ? "border-rose-400 bg-rose-50 text-rose-700 ring-2 ring-rose-200"
                       : c === "tired"
@@ -1904,185 +2093,212 @@ export function MyPlanView({
               >
                 {t.condLabels[c]}
               </button>
-            ))}
+            );
+          })}
+        </div>
+
+        <div className="mt-2.5" data-testid="feedback-signals">
+          <p className="text-[11px] leading-snug font-bold text-slate-600">{t.conditionSymptomsPrompt}</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label={t.conditionSymptomsPrompt}>
+            {REDS_SIGNAL_DEFS.map((s) => {
+              const on = todayConditionRecord?.symptoms.includes(s.key) ?? false;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  data-testid={`feedback-signal-${s.key}`}
+                  aria-pressed={on}
+                  onClick={() => toggleConditionSymptom(s.key)}
+                  className={
+                    "min-h-11 rounded-xl border px-2 py-1.5 text-left transition active:scale-95 " +
+                    (on ? "border-amber-400 bg-amber-50 ring-2 ring-amber-200" : "border-sky-200 bg-white hover:bg-sky-50")
+                  }
+                >
+                  <span className={"block text-[11.5px] leading-tight font-extrabold break-keep " + (on ? "text-amber-900" : "text-slate-700")}>
+                    {on ? "●" : "○"} {locale === "en" ? s.labelEn : s.label}
+                  </span>
+                  <span className="mt-0.5 block text-[10px] leading-tight font-semibold break-keep text-slate-400">
+                    {locale === "en" ? s.hintEn : s.hint}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          {/* 엘리트 코칭 엔진 3단계 — 1탭 체크 신호 4종 (수면 질 · 아침 피로 · 잔부상 · 포인트 페이스/심박 저하) */}
-          <div className="mt-2.5" data-testid="feedback-signals">
-            <p className="text-[11px] leading-snug font-bold text-slate-600">
-              {t.feedbackSignalsPrompt}{" "}
-              <span className="font-semibold text-slate-400">{t.feedbackSignalsMulti}</span>
-            </p>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label={t.feedbackSignalsAria}>
-              {REDS_SIGNAL_DEFS.map((s) => {
-                const on = feedbackSignals[s.key];
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    data-testid={`feedback-signal-${s.key}`}
-                    aria-pressed={on}
-                    onClick={() => setFeedbackSignals((prev) => ({ ...prev, [s.key]: !prev[s.key] }))}
-                    className={
-                      "min-h-11 rounded-xl border px-2 py-1.5 text-left transition active:scale-95 " +
-                      (on
-                        ? "border-amber-400 bg-amber-50 ring-2 ring-amber-200"
-                        : "border-sky-200 bg-white hover:bg-sky-50")
-                    }
-                  >
+        </div>
+
+        <div className="mt-2.5" data-testid="condition-pain-areas">
+          <p className="text-[11px] leading-snug font-bold text-slate-600">{t.conditionPainPrompt}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={t.conditionPainPrompt}>
+            {PAIN_AREA_KEYS.map((area) => {
+              const on = todayConditionRecord?.painAreas.includes(area) ?? false;
+              return (
+                <button
+                  key={area}
+                  type="button"
+                  data-testid={`condition-pain-${area}`}
+                  aria-pressed={on}
+                  onClick={() => toggleConditionPainArea(area)}
+                  className={
+                    "h-9 rounded-full border px-2.5 text-[11px] leading-none font-extrabold transition active:scale-95 " +
+                    (on
+                      ? area === "stress_fracture"
+                        ? "border-rose-500 bg-rose-500 text-white shadow-sm"
+                        : "border-sky-500 bg-sky-600 text-white shadow-sm"
+                      : area === "stress_fracture"
+                        ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+                        : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                  }
+                >
+                  {t.conditionPainLabels[area]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-3 border-t border-sky-100 pt-3" data-testid="condition-week-summary">
+          {conditionSummary?.hasData && conditionSummary.score != null ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-[12.5px] font-extrabold text-slate-900">{conditionScoreTitleText}</h3>
+                  {conditionSummary.grade ? (
                     <span
+                      data-testid="condition-grade"
                       className={
-                        "block text-[11.5px] leading-tight font-extrabold break-keep " +
-                        (on ? "text-amber-900" : "text-slate-700")
+                        "rounded-full border px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+                        (conditionSummary.grade === "steady"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : conditionSummary.grade === "caution"
+                            ? "border-sky-200 bg-sky-50 text-sky-700"
+                            : conditionSummary.grade === "high_caution"
+                              ? "border-amber-300 bg-amber-50 text-amber-800"
+                              : "border-rose-300 bg-rose-50 text-rose-700")
                       }
                     >
-                      {on ? "●" : "○"} {locale === "en" ? s.labelEn : s.label}
+                      {t.conditionGradeLabels[conditionSummary.grade]}
                     </span>
-                    <span className="mt-0.5 block text-[10px] leading-tight font-semibold break-keep text-slate-400">{locale === "en" ? s.hintEn : s.hint}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <input
-            type="text"
-            data-testid="feedback-memo"
-            value={feedbackMemo}
-            onChange={(e) => setFeedbackMemo(e.target.value)}
-            maxLength={300}
-            placeholder={t.feedbackMemoPh}
-            className="mt-2 h-10 w-full rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400"
-          />
-          <button
-            type="button"
-            data-testid="feedback-submit"
-            disabled={!feedbackCondition || feedbackBusy}
-            onClick={() => void submitFeedback()}
-            className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-[13px] font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(37,99,235,0.9)] transition hover:bg-blue-700 disabled:opacity-50"
-          >
-            {feedbackBusy ? t.feedbackSending : initialFeedback?.submittedAt ? t.feedbackResend : t.feedbackSubmit}
-          </button>
-          {feedbackToast ? (
-            <p data-testid="feedback-toast" className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] font-bold text-emerald-700">
-              {feedbackToast}
+                  ) : null}
+                </div>
+                <span data-testid="condition-week-score" className="text-[17px] leading-none font-extrabold tabular-nums text-blue-700">
+                  {formatMessage(t.conditionScorePoints, { score: conditionSummary.score })}
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-sky-100">
+                <div
+                  className={
+                    "h-full rounded-full transition-all " +
+                    (conditionSummary.grade === "steady"
+                      ? "bg-gradient-to-r from-emerald-500 to-teal-400"
+                      : conditionSummary.grade === "caution"
+                        ? "bg-gradient-to-r from-blue-600 to-sky-400"
+                        : conditionSummary.grade === "high_caution"
+                          ? "bg-gradient-to-r from-amber-500 to-orange-400"
+                          : "bg-gradient-to-r from-rose-500 to-orange-400")
+                  }
+                  style={{ width: `${conditionSummary.score}%` }}
+                />
+              </div>
+              <p className="mt-1 text-[10.5px] font-semibold text-slate-500 tabular-nums">
+                {formatMessage(t.conditionScoreDetail, { days: conditionSummary.recordedDays, total: conditionSummary.totalScore })}
+              </p>
+            </>
+          ) : (
+            <p data-testid="condition-no-data" className="text-[11.5px] leading-relaxed font-semibold break-keep text-slate-500">
+              {t.conditionNoData}
             </p>
-          ) : null}
-          {feedbackError ? (
-            <p data-testid="feedback-error" className="mt-2 text-[11.5px] font-semibold text-rose-600">
-              {feedbackError}
-            </p>
-          ) : null}
-        </section>
+          )}
+        </div>
 
-        {/* 엘리트 코칭 엔진 3단계 — 리퓨얼 결과 카드 (신호 2개↑ 또는 2주 연속 2개↑ 일 때만) */}
-        {memberRefuelCard ? (
-          <section
-            data-testid="my-plan-refuel-card"
-            data-reds-level={memberRefuelCard.level}
-            className={
-              "rounded-2xl border p-3 sm:p-4 " +
-              (memberRefuelCard.level === "orange"
-                ? "border-orange-300 bg-gradient-to-br from-orange-50 via-white to-amber-50"
-                : "border-amber-300 bg-gradient-to-br from-amber-50 via-white to-yellow-50")
-            }
-          >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="text-[13.5px] font-extrabold text-slate-900">🍚 {memberRefuelCard.title}</h2>
-              <span
-                data-testid="my-plan-refuel-level"
-                className={
-                  "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
-                  (memberRefuelCard.level === "orange" ? "bg-orange-100 text-orange-800" : "bg-amber-100 text-amber-800")
-                }
-              >
-                {memberRefuelCard.level === "orange" ? t.refuelRecoveryWeek : t.refuelLight}
+        {conditionAdjustment ? (
+          <div data-testid="condition-next-week-adjustment" className="mt-2.5 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <p className="text-[11.5px] leading-snug font-extrabold text-blue-800">{conditionNextLabel}</p>
+              {conditionApplied ? (
+                <span data-testid="condition-applied-badge" className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] leading-none font-extrabold text-white">
+                  {formatMessage(t.conditionAppliedBadge, { week: conditionOverview.targetWeekIndex ?? 1 })}
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span data-testid="condition-adjust-volume" className="inline-flex items-center rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] leading-none font-extrabold text-sky-800 tabular-nums">
+                {formatMessage(t.conditionVolumeChip, { pct: conditionAdjustment.volumePct })}
+              </span>
+              <span data-testid="condition-adjust-intensity" className="inline-flex items-center rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] leading-none font-extrabold text-sky-800">
+                {formatMessage(t.conditionIntensityChip, { label: conditionAdjustment.intensityLabel })}
               </span>
             </div>
-            <p
-              data-testid="my-plan-refuel-headline"
-              className="mt-1 text-[12.5px] leading-relaxed font-extrabold break-keep text-slate-800"
-            >
-              {memberRefuelCard.headline}
+            <p data-testid="condition-adjust-headline" className="mt-1.5 text-[12px] leading-snug font-extrabold break-keep text-slate-800">
+              {conditionAdjustment.headline}
             </p>
-            {memberRefuelCard.signalLabels.length > 0 ? (
-              <p
-                data-testid="my-plan-refuel-signals"
-                className="mt-1 text-[10.5px] leading-snug font-semibold break-keep text-slate-500"
-              >
-                {formatMessage(t.refuelChecked, { signals: memberRefuelCard.signalLabels.join(" · ") })}
-              </p>
-            ) : null}
-            {memberRefuelCard.checkupLine ? (
-              <p
-                data-testid="my-plan-refuel-checkup"
-                className="mt-2 rounded-xl bg-white/80 px-2.5 py-2 text-[11px] leading-relaxed font-semibold break-keep text-slate-600"
-              >
-                🩺 {memberRefuelCard.checkupLine}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-
-          {/* 다음 미공개 주차 — 잠금 카드 */}
-        {plan.nextLockedWeek ? (
-          <section
-            data-testid="my-plan-locked-next"
-            className="rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 px-4 py-4 text-center"
-          >
-            <span className="text-[24px]" aria-hidden="true">🔒</span>
-            {isAdmin ? (
-              <>
-                <p className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800">
-                  {formatMessage(t.lockedAdminTitle, { week: plan.nextLockedWeek })}
-                </p>
-                <p className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums">
-                  {formatMessage(t.lockedAdminDetail, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
-                </p>
-              </>
-            ) : (
-              <>
-                <p
-                  data-testid="my-plan-locked-next-title"
-                  className="mt-1 text-[13px] leading-snug font-extrabold break-keep text-slate-800"
-                >
-                  {formatMessage(t.lockedTitle, { week: plan.nextLockedWeek })}
-                </p>
-                <p
-                  data-testid="my-plan-locked-next-detail"
-                  className="mt-1 text-[11px] font-semibold text-slate-500 tabular-nums"
-                >
-                  {nextReleaseLabel ? formatMessage(t.lockedDetailPrefix, { when: nextReleaseLabel }) : t.lockedDetailPrefixFallback}
-                  {formatMessage(t.lockedDetailRest, { released: plan.releasedUntilWeek, remaining: plan.lockedWeeksCount })}
-                </p>
-              </>
-            )}
-          </section>
-        ) : null}
-        </div>
-        </div>
-      ) : null}
-      {isSelfPlan ? (
-        <div style={{ order: selfEmphasis === "guide" ? 1 : 2 }}>
-          <SelfPaceGuide plan={plan.plan} emphasized={selfEmphasis === "guide"} />
-        </div>
-      ) : tab === "guide" ? (
-        <section
-          data-testid="my-plan-guide"
-          className="min-w-0 rounded-2xl border border-sky-100 bg-gradient-to-b from-sky-50 via-white to-sky-50/70 p-3 sm:p-4"
-        >
-          <div className="mb-3 px-1">
-            <h2 className="text-[14px] font-extrabold text-slate-900">{t.guideTitle}</h2>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-              {t.guideDesc}
+            <p data-testid="condition-adjust-detail" className="mt-0.5 text-[11px] leading-relaxed font-semibold break-keep text-slate-500">
+              {conditionAdjustment.detail}
             </p>
           </div>
-          <PlannerOverview
-            plan={plan.plan}
-            totalPeriod={{ startDate: plan.startDate, endDate: plan.raceDate, weeksCount: plan.weeks }}
-            blindStrength={!isAdmin}
-          />
+        ) : conditionOverview.isLastWeek ? (
+          <p data-testid="condition-next-week-adjustment" className="mt-2.5 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-[11px] leading-snug font-semibold text-slate-500">
+            {t.conditionLastWeek}
+          </p>
+        ) : null}
+
+        {crossTrainingPrimary ? (
+          <div className="mt-3 space-y-2">
+            <CrossTrainingCard
+              session={crossTrainingPrimary}
+              t={t}
+              locale={locale}
+              testIdPrefix="cross-training-card"
+              alertTestId="stress-fracture-alert"
+              dateLabel={formatPlanDateLabel(crossTrainingPrimary.date, locale)}
+            />
+            {crossTrainingOtherDates.length > 0 ? (
+              <p data-testid="cross-training-other-days" className="text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+                {formatMessage(t.crossTrainingOtherDays, { dates: crossTrainingOtherDates.join(" · ") })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* 엘리트 코칭 엔진 3단계 — 리퓨얼 결과 카드 (신호 2개↑ 또는 2주 연속 2개↑ 일 때만) */}
+      {memberRefuelCard ? (
+        <section
+          data-testid="my-plan-refuel-card"
+          data-reds-level={memberRefuelCard.level}
+          className={
+            "rounded-2xl border p-3 sm:p-4 " +
+            (memberRefuelCard.level === "orange"
+              ? "border-orange-300 bg-gradient-to-br from-orange-50 via-white to-amber-50"
+              : "border-amber-300 bg-gradient-to-br from-amber-50 via-white to-yellow-50")
+          }
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="text-[13.5px] font-extrabold text-slate-900">🍚 {memberRefuelCard.title}</h2>
+            <span
+              data-testid="my-plan-refuel-level"
+              className={
+                "rounded-full px-2 py-0.5 text-[10px] leading-none font-extrabold " +
+                (memberRefuelCard.level === "orange" ? "bg-orange-100 text-orange-800" : "bg-amber-100 text-amber-800")
+              }
+            >
+              {memberRefuelCard.level === "orange" ? t.refuelRecoveryWeek : t.refuelLight}
+            </span>
+          </div>
+          <p data-testid="my-plan-refuel-headline" className="mt-1 text-[12.5px] leading-relaxed font-extrabold break-keep text-slate-800">
+            {memberRefuelCard.headline}
+          </p>
+          {memberRefuelCard.signalLabels.length > 0 ? (
+            <p data-testid="my-plan-refuel-signals" className="mt-1 text-[10.5px] leading-snug font-semibold break-keep text-slate-500">
+              {formatMessage(t.refuelChecked, { signals: memberRefuelCard.signalLabels.join(" · ") })}
+            </p>
+          ) : null}
+          {memberRefuelCard.checkupLine ? (
+            <p data-testid="my-plan-refuel-checkup" className="mt-2 rounded-xl bg-white/80 px-2.5 py-2 text-[11px] leading-relaxed font-semibold break-keep text-slate-600">
+              🩺 {memberRefuelCard.checkupLine}
+            </p>
+          ) : null}
         </section>
       ) : null}
-      </div>
 
       {/* 날짜 클릭 → 세부 세트·보강·코칭 메모 — 이전 날 · 현재 날 · 다음 날 3장 카드가 옆으로 넘어가는 바텀시트 */}
       {selectedDate && selectedDay && sheetSlideSlots ? (
@@ -2266,8 +2482,21 @@ export function MyPlanView({
                             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5"
                             style={{ touchAction: "pan-y" }}
                           >
+                            {/* 하체 부상 회복 기간 — 러닝 대신 실내 자전거·일립티컬 대체운동 카드 */}
+                            {card.crossTraining ? (
+                              <div className="mt-3">
+                                <CrossTrainingCard
+                                  session={card.crossTraining}
+                                  t={t}
+                                  locale={locale}
+                                  testIdPrefix={active ? "my-plan-sheet-cross-training" : `my-plan-sheet-cross-training-peek-${card.dateKey}`}
+                                  alertTestId={active ? "my-plan-sheet-stress-alert" : `my-plan-sheet-stress-alert-peek-${card.dateKey}`}
+                                  dateLabel={formatPlanDateLabel(card.dateKey, locale)}
+                                />
+                              </div>
+                            ) : null}
                             {/* 실행 방법 — /home 이번 주 스케줄 팝업과 같은 공용 컴포넌트(단계별 색상 카드 · 페이스 칩 · 📖 용어 박스) */}
-                            {card.day.main.length > 0 ? (
+                            {card.day.main.length > 0 && !card.crossTraining ? (
                               <TrainingSessionSteps
                                 lines={card.day.main}
                                 testIdPrefix={`my-plan-day-${card.dateKey}-main`}
@@ -2460,5 +2689,150 @@ export function MyPlanView({
         />
       ) : null}
     </div>
+  );
+}
+
+/** 하체 부상 회복 기간의 저충격 대체운동 카드 — 실내 자전거 · 일립티컬 2종 가이드 */
+function CrossTrainingMachineCard({
+  machine,
+  t,
+}: {
+  machine: CrossTrainingMachineGuide;
+  t: Messages["myPlan"];
+}) {
+  const m = machine;
+  return (
+    <div
+      data-testid={`cross-training-machine-${m.machine}`}
+      data-available={m.available ? "1" : "0"}
+      className={
+        "rounded-xl border p-2.5 " +
+        (m.available ? "border-sky-100 bg-white" : "border-slate-200 bg-slate-50/80 opacity-80")
+      }
+    >
+      <div className="flex flex-wrap items-start justify-between gap-1.5">
+        <div className="min-w-0">
+          <p className="text-[12px] leading-snug font-extrabold text-slate-900">{m.machineLabel}</p>
+          <p className="text-[10px] leading-snug font-semibold break-keep text-slate-500">{m.machineHint}</p>
+        </div>
+        {!m.available ? (
+          <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] leading-none font-extrabold text-slate-600">
+            {t.crossTrainingHold}
+          </span>
+        ) : null}
+      </div>
+      {m.available ? (
+        <>
+          <div className="mt-2 grid grid-cols-2 gap-1.5 text-[10.5px]">
+            <div className="rounded-lg bg-sky-50/70 px-2 py-1.5">
+              <span className="block leading-none font-bold text-slate-400">{t.crossTrainingDuration}</span>
+              <span className="mt-1 block font-extrabold text-slate-800 tabular-nums">{m.durationMin}분</span>
+            </div>
+            <div className="rounded-lg bg-sky-50/70 px-2 py-1.5">
+              <span className="block leading-none font-bold text-slate-400">{t.crossTrainingCadence}</span>
+              <span className="mt-1 block font-extrabold break-keep text-slate-800">{m.cadenceText}</span>
+            </div>
+            <div className="rounded-lg bg-sky-50/70 px-2 py-1.5">
+              <span className="block leading-none font-bold text-slate-400">{t.crossTrainingResistance}</span>
+              <span className="mt-1 block font-extrabold break-keep text-slate-800">{m.resistanceText}</span>
+            </div>
+            <div className="rounded-lg bg-sky-50/70 px-2 py-1.5">
+              <span className="block leading-none font-bold text-slate-400">{t.crossTrainingRpe}</span>
+              <span className="mt-1 block font-extrabold break-keep text-slate-800">{m.rpeText}</span>
+            </div>
+            <div className="col-span-2 rounded-lg bg-sky-50/70 px-2 py-1.5">
+              <span className="block leading-none font-bold text-slate-400">{t.crossTrainingTargetHr}</span>
+              <span className="mt-1 block font-extrabold break-keep text-slate-800 tabular-nums">{m.targetHrText}</span>
+            </div>
+          </div>
+          <ol className="mt-2 space-y-1" data-testid={`cross-training-steps-${m.machine}`}>
+            {m.structure.map((line, i) => (
+              <li key={i} className="flex gap-1.5 text-[10.5px] leading-relaxed font-semibold break-keep text-slate-700">
+                <span className="shrink-0 font-extrabold text-sky-600">{i + 1}.</span>
+                <span className="min-w-0">{line}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p
+          data-testid={`cross-training-hold-${m.machine}`}
+          className="mt-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[10.5px] leading-relaxed font-bold break-keep text-slate-600"
+        >
+          {m.holdReason}
+        </p>
+      )}
+      <p className="mt-2 rounded-lg bg-amber-50/70 px-2 py-1.5 text-[10px] leading-relaxed font-semibold break-keep text-amber-900">
+        ⚠️ {m.machineCaution}
+      </p>
+    </div>
+  );
+}
+
+function CrossTrainingCard({
+  session,
+  t,
+  locale,
+  testIdPrefix,
+  alertTestId,
+  dateLabel,
+}: {
+  session: CrossTrainingSession;
+  t: Messages["myPlan"];
+  locale: string;
+  testIdPrefix: string;
+  alertTestId: string;
+  dateLabel: string;
+}) {
+  void locale;
+  const originalLine = session.originalTitle.startsWith(session.originalKindLabel)
+    ? session.originalTitle
+    : `${session.originalKindLabel} ${session.originalTitle}`;
+  return (
+    <section
+      data-testid={testIdPrefix}
+      data-area={session.area}
+      data-medical-referral={session.medicalReferral ? "1" : "0"}
+      className="rounded-xl border border-amber-200 bg-amber-50/40 p-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <h3 className="text-[12.5px] font-extrabold text-slate-900">🚴 {t.crossTrainingTitle}</h3>
+        <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[10px] leading-none font-extrabold text-amber-800">
+          {session.areaLabel} · {dateLabel}
+        </span>
+      </div>
+      {session.medicalReferral ? (
+        <p
+          data-testid={alertTestId}
+          role="alert"
+          className="mt-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11.5px] leading-relaxed font-extrabold break-keep text-rose-800"
+        >
+          {t.crossTrainingStressAlert}
+        </p>
+      ) : null}
+      <p className="mt-1.5 text-[11px] leading-snug font-semibold break-keep text-slate-600">
+        {formatMessage(t.crossTrainingOriginal, { title: originalLine })}
+      </p>
+      <p className="mt-0.5 text-[10.5px] leading-snug font-semibold break-keep text-slate-500">{session.summary}</p>
+      <div className="mt-2 space-y-2">
+        {session.machines.map((machine) => (
+          <CrossTrainingMachineCard key={machine.machine} machine={machine} t={t} />
+        ))}
+      </div>
+      <p
+        data-testid={`${testIdPrefix}-common-caution`}
+        className="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[10.5px] leading-relaxed font-semibold break-keep text-slate-500"
+      >
+        ℹ️ {session.commonCaution}
+      </p>
+      <ul data-testid={`${testIdPrefix}-safety`} className="mt-2 space-y-1">
+        {session.safetyNotes.map((note, i) => (
+          <li key={i} className="flex gap-1.5 text-[10.5px] leading-relaxed font-semibold break-keep text-slate-600">
+            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-400" />
+            <span className="min-w-0">{note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
