@@ -1,16 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  buildQuickMemberCountryOrFilter,
   buildQuickSignupMethods,
   buildQuickSummary,
   calcQuickAge,
   compareQuickMembers,
+  normalizeQuickMemberCountry,
+  normalizeQuickMemberCountryFilter,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickSearchQuery,
   quickGenderLabel,
   validateQuickMemberDelete,
   validateQuickMemberUpdate,
+  type QuickCountryCode,
+  type QuickCountryCounts,
   type QuickMemberDetail,
   type QuickMemberDetailMember,
   type QuickMemberListPayload,
@@ -40,10 +45,19 @@ import { notifyCrewApproved, notifyCrewJoinDecision } from "@/lib/social";
 type CrewDir = { id: string; name: string; color: string };
 
 const MEMBER_LIST_COLUMNS =
-  "id, name, username, email, phone, password_hash, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at";
+  "id, name, username, email, phone, password_hash, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at, country";
 
 const MEMBER_DETAIL_COLUMNS =
-  "id, crew_id, name, username, email, phone, password_hash, birth_date6, gender_digit, address, bio, instagram_handle, crew_role, join_status, platform_role, pb_5k, pb_10k, pb_half, pb_full, featured_pb, avatar_url, records_public, created_at, updated_at, last_active_at";
+  "id, crew_id, name, username, email, phone, password_hash, birth_date6, gender_digit, address, bio, instagram_handle, crew_role, join_status, platform_role, pb_5k, pb_10k, pb_half, pb_full, featured_pb, avatar_url, records_public, created_at, updated_at, last_active_at, country";
+
+/**
+ * 069_global_country_signup.sql 은 선택 마이그레이션 — country 컬럼이 아직 없는 DB 에서도
+ * 회원 목록·상세·가입 대기가 깨지지 않도록, country 컬럼 관련 오류만 골라내 폴백 조회를 한다.
+ */
+function isMissingCountryColumnError(message: string | null | undefined): boolean {
+  const m = String(message ?? "");
+  return /country/i.test(m) && /(does not exist|schema cache|Could not find)/i.test(m);
+}
 
 async function loadCrewDirectory(db: SupabaseClient): Promise<CrewDir[]> {
   const { data, error } = await db.from("crews").select("id, name, color").order("created_at", { ascending: true });
@@ -83,7 +97,13 @@ type PendingMemberRow = {
   crew_id: string | null;
   created_at: string;
   password_hash?: string | null;
+  country?: string | null;
 };
+
+const PENDING_MEMBER_COLUMNS =
+  "id, name, username, email, phone, crew_id, created_at, password_hash, country";
+const PENDING_MEMBER_COLUMNS_BASE =
+  "id, name, username, email, phone, crew_id, created_at, password_hash";
 
 type PendingApplicationRow = {
   id: string;
@@ -106,12 +126,24 @@ type PendingCrewRow = {
 
 /** 가입 대기 탭 — 승인 대기 회원/추가 크루 신청(인물) + 개설 승인 대기 크루 */
 export async function loadQuickPending(db: SupabaseClient): Promise<QuickPendingPayload> {
-  const [membersRes, appsRes, crewsRes, dir] = await Promise.all([
-    db
+  // country 컬럼(069)이 없는 DB 에서도 가입 대기 목록이 깨지지 않도록 폴백 조회
+  const pendingMembersQuery = (async () => {
+    const first = await db
       .from("crew_members")
-      .select("id, name, username, email, phone, crew_id, created_at, password_hash")
+      .select(PENDING_MEMBER_COLUMNS)
       .eq("join_status", "pending")
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true });
+    if (first.error && isMissingCountryColumnError(first.error.message)) {
+      return db
+        .from("crew_members")
+        .select(PENDING_MEMBER_COLUMNS_BASE)
+        .eq("join_status", "pending")
+        .order("created_at", { ascending: true });
+    }
+    return first;
+  })();
+  const [membersRes, appsRes, crewsRes, dir] = await Promise.all([
+    pendingMembersQuery,
     db
       .from("crew_join_applications")
       .select("id, crew_id, member_id, message, created_at")
@@ -145,15 +177,25 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       phone: string | null;
       crew_id: string | null;
       password_hash?: string | null;
+      country?: string | null;
     }
   >();
   if (applicantIds.length > 0) {
-    const { data: applicants, error } = await db
-      .from("crew_members")
-      .select("id, name, username, email, phone, crew_id, password_hash")
-      .in("id", applicantIds);
-    if (error) console.error("[admin-quick-access] applicants", error.message);
-    for (const row of (applicants as Array<{
+    const applicantsRes = await (async () => {
+      const first = await db
+        .from("crew_members")
+        .select("id, name, username, email, phone, crew_id, password_hash, country")
+        .in("id", applicantIds);
+      if (first.error && isMissingCountryColumnError(first.error.message)) {
+        return db
+          .from("crew_members")
+          .select("id, name, username, email, phone, crew_id, password_hash")
+          .in("id", applicantIds);
+      }
+      return first;
+    })();
+    if (applicantsRes.error) console.error("[admin-quick-access] applicants", applicantsRes.error.message);
+    for (const row of (applicantsRes.data as Array<{
       id: string;
       name: string;
       username: string | null;
@@ -161,6 +203,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       phone: string | null;
       crew_id: string | null;
       password_hash?: string | null;
+      country?: string | null;
     }> | null) ?? []) {
       applicantById.set(row.id, row);
     }
@@ -200,6 +243,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
     if (!crew) continue; // 크루 없는 대기 행은 처리 대상이 아니다(방어)
     people.push({
       kind: "member",
+      country: normalizeQuickMemberCountry(m.country),
       id: m.id,
       memberId: m.id,
       name: m.name,
@@ -227,6 +271,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
     if (!crew || !applicant) continue;
     people.push({
       kind: "application",
+      country: normalizeQuickMemberCountry(applicant.country),
       id: a.id,
       memberId: applicant.id,
       name: applicant.name,
@@ -284,6 +329,8 @@ type MemberListRow = {
   gender_digit: string | null;
   created_at: string;
   last_active_at: string | null;
+  /** 가입 국가 — 069 컬럼이 없는 DB 응답에는 없다 */
+  country?: string | null;
 };
 
 /** 회원별 연결된 소셜 provider 목록(crew_member_oauth) — 테이블이 없거나 실패해도 빈 맵으로 안전하게 넘어간다 */
@@ -328,6 +375,7 @@ function toQuickMemberOption(
     username: row.username ?? null,
     email: row.email ?? null,
     phone: row.phone ?? null,
+    country: normalizeQuickMemberCountry(row.country),
     signupMethods: buildQuickSignupMethods({
       phone: row.phone,
       username: row.username,
@@ -352,21 +400,26 @@ type MemberPageResult = { rows: MemberListRow[]; count: number; error: string | 
 
 /**
  * 회원 목록 한 페이지 조회 — 정렬은 서버(DB 정렬 + name 만 localeCompare('ko') 전체 정렬)에서 끝낸다.
- *  · orFilter: PostgREST or 필터(검색어 없으면 null)
+ *  · orFilter: 검색 PostgREST or 필터(검색어 없으면 null) · country: 국가 필터(null 이면 전체)
+ *    - KR 은 country.eq.KR OR country.is.null, 해외는 country.eq.<코드> — 검색어와 함께 걸린다
  *  · joined: created_at 오름/내림 · active: last_active_at 오름/내림(기록 없음 NULL 은 방향과 무관하게 항상 맨 뒤)
  *  · name: 전체를 읽어 compareQuickMembers(name, dir) 로 정렬한 뒤 페이지를 잘라 페이지 경계에서도 순서가 유지된다
  */
 async function queryMemberPage(
   db: SupabaseClient,
   orFilter: string | null,
+  country: QuickCountryCode | null,
   sort: QuickMemberSort,
   dir: QuickSortDir,
   offset: number,
   limit: number,
 ): Promise<MemberPageResult> {
+  const combinedOr = buildQuickMemberCountryOrFilter(orFilter, country);
   const base = () => {
     const sel = db.from("crew_members").select(MEMBER_LIST_COLUMNS, { count: "exact" });
-    return orFilter ? sel.or(orFilter) : sel;
+    let q = combinedOr ? sel.or(combinedOr) : sel;
+    if (country && country !== "KR") q = q.eq("country", country);
+    return q;
   };
 
   if (sort === "name") {
@@ -415,7 +468,8 @@ async function queryMemberPage(
  *  · 빈 검색어면 전체 회원 (기본 200명까지 한 번에, 그 이상은 offset 으로 「더 보기」)
  *  · 검색어가 있으면 각 항목 ilike + 크루명 일치 회원 합집합 전체 (같은 상한·페이지)
  *  · sort=joined|active|name · dir=asc|desc (기본 joined·desc) — 목록과 검색 결과 모두 같은 정렬
- *  · 응답에 매칭 전체 수(matchedTotal) · 전체 회원 수(totalMembers) · 다음 페이지 여부(hasMore) · sort · dir 를 함께 담는다
+ *  · country=all|KR|SG|MY|PH (기본 all) — 검색어·정렬과 함께 걸린다(null 은 KR)
+ *  · 응답에 매칭 전체 수(matchedTotal) · 전체 회원 수(totalMembers) · 다음 페이지 여부(hasMore) · sort · dir · country · countryCounts 를 함께 담는다
  */
 export async function searchQuickMembers(
   db: SupabaseClient,
@@ -425,74 +479,97 @@ export async function searchQuickMembers(
     offset?: number | string | null;
     sort?: string | null;
     dir?: string | null;
+    country?: string | null;
   } = {},
 ): Promise<QuickMemberListPayload> {
   const q = normalizeQuickSearchQuery(rawQuery);
   const { limit, offset } = normalizeQuickMemberPaging(options.limit, options.offset);
   const { sort, dir } = normalizeQuickMemberSort(options.sort, options.dir);
+  const country = normalizeQuickMemberCountryFilter(options.country);
   const dir0 = await loadCrewDirectory(db);
   const crewById = new Map(dir0.map((c) => [c.id, c]));
 
-  if (!q) {
-    const [totalRes, page] = await Promise.all([
-      db.from("crew_members").select("id", { count: "exact", head: true }),
-      queryMemberPage(db, null, sort, dir, offset, limit),
-    ]);
-    if (totalRes.error) console.error("[admin-quick-access] search total", totalRes.error.message);
-    if (page.error) console.error("[admin-quick-access] search recent", page.error);
-    const totalMembers = totalRes.count ?? page.count;
-    const oauthByMember = await loadOauthProvidersByMember(
-      db,
-      page.rows.map((r) => r.id),
-    );
-    const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember));
-    return {
-      members,
-      count: members.length,
-      matchedTotal: totalMembers,
-      totalMembers,
-      hasMore: offset + members.length < totalMembers,
-      limit,
-      offset,
-      sort,
-      dir,
-    };
+  // 전체 회원 수 + 국가별 수 — 069(country 컬럼) 미적용 DB 에서는 모두 KR 로 안전하게 넘어간다
+  const emptyCrewMatch: { data: Array<{ id: string }> | null; error: null } = { data: null, error: null };
+  const [totalRes, krRes, sgRes, myRes, phRes, crewMatchRes] = await Promise.all([
+    db.from("crew_members").select("id", { count: "exact", head: true }),
+    db.from("crew_members").select("id", { count: "exact", head: true }).or("country.eq.KR,country.is.null"),
+    db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "SG"),
+    db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "MY"),
+    db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "PH"),
+    q ? db.from("crews").select("id").ilike("name", `%${q}%`) : Promise.resolve(emptyCrewMatch),
+  ]);
+  if (totalRes.error) console.error("[admin-quick-access] search total", totalRes.error.message);
+  if (crewMatchRes.error) console.error("[admin-quick-access] search crews", crewMatchRes.error.message);
+  const countryResList = [krRes, sgRes, myRes, phRes];
+  const countryReady = !countryResList.some((r) => r.error && isMissingCountryColumnError(r.error.message));
+  for (const r of countryResList) {
+    if (r.error && !isMissingCountryColumnError(r.error.message)) {
+      console.error("[admin-quick-access] country count", r.error.message);
+    }
+  }
+  const totalCountRaw = totalRes.count;
+  const totalMembers = totalCountRaw ?? 0;
+  const countryCounts: QuickCountryCounts = countryReady
+    ? { KR: krRes.count ?? 0, SG: sgRes.count ?? 0, MY: myRes.count ?? 0, PH: phRes.count ?? 0 }
+    : { KR: totalMembers, SG: 0, MY: 0, PH: 0 };
+
+  // country 컬럼이 없는 DB — 모두 KR 이므로 KR 필터는 전체와 같고, 해외 필터는 0명
+  let effectiveCountry: QuickCountryCode | null = country === "all" ? null : country;
+  if (effectiveCountry && !countryReady) {
+    if (effectiveCountry === "KR") {
+      effectiveCountry = null;
+    } else {
+      return {
+        members: [],
+        count: 0,
+        matchedTotal: 0,
+        totalMembers,
+        hasMore: false,
+        limit,
+        offset,
+        sort,
+        dir,
+        country,
+        countryCounts,
+      };
+    }
   }
 
-  const qNoSpace = q.replace(/\s+/g, "");
-  const like = `%${qNoSpace}%`;
-  const filters = [`name.ilike.${like}`, `username.ilike.${like}`, `email.ilike.${like}`];
-  const digits = qNoSpace.replace(/\D/g, "");
-  if (digits.length >= 2) filters.push(`phone.ilike.%${digits}%`);
+  let orFilter: string | null = null;
+  if (q) {
+    const qNoSpace = q.replace(/\s+/g, "");
+    const like = `%${qNoSpace}%`;
+    const filters = [`name.ilike.${like}`, `username.ilike.${like}`, `email.ilike.${like}`];
+    const digits = qNoSpace.replace(/\D/g, "");
+    if (digits.length >= 2) filters.push(`phone.ilike.%${digits}%`);
+    const crewMatchIds = ((crewMatchRes.data as Array<{ id: string }> | null) ?? []).map((c) => c.id);
+    if (crewMatchIds.length > 0) filters.push(`crew_id.in.(${crewMatchIds.join(",")})`);
+    orFilter = filters.join(",");
+  }
 
-  const [crewMatchRes, totalRes] = await Promise.all([
-    db.from("crews").select("id").ilike("name", `%${q}%`),
-    db.from("crew_members").select("id", { count: "exact", head: true }),
-  ]);
-  if (crewMatchRes.error) console.error("[admin-quick-access] search crews", crewMatchRes.error.message);
-  if (totalRes.error) console.error("[admin-quick-access] search total", totalRes.error.message);
-  const crewMatchIds = ((crewMatchRes.data as Array<{ id: string }> | null) ?? []).map((c) => c.id);
-  if (crewMatchIds.length > 0) filters.push(`crew_id.in.(${crewMatchIds.join(",")})`);
-
-  const page = await queryMemberPage(db, filters.join(","), sort, dir, offset, limit);
-  if (page.error) console.error("[admin-quick-access] search direct", page.error);
+  const page = await queryMemberPage(db, orFilter, effectiveCountry, sort, dir, offset, limit);
+  if (page.error) console.error("[admin-quick-access] search page", page.error);
   const oauthByMember = await loadOauthProvidersByMember(
     db,
     page.error ? [] : page.rows.map((r) => r.id),
   );
   const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember));
   const matchedTotal = page.error ? 0 : page.count;
-  const totalMembers = totalRes.count ?? matchedTotal;
+  // 전체 수 집계가 실패했을 때만 매칭 수로 대체(기존과 같은 폴백)
+  const totalEcho = totalCountRaw ?? matchedTotal;
   return {
     members,
     count: members.length,
     matchedTotal,
-    totalMembers,
+    totalMembers: totalEcho,
     hasMore: offset + members.length < matchedTotal,
     limit,
     offset,
     sort,
     dir,
+    country,
+    countryCounts,
   };
 }
 
@@ -509,6 +586,7 @@ type MemberDetailRow = {
   address: string | null;
   bio: string | null;
   instagram_handle: string | null;
+  country?: string | null;
   crew_role: string | null;
   join_status: string | null;
   platform_role: string | null;
@@ -548,8 +626,20 @@ export async function loadQuickMemberDetail(
   db: SupabaseClient,
   memberId: string,
 ): Promise<QuickMemberDetail | null> {
+  // country 컬럼(069)이 없는 DB 에서도 상세가 열리도록 폴백 조회
+  const memberDetailQuery = (async () => {
+    const first = await db.from("crew_members").select(MEMBER_DETAIL_COLUMNS).eq("id", memberId).maybeSingle();
+    if (first.error && isMissingCountryColumnError(first.error.message)) {
+      return db
+        .from("crew_members")
+        .select(MEMBER_DETAIL_COLUMNS.replace(", country", ""))
+        .eq("id", memberId)
+        .maybeSingle();
+    }
+    return first;
+  })();
   const [memberRes, membershipsRes, garminRes, logsRes, totalsRes, dir, oauthRes] = await Promise.all([
-    db.from("crew_members").select(MEMBER_DETAIL_COLUMNS).eq("id", memberId).maybeSingle(),
+    memberDetailQuery,
     db
       .from("crew_memberships")
       .select("crew_id, role, join_status, is_primary, is_competition_crew, joined_at")
@@ -641,6 +731,7 @@ export async function loadQuickMemberDetail(
     address: row.address ?? null,
     bio: row.bio ?? null,
     instagramHandle: row.instagram_handle ?? null,
+    country: normalizeQuickMemberCountry(row.country),
     crewId: row.crew_id ?? null,
     crewRole: row.crew_role ?? "member",
     joinStatus: row.join_status ?? "approved",

@@ -23,11 +23,13 @@ import { SignupMethodBadges } from "@/components/signup-method-badge";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
 import {
   EMPTY_QUICK_SUMMARY,
+  QUICK_COUNTRY_CODES,
   QUICK_DELETE_ADMIN_ERROR,
   QUICK_DELETE_SELF_ERROR,
   QUICK_MEMBER_SORT_LABEL,
   QUICK_PENDING_KIND_LABEL,
   buildQuickCrewCardOptions,
+  buildQuickMemberSummaryText,
   buildQuickSummary,
   formatQuickBirth,
   formatQuickLastActive,
@@ -35,13 +37,19 @@ import {
   formatQuickPhone,
   formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
+  normalizeQuickCountryCounts,
   quickActivityLabel,
+  quickCountryBadgeLabel,
+  quickCountryChipLabel,
+  quickCountryDetailLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
   quickJoinStatusLabel,
   quickSortDefaultDir,
   quickSortSummaryLabel,
   quickSourceLabel,
+  type QuickCountryCounts,
+  type QuickMemberCountryFilter,
   type QuickMemberDetail,
   type QuickMemberOption,
   type QuickMemberSort,
@@ -487,6 +495,10 @@ export function AdminQuickAccessPanel({
   // 정렬 — 가입순(joined) · 접속일순(active) · ㄱㄴㄷ순(name) / 오름↑·내림↓ (활성 기준을 다시 누르면 방향 전환)
   const [sort, setSort] = useState<QuickMemberSort>("joined");
   const [dir, setDir] = useState<QuickSortDir>("desc");
+  // 국가 필터 — 전체(all) · KR · SG · MY · PH (검색어·정렬과 함께 걸린다)
+  const [country, setCountry] = useState<QuickMemberCountryFilter>("all");
+  /** 국가별 전체 회원 수 — 칩 라벨 숫자 (서버 countryCounts) */
+  const [countryCounts, setCountryCounts] = useState<QuickCountryCounts | null>(null);
   const changeSort = useCallback(
     (next: QuickMemberSort) => {
       if (next === sort) {
@@ -588,12 +600,13 @@ export function AdminQuickAccessPanel({
       async () => {
         try {
           const data = await apiJson(
-            `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=0&sort=${sort}&dir=${dir}`,
+            `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=0&sort=${sort}&dir=${dir}&country=${country}`,
           );
           if (cancelled) return;
           const list = (data.members as QuickMemberOption[] | undefined) ?? [];
           setResults(list);
           setResultQuery(typeof data.query === "string" ? data.query : q);
+          setCountryCounts(data.countryCounts ? normalizeQuickCountryCounts(data.countryCounts) : null);
           setResultMeta({
             matchedTotal: typeof data.matchedTotal === "number" ? data.matchedTotal : list.length,
             totalMembers: typeof data.totalMembers === "number" ? data.totalMembers : list.length,
@@ -614,7 +627,7 @@ export function AdminQuickAccessPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [tab, query, selectedMemberId, sort, dir, showToast]);
+  }, [tab, query, selectedMemberId, sort, dir, country, showToast]);
 
   // 「더 보기」 — 200명을 넘길 때만 다음 페이지를 이어 붙인다
   const loadMoreMembers = useCallback(async () => {
@@ -623,9 +636,10 @@ export function AdminQuickAccessPanel({
     setLoadingMore(true);
     try {
       const data = await apiJson(
-        `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=${results.length}&sort=${sort}&dir=${dir}`,
+        `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=${results.length}&sort=${sort}&dir=${dir}&country=${country}`,
       );
       const more = (data.members as QuickMemberOption[] | undefined) ?? [];
+      if (data.countryCounts) setCountryCounts(normalizeQuickCountryCounts(data.countryCounts));
       setResults((prev) => {
         const base = prev ?? [];
         const seen = new Set(base.map((m) => m.id));
@@ -641,7 +655,7 @@ export function AdminQuickAccessPanel({
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, searching, results, query, sort, dir, showToast]);
+  }, [loadingMore, searching, results, query, sort, dir, country, showToast]);
 
   const people = pending?.people ?? [];
   const crews = pending?.crews ?? [];
@@ -649,9 +663,14 @@ export function AdminQuickAccessPanel({
   // 전체 회원 수 — API 응답(resultMeta) 우선, 없으면 상위(드로어 배지)가 넘긴 값
   const totalCount = resultMeta?.totalMembers ?? (typeof totalMembers === "number" ? totalMembers : (results?.length ?? 0));
   const sortSummary = quickSortSummaryLabel({ sort, dir });
-  const searchSummary = query.trim()
-    ? `'${resultQuery || query.trim()}' 검색 결과 ${resultMeta?.matchedTotal ?? results?.length ?? 0}명 / 전체 ${totalCount}명 · ${sortSummary}`
-    : `전체 ${totalCount}명 (${sortSummary}) · 이름·아이디·이메일·전화번호·크루명으로 검색`;
+  const searchSummary = buildQuickMemberSummaryText({
+    query,
+    resultQuery,
+    matchedTotal: resultMeta?.matchedTotal ?? results?.length ?? 0,
+    totalMembers: totalCount,
+    country,
+    sortSummary,
+  });
 
   async function processPending(person: QuickPendingPerson, action: "approve" | "reject") {
     const key = `${person.kind}:${person.id}`;
@@ -856,6 +875,11 @@ export function AdminQuickAccessPanel({
               totalMembers: Math.max(0, prev.totalMembers - 1),
               hasMore: prev.hasMore,
             }
+          : prev,
+      );
+      setCountryCounts((prev) =>
+        prev
+          ? { ...prev, [target.country]: Math.max(0, prev[target.country] - 1) }
           : prev,
       );
       setSelectedMemberId(null);
@@ -1099,6 +1123,16 @@ export function AdminQuickAccessPanel({
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[15px] font-extrabold text-slate-900">{p.name}</span>
                                   <SignupMethodBadges methods={p.signupMethods} />
+                                  <span
+                                    data-testid={`admin-quick-pending-country-${p.kind}-${p.id}`}
+                                    data-country={p.country}
+                                    title={quickCountryDetailLabel(p.country)}
+                                    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] leading-4 font-bold ${
+                                      p.country === "KR" ? "bg-slate-100 text-slate-600" : "bg-teal-50 text-teal-700"
+                                    }`}
+                                  >
+                                    {quickCountryBadgeLabel(p.country)}
+                                  </span>
                                   <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700">
                                     {QUICK_PENDING_KIND_LABEL[p.kind]}
                                   </span>
@@ -1326,6 +1360,52 @@ export function AdminQuickAccessPanel({
                   </span>
                 ) : null}
               </div>
+              {/* 국가별 전환 칩 — 전체 · 🇰🇷 KR · 🇸🇬 SG · 🇲🇾 MY · 🇵🇭 PH (390px 가로 스크롤, 선택 시 파란 강조) */}
+              <div
+                role="group"
+                aria-label="국가별 회원 필터"
+                data-testid="admin-quick-country-bar"
+                className="no-scrollbar -mx-0.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setCountry("all")}
+                  aria-pressed={country === "all"}
+                  data-testid="admin-quick-country-all"
+                  className={`inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                    country === "all"
+                      ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-blue-700"
+                  }`}
+                >
+                  전체
+                  <span className="tabular-nums" data-testid="admin-quick-country-count-all">
+                    {resultMeta ? totalCount : "…"}
+                  </span>
+                </button>
+                {QUICK_COUNTRY_CODES.map((code) => {
+                  const active = country === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => setCountry(code)}
+                      aria-pressed={active}
+                      data-testid={`admin-quick-country-${code}`}
+                      className={`inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                        active
+                          ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                          : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50 hover:text-blue-700"
+                      }`}
+                    >
+                      {quickCountryChipLabel(code)}
+                      <span className="tabular-nums" data-testid={`admin-quick-country-count-${code}`}>
+                        {countryCounts ? countryCounts[code] : "…"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
               {/* 정렬 토글 — 가입순 · 접속일순 · ㄱㄴㄷ순, 활성 기준을 다시 누르면 오름↑/내림↓ 전환 */}
               <div
                 role="group"
@@ -1388,6 +1468,16 @@ export function AdminQuickAccessPanel({
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[13.5px] font-extrabold text-slate-900">{m.name}</span>
                             <SignupMethodBadges methods={m.signupMethods} />
+                            <span
+                              data-testid={`admin-quick-member-country-${m.id}`}
+                              data-country={m.country}
+                              title={quickCountryDetailLabel(m.country)}
+                              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] leading-4 font-bold ${
+                                m.country === "KR" ? "bg-slate-100 text-slate-600" : "bg-teal-50 text-teal-700"
+                              }`}
+                            >
+                              {quickCountryBadgeLabel(m.country)}
+                            </span>
                             <span
                               className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: `${m.crewColor}1f`, color: m.crewColor }}
@@ -2235,6 +2325,11 @@ function MemberDetailPanel({
             <InfoItem label="성별" value={detail.genderLabel || "-"} />
             <InfoItem label="주소" value={m.address || "-"} />
             <InfoItem label="인스타그램" value={m.instagramHandle ? `@${m.instagramHandle}` : "-"} />
+            <InfoItem
+              label="가입 국가"
+              value={quickCountryDetailLabel(m.country)}
+              testId="admin-quick-detail-country"
+            />
             <InfoItem
               label="가입 수단"
               value={formatQuickSignupMethods(detail.signupMethods)}
