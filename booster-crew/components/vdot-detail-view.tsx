@@ -58,7 +58,16 @@ import {
   type StoredHrSettings,
 } from "@/lib/vdot-hr-zones";
 import { buildVdotResultFromVdot, formatRaceTime, type RaceDistanceKey } from "@/lib/vdot";
+import { PaceTopCircularCarousel } from "@/components/pace-top-circular-carousel";
+import {
+  PaceHrLtCard,
+  PaceRecentRunCard,
+  PaceWeeklyScheduleCard,
+  PaceZonesCard,
+} from "@/components/pace-top-slide-cards";
 import { RunStickerModal } from "@/components/run-sticker-modal";
+import { getPaceTopMessages } from "@/lib/pace-top-carousel";
+import type { PaceWeeklyScheduleModel } from "@/lib/pace-weekly-schedule";
 import { buildStickerRecord } from "@/lib/run-sticker";
 import { STRENGTH_VIDEO_IDS } from "@/lib/strength-video-assets";
 
@@ -95,6 +104,8 @@ export type VdotDetailViewProps = {
   garminResult?: "connected" | "error" | null;
   /** 실제 가민 VO2 Max (가민이 기록한 값만 · 없으면 null → 표시하지 않음) */
   garminVo2Max?: GarminVo2Max | null;
+  /** 상단 슬라이드 ① 이번 주 주간 러닝 스케줄 (loadMemberAssignedPlan → buildPaceWeeklySchedule, 플랜 없으면 { state: "empty" }) */
+  weeklySchedule?: PaceWeeklyScheduleModel | null;
 };
 
 /** localStorage 는 외부 저장소 — 구독 이벤트 없이 하이드레이션 후 스냅샷만 읽는다 */
@@ -274,9 +285,11 @@ export function VdotDetailView({
   isKakaoTalk = false,
   garminResult = null,
   garminVo2Max = null,
+  weeklySchedule = null,
 }: VdotDetailViewProps) {
   const { locale, m } = useI18n();
   const pm = m.pace;
+  const pt = getPaceTopMessages(locale);
   const sessionTabs = getSessionTabs(locale);
   const initialRun = runs.find((r) => r.id === defaultRunId) ?? runs.find((r) => r.avgHr != null) ?? runs[0] ?? null;
   // 가민 기록이 없는 회원은 「직접 입력」 탭을 기본으로 열고 예시값(10.01km · 46:13 · 121bpm)으로 시작한다
@@ -662,6 +675,33 @@ export function VdotDetailView({
     { key: "R", label: pm.paceLabelR },
   ];
 
+  // 상단 슬라이드 ② 최근 러닝 기록 목록(최신 3건) · ③ VDOT 페이스 존 요약 데이터
+  const recentRunItems = runs.slice(0, 3).map((r) => ({
+    id: r.id,
+    shortDateLabel: r.shortDateLabel,
+    distanceLabel: `${fmtKm(r.distanceKm)} km`,
+    paceLabel: r.paceSecPerKm != null && r.paceSecPerKm > 0 ? `${formatPaceMinSec(r.paceSecPerKm)}/km` : "—",
+    hrLabel: r.avgHr != null ? `${r.avgHr} bpm` : "—",
+  }));
+  // ③ 은 기존 가민 기준 VDOT 결과를 우선 쓰고, 없으면 PB 기준 VDOT(예상 완주 기록 탭과 같은 값)로 계산한다
+  const zoneVdotResult = vdotResult ?? (pbVdot ? buildVdotResultFromVdot(pbVdot.vdot) : null);
+  const zoneVdotSource: "garmin" | "pb" | null = vdotResult ? "garmin" : pbVdot ? "pb" : null;
+  const zoneVdotLabel = zoneVdotResult?.vdotLabel ?? null;
+  const zoneLevelText = zoneVdotResult ? localizeVdotLevel(zoneVdotResult.level, locale) : null;
+  const zonePaceRows = zoneVdotResult
+    ? paceOrder
+        .map((p) => {
+          const info = zoneVdotResult.zones.find((z) => z.key === p.key);
+          if (!info) return null;
+          return {
+            key: p.key,
+            label: p.label,
+            range: `${formatPaceRange(info.fastSecPerKm, info.slowSecPerKm)}/km`,
+          };
+        })
+        .filter((row): row is { key: "E" | "M" | "T" | "I" | "R"; label: string; range: string } => row != null)
+    : [];
+
   const coachPrinciples = [
     { label: pm.p1Label, note: pm.p1Note },
     { label: pm.p2Label, note: pm.p2Note },
@@ -751,8 +791,17 @@ export function VdotDetailView({
         </p>
       ) : null}
 
-      {/* ── 이 VDOT 기준 예상 완주 기록 — 페이지 최상단 요약 카드 (최근 가민 기준 ↔ PB 기준) ── */}
-      {hasGarminVdot || hasPbVdot ? (
+      {/* ── 상단 4장 무한 순환 슬라이드 — ① 주간 스케줄·예상 완주 기록 → ② 최근 러닝 분석 → ③ 훈련 페이스 존 → ④ 심박·LT 존 ── */}
+      <PaceTopCircularCarousel
+        slides={[
+          {
+            id: "weekly",
+            label: pt.slideWeekly,
+            content: (
+              <div className="space-y-3">
+                <PaceWeeklyScheduleCard weekly={weeklySchedule} />
+                {/* 이 VDOT 기준 예상 완주 기록 — 최근 가민 기준 ↔ PB 기준 (기존 카드 그대로) */}
+                {hasGarminVdot || hasPbVdot ? (
           <div
             className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]"
             data-testid="vdot-race-predictions"
@@ -886,9 +935,74 @@ export function VdotDetailView({
           </p>
         </div>
       )}
+              </div>
+            ),
+          },
+          {
+            id: "recent-run",
+            label: pt.slideRecentRun,
+            content: (
+              <PaceRecentRunCard
+                hasAnalysis={hasGarminRuns}
+                runsCount={runs.length}
+                runLabel={activeRun.label}
+                distanceText={distanceText}
+                durationText={durationText}
+                paceText={paceText}
+                hrText={hrText}
+                intensityPercent={intensity ? intensity.percent : 0}
+                intensityPercentText={intensityPercentText}
+                zoneLabelText={zoneLabelText}
+                zoneColor={intensityZoneColor}
+                coachNote={coachNote}
+                recentRuns={recentRunItems}
+              />
+            ),
+          },
+          {
+            id: "pace-zones",
+            label: pt.slidePaceZones,
+            content: (
+              <PaceZonesCard
+                vdotLabel={zoneVdotLabel}
+                levelText={zoneLevelText}
+                source={zoneVdotSource}
+                rows={zonePaceRows}
+                lowSampleText={
+                  vdotResult && vdotSource?.lowSample
+                    ? localizeVdotLowSampleBadge(vdotSource.lowSampleBadge, locale) || pm.lowSampleBadge
+                    : null
+                }
+              />
+            ),
+          },
+          {
+            id: "hr-lt",
+            label: pt.slideHrLt,
+            content: (
+              <PaceHrLtCard
+                hrMax={hrMax}
+                hrRest={effectiveHrRest}
+                karv={karv}
+                lt1={lt.lt1}
+                lt2={lt.lt2}
+                zones={zones.map((z) => ({
+                  key: z.key,
+                  name: z.name,
+                  low: z.low,
+                  high: z.high,
+                  color: z.color,
+                  leftPct: z.leftPct,
+                  widthPct: z.widthPct,
+                }))}
+              />
+            ),
+          },
+        ]}
+      />
 
       {/* ── 1. 최근 러닝 기록 분석 ───────────────────────────── */}
-      <section className="space-y-2.5" data-testid="vdot-section-run">
+      <section id="vdot-section-run" className="scroll-mt-24 space-y-2.5" data-testid="vdot-section-run">
         <SectionTitle no="1" title={pm.s1Title} />
 
         <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]">
@@ -1142,7 +1256,7 @@ export function VdotDetailView({
       </section>
 
       {/* ── 2. 심박수 기준 훈련 구간 설정 ─────────────────────── */}
-      <section className="space-y-2.5" data-testid="vdot-section-zones">
+      <section id="vdot-section-zones" className="scroll-mt-24 space-y-2.5" data-testid="vdot-section-zones">
         <SectionTitle no="2" title={pm.s2Title}>
           {pm.s2Subtitle}
         </SectionTitle>
@@ -1307,7 +1421,7 @@ export function VdotDetailView({
 
         {/* VDOT 페이스 매칭 — 최근 가민 기준 VDOT로 계산 (기존 계산 유지) */}
         {vdotResult ? (
-            <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]" data-testid="vdot-pace-card">
+            <div id="vdot-pace-card" className="scroll-mt-24 rounded-2xl border border-sky-100 bg-white p-4 shadow-[var(--shadow-soft)]" data-testid="vdot-pace-card">
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[13.5px] font-extrabold text-slate-900">{pm.paceCardTitle}</h3>
                 <span
