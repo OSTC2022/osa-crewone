@@ -81,23 +81,18 @@ export const KO = {
   },
 
   accountLocale: {
-    title: "🌐 언어 · 국가 설정",
+    title: "🌐 언어 설정",
     description:
-      "크루원 화면 언어와 국가를 선택하세요. 한국은 한국어로, 싱가포르 · 말레이시아 · 필리핀은 English 로 표시됩니다.",
+      "크루원 화면 언어를 선택하세요. 🇰🇷 한국은 한국어로, 🌏 Global 은 English 로 표시됩니다.",
     currentLabel: "현재 설정",
-    optionKr: "한국 · KR — 한국어",
-    optionGlobal: "Global · {name} · {code} — English",
-    optionKrEn: "Korea · KR — 한국어",
-    optionKrSub: "Korean · Asia/Seoul",
-    optionGlobalSubEn: "English · {timeZone}",
     save: "저장",
     saving: "저장 중…",
-    saved: "언어 · 국가 설정을 저장했어요. 화면 문구가 바로 바뀝니다.",
+    saved: "언어 설정을 저장했어요. 화면 문구가 바로 바뀝니다.",
     savedLocalOnly:
       "이 기기에는 저장했어요. 계정 서버 반영은 준비 중이라 이 기기에서만 적용됩니다.",
-    error: "언어 · 국가 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
-    note: "국가를 바꾸면 상단 메뉴·홈·광장·공유 캘린더 등 크루원 전체 화면의 언어가 함께 바뀝니다.",
-    ariaGroup: "언어 · 국가 선택",
+    error: "언어 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
+    note: "언어를 바꾸면 상단 메뉴·홈·광장·공유 캘린더 등 크루원 전체 화면의 문구가 함께 바뀝니다.",
+    ariaGroup: "언어 선택",
   },
 
   account: {
@@ -4568,22 +4563,17 @@ export const EN: Messages = {
   },
 
   accountLocale: {
-    title: "🌐 Language & country",
+    title: "🌐 Language",
     description:
-      "Choose the language and country for CrewOne. Korea shows Korean; Singapore, Malaysia and the Philippines show English.",
+      "Choose the language for CrewOne. 🇰🇷 Korea shows Korean; 🌏 Global shows English.",
     currentLabel: "Current setting",
-    optionKr: "Korea · KR — 한국어",
-    optionGlobal: "Global · {name} · {code} — English",
-    optionKrEn: "Korea · KR — 한국어",
-    optionKrSub: "Korean · Asia/Seoul",
-    optionGlobalSubEn: "English · {timeZone}",
     save: "Save",
     saving: "Saving…",
-    saved: "Language & country saved. The screen language switches right away.",
+    saved: "Language saved. The screen language switches right away.",
     savedLocalOnly: "Saved on this device. Account sync is not available yet, so this applies on this device only.",
-    error: "Couldn't save your language & country. Please try again.",
-    note: "Changing the country switches the whole app — header, home, lounge and shared calendar — to that language.",
-    ariaGroup: "Choose language and country",
+    error: "Couldn't save your language. Please try again.",
+    note: "Changing the language switches the whole app — header, home, lounge and shared calendar.",
+    ariaGroup: "Choose language",
   },
 
   account: {
