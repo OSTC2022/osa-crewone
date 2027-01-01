@@ -4,7 +4,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatMessage } from "@/lib/i18n/messages";
 
-export type HomeCrewSlide = { id: string; name: string; node: ReactNode };
+export type HomeCrewSlide = { id: string; name: string; node: ReactNode; /** 점·데스크톱 전환 버튼의 읽기 이름(예: 무소속 빈 MY CREW CARD) — 없으면 "{name} 카드 보기" */ label?: string };
 
 /**
  * 홈 상단 카드 캐러셀 — 다중 크루(최대 2개) 대응
@@ -35,7 +35,7 @@ export function HomeDualCarousel({
     { id: "my", label: hm.carMyCard, node: myCard, kind: "my" },
     ...crewCards.map((c, i) => ({
       id: `crew-${c.id}`,
-      label: formatMessage(hm.carCrewCard, { name: c.name }),
+      label: c.label ?? formatMessage(hm.carCrewCard, { name: c.name }),
       node: c.node,
       kind: "crew" as const,
       crewIdx: i,
@@ -136,7 +136,7 @@ export function HomeDualCarousel({
               type="button"
               role="tab"
               aria-selected={crewIndex === i}
-              aria-label={formatMessage(hm.carCrewCard, { name: c.name })}
+              aria-label={c.label ?? formatMessage(hm.carCrewCard, { name: c.name })}
               data-testid={`home-desktop-crew-dot-${i}`}
               onClick={() => setCrewIndex(i)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-extrabold transition-colors ${
