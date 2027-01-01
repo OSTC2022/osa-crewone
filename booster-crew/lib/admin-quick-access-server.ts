@@ -44,8 +44,10 @@ import { notifyCrewApproved, notifyCrewJoinDecision } from "@/lib/social";
 
 type CrewDir = { id: string; name: string; color: string };
 
-const MEMBER_LIST_COLUMNS =
-  "id, name, username, email, phone, password_hash, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at, country";
+const MEMBER_LIST_COLUMNS_BASE =
+  "id, name, username, email, phone, password_hash, crew_id, crew_role, join_status, platform_role, birth_date6, gender_digit, created_at, last_active_at";
+
+const MEMBER_LIST_COLUMNS = `${MEMBER_LIST_COLUMNS_BASE}, country`;
 
 const MEMBER_DETAIL_COLUMNS =
   "id, crew_id, name, username, email, phone, password_hash, birth_date6, gender_digit, address, bio, instagram_handle, crew_role, join_status, platform_role, pb_5k, pb_10k, pb_half, pb_full, featured_pb, avatar_url, records_public, created_at, updated_at, last_active_at, country";
@@ -413,10 +415,13 @@ async function queryMemberPage(
   dir: QuickSortDir,
   offset: number,
   limit: number,
+  /** false 면 country 컬럼(069)이 없는 DB — country 를 빼고 조회한다(모두 KR 로 정규화) */
+  includeCountry: boolean = true,
 ): Promise<MemberPageResult> {
   const combinedOr = buildQuickMemberCountryOrFilter(orFilter, country);
+  const columns: string = includeCountry ? MEMBER_LIST_COLUMNS : MEMBER_LIST_COLUMNS_BASE;
   const base = () => {
-    const sel = db.from("crew_members").select(MEMBER_LIST_COLUMNS, { count: "exact" });
+    const sel = db.from("crew_members").select(columns, { count: "exact" });
     let q = combinedOr ? sel.or(combinedOr) : sel;
     if (country && country !== "KR") q = q.eq("country", country);
     return q;
@@ -428,7 +433,7 @@ async function queryMemberPage(
     for (let from = 0; ; from += 1000) {
       const res = await base().range(from, from + 999);
       if (res.error) return { rows: [], count: 0, error: res.error.message };
-      const chunk = (res.data as MemberListRow[] | null) ?? [];
+      const chunk = (res.data as unknown as MemberListRow[] | null) ?? [];
       if (typeof res.count === "number") count = res.count;
       all.push(...chunk);
       if (chunk.length < 1000) break;
@@ -459,7 +464,7 @@ async function queryMemberPage(
   }
   const res = await ordered.range(offset, offset + limit - 1);
   if (res.error) return { rows: [], count: 0, error: res.error.message };
-  const rows = (res.data as MemberListRow[] | null) ?? [];
+  const rows = (res.data as unknown as MemberListRow[] | null) ?? [];
   return { rows, count: res.count ?? offset + rows.length, error: null };
 }
 
@@ -548,7 +553,7 @@ export async function searchQuickMembers(
     orFilter = filters.join(",");
   }
 
-  const page = await queryMemberPage(db, orFilter, effectiveCountry, sort, dir, offset, limit);
+  const page = await queryMemberPage(db, orFilter, effectiveCountry, sort, dir, offset, limit, countryReady);
   if (page.error) console.error("[admin-quick-access] search page", page.error);
   const oauthByMember = await loadOauthProvidersByMember(
     db,
