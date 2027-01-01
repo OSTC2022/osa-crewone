@@ -3,11 +3,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
 
 /**
- * 2단계 QA — 🌏 국가별(지구본 지역별) 대회 일정 · 공식 접수처 스트립 (390×844 · 읽기 전용)
+ * 2단계 QA — 🌏 국가별(지구본 지역별) 대회 일정 (390×844 · 읽기 전용)
  *
  *  · 지구본 쿠키(crewone_country)로 고른 국가가 대회 일정의 기본 국가 필터가 된다.
  *  · 미리 넣어 둔 정적 시드(PH·SG·MY 2027 — URL 검증 완료분)만으로 동작하므로 더미 env(실DB 없음)에서도 검사한다.
- *  · KR 은 DB 자동 동기화 대회가 없으면 "0건 폴백"(안내 + 전체 보기 버튼 + 공식 일정·접수처 스트립)을 보여준다.
+ *  · KR 은 DB 자동 동기화 대회가 없으면 "0건 폴백"(안내 + 전체 보기 버튼)을 보여준다.
+ *  · 상단 「공식 일정·접수처」 외부 사이트 스트립은 제거됨 — 어느 국가에서도 렌더되지 않는다(개별 카드의 공식 신청 링크는 유지).
  *  · 쓰기 API 는 하나도 호출하지 않는다.
  */
 
@@ -19,7 +20,7 @@ async function setCountryCookie(page: Page, code: "KR" | "PH" | "SG" | "MY") {
 }
 
 test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
-  test("KR 기본 — 0건이면 폴백 안내 + 전체(글로벌) 보기 버튼 + KR 공식 일정 스트립, 가로 넘침 0", async ({ page }) => {
+  test("KR 기본 — 0건이면 폴백 안내 + 전체(글로벌) 보기 버튼 · 상단 공식 일정·접수처 스트립 없음, 가로 넘침 0", async ({ page }) => {
     const issues = trackPageIssues(page);
     await setCountryCookie(page, "KR");
 
@@ -33,17 +34,10 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     // 한국 시/도 필터는 KR 일 때 보인다
     await expect(page.locator('[data-testid="shared-marathon-region"]')).toBeVisible();
 
-    // 공식 일정·접수처 스트립은 항상 노출 — KR 4곳 모두 새 탭 아웃링크
-    const strip = page.locator('[data-testid="global-race-sources"]');
-    await expect(strip).toBeVisible();
-    await expect(strip).toHaveAttribute("data-country", "KR");
-    for (const id of ["gorunning", "runninglife", "runningon", "toge"]) {
-      const link = page.locator(`[data-testid="global-race-source-${id}"]`);
-      await expect(link).toBeVisible();
-      await expect(link).toHaveAttribute("target", "_blank");
-      await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-      await expect(link).toHaveAttribute("href", /^https:\/\//);
-    }
+    // 상단 「공식 일정·접수처」 스트립은 제거됨 — KR 에서도 렌더되지 않는다
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="global-race-source-"]')).toHaveCount(0);
+    await expect(page.getByText("공식 일정·접수처")).toHaveCount(0);
 
     // 실DB 가 없는 CI(더미 env)에서는 KR 대회 0건 → 0건 폴백 + 전체(글로벌) 보기 버튼
     await expect(page.locator('[data-testid="shared-marathon-country-empty"]')).toBeVisible();
@@ -85,14 +79,14 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     // 시드 카드는 참여 신청 버튼이 없다(공식 접수 아웃링크만)
     await expect(ayalaCard.locator(`[data-testid="shared-marathon-toggle-${AYALA_SEED_ID}"]`)).toHaveCount(0);
 
-    // 공식 접수처 스트립은 지구본 국가(KR) 기준 그대로 유지
-    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveAttribute("data-country", "KR");
+    // 상단 스트립은 전체(글로벌) 보기에서도 없다
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
 
     await expectNoHorizontalOverflow(page, "/lounge?tab=marathon (ALL)");
     expectNoPageIssues(issues, "/lounge?tab=marathon (ALL)");
   });
 
-  test("PH 쿠키 — 필리핀 대회가 기본 필터 · 시/도 필터 숨김 · Race Roster 접수 배지 · PH 공식 접수처 스트립", async ({ page }) => {
+  test("PH 쿠키 — 필리핀 대회가 기본 필터 · 시/도 필터 숨김 · Race Roster 접수 배지 · 상단 스트립 없음", async ({ page }) => {
     const issues = trackPageIssues(page);
     await setCountryCookie(page, "PH");
 
@@ -104,13 +98,9 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     await expect(page.locator('[data-testid="shared-marathon-region"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="shared-marathon-country-empty"]')).toHaveCount(0);
 
-    // PH 공식 일정·접수처 스트립 (영문 locale)
-    const strip = page.locator('[data-testid="global-race-sources"]');
-    await expect(strip).toHaveAttribute("data-country", "PH");
-    await expect(strip).toContainText("Official calendars & entry");
-    for (const id of ["pinoyfitness", "takbo", "runrio", "raceroster"]) {
-      await expect(page.locator(`[data-testid="global-race-source-${id}"]`)).toBeVisible();
-    }
+    // 상단 「공식 일정·접수처」 스트립은 제거됨 (영문 locale PH 에서도 없음)
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="global-race-source-"]')).toHaveCount(0);
 
     const ayalaCard = page.locator(`[data-testid="shared-marathon-event-${AYALA_SEED_ID}"]`);
     await ayalaCard.scrollIntoViewIfNeeded();
@@ -122,7 +112,7 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     expectNoPageIssues(issues, "PH /lounge?tab=marathon");
   });
 
-  test("SG 쿠키 — 2XU 대회 + JustRunLah Connect 접수 배지 · SG 공식 접수처 스트립", async ({ page }) => {
+  test("SG 쿠키 — 2XU 대회 + JustRunLah Connect 접수 배지 · 상단 스트립 없음", async ({ page }) => {
     const issues = trackPageIssues(page);
     await setCountryCookie(page, "SG");
 
@@ -130,11 +120,8 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     await expect(page.locator('[data-testid="shared-marathon-country-SG"]')).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-testid="shared-marathon-region"]')).toHaveCount(0);
 
-    const strip = page.locator('[data-testid="global-race-sources"]');
-    await expect(strip).toHaveAttribute("data-country", "SG");
-    for (const id of ["justrunlah", "justrunlah-connect", "runsociety", "sihm", "2xurun"]) {
-      await expect(page.locator(`[data-testid="global-race-source-${id}"]`)).toBeVisible();
-    }
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="global-race-source-"]')).toHaveCount(0);
 
     const twoXu = page.locator('[data-testid="shared-marathon-event-seed-SG-justrunlah-connect-2xu-compression-run-singapore-2027"]');
     await twoXu.scrollIntoViewIfNeeded();
@@ -151,18 +138,15 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     expectNoPageIssues(issues, "SG /lounge?tab=marathon");
   });
 
-  test("MY 쿠키 — RaceXasia·Howei·JomRun·CheckPointSpot 접수 배지가 모두 보인다 · MY 접수처 스트립", async ({ page }) => {
+  test("MY 쿠키 — RaceXasia·Howei·JomRun·CheckPointSpot 접수 배지가 모두 보인다 · 상단 스트립 없음", async ({ page }) => {
     const issues = trackPageIssues(page);
     await setCountryCookie(page, "MY");
 
     await page.goto("/lounge?tab=marathon", { waitUntil: "networkidle" });
     await expect(page.locator('[data-testid="shared-marathon-country-MY"]')).toHaveAttribute("aria-pressed", "true");
 
-    const strip = page.locator('[data-testid="global-race-sources"]');
-    await expect(strip).toHaveAttribute("data-country", "MY");
-    for (const id of ["checkpointspot", "racexasia", "jomrun", "howei", "klscm"]) {
-      await expect(page.locator(`[data-testid="global-race-source-${id}"]`)).toBeVisible();
-    }
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="global-race-source-"]')).toHaveCount(0);
 
     // 말레이시아는 경쟁 접수처 4곳이 함께 보여야 빈틈이 없다
     const platforms = await page.locator('[data-testid^="shared-marathon-platform-"]').allTextContents();
@@ -180,7 +164,7 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
     expectNoPageIssues(issues, "MY /lounge?tab=marathon");
   });
 
-  test("지구본 국가 변경 이벤트(crewone:country-change) — 새로고침 없이 기본 필터·소스 스트립·언어가 따라간다", async ({ page }) => {
+  test("지구본 국가 변경 이벤트(crewone:country-change) — 새로고침 없이 기본 필터·언어가 따라간다", async ({ page }) => {
     const issues = trackPageIssues(page);
     await setCountryCookie(page, "KR");
     await page.goto("/lounge?tab=marathon", { waitUntil: "networkidle" });
@@ -195,9 +179,12 @@ test.describe("국가별 대회 일정 · 공식 접수처 (390×844)", () => {
       window.dispatchEvent(new CustomEvent("crewone:country-change", { detail: "SG" }));
     });
     await expect(page.locator('[data-testid="shared-marathon-country-SG"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveAttribute("data-country", "SG");
-    await expect(page.locator('[data-testid="global-race-sources"]')).toContainText("Official calendars & entry");
-    await expect(page.locator('[data-testid="global-race-source-justrunlah-connect"]')).toBeVisible();
+    // 상단 스트립은 국가를 바꿔도 나타나지 않는다
+    await expect(page.locator('[data-testid="global-race-sources"]')).toHaveCount(0);
+    // 언어도 영문으로 따라간다 — SG 시드 카드의 접수처 배지가 "via JustRunLah Connect"
+    await expect(
+      page.locator('[data-testid="shared-marathon-platform-seed-SG-justrunlah-connect-2xu-compression-run-singapore-2027"]'),
+    ).toHaveText("via JustRunLah Connect");
 
     expectNoPageIssues(issues, "country-change SG");
   });
