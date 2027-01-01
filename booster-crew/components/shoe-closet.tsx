@@ -168,17 +168,30 @@ export function ShoeCloset({
   initialBoard,
   board: controlledBoard,
   onBoardChange,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  hideTrigger = false,
 }: {
   initialBoard?: ShoeBoard;
   board?: ShoeBoard;
   onBoardChange?: (board: ShoeBoard) => void;
+  /** 펼침 상태를 부모가 소유(예: /me 상단 컴팩트 액션 바의 [👟 신발장] 버튼) — 없으면 내부 상태 */
+  expanded?: boolean;
+  onExpandedChange?: (next: boolean) => void;
+  /** true 면 접힘 상태에서 아무것도 그리지 않는다 — 부모의 컴팩트 버튼이 열고 닫는다 */
+  hideTrigger?: boolean;
 }) {
   const { m } = useI18n();
   const sh = m.shoeCloset;
   const [innerBoard, setInnerBoard] = useState<ShoeBoard>(initialBoard ?? EMPTY_SHOE_BOARD);
   const board = controlledBoard ?? innerBoard;
   /** 신발 1켤레 이상 등록 시 기본은 1줄 접힘 — 탭하면 전체 목록(추가·수정·삭제)이 펼쳐진다 */
-  const [expanded, setExpanded] = useState(false);
+  const [innerExpanded, setInnerExpanded] = useState(false);
+  const expanded = controlledExpanded ?? innerExpanded;
+  const setExpanded = (next: boolean) => {
+    if (controlledExpanded === undefined) setInnerExpanded(next);
+    onExpandedChange?.(next);
+  };
   const [modal, setModal] = useState<ModalState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; kind: "retire" | "delete" } | null>(null);
@@ -195,7 +208,8 @@ export function ShoeCloset({
   function applyBoard(next: ShoeBoard) {
     const safe: ShoeBoard = { tableReady: next.tableReady !== false, shoes: Array.isArray(next.shoes) ? next.shoes : [] };
     // 신발이 0켤레가 되면(마지막 신발 삭제 등) 펼침 상태 초기화 — 다음에 추가한 첫 신발은 다시 1줄 접힘으로
-    if (safe.shoes.length === 0) setExpanded(false);
+    //  · 펼침을 부모가 소유할 때(controlledExpanded)는 빈 신발장 안내(+ 첫 신발 추가)를 계속 보여 준다
+    if (safe.shoes.length === 0 && controlledExpanded === undefined) setInnerExpanded(false);
     if (!controlledBoard) setInnerBoard(safe);
     onBoardChange?.(safe);
   }
@@ -253,6 +267,8 @@ export function ShoeCloset({
   const collapsed = shoes.length > 0 && !expanded;
   const defaultShoe = activeShoes.find((s) => s.isDefault) ?? activeShoes[0] ?? shoes[0] ?? null;
   const countLabel = activeShoes.length > 0 ? activeShoes.length : shoes.length;
+  // 접힘 상태에서 자체 트리거 바를 숨기는 모드 — 부모(컴팩트 액션 바)의 [👟 신발장] 버튼이 열고 닫는다
+  if (collapsed && hideTrigger) return null;
 
   return (
     <section

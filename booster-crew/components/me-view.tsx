@@ -8,6 +8,7 @@ import { ActivityFileUpload } from "@/components/activity-file-upload";
 import { BadgeCollection } from "@/components/badge-collection";
 import { BackButton } from "@/components/back-button";
 import { CrewModal } from "@/components/crew-modal";
+import { useI18n } from "@/components/i18n/locale-provider";
 import { MeCardSlider } from "@/components/me-card-slider";
 import { MonthlyShareModal } from "@/components/monthly-share-modal";
 import { RunDetailCard } from "@/components/run-detail-card";
@@ -15,11 +16,12 @@ import { RunStickerModal } from "@/components/run-sticker-modal";
 import { ShareCardStudio } from "@/components/share-card-studio";
 import { ShoeCloset } from "@/components/shoe-closet";
 import type { MemberBadgeResult } from "@/lib/badges";
-import { EMPTY_SHOE_BOARD, type ShoeBoard } from "@/lib/member-shoes";
+import { EMPTY_SHOE_BOARD, formatShoeKm, type ShoeBoard } from "@/lib/member-shoes";
+import { formatMessage } from "@/lib/i18n/messages";
 import { formatDuration, formatKm, formatKm2 } from "@/lib/format";
 import { formatKstDateTime, formatKoreanDate, isoToKstDateKey } from "@/lib/kst";
 import { monthLabelKo } from "@/lib/me-monthly";
-import { buildMonthlyShare, monthTitleKo } from "@/lib/monthly-share";
+import { buildMonthlyShare } from "@/lib/monthly-share";
 import { FEATURED_PB_OPTIONS, featuredPbLabel, featuredPbValue, normalizeFeaturedPb } from "@/lib/pb";
 import {
   ACTIVITY_CATEGORIES,
@@ -219,6 +221,10 @@ export function MeView({
   initialShoeBoard = EMPTY_SHOE_BOARD,
 }: Props) {
   const router = useRouter();
+  const { m: i18n } = useI18n();
+  const qa = i18n.meQuickActions;
+  /** 상단 컴팩트 액션 바 [👟 신발장] 버튼이 소유하는 신발장 펼침 상태 */
+  const [shoePanelOpen, setShoePanelOpen] = useState(false);
   // 2장 전환 카드(페이스표·VDOT 0 ↔ 러닝 기록 1) — /me?tab=logs#my-run-logs 로 들어오면 러닝 기록으로 바로 연다
   const [activeTab, setActiveTab] = useState<0 | 1>(initialTab === "records" ? 1 : 0);
   // MY CARD 3칸 링크(VDOT · 마일리지 · 내 뱃지)로 들어온 포커스 모드 — 목적 페이지만 상단에 깔끔하게
@@ -376,6 +382,28 @@ export function MeView({
     () => records.map((r) => buildShareRecord(r)),
     [records],
   );
+
+  // 👟 상단 컴팩트 액션 바용 — 신발 켤레 수 · 기본 신발(이름·누적 km) 요약(버튼 aria-label · title)
+  const activeShoeList = shoeBoard.shoes.filter((s) => s.status === "active");
+  const shoeCount = activeShoeList.length > 0 ? activeShoeList.length : shoeBoard.shoes.length;
+  const defaultShoe = activeShoeList.find((s) => s.isDefault) ?? activeShoeList[0] ?? shoeBoard.shoes[0] ?? null;
+  const shoeAriaLabel = shoePanelOpen
+    ? qa.shoeAriaOpen
+    : shoeCount > 0
+      ? formatMessage(qa.shoeAria, {
+          n: shoeCount,
+          defaultPart: defaultShoe
+            ? formatMessage(qa.shoeDefaultPart, { name: defaultShoe.displayName, km: formatShoeKm(defaultShoe.totalKm) })
+            : "",
+        })
+      : qa.shoeAriaEmpty;
+  const monthlyShareAria = formatMessage(qa.monthlyAria, {
+    km: monthlySharePreview.totalKmText,
+    runs: monthlySharePreview.runCount,
+    extra: monthlySharePreview.hasDuration
+      ? formatMessage(qa.monthlyExtra, { duration: monthlySharePreview.durationText })
+      : "",
+  });
 
   // 투명 PNG 오버레이 스티커 공유 모달 — 기록 목록의 📸 버튼마다 그 기록으로 연다
   //  · 최근 러닝 카드의 [사진] = 사진에 붙이기(overlay) 모드로 1탭 진입 · [공유] = 투명 스티커(기본)
@@ -541,8 +569,84 @@ export function MeView({
   const remainingRecords = Math.max(0, records.length - visibleCount);
   const showRecordsPaging = records.length > RECORDS_PAGE_SIZE;
 
+  // ── /me 상단 컴팩트 액션 바 — 세로 3줄(신발장 접힘 바 · 월 공유 배너 · 파일 올리기 바)을 가로 한 줄 3버튼으로 ──
+  //  · [👟 신발장 {n}]  → 아래 신발장 패널 펼침/접힘 (기존 ShoeCloset 그대로)
+  //  · [📅 월 공유]      → 기존 월 마일리지 공유 모달
+  //  · [📁 파일 올리기]  → 기존 .fit/.gpx 파일 선택기 바로 열기 (진행·결과는 그리드 아래 전체 폭)
+  const quickActionChip =
+    "inline-flex h-[38px] w-full min-w-0 items-center justify-center gap-1 rounded-xl border px-2 text-[11.5px] leading-none font-extrabold tracking-tight whitespace-nowrap transition active:scale-[0.97]";
+  const quickActionPlain =
+    "border-sky-200 bg-gradient-to-b from-white to-sky-50/80 text-slate-800 shadow-[0_6px_14px_-12px_rgba(37,99,235,0.7)] hover:border-blue-300";
+  const showShoeAction = shoeBoard.tableReady;
+  const quickActionsBar = (
+    <div
+      role="group"
+      aria-label={qa.groupAria}
+      data-testid="me-quick-actions"
+      className={`mb-3 grid items-stretch gap-x-1.5 ${showShoeAction ? "grid-cols-3" : "grid-cols-2"}`}
+    >
+      {showShoeAction ? (
+        <button
+          type="button"
+          data-testid="shoe-collapsed-bar"
+          aria-expanded={shoePanelOpen}
+          aria-controls="shoe-closet-body"
+          aria-label={shoeAriaLabel}
+          title={shoeAriaLabel}
+          onClick={() => setShoePanelOpen((v) => !v)}
+          className={`${quickActionChip} ${
+            shoePanelOpen
+              ? "border-blue-400 bg-sky-50 text-blue-700 ring-1 ring-blue-200"
+              : quickActionPlain
+          }`}
+        >
+          <span aria-hidden="true" className="shrink-0 text-[13px] leading-none">
+            👟
+          </span>
+          <span className="truncate">{qa.shoeLabel}</span>
+          {shoeCount > 0 ? (
+            <span
+              data-testid="shoe-collapsed-count"
+              className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-[9.5px] leading-none font-extrabold text-blue-700"
+            >
+              {shoeCount}
+            </span>
+          ) : null}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        data-testid="monthly-share-button"
+        onClick={openMonthlyShare}
+        aria-label={monthlyShareAria}
+        title={qa.monthlyTitle}
+        className={`${quickActionChip} border-transparent bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 text-white shadow-[0_8px_20px_-12px_rgba(37,99,235,0.9)] hover:brightness-105`}
+      >
+        <span aria-hidden="true" className="shrink-0 text-[13px] leading-none">
+          📅
+        </span>
+        <span className="truncate">{qa.monthlyLabel}</span>
+      </button>
+      <ActivityFileUpload testId="activity-import" variant="chip" chipClassName={`${quickActionChip} ${quickActionPlain}`} />
+    </div>
+  );
+
   const recordsCard = (
   <section id="my-run-logs" className="panel scroll-mt-32 p-5" data-testid="training-records-section">
+    {/* 상단 컴팩트 액션 바 — [👟 신발장] [📅 월 공유] [📁 파일 올리기] 가로 한 줄 */}
+    {quickActionsBar}
+    {/* 신발장 펼침 패널 — [👟 신발장] 버튼으로 열고 닫는다 (내부 헤더의 '접기'도 동일) */}
+    {showShoeAction && shoePanelOpen ? (
+      <div className="mb-3" data-testid="shoe-closet-panel">
+        <ShoeCloset
+          board={shoeBoard}
+          onBoardChange={setShoeBoard}
+          expanded={shoePanelOpen}
+          onExpandedChange={setShoePanelOpen}
+          hideTrigger
+        />
+      </div>
+    ) : null}
     <div className="mb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[15px] font-extrabold text-slate-900">🏃 내 훈련 러닝 기록</h2>
@@ -639,34 +743,7 @@ export function MeView({
         </p>
       )}
     </div>
-    {/* 📅 월 마일리지 공유 — 선택한 달 기록을 원거리 100% 그대로 합산한 월간 카드·투명 스티커 */}
-    <button
-      type="button"
-      data-testid="monthly-share-button"
-      onClick={openMonthlyShare}
-      title="이 달 기록으로 월 마일리지 카드 만들기"
-      className="mb-3 flex w-full items-center justify-between gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 px-3.5 py-2.5 text-left text-white shadow-[0_12px_26px_-16px_rgba(37,99,235,0.9)] transition hover:brightness-105 active:scale-[0.99]"
-    >
-      <span className="flex min-w-0 items-center gap-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-[16px] leading-none">
-          📅
-        </span>
-        <span className="min-w-0">
-          <span className="block text-[13px] leading-tight font-extrabold">월 마일리지 공유</span>
-          <span className="mt-0.5 block truncate text-[10.5px] font-semibold text-white/85">
-            {monthTitleKo(monthlySharePreview.monthKey)} {monthlySharePreview.totalKmText}km · {monthlySharePreview.runCount}회
-            {monthlySharePreview.hasDuration ? ` · ${monthlySharePreview.durationText}` : ""}
-          </span>
-        </span>
-      </span>
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-[18px] leading-none font-extrabold text-white" aria-hidden="true">
-        ›
-      </span>
-    </button>
-    {/* 📁 파일로 기록 올리기 (.FIT / .GPX) — 연동 전 과거 기록도 파일로 바로 반영 */}
-    <div className="mb-3">
-      <ActivityFileUpload testId="activity-import" />
-    </div>
+    {/* 📅 월 마일리지 공유 · 📁 .FIT/.GPX 파일 올리기 → 카드 최상단 컴팩트 액션 바(가로 한 줄)로 이동 */}
     {records.length === 0 ? (
       <p className="py-8 text-center text-[13px] text-slate-500">아직 기록이 없습니다.</p>
     ) : (
@@ -1558,27 +1635,17 @@ export function MeView({
 
           {/* 2장 전환 카드 — 1) VDOT 페이스표 ↔ 2) 러닝 기록 (탭 · 스와이프 · 점 인디케이터) */}
           {focusSection === null ? (
-            <>
-              {activeTab === 1 ? (
-                <div className="mb-4">
-                  <ShoeCloset board={shoeBoard} onBoardChange={setShoeBoard} />
-                </div>
-              ) : null}
-              <MeCardSlider
-                recordCount={records.length}
-                active={activeTab}
-                onActiveChange={onTabChange}
-                recordsCard={recordsCard}
-                vdotCard={vdotCardNode}
-              />
-            </>
+            <MeCardSlider
+              recordCount={records.length}
+              active={activeTab}
+              onActiveChange={onTabChange}
+              recordsCard={recordsCard}
+              vdotCard={vdotCardNode}
+            />
           ) : focusSection === "vdot" ? (
             <div data-testid="me-focus-vdot">{vdotCardNode}</div>
           ) : focusSection === "records" ? (
-            <div data-testid="me-focus-records" className="space-y-4">
-              <ShoeCloset board={shoeBoard} onBoardChange={setShoeBoard} />
-              {recordsCard}
-            </div>
+            <div data-testid="me-focus-records">{recordsCard}</div>
           ) : null}
           {/* 직접 입력 (비가민 러너) — 포커스 모드에서는 숨김 */}
           {focusSection === null ? (
