@@ -24,14 +24,13 @@ import {
 } from "@/lib/kakao-entry";
 import { isDateKey } from "@/lib/kst";
 import {
-  SITE_LOCALE,
-  SITE_NAME_EN,
-  SITE_OG_IMAGE,
-  SITE_OG_IMAGE_ALT,
-  SITE_OG_IMAGE_HEIGHT,
-  SITE_OG_IMAGE_WIDTH,
-  SITE_URL,
-} from "@/lib/site-brand";
+  CREW_OG_HEIGHT,
+  CREW_OG_WIDTH,
+  buildCrewOgImageUrl,
+  crewOgAltText,
+  crewOgVersion,
+} from "@/lib/crew-og";
+import { SITE_LOCALE, SITE_NAME_EN, SITE_URL } from "@/lib/site-brand";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +92,19 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const description = shareInput
     ? clampEntryDescription(buildEntryOgDescription(shareInput))
     : mt.metaDescription;
+  // 카톡 미리보기 이미지 — 기본 크루원 배너 대신 그 크루의 엠블럼 + 크루 이름 + 다음 정기런 카드
+  const ogImage = buildCrewOgImageUrl(SITE_URL, {
+    type: "cal",
+    key: share.token,
+    version: crewOgVersion({
+      crewName: crew.name,
+      crewColor: crew.color,
+      avatarUrl: crew.avatar_url,
+      updatedAt: crew.updated_at,
+      extra: nextRun ? `cal:${nextRun.dateKey ?? ""}:${nextRun.startTime ?? ""}` : "cal",
+    }),
+  });
+  const ogAlt = crewOgAltText(crew.name, "calendar");
   return {
     title,
     description,
@@ -106,20 +118,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       siteName: SITE_NAME_EN,
       locale: locale === "en" ? "en_US" : SITE_LOCALE,
       type: "website",
-      images: [
-        {
-          url: SITE_OG_IMAGE,
-          width: SITE_OG_IMAGE_WIDTH,
-          height: SITE_OG_IMAGE_HEIGHT,
-          alt: SITE_OG_IMAGE_ALT,
-        },
-      ],
+      ...(ogImage
+        ? { images: [{ url: ogImage, width: CREW_OG_WIDTH, height: CREW_OG_HEIGHT, alt: ogAlt }] }
+        : {}),
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
-      images: [SITE_OG_IMAGE],
+      ...(ogImage ? { images: [ogImage] } : {}),
     },
   };
 }

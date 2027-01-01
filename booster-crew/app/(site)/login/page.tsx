@@ -5,6 +5,15 @@ import { redirect } from "next/navigation";
 import { LoginView } from "@/components/login-view";
 import { getSession } from "@/lib/auth";
 import {
+  CREW_OG_HEIGHT,
+  CREW_OG_WIDTH,
+  buildCrewOgImageUrl,
+  crewOgAltText,
+  crewOgVersion,
+} from "@/lib/crew-og";
+import { findCrewByInviteCode } from "@/lib/crew-training-data";
+import { SITE_NAME_EN, SITE_URL } from "@/lib/site-brand";
+import {
   COUNTRY_COOKIE,
   getLocaleFromCountry,
   isCountryCode,
@@ -23,14 +32,63 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ country?: string }>;
+  searchParams: Promise<{ country?: string; code?: string }>;
 }): Promise<Metadata> {
   const sp = await searchParams;
   const cookieCountryRaw = (await cookies()).get(COUNTRY_COOKIE)?.value;
   const country: CountryCode = isCountryCode(sp.country?.toUpperCase())
     ? (sp.country!.toUpperCase() as CountryCode)
     : normalizeCountryCode(cookieCountryRaw);
-  return { title: getLocaleFromCountry(country) === "en" ? "Log in · Sign up" : "로그인 · 회원가입" };
+  const title = getLocaleFromCountry(country) === "en" ? "Log in · Sign up" : "로그인 · 회원가입";
+  const en = title === "Log in · Sign up";
+  // 크루 초대 링크(/login?code={초대코드}) — 카톡에 붙이면 기본 배너 대신 그 크루 엠블럼 + 초대 카드
+  const inviteCode = (sp.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  let crew: Awaited<ReturnType<typeof findCrewByInviteCode>> = null;
+  if (inviteCode) {
+    try {
+      crew = await findCrewByInviteCode(inviteCode);
+    } catch (error) {
+      console.error("[login] invite metadata", error instanceof Error ? error.message : error);
+    }
+  }
+  if (!crew) return { title };
+  const crewCode = (crew.invite_code ?? inviteCode).toUpperCase();
+  const inviteTitle = en ? `Join ${crew.name} on CrewOne` : `${crew.name} 크루 초대`;
+  const inviteDescription = en
+    ? `Tap the link and sign up to join ${crew.name}`
+    : "링크 누르고 가입하면 바로 크루에 합류할 수 있어요";
+  const ogImage = buildCrewOgImageUrl(SITE_URL, {
+    type: "invite",
+    key: crewCode,
+    version: crewOgVersion({
+      crewName: crew.name,
+      crewColor: crew.color,
+      avatarUrl: crew.avatar_url,
+      updatedAt: crew.updated_at,
+      extra: "invite",
+    }),
+  });
+  const ogAlt = crewOgAltText(crew.name, "invite");
+  return {
+    title: inviteTitle,
+    description: inviteDescription,
+    openGraph: {
+      title: inviteTitle,
+      description: inviteDescription,
+      url: `${SITE_URL}/login?code=${encodeURIComponent(crewCode)}`,
+      siteName: SITE_NAME_EN,
+      type: "website",
+      ...(ogImage
+        ? { images: [{ url: ogImage, width: CREW_OG_WIDTH, height: CREW_OG_HEIGHT, alt: ogAlt }] }
+        : {}),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: inviteTitle,
+      description: inviteDescription,
+      ...(ogImage ? { images: [ogImage] } : {}),
+    },
+  };
 }
 
 function sanitizeNext(value: string | undefined): string {

@@ -80,6 +80,15 @@ export async function findCrewByInviteCode(rawCode: string): Promise<CrewRow | n
   return (data as CrewRow | null) ?? null;
 }
 
+/** 크루 id 로 크루 찾기 — 라이브 트래킹 공유 링크(/live/{key}) 처럼 crew_id 만 있는 곳에서 크루 엠블럼·이름을 읽을 때 사용 */
+export async function findCrewById(rawId: string): Promise<CrewRow | null> {
+  const id = rawId.trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const db = getDb();
+  const { data } = await db.from("crews").select("*").eq("id", id).maybeSingle();
+  return (data as CrewRow | null) ?? null;
+}
+
 function memberNameOf(raw: SignupJoinRow["member"]): string {
   if (!raw) return "크루원";
   const name = Array.isArray(raw) ? raw[0]?.name : raw.name;

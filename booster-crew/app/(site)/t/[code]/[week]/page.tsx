@@ -7,12 +7,14 @@ import { getSession, isPendingCrewMember, sessionMemberForCrew } from "@/lib/aut
 import { findCrewByInviteCode, loadTrainingWeekBundle } from "@/lib/crew-training-data";
 import { todayKstDateKey } from "@/lib/kst";
 import {
-  SITE_LOCALE,
-  SITE_NAME_EN,
-  SITE_OG_IMAGE,
-  SITE_OG_IMAGE_ALT,
-  SITE_URL,
-} from "@/lib/site-brand";
+  CREW_OG_HEIGHT,
+  CREW_OG_WIDTH,
+  buildCrewOgImageUrl,
+  crewOgAltText,
+  crewOgVersion,
+  formatTrainingShareTitle,
+} from "@/lib/crew-og";
+import { SITE_LOCALE, SITE_NAME_EN, SITE_URL } from "@/lib/site-brand";
 import { formatWeekRangeLabel, getMondayKeyForDateKey, normalizeDateKey } from "@/lib/training-shared";
 
 export const dynamic = "force-dynamic";
@@ -29,12 +31,12 @@ function resolveWeekStart(weekParam: string | undefined): string {
   return getMondayKeyForDateKey(raw);
 }
 
-/** 카톡 미리보기 제목 — `[크루명] 12.21(월)~12.27(일) 주간 훈련표` */
-function shareTitle(crewName: string, weekStart: string): string {
-  const label = formatWeekRangeLabel(weekStart).replace(/\s*~\s*/, "~");
-  return `${crewName} ${label} 주간 훈련표`;
-}
-
+/**
+ * 카톡 미리보기 — 제목은 괄호가 찢어지지 않는 `부스터 러닝크루 · 주간 훈련표 (12.28–1.3)` 형식,
+ * 이미지는 기본 크루원 배너 대신 그 크루의 엠블럼 + 크루 이름 + 주간 범위를 그린 동적 OG 이미지(/og/crew/...).
+ *  · `?v=` 버전 해시에 엠블럼(avatar_url) · updated_at · 크루 이름 · 대표색이 들어가서
+ *    크루장이 엠블럼을 바꾸면 og:image URL 도 달라져 카톡이 새 이미지를 바로 받아간다.
+ */
 export async function generateMetadata({
   params,
 }: {
@@ -44,9 +46,23 @@ export async function generateMetadata({
   const crew = await findCrewByInviteCode(code);
   if (!crew) return { title: "주간 훈련표" };
   const weekStart = resolveWeekStart(week);
-  const title = shareTitle(crew.name, weekStart);
+  const title = formatTrainingShareTitle(crew.name, weekStart);
   const description = "눌러서 일정 확인하고 정기런 참여하기";
-  const url = `${SITE_URL}/t/${encodeURIComponent((crew.invite_code ?? "").toUpperCase())}/${weekStart}`;
+  const crewCode = (crew.invite_code ?? code).toUpperCase();
+  const url = `${SITE_URL}/t/${encodeURIComponent(crewCode)}/${weekStart}`;
+  const ogImage = buildCrewOgImageUrl(SITE_URL, {
+    type: "crew",
+    key: crewCode,
+    week: weekStart,
+    version: crewOgVersion({
+      crewName: crew.name,
+      crewColor: crew.color,
+      avatarUrl: crew.avatar_url,
+      updatedAt: crew.updated_at,
+      extra: `training:${weekStart}`,
+    }),
+  });
+  const ogAlt = crewOgAltText(crew.name, "training");
   return {
     title,
     description,
@@ -58,20 +74,15 @@ export async function generateMetadata({
       siteName: SITE_NAME_EN,
       locale: SITE_LOCALE,
       type: "website",
-      images: [
-        {
-          url: SITE_OG_IMAGE,
-          width: 1200,
-          height: 630,
-          alt: SITE_OG_IMAGE_ALT,
-        },
-      ],
+      ...(ogImage
+        ? { images: [{ url: ogImage, width: CREW_OG_WIDTH, height: CREW_OG_HEIGHT, alt: ogAlt }] }
+        : {}),
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
-      images: [SITE_OG_IMAGE],
+      ...(ogImage ? { images: [ogImage] } : {}),
     },
   };
 }
