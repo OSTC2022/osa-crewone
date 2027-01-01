@@ -17,12 +17,17 @@ import {
   MIN_PLAN_WEEKS,
   buildTrainingPlan,
   isPlannerIntensityMode,
+  isPlannerInjuryStatus,
+  isPlannerRunningExperience,
   nextMondayFrom,
   validatePlannerInput,
   type PlannerDurationKey,
   type PlannerGoalDistance,
   type PlannerInput,
   type PlannerIntensityMode,
+  type PlannerInjuryStatus,
+  type PlannerRunningExperience,
+  type PlannerSafetyWarningItem,
   type PlannerWeekday,
   type TrainingPlan,
 } from '@/lib/training-planner'
@@ -174,6 +179,24 @@ export function normalizeSelfPlanInput(
     intensityMode = intensityRaw
   }
 
+  // 러닝 경력(선택) — 없으면 미지정(null) · 기존 계산과 100% 동일
+  const experienceRaw = body.runningExperience ?? body.running_experience
+  let runningExperience: PlannerRunningExperience | null = null
+  if (experienceRaw !== undefined && experienceRaw !== null && String(experienceRaw).trim() !== '') {
+    const value = String(experienceRaw).trim()
+    if (!isPlannerRunningExperience(value)) return { ok: false, error: t.errorRunningExperience }
+    runningExperience = value
+  }
+
+  // 최근 부상 상태(선택) — 없으면 미지정(null) · recovering 이면 보수적 상한(0.85×) 보정
+  const injuryRaw = body.injuryStatus ?? body.injury_status
+  let injuryStatus: PlannerInjuryStatus | null = null
+  if (injuryRaw !== undefined && injuryRaw !== null && String(injuryRaw).trim() !== '') {
+    const value = String(injuryRaw).trim()
+    if (!isPlannerInjuryStatus(value)) return { ok: false, error: t.errorInjuryStatus }
+    injuryStatus = value
+  }
+
   const gender: PlannerGender = body.gender === 'female' ? 'female' : SELF_PLAN_DEFAULT_GENDER
   const heightCm = toNumber(body.heightCm ?? body.height_cm) ?? SELF_PLAN_DEFAULT_HEIGHT_CM
   const weightKg = toNumber(body.weightKg ?? body.weight_kg) ?? SELF_PLAN_DEFAULT_WEIGHT_KG
@@ -240,6 +263,8 @@ export function normalizeSelfPlanInput(
     weeksOverride,
     eliteStrengthMode: false,
     intensityMode,
+    runningExperience,
+    injuryStatus,
   }
 
   const validation = validatePlannerInput(plannerInput, opts.locale)
@@ -279,6 +304,9 @@ export type SelfPlanBuildResult =
       startDate: string
       raceDate: string
       intensityMode: PlannerIntensityMode
+      runningExperience: PlannerRunningExperience | null
+      injuryStatus: PlannerInjuryStatus | null
+      safetyWarnings: PlannerSafetyWarningItem[]
       selfGenerated: true
       includeStrength: false
     }
@@ -329,6 +357,9 @@ export function buildSelfTrainingPlan(
     startDate: String(firstWeek.startDate).slice(0, 10),
     raceDate: String(lastDay?.date ?? lastWeek.endDate).slice(0, 10),
     intensityMode,
+    runningExperience: plannerInput.runningExperience ?? null,
+    injuryStatus: plannerInput.injuryStatus ?? null,
+    safetyWarnings: plan.safetyWarnings ?? [],
     selfGenerated: true,
     includeStrength: false,
   }

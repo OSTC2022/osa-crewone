@@ -34,7 +34,19 @@ import {
   validateRaceInput,
   type RaceDistanceKey,
 } from '@/lib/vdot';
-import { normalizePointDays, isPlannerIntensityMode, PLANNER_INTENSITY_MODE_LABELS, type PlannerInput, type PlannerIntensityMode } from '@/lib/training-planner';
+import {
+  normalizePointDays,
+  isPlannerIntensityMode,
+  isPlannerInjuryStatus,
+  isPlannerRunningExperience,
+  PLANNER_INTENSITY_MODE_LABELS,
+  PLANNER_RUNNING_EXPERIENCE_LABELS,
+  PLANNER_INJURY_STATUS_LABELS,
+  type PlannerInput,
+  type PlannerIntensityMode,
+  type PlannerInjuryStatus,
+  type PlannerRunningExperience,
+} from '@/lib/training-planner';
 
 /* ------------------------------------------------------------------ */
 /*  상수                                                               */
@@ -49,6 +61,10 @@ export const MAX_GOAL_RACE_NAME_LEN = 60;
 export const MAX_MEMO_LEN = 200;
 export const PLAN_REQUEST_INTENSITY_ERROR =
   '선호 훈련 강도는 보수적 · 보통 · 공격적 · 매우 공격적 중에서 선택해 주세요.';
+export const PLAN_REQUEST_RUNNING_EXPERIENCE_ERROR =
+  '러닝 경력은 입문 · 중급 · 경험자 중에서 선택해 주세요.';
+export const PLAN_REQUEST_INJURY_STATUS_ERROR =
+  '최근 부상 상태는 없음 · 가벼운 통증 · 부상 회복 중 중에서 선택해 주세요.';
 export const MEMBER_SEARCH_LIMIT = 8;
 export const RACE_SEARCH_LIMIT = 6;
 export const MIN_HEIGHT_CM = 120;
@@ -173,6 +189,10 @@ export type PlanRequestInput = {
   memo: string | null;
   /** 회원이 고른 선호 훈련 강도·양(선택) — 없으면 기존과 같은 보통(balanced)으로 해석한다. */
   intensityMode?: PlannerIntensityMode;
+  /** 회원이 고른 러닝 경력(선택) — 없으면 기록하지 않는다. */
+  runningExperience?: PlannerRunningExperience;
+  /** 회원이 고른 최근 부상 상태(선택) — 없으면 기록하지 않는다. */
+  injuryStatus?: PlannerInjuryStatus;
 };
 
 export type PlanRequestRecord = PlanRequestInput & {
@@ -278,6 +298,24 @@ export function validatePlanRequestInput(
     intensityMode = value;
   }
 
+  // 러닝 경력(선택) — 비어 있으면 기록하지 않는다.
+  const experienceRaw = body.runningExperience ?? body.running_experience;
+  let runningExperience: PlannerRunningExperience | undefined = undefined;
+  if (experienceRaw !== undefined && experienceRaw !== null && String(experienceRaw).trim() !== '') {
+    const value = String(experienceRaw).trim();
+    if (!isPlannerRunningExperience(value)) return { ok: false, error: PLAN_REQUEST_RUNNING_EXPERIENCE_ERROR };
+    runningExperience = value;
+  }
+
+  // 최근 부상 상태(선택) — 비어 있으면 기록하지 않는다.
+  const injuryRaw = body.injuryStatus ?? body.injury_status;
+  let injuryStatus: PlannerInjuryStatus | undefined = undefined;
+  if (injuryRaw !== undefined && injuryRaw !== null && String(injuryRaw).trim() !== '') {
+    const value = String(injuryRaw).trim();
+    if (!isPlannerInjuryStatus(value)) return { ok: false, error: PLAN_REQUEST_INJURY_STATUS_ERROR };
+    injuryStatus = value;
+  }
+
   const value: PlanRequestInput = {
     name,
     heightCm: Math.round(heightRaw),
@@ -290,6 +328,8 @@ export function validatePlanRequestInput(
     pointDays,
     memo: memoRaw || null,
     ...(intensityMode ? { intensityMode } : {}),
+    ...(runningExperience ? { runningExperience } : {}),
+    ...(injuryStatus ? { injuryStatus } : {}),
   };
 
   return { ok: true, value };
@@ -357,6 +397,8 @@ export function normalizeStoredPlanRequests(raw: unknown): PlanRequestRecord[] {
       pointDays,
       memo: cleanText(rec.memo).slice(0, MAX_MEMO_LEN) || null,
       ...(isPlannerIntensityMode(rec.intensityMode) ? { intensityMode: rec.intensityMode } : {}),
+      ...(isPlannerRunningExperience(rec.runningExperience) ? { runningExperience: rec.runningExperience } : {}),
+      ...(isPlannerInjuryStatus(rec.injuryStatus) ? { injuryStatus: rec.injuryStatus } : {}),
     });
   }
   return out;
@@ -619,6 +661,9 @@ export function buildPlannerPatchFromPlanRequest(
     pointDays: normalizePointDays(request.pointDays || []),
   };
   if (request.intensityMode) patch.intensityMode = request.intensityMode;
+  // 러닝 경력·부상 상태 — 이전 불러오기 값이 남지 않도록 항상 덮어쓴다(없으면 null)
+  patch.runningExperience = isPlannerRunningExperience(request.runningExperience) ? request.runningExperience : null;
+  patch.injuryStatus = isPlannerInjuryStatus(request.injuryStatus) ? request.injuryStatus : null;
 
   let raceDate: string | null = null;
   let weeks: number | null = null;
@@ -626,6 +671,12 @@ export function buildPlannerPatchFromPlanRequest(
     `${PLAN_REQUEST_EVENT_LABELS[request.goalEvent]} ${formatRaceTime(request.goalSeconds)}`,
   ];
   if (request.intensityMode) parts.push(`강도 ${PLANNER_INTENSITY_MODE_LABELS[request.intensityMode] ?? request.intensityMode}`);
+  if (isPlannerRunningExperience(request.runningExperience)) {
+    parts.push(`러닝 경력: ${PLANNER_RUNNING_EXPERIENCE_LABELS[request.runningExperience]}`);
+  }
+  if (isPlannerInjuryStatus(request.injuryStatus)) {
+    parts.push(`최근 부상: ${PLANNER_INJURY_STATUS_LABELS[request.injuryStatus]}`);
+  }
 
   if (isValidDateKey(request.goalRaceDate)) {
     raceDate = request.goalRaceDate;

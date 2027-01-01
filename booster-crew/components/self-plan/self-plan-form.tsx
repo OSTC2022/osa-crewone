@@ -7,9 +7,26 @@ import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { formatMessage } from "@/lib/i18n/messages";
 import { plannerIntensityHint, plannerIntensityLabel, plannerIntensityWarning } from "@/lib/planner-intensity-i18n";
+import {
+  plannerRunningExperienceLabel,
+  plannerSafetyWarningClass,
+  plannerShortPlanNotice,
+} from "@/lib/planner-safety-i18n";
 import { selfPlanWeeksForRaceDate } from "@/lib/self-training-plan";
 import { splitHms } from "@/lib/vdot";
-import { normalizePlannerIntensityMode, PLANNER_INTENSITY_MODES, PLANNER_INTENSITY_PROFILES, type PlannerDurationKey, type PlannerIntensityMode, type PlannerWeekday } from "@/lib/training-planner";
+import {
+  buildPlannerSafetyWarnings,
+  normalizePlannerIntensityMode,
+  PLANNER_INJURY_STATUSES,
+  PLANNER_INTENSITY_MODES,
+  PLANNER_INTENSITY_PROFILES,
+  PLANNER_RUNNING_EXPERIENCES,
+  type PlannerDurationKey,
+  type PlannerIntensityMode,
+  type PlannerInjuryStatus,
+  type PlannerRunningExperience,
+  type PlannerWeekday,
+} from "@/lib/training-planner";
 import {
   PLANNER_DURATIONS,
   PLANNER_GOAL_DISTANCES,
@@ -78,6 +95,7 @@ export function SelfPlanForm({
   const { locale, m } = useI18n();
   const t = m.selfPlan;
   const pi = m.plannerIntensity;
+  const ps = m.plannerSafety;
 
   const [goalDistance, setGoalDistance] = useState<SelfEvent>("10k");
   const [goalSeconds, setGoalSeconds] = useState<number>(() => defaultGoalSeconds("10k"));
@@ -88,6 +106,8 @@ export function SelfPlanForm({
   const [duration, setDuration] = useState<PlannerDurationKey>("4m");
   const [raceDate, setRaceDate] = useState<string>("");
   const [intensityMode, setIntensityMode] = useState<PlannerIntensityMode>("balanced");
+  const [runningExperience, setRunningExperience] = useState<PlannerRunningExperience | null>(null);
+  const [injuryStatus, setInjuryStatus] = useState<PlannerInjuryStatus | null>(null);
   const [gender, setGender] = useState<PlannerGender>("male");
   const [heightCm, setHeightCm] = useState<string>("");
   const [weightKg, setWeightKg] = useState<string>("");
@@ -150,6 +170,8 @@ export function SelfPlanForm({
       duration: raceDate ? undefined : duration,
       raceDate: raceDate || undefined,
       intensityMode,
+      runningExperience,
+      injuryStatus,
       gender,
       heightCm: Number.isFinite(height as number) ? height : undefined,
       weightKg: Number.isFinite(weight as number) ? weight : undefined,
@@ -209,6 +231,8 @@ export function SelfPlanForm({
     setDuration("4m");
     setRaceDate("");
     setIntensityMode("balanced");
+    setRunningExperience(null);
+    setInjuryStatus(null);
     setGender("male");
     setHeightCm("");
     setWeightKg("");
@@ -217,6 +241,11 @@ export function SelfPlanForm({
 
   const activeIntensity = normalizePlannerIntensityMode(intensityMode);
   const intensityWarning = plannerIntensityWarning(activeIntensity, locale);
+  // 4~9주 단기 플랜 안내 — 기간 버튼 · 대회 날짜 기준 주수에 따라 실시간 표시
+  const totalWeeks = typeof raceWeeks === "number" ? raceWeeks : PLANNER_DURATIONS[duration].weeks;
+  const shortPlanNotice = plannerShortPlanNotice(totalWeeks, runningExperience, locale);
+  // 러닝 경력 · 부상 상태 · 강도 조합 실시간 안전 경고
+  const safetyWarnings = buildPlannerSafetyWarnings({ intensityMode, runningExperience, injuryStatus }, locale);
 
   return (
     <>
@@ -438,6 +467,21 @@ export function SelfPlanForm({
                 <span className="text-[10.5px] leading-snug font-semibold text-slate-400">{t.raceDateHint}</span>
               )}
             </label>
+            {shortPlanNotice ? (
+              <p
+                data-testid="self-short-plan-notice"
+                data-tone={shortPlanNotice.tone}
+                className={
+                  "rounded-xl border px-3 py-2 text-[11.5px] leading-relaxed font-bold break-keep " +
+                  (shortPlanNotice.tone === "warn"
+                    ? "border-orange-300 bg-orange-50 text-orange-800"
+                    : "border-sky-200 bg-sky-50 text-sky-800")
+                }
+              >
+                {shortPlanNotice.tone === "warn" ? "⚠️ " : "ℹ️ "}
+                {shortPlanNotice.text}
+              </p>
+            ) : null}
           </div>
         </Section>
 
@@ -496,6 +540,83 @@ export function SelfPlanForm({
               ⚠️ {intensityWarning}
             </p>
           ) : null}
+        </Section>
+
+        {/* 러닝 경력 · 최근 부상 상태 (선택) — 조합에 따른 실시간 안전 경고 */}
+        <Section title={ps.stepSafety}>
+          <div className="space-y-2.5" data-testid="self-safety-section">
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel>{ps.experienceLabel}</FieldLabel>
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={ps.experienceLabel}>
+                {PLANNER_RUNNING_EXPERIENCES.map((key) => {
+                  const active = runningExperience === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`self-experience-${key}`}
+                      onClick={() => {
+                        setRunningExperience((prev) => (prev === key ? null : key));
+                        setError(null);
+                      }}
+                      className={
+                        "min-h-10 rounded-xl border px-1.5 py-2 text-[11px] leading-tight font-extrabold break-keep transition " +
+                        (active
+                          ? "border-sky-500 bg-sky-500 text-white shadow-sm"
+                          : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                      }
+                    >
+                      {plannerRunningExperienceLabel(key, locale) ?? key}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel>{ps.injuryLabel}</FieldLabel>
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={ps.injuryLabel}>
+                {PLANNER_INJURY_STATUSES.map((key) => {
+                  const active = injuryStatus === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`self-injury-${key}`}
+                      onClick={() => {
+                        setInjuryStatus((prev) => (prev === key ? null : key));
+                        setError(null);
+                      }}
+                      className={
+                        "min-h-10 rounded-xl border px-1.5 py-2 text-[11px] leading-tight font-extrabold break-keep transition " +
+                        (active
+                          ? key === "recovering"
+                            ? "border-rose-500 bg-rose-500 text-white shadow-sm"
+                            : key === "minor"
+                              ? "border-orange-500 bg-orange-500 text-white shadow-sm"
+                              : "border-sky-500 bg-sky-500 text-white shadow-sm"
+                          : key === "recovering"
+                            ? "border-rose-200 bg-rose-50/60 text-rose-800 hover:bg-rose-50"
+                            : key === "minor"
+                              ? "border-orange-200 bg-orange-50/60 text-orange-800 hover:bg-orange-50"
+                              : "border-sky-200 bg-white text-slate-600 hover:bg-sky-50")
+                      }
+                    >
+                      {key === "none" ? ps.injuryNone : key === "minor" ? ps.injuryMinor : ps.injuryRecovering}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1.5" data-testid="self-safety-warnings">
+              {safetyWarnings.map((w) => (
+                <p key={w.code} data-testid={`self-safety-warning-${w.code}`} className={plannerSafetyWarningClass(w.level)}>
+                  ⚠️ {w.text}
+                </p>
+              ))}
+            </div>
+          </div>
         </Section>
 
         {/* 신체 정보 (선택) */}
