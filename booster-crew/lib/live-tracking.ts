@@ -106,12 +106,25 @@ export const LIVE_RUNNER_COLORS = [
   "#6366f1",
 ] as const;
 
-/** 응원 반응 원클릭 버튼 — 비로그인도 이름만 입력해 바로 남길 수 있다 */
+/**
+ * 응원 반응 원클릭 버튼 — 비로그인도 이름만 입력해 바로 남길 수 있다
+ *  · label/message = 한국어(ko) · labelEn/messageEn = 영문(en) — 화면에서는 liveCheerReactionText() 로 로케일을 골라 쓴다.
+ */
 export const LIVE_CHEER_REACTIONS = [
-  { emoji: "👏", label: "박수", message: "박수!" },
-  { emoji: "🔥", label: "불꽃", message: "불꽃!" },
-  { emoji: "💪", label: "화이팅", message: "화이팅!" },
+  { id: "clap", emoji: "👏", label: "박수", message: "박수!", labelEn: "Clap", messageEn: "Clap!" },
+  { id: "fire", emoji: "🔥", label: "불꽃", message: "불꽃!", labelEn: "Fire", messageEn: "Fire!" },
+  { id: "fighting", emoji: "💪", label: "화이팅", message: "화이팅!", labelEn: "Let's go", messageEn: "Let's go!" },
 ] as const;
+
+export type LiveCheerReaction = (typeof LIVE_CHEER_REACTIONS)[number];
+
+/** 응원 반응 버튼 라벨·전송 메시지 — 영문(en) 로케일이면 영문 문구, 그 외에는 기존 한국어 원문 */
+export function liveCheerReactionText(
+  reaction: LiveCheerReaction,
+  locale: string | null | undefined,
+): { label: string; message: string } {
+  return locale === "en" ? { label: reaction.labelEn, message: reaction.messageEn } : { label: reaction.label, message: reaction.message };
+}
 
 export const LIVE_CHEER_EMOJIS = ["👏", "🔥", "💪", "❤️", "🎉"] as const;
 

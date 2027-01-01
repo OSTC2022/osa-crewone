@@ -103,7 +103,12 @@ export default async function LiveListPage() {
                 {idx + 1}
               </span>
               <span className="min-w-0">
-                <span className="block text-[10.5px] leading-tight font-extrabold whitespace-nowrap text-slate-800 sm:text-[12.5px]">
+                {/* 영문은 3열 좁은 칩에서 "Create a roor"처럼 글자가 잘려 → 줄바꿈을 허용한다 (한국어는 한 줄 유지) */}
+                <span
+                  className={`block text-[10.5px] leading-tight font-extrabold text-slate-800 sm:text-[12.5px] ${
+                    locale === "ko" ? "whitespace-nowrap" : "break-words"
+                  }`}
+                >
                   {step.title}
                 </span>
                 <span className="hidden text-[10.5px] leading-tight font-semibold text-slate-500 sm:block">{step.desc}</span>

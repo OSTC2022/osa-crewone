@@ -559,3 +559,14 @@ export function localizeCrewBadgeCategory(key: string | null | undefined, locale
   if (!isEn(locale)) return koLabel;
   return CREW_BADGE_CATEGORY_EN[String(key ?? "")] ?? koLabel;
 }
+
+/**
+ * 랭킹 인원수 표기 — 영어는 1명일 때 단수(runner)로 쓴다 ("1 runner" · "12 runners").
+ *  · template: "{total}" 자리표시자를 가진 복수 문구(예: "{total} runners" · "총 {total}명")
+ *  · one: 1명일 때 문구(예: "1 runner" · "총 1명")
+ *  · 국내(ko)처럼 단수·복수가 같은 문구는 template/one 이 같은 값을 써도 그대로 동작한다.
+ */
+export function runnerCountLabel(template: string, one: string, total: number): string {
+  if (total === 1) return one;
+  return String(template).replace(/\{total\}/g, String(total));
+}

@@ -27,6 +27,7 @@ import {
   formatRelativeTime,
   formatSecPerKmInput,
   isoToKstInputValue,
+  liveCheerReactionText,
   parseGpxToCourse,
   parsePaceInput,
   projectRunner,
@@ -935,21 +936,24 @@ export default function LiveRoomClient({
             />
 
             <div className="grid grid-cols-3 gap-1.5">
-              {LIVE_CHEER_REACTIONS.map((reaction) => (
-                <button
-                  key={reaction.label}
-                  type="button"
-                  disabled={cheerSending}
-                  onClick={() => void sendCheer({ emoji: reaction.emoji, message: reaction.message })}
-                  data-testid={`live-cheer-react-${reaction.label}`}
-                  className="flex flex-col items-center gap-0.5 rounded-xl border border-sky-200 bg-white px-2 py-2 text-[11px] font-extrabold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                >
-                  <span className="text-[17px] leading-none" aria-hidden="true">
-                    {reaction.emoji}
-                  </span>
-                  {reaction.label}
-                </button>
-              ))}
+              {LIVE_CHEER_REACTIONS.map((reaction) => {
+                const text = liveCheerReactionText(reaction, locale);
+                return (
+                  <button
+                    key={reaction.id}
+                    type="button"
+                    disabled={cheerSending}
+                    onClick={() => void sendCheer({ emoji: reaction.emoji, message: text.message })}
+                    data-testid={`live-cheer-react-${reaction.id}`}
+                    className="flex flex-col items-center gap-0.5 rounded-xl border border-sky-200 bg-white px-2 py-2 text-[11px] font-extrabold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                  >
+                    <span className="text-[17px] leading-none" aria-hidden="true">
+                      {reaction.emoji}
+                    </span>
+                    {text.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex items-center gap-1.5">

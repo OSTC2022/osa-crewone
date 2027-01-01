@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   COURSE_PIN_META,
   ROUND_TRIP_PIN_THRESHOLD_M,
+  coursePinLabel,
   courseStartFinishMeters,
   haversineMeters,
   isRoundTripCourse,
@@ -131,14 +132,60 @@ test("유효 좌표 2개 미만·비숫자 → 빈 핀 목록 (크래시 없음)
   assert.equal(isRoundTripCourse([]), false);
 });
 
-test("소스 가드 — live-course-map 은 하드코딩 출발/골인 마커 대신 resolveCoursePins 를 쓴다", () => {
+test("로케일 — 핀 라벨 ko(출발/골인/출발 · 골인) · en(Start/Finish/Start · Finish)", () => {
+  const HANGUL = /[\u3131-\u318E\uAC00-\uD7A3]/;
+  const roundTrip = [
+    [34.76137, 127.72604, 0],
+    [34.761909, 127.72515, 0.141],
+    [34.76137, 127.72604, 42.2],
+  ];
+  const oneWay = [
+    [37.572, 126.9769, 0],
+    [37.55, 127.05, 20],
+    [37.512, 127.072, 42.195],
+  ];
+
+  // 기본(로케일 없음 · ko)은 기존 한국어 원문 그대로
+  assert.equal(resolveCoursePins(roundTrip)[0].label, "출발 · 골인");
+  assert.deepEqual(resolveCoursePins(oneWay, { locale: "ko" }).map((p) => p.label), ["출발", "골인"]);
+
+  // 영문(en) — 핀 문구에 한글이 남지 않는다
+  const enRound = resolveCoursePins(roundTrip, { locale: "en" });
+  assert.equal(enRound.length, 1);
+  assert.equal(enRound[0].label, "Start · Finish");
+  assert.doesNotMatch(enRound[0].label, HANGUL);
+  assert.equal(enRound[0].color, COURSE_PIN_META["round-trip"].color, "색은 로케일과 무관하게 그대로");
+
+  const enOneWay = resolveCoursePins(oneWay, { locale: "en" });
+  assert.deepEqual(enOneWay.map((p) => p.kind), ["start", "finish"]);
+  assert.deepEqual(enOneWay.map((p) => p.label), ["Start", "Finish"]);
+  for (const pin of enOneWay) assert.doesNotMatch(pin.label, HANGUL);
+  assert.equal(enOneWay[0].color, "#10b981");
+  assert.equal(enOneWay[1].color, "#2563eb");
+
+  // 종류별 라벨 헬퍼 — 영문 외 로케일은 한국어
+  assert.equal(coursePinLabel("start", "en"), "Start");
+  assert.equal(coursePinLabel("finish", "en"), "Finish");
+  assert.equal(coursePinLabel("round-trip", "en"), "Start · Finish");
+  assert.equal(coursePinLabel("start", "ko"), "출발");
+  assert.equal(coursePinLabel("finish", "ko"), "골인");
+  assert.equal(coursePinLabel("round-trip", null), "출발 · 골인");
+  assert.equal(COURSE_PIN_META.start.labelEn, "Start");
+  assert.equal(COURSE_PIN_META.finish.labelEn, "Finish");
+  assert.equal(COURSE_PIN_META["round-trip"].labelEn, "Start · Finish");
+  assert.equal(COURSE_PIN_META["round-trip"].label, "출발 · 골인", "한국어 원문 유지");
+});
+
+test("소스 가드 — live-course-map 은 하드코딩 출발/골인 마커 대신 resolveCoursePins 를 쓰고, 로케일을 넘긴다", () => {
   const mapSrc = readSrc("components/live-course-map.tsx");
   assert.match(mapSrc, /from "@\/lib\/live-course-pin"/);
-  assert.match(mapSrc, /for \(const pin of resolveCoursePins\(points\)\)/);
+  assert.match(mapSrc, /for \(const pin of resolveCoursePins\(points, \{ locale \}\)\)/, "로케일별 핀 라벨");
   assert.match(mapSrc, /data-live-pin=/);
   assert.doesNotMatch(mapSrc, /makeLabelIcon\("출발"/, "출발 핀 하드코딩 제거");
   assert.doesNotMatch(mapSrc, /makeLabelIcon\("골인"/, "골인 핀 하드코딩 제거");
   assert.match(mapSrc, /pin\.kind/, "핀 종류를 아이콘에 전달");
+  assert.match(mapSrc, /aria-label=\{locale === "en" \? "Course map" : "코스 지도"\}/, "지도 aria-label 로케일 분기");
+  assert.match(mapSrc, /useI18n\(\)/, "클라이언트 로케일 컨텍스트 사용");
 });
 
 test("소스 가드 — /live 1탭 기록증 CTA (사진 넣기 가치 · testId 유지 · PR #85 모달 연결)", () => {

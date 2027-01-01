@@ -193,6 +193,35 @@ test("전화번호 입력 포맷터 — 국제번호(+65/+60/+63) 붙여넣기 �
   assert.equal(normalizePhoneForCountry("PH", formatLocalPhoneInput("PH", "+639171234567")), "+639171234567");
 });
 
+test("전화번호 입력 포맷터 — 국제번호를 한 글자씩 타이핑해도 끝까지 들어간다 (PH +639171234567 · SG · MY)", () => {
+  // 실제 입력창과 같게: 현재 값 + 새 글자 → 포맷 결과가 다시 입력값이 된다
+  const typePhone = (code, text) => {
+    let value = "";
+    for (const ch of text) value = formatLocalPhoneInput(code, value + ch);
+    return value;
+  };
+
+  // PH — "+" 가 입력 즉시 사라져 "639…" 로 보여도 국가번호를 떼고 10자리(917 123 4567)가 끝까지 채워진다
+  assert.equal(typePhone("PH", "+639171234567"), "917 123 4567");
+  assert.equal(normalizePhoneForCountry("PH", typePhone("PH", "+639171234567")), "+639171234567");
+  assert.equal(isValidPhoneForCountry("PH", typePhone("PH", "+639171234567")), true);
+  assert.equal(typePhone("PH", "+63 917 123 4567"), "917 123 4567");
+  // 예전에 10자리에서 멈추던 지점 — “6391712345” → “639 171 2345”(끝 잘림)가 아니라 국가번호를 뗀 로컬 숫자로 진행
+  assert.equal(formatLocalPhoneInput("PH", "6391712345"), "917 123 45");
+  assert.equal(formatLocalPhoneInput("PH", "63917123456"), "917 123 456");
+
+  // SG · MY 도 동일하게 한 글자씩 타이핑하면 끝까지
+  assert.equal(typePhone("SG", "+6591234567"), "9123 4567");
+  assert.equal(typePhone("MY", "+601123456789"), "11-2345 6789");
+  assert.equal(typePhone("MY", "+60123456789"), "12-3456 789");
+
+  // 현지 형식(트렁크 0 · 0 없음) 타이핑은 기존 그대로
+  assert.equal(typePhone("PH", "09171234567"), "0917 123 4567");
+  assert.equal(typePhone("PH", "9171234567"), "917 123 4567");
+  assert.equal(typePhone("MY", "01123456789"), "011-2345 6789");
+  assert.equal(typePhone("SG", "91234567"), "9123 4567");
+});
+
 // ── 4) 생년월일 · 성별 · DB 호환 ────────────────────────────────────────────────
 
 test("생년월일 — KR 은 기존 YYMMDD 6자리, 해외는 YYYY-MM-DD", () => {
@@ -288,6 +317,21 @@ test("라벨 — KR 은 기존 한국어 문구 그대로, 해외는 영문 라�
     assert.match(en.submitSolo, /Sign up/);
   }
   assert.notEqual(getCountryLabels("KR").signupTitle, getCountryLabels("SG").signupTitle);
+});
+
+test("라벨 — 주소 입력 예시는 국가별 현지 도시 (SG · MY · PH, Singapore 고정 제거)", () => {
+  assert.equal(getCountryLabels("SG").addressPlaceholder, "e.g. 10 Orchard Road, Singapore");
+  assert.equal(getCountryLabels("MY").addressPlaceholder, "e.g. Jalan Bukit Bintang, Kuala Lumpur");
+  assert.equal(getCountryLabels("PH").addressPlaceholder, "e.g. Ayala Ave, Makati, Metro Manila");
+  assert.doesNotMatch(getCountryLabels("MY").addressPlaceholder, /Singapore/);
+  assert.doesNotMatch(getCountryLabels("PH").addressPlaceholder, /Singapore/);
+  assert.equal(getCountryLabels("KR").addressPlaceholder, "예) 서울특별시 송파구 올림픽로 123", "한국어 예시는 그대로");
+  // 나머지 영문 라벨은 국가와 무관하게 같다
+  for (const code of ["SG", "MY", "PH"]) {
+    assert.equal(getCountryLabels(code).phoneLabel, "Phone number");
+    assert.equal(getCountryLabels(code).addressLabel, "Address");
+    assert.equal(getCountryLabels(code).submitSolo, "Sign up and start");
+  }
 });
 
 // ── 7) 쿠키 · 시간대(UTC+8) ─────────────────────────────────────────────────────

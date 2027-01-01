@@ -10,7 +10,7 @@ import { RankingFilterBar, type RankingCounts } from "@/components/ranking-filte
 import { getSession, isApprovedMember, isPlatformAdmin, isPendingCrewMember } from "@/lib/auth";
 import { isoToKstDateKey } from "@/lib/kst";
 import { formatMessage, getMessages, type Messages } from "@/lib/i18n/messages";
-import { localizeAgeGroupLabel } from "@/lib/i18n/labels";
+import { localizeAgeGroupLabel, runnerCountLabel } from "@/lib/i18n/labels";
 import { getRequestLocale, getRequestMessages } from "@/lib/i18n/server";
 import {
   AGE_GROUP_TABS,
@@ -242,7 +242,7 @@ export default async function RankingPage({
               <span data-testid="ranking-my-position" className="text-[19px] font-extrabold text-blue-700">
                 {formatMessage(rk.rankPlace, { rank: myRank })}
               </span>
-              <span className="text-[12px] font-semibold text-slate-500">{formatMessage(rk.totalPeople, { total })}</span>
+              <span className="text-[12px] font-semibold text-slate-500">{runnerCountLabel(rk.totalPeople, rk.totalPeopleOne, total)}</span>
               <span className="font-mono text-[14px] font-extrabold text-slate-900">{myRecord.timeLabel}</span>
               <span className="truncate text-[12px] text-slate-500">{myRecord.raceName}</span>
               <span className="text-[11px] font-semibold text-slate-400">
@@ -367,7 +367,7 @@ export default async function RankingPage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[14px] font-extrabold text-slate-900">
             {formatMessage(rk.listTitle, { event: activeEvent.label })}
-            <span className="ml-1.5 text-[11.5px] font-bold text-slate-500">{formatMessage(rk.listTotal, { total })}</span>
+            <span className="ml-1.5 text-[11.5px] font-bold text-slate-500">{runnerCountLabel(rk.listTotal, rk.listTotalOne, total)}</span>
           </h2>
           {total > 0 ? (
             <span className="text-[11px] font-semibold text-slate-400">

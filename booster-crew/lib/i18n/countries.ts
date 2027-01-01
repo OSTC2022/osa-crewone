@@ -524,6 +524,10 @@ export function normalizePhoneForCountry(code: CountryCode | string, raw: string
  * 입력값에서 국제번호 접두(+65/+60/+63 · 65/60/63)를 떼어낸 로컬 숫자 —
  *  · 최대 자리수로 자르기 전에 먼저 처리해야 붙여넣은 국제번호가 잘리지 않는다.
  *  · + 없이 국가번호만 붙여넣은 경우(예: 6591234567)는 국가번호를 뗀 나머지가 유효한 로컬 번호일 때만 뗀다.
+ *  · 한 글자씩 타이핑할 때는 첫 "+"가 입력창에서 즉시 사라져 이후 "639…" 처럼 국가번호가 그대로 남는다.
+ *    SG(65…)·MY(60…)·PH(63…) 의 현지 번호는 국가번호로 시작할 수 없으므로(0·1·8·9 로 시작),
+ *    국가번호로 시작하는데 그 자체로는 로컬 번호가 될 수 없는 입력이면 타이핑 중에도 바로 뗀다.
+ *    (예: PH "+639171234567" 타이핑 — "63" 을 뗀 "917 123 4567" 이 끝까지 채워진다)
  */
 function stripDialPrefixForInput(country: CountryConfig, raw: string): string {
   const text = raw.trim();
@@ -534,8 +538,9 @@ function stripDialPrefixForInput(country: CountryConfig, raw: string): string {
   const isValid = country.validateLocalPhone;
   const isLocal = (value: string) => isValid(value) || (value.startsWith("0") && isValid(value.slice(1)));
   const rest = digits.slice(dial.length);
-  // + 로 시작한 명시적 국제번호 · 나머지가 유효한 로컬 번호 · 또는 로컬 최대 자리수를 넘긴 입력(타이핑 중 국가번호 포함)
-  if (text.startsWith("+") || isLocal(rest) || digits.length > country.phoneMaxDigits) return rest;
+  // + 로 시작한 명시적 국제번호 · 나머지가 유효한 로컬 번호 · 로컬 최대 자리수를 넘긴 입력(타이핑 중 국가번호 포함)
+  // · 또는 국가번호로 시작하지만 그 자체로는 로컬 번호가 될 수 없는 입력(타이핑 중 "+" 가 사라진 국제번호)
+  if (text.startsWith("+") || isLocal(rest) || digits.length > country.phoneMaxDigits || !isLocal(digits)) return rest;
   return digits;
 }
 
@@ -1027,6 +1032,17 @@ const EN_LABELS: CountryLabels = {
       : `${count} details still need attention · check the highlighted fields above`,
 };
 
+/**
+ * 해외 국가별 영문 라벨 — EN_LABELS 와 같고 주소 입력 예시(placeholder)만 그 나라 도시로 바꿔 쓴다.
+ *  (싱가포르 예시만 모든 해외 국가에 보이던 문제 — MY 는 쿠알라룸프르, PH 는 마카티)
+ */
+const EN_LABELS_BY_COUNTRY: Record<Exclude<CountryCode, "KR">, CountryLabels> = {
+  SG: EN_LABELS,
+  MY: { ...EN_LABELS, addressPlaceholder: "e.g. Jalan Bukit Bintang, Kuala Lumpur" },
+  PH: { ...EN_LABELS, addressPlaceholder: "e.g. Ayala Ave, Makati, Metro Manila" },
+};
+
 export function getCountryLabels(code: CountryCode | string | null | undefined): CountryLabels {
-  return getCountry(code).code === "KR" ? KR_LABELS : EN_LABELS;
+  const country = getCountry(code);
+  return country.code === "KR" ? KR_LABELS : (EN_LABELS_BY_COUNTRY[country.code] ?? EN_LABELS);
 }

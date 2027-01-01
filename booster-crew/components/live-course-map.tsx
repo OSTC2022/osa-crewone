@@ -5,6 +5,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 import { resolveCoursePins, type CoursePinKind } from "@/lib/live-course-pin";
+import { useI18n } from "@/components/i18n/locale-provider";
+import { formatMessage } from "@/lib/i18n/messages";
 import {
   interpolateCoursePoint,
   type LiveRoom,
@@ -56,6 +58,8 @@ export default function LiveCourseMap({
   const layerRef = useRef<L.LayerGroup | null>(null);
   const fitKeyRef = useRef<string>("");
   const selectRef = useRef(onSelectRunner);
+  const { m, locale } = useI18n();
+  const lr = m.liveRoom;
   useEffect(() => {
     selectRef.current = onSelectRunner;
   }, [onSelectRunner]);
@@ -106,8 +110,8 @@ export default function LiveCourseMap({
     L.polyline(latlngs, { color: "#2563eb", weight: 4, opacity: 0.9 }).addTo(layer);
 
     const finish = points[points.length - 1];
-    // 출발·골인이 150m 이내인 왕복 코스는 「출발 · 골인」 통합 핀 1개, 편도 코스는 2개 핀
-    for (const pin of resolveCoursePins(points)) {
+    // 출발·골인이 150m 이내인 왕복 코스는 「출발 · 골인」 통합 핀 1개, 편도 코스는 2개 핀 (EN 은 Start · Finish)
+    for (const pin of resolveCoursePins(points, { locale })) {
       L.marker([pin.lat, pin.lng], {
         icon: makeLabelIcon(pin.label, pin.color, pin.kind),
         interactive: false,
@@ -128,7 +132,7 @@ export default function LiveCourseMap({
           fillColor: "#ffffff",
           fillOpacity: 1,
         })
-          .bindTooltip(`${escapeHtml(runner.display_name)} · ${escapeHtml(s.checkpointLabel)} 통과 (실측)`, { direction: "top", offset: [0, -6] })
+          .bindTooltip(escapeHtml(formatMessage(lr.mapTipPassed, { name: runner.display_name, label: s.checkpointLabel })), { direction: "top", offset: [0, -6] })
           .addTo(layer);
       }
       const pos = interpolateCoursePoint(points, proj.progressKm);
@@ -143,10 +147,19 @@ export default function LiveCourseMap({
         };white-space:nowrap">#${escapeHtml(runner.bib_number)}</div>`,
       });
       const marker = L.marker([pos.lat, pos.lng], { icon: badge, zIndexOffset: selected ? 500 : 0 })
-        .bindTooltip(`${escapeHtml(runner.display_name)} · ${proj.progressKm.toFixed(1)}km (${proj.progressIsActual ? "실측" : "예상"})`, {
-          direction: "top",
-          offset: [0, -26],
-        })
+        .bindTooltip(
+          escapeHtml(
+            formatMessage(lr.mapTipPos, {
+              name: runner.display_name,
+              km: proj.progressKm.toFixed(1),
+              status: proj.progressIsActual ? lr.badgeMeasured : lr.badgeEstimated,
+            }),
+          ),
+          {
+            direction: "top",
+            offset: [0, -26],
+          },
+        )
         .addTo(layer);
       marker.on("click", () => selectRef.current?.(runner.id));
     }
@@ -158,14 +171,14 @@ export default function LiveCourseMap({
       map.fitBounds(bounds, { padding: [36, 44], maxZoom: 15 });
     }
     map.invalidateSize();
-  }, [points, runners, projections, selectedRunnerId]);
+  }, [points, runners, projections, selectedRunnerId, locale, lr]);
 
   return (
     <div
       ref={containerRef}
       className="live-map h-[240px] w-full sm:h-[340px]"
       data-testid="live-course-map"
-      aria-label="코스 지도"
+      aria-label={locale === "en" ? "Course map" : "코스 지도"}
     />
   );
 }
