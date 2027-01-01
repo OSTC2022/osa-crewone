@@ -6,6 +6,12 @@ import { useI18n } from "@/components/i18n/locale-provider";
 import { copyTextToClipboard } from "@/components/share-link-button";
 import { getMessages } from "@/lib/i18n/messages";
 import {
+  buildMessengerShareUrl,
+  getPrimaryMessenger,
+  type CountryCode,
+  type ShareMessengerId,
+} from "@/lib/i18n/countries";
+import {
   buildKakaoEntryMessage,
   type EntryLocale,
   type EntryRunInfo,
@@ -49,14 +55,17 @@ export async function resolvePublicCalendarShareUrl(
 }
 
 /**
- * 크루원(CrewOne) — [💬 카톡 공유] 버튼
+ * 크루원(CrewOne) — 국가별 1:1 메신저 공유 버튼
  *
- *  · 크루장·운영진이 카톡방에 그대로 붙여 넣을 수 있는 '공유 문구 한 덩어리'를 클립보드에 복사한다.
+ *  · KR: [💬 카톡 공유] — 공유 문구를 클립보드에 복사해 카톡방에 붙여 넣는 기존 방식 그대로.
+ *  · SG·MY: [💬 Share on WhatsApp] — 문구 복사 + wa.me 새 탭 열기(팝업 차단 시에도 복사 완료를 토스트로 안내).
+ *  · PH: [💬 Share on Messenger] — 문구 복사 + Web Share API 지원 시 네이티브 공유 시트, 미지원 시 복사+붙여넣기 안내.
+ *  · 국가별 주 메신저는 lib/i18n/countries.ts 의 COUNTRIES[code].messenger.primary 가 결정한다.
+ *  · 크루장·운영진이 메신저방에 그대로 붙여 넣을 수 있는 '공유 문구 한 덩어리'를 만든다.
  *    (다음 정기런 일시 · 장소 · 거리/페이스 · 지금 N명 참석 중 · 1탭 링크 — 모두 실제 데이터)
  *  · 문구 조립은 lib/kakao-entry.ts 의 순수 함수 buildKakaoEntryMessage 가 맡는다.
  *  · beforeUrl 이 있으면 누른 시점에 공개 캘린더 토큰을 준비해 그 딥링크를 문구에 넣는다.
  *  · 버튼·토스트 문구는 lib/i18n/messages.ts 의 `kakaoEntry` 사전(useI18n)을 따른다.
- *  · 클립보드가 막히면 Web Share(공유 시트) → 그래도 안 되면 주소와 함께 수동 복사 안내.
  */
 export function KakaoShareCopyButton({
   crewName,
@@ -64,6 +73,7 @@ export function KakaoShareCopyButton({
   url,
   beforeUrl,
   locale,
+  country,
   crewRegularInfo = null,
   testId,
   label,
@@ -78,6 +88,8 @@ export function KakaoShareCopyButton({
   beforeUrl?: () => Promise<string | null> | string | null;
   /** 화면 언어 — 없으면 useI18n() 의 현재 locale 을 따른다 */
   locale?: EntryLocale;
+  /** 공유 메신저를 고르는 국가 — 없으면 useI18n() 의 현재 국가(쿠키 crewone_country) */
+  country?: CountryCode;
   crewRegularInfo?: string | null;
   testId?: string;
   label?: string;
@@ -85,9 +97,22 @@ export function KakaoShareCopyButton({
   className?: string;
   toastTestId?: string;
 }) {
-  const { locale: contextLocale, m } = useI18n();
+  const { locale: contextLocale, m, country: contextCountry } = useI18n();
   const activeLocale: EntryLocale = locale ?? (contextLocale === "en" ? "en" : "ko");
   const t = activeLocale === contextLocale ? m.kakaoEntry : getMessages(activeLocale).kakaoEntry;
+  const activeMessenger: ShareMessengerId = getPrimaryMessenger(country ?? contextCountry);
+  const shareLabel =
+    activeMessenger === "whatsapp"
+      ? t.shareOnWhatsapp
+      : activeMessenger === "messenger"
+        ? t.shareOnMessenger
+        : t.kakaoShareLabel;
+  const shareTitle =
+    activeMessenger === "whatsapp"
+      ? t.whatsappShareTitle
+      : activeMessenger === "messenger"
+        ? t.messengerShareTitle
+        : t.kakaoShareTitle;
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -132,21 +157,79 @@ export function KakaoShareCopyButton({
         locale: activeLocale,
         regularRunInfo: crewRegularInfo,
       });
-      const copied = await copyTextToClipboard(message);
-      if (copied) {
-        showToast(t.kakaoShareCopied);
+
+      // ── KR · 카카오톡 — 기존 동작 100% 그대로 (문구 복사 + 토스트) ─────────────────
+      if (activeMessenger === "kakao") {
+        const copied = await copyTextToClipboard(message);
+        if (copied) {
+          showToast(t.kakaoShareCopied);
+          return;
+        }
+        // 클립보드가 막힌 기기 — Web Share 시트로 문구를 통째로 보낸다
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            await navigator.share({ title: crewName, text: message });
+            return;
+          } catch {
+            /* 공유 시트 닫힘 → 아래 수동 복사 안내 */
+          }
+        }
+        showToast(`${t.kakaoShareFailed} · ${target}`, "err");
         return;
       }
-      // 클립보드가 막힌 기기 — Web Share 시트로 문구를 통째로 보낸다
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title: crewName, text: message });
+
+      // ── PH · Messenger — 문구 복사 + Web Share API 우선 (미지원 시 복사+붙여넣기 안내) ──
+      if (activeMessenger === "messenger") {
+        const copied = await copyTextToClipboard(message);
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            await navigator.share({ title: crewName, text: message });
+            showToast(t.messengerShareShared);
+            return;
+          } catch {
+            /* 공유 시트 닫힘 — 복사는 이미 됐으면 붙여넣기 안내 */
+          }
+        }
+        if (copied) {
+          showToast(t.messengerShareCopied);
           return;
+        }
+        showToast(`${t.kakaoShareFailed} · ${target}`, "err");
+        return;
+      }
+
+      // ── SG · MY · WhatsApp — 문구 복사 + wa.me 새 탭 (팝업 차단돼도 복사 완료 안내) ──────
+      const copied = await copyTextToClipboard(message);
+      if (!copied) {
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            await navigator.share({ title: crewName, text: message });
+            return;
+          } catch {
+            /* 공유 시트 닫힘 → 아래 수동 복사 안내 */
+          }
+        }
+        showToast(`${t.kakaoShareFailed} · ${target}`, "err");
+        return;
+      }
+      const shareUrl = buildMessengerShareUrl(activeMessenger, { url: target, text: message });
+      let opened = false;
+      if (shareUrl && typeof window !== "undefined") {
+        try {
+          const win = window.open(shareUrl, "_blank");
+          if (win) {
+            try {
+              win.opener = null;
+            } catch {
+              /* opener 정리 실패는 무시 */
+            }
+            opened = true;
+          }
         } catch {
-          /* 공유 시트 닫힘 → 아래 수동 복사 안내 */
+          opened = false;
         }
       }
-      showToast(`${t.kakaoShareFailed} · ${target}`, "err");
+      showToast(opened ? t.whatsappShareCopied : t.whatsappShareCopiedPopup);
     } finally {
       setBusy(false);
     }
@@ -158,12 +241,13 @@ export function KakaoShareCopyButton({
         type="button"
         data-testid={testId}
         data-kakao-share-url={url}
+        data-share-messenger={activeMessenger}
         disabled={busy}
-        title={title ?? t.kakaoShareTitle}
+        title={title ?? shareTitle}
         onClick={() => void handleCopy()}
         className={className}
       >
-        {busy ? "…" : (label ?? t.kakaoShareLabel)}
+        {busy ? "…" : (label ?? shareLabel)}
       </button>
       {toast ? (
         <div

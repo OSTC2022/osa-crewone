@@ -564,8 +564,11 @@ export function LoginView({
         </div>
       )}
 
-      {/* 소셜 로그인 — 카카오(#FEE500) · 구글(화이트+보더) — CrewOne ∞ 심볼처럼 가로로 나란한 원형 아이콘 버튼 */}
-      <div className="relative mt-5" data-testid="oauth-buttons">
+      {/* 소셜 로그인 — 국가별 1:1 분기
+          · KR: 카카오(#FEE500) · 구글(화이트+보더) 원형 아이콘 버튼 — 기존 마크업 100% 유지
+          · SG·MY·PH: 카카오 숨김 · 구글 1순위 메인 버튼 + 주 메신저 공유 뱃지 + 이메일 간편 가입 */}
+      <div className="relative mt-5" data-testid="oauth-buttons" data-country={country}>
+        {isKr ? (
         <div className="flex items-start justify-center gap-5 sm:gap-6" data-testid="oauth-circle-row">
           <div className="flex flex-col items-center gap-1.5">
             <button
@@ -602,6 +605,33 @@ export function LoginView({
             </span>
           </div>
         </div>
+        ) : (
+        <div className="space-y-2.5" data-testid="oauth-global-primary">
+          <button
+            type="button"
+            id="oauth-google-primary"
+            data-testid="oauth-primary-google"
+            data-oauth-configured={oauthProviders.google ? "true" : "false"}
+            aria-label={L.oauthStartGoogle}
+            title={L.oauthStartGoogle}
+            onClick={() => startOAuth("google")}
+            className="flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 text-[14px] font-extrabold text-slate-800 shadow-sm transition-all duration-150 hover:border-slate-300 hover:shadow-md active:scale-[0.99] active:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          >
+            <GoogleIcon />
+            <span>{L.oauthStartGoogle}</span>
+            {oauthProviders.google ? null : (
+              <span className="text-[11px] font-semibold text-slate-400">· soon</span>
+            )}
+          </button>
+          <p
+            data-testid="login-messenger-badge"
+            className="flex items-center justify-center gap-1.5 text-[11.5px] font-semibold text-slate-500"
+          >
+            <span aria-hidden="true">{country === "PH" ? "💬" : "🟢"}</span>
+            <span>{cfg.messenger.badge}</span>
+          </p>
+        </div>
+        )}
         {oauthNotice ? (
           <div
             data-testid="oauth-notice"

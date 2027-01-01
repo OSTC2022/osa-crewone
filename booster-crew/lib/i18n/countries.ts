@@ -11,6 +11,21 @@
 
 export type CountryCode = "KR" | "SG" | "MY" | "PH";
 export type CountryLocale = "ko" | "en";
+
+/** 국가별 1:1 공유 메신저 — KR: 카카오톡 · SG/MY: WhatsApp(+Telegram) · PH: Messenger(+WhatsApp) */
+export type ShareMessengerId = "kakao" | "whatsapp" | "telegram" | "messenger";
+/** 국가별 간편 가입 순서 — social provider 또는 이메일 */
+export type SignupProviderId = "kakao" | "google" | "email";
+export type CountryMessengerConfig = {
+  /** 주 메신저 — 공유 버튼이 쓰는 기본 채널 */
+  primary: ShareMessengerId;
+  /** 보조 메신저 — 공유 URL 헬퍼 지원 */
+  secondary: ShareMessengerId[];
+  /** 간편 가입 버튼 순서 (KR: 카카오 → 구글 → 이메일 · SG/MY/PH: 구글 → 이메일) */
+  signupProviders: SignupProviderId[];
+  /** 로그인 화면 한 줄 뱃지 (국가별 문구) */
+  badge: string;
+};
 /** SG/MY/PH 선택적 성별 — DB 호환을 위해 male→'1', female→'2', 미선택→NULL 로 변환한다 */
 export type IntlGender = "male" | "female" | "unspecified";
 
@@ -49,6 +64,8 @@ export type CountryConfig = {
   birthFormat: "yymmdd" | "yyyy-mm-dd";
   /** 주민번호 뒷자리 1자리(성별) 입력이 필수인지 — 해외는 선택적 성별 버튼 */
   genderDigitRequired: boolean;
+  /** 국가별 1:1 공유 메신저 + 간편 가입 순서 + 로그인 뱃지 */
+  messenger: CountryMessengerConfig;
 };
 
 export type CountryLabels = {
@@ -228,6 +245,12 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     regions: [],
     birthFormat: "yymmdd",
     genderDigitRequired: true,
+    messenger: {
+      primary: "kakao",
+      secondary: [],
+      signupProviders: ["kakao", "google", "email"],
+      badge: "카카오톡 공유 지원",
+    },
   },
   SG: {
     code: "SG",
@@ -244,6 +267,12 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     regions: ["Central", "East", "West", "North", "North-East"],
     birthFormat: "yyyy-mm-dd",
     genderDigitRequired: false,
+    messenger: {
+      primary: "whatsapp",
+      secondary: ["telegram"],
+      signupProviders: ["google", "email"],
+      badge: "Built for WhatsApp groups",
+    },
   },
   MY: {
     code: "MY",
@@ -273,6 +302,12 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     ],
     birthFormat: "yyyy-mm-dd",
     genderDigitRequired: false,
+    messenger: {
+      primary: "whatsapp",
+      secondary: ["telegram"],
+      signupProviders: ["google", "email"],
+      badge: "Built for WhatsApp groups",
+    },
   },
   PH: {
     code: "PH",
@@ -298,10 +333,73 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     ],
     birthFormat: "yyyy-mm-dd",
     genderDigitRequired: false,
+    messenger: {
+      primary: "messenger",
+      secondary: ["whatsapp"],
+      signupProviders: ["google", "email"],
+      badge: "Built for Messenger groups",
+    },
   },
 };
 
 export const COUNTRY_LIST: CountryConfig[] = SUPPORTED_COUNTRY_CODES.map((code) => COUNTRIES[code]);
+
+// ── 국가별 1:1 메신저 공유 · 간편 가입 순서 ─────────────────────────────────
+
+/** 해당 국가의 주 공유 메신저 (KR 카카오톡 · SG/MY WhatsApp · PH Messenger) */
+export function getPrimaryMessenger(code: CountryCode | string | null | undefined): ShareMessengerId {
+  return getCountry(code).messenger.primary;
+}
+
+/** 해당 국가의 보조 메신저 목록 */
+export function getSecondaryMessengers(code: CountryCode | string | null | undefined): ShareMessengerId[] {
+  return [...getCountry(code).messenger.secondary];
+}
+
+/** 해당 국가의 간편 가입 버튼 순서 (KR: kakao·google·email / SG·MY·PH: google·email) */
+export function getSignupProviders(code: CountryCode | string | null | undefined): SignupProviderId[] {
+  return [...getCountry(code).messenger.signupProviders];
+}
+
+export type MessengerShareInput = {
+  /** 1탭 링크 (공개 캘린더 딥링크) */
+  url: string;
+  /** 공유 문구 한 덩어리 — 비면 url 로 대체 */
+  text: string;
+};
+
+/**
+ * 메신저별 공유 URL — 메신저 앱/웹으로 문구·링크를 넘긴다.
+ *  · whatsapp  → https://wa.me/?text={문구} (문구에 링크가 이미 들어 있다)
+ *  · telegram  → https://t.me/share/url?url={링크}&text={문구}
+ *  · messenger → https://www.facebook.com/sharer/sharer.php?u={링크} (Web Share 미지원 시 폴백)
+ *  · kakao     → null (문구를 복사해 카톡방에 붙여 넣는 방식 — 별도 URL 없음)
+ */
+export function buildMessengerShareUrl(
+  messenger: ShareMessengerId | string | null | undefined,
+  input: MessengerShareInput,
+): string | null {
+  const url = String(input?.url ?? "").trim();
+  const text = String(input?.text ?? "");
+  switch (messenger) {
+    case "whatsapp":
+      return `https://wa.me/?text=${encodeURIComponent(text || url)}`;
+    case "telegram":
+      return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+    case "messenger":
+      return `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url || text)}`;
+    default:
+      return null;
+  }
+}
+
+/** 국가 기준 주 메신저 공유 URL (kakao 는 null) */
+export function buildCountryShareUrl(
+  code: CountryCode | string | null | undefined,
+  input: MessengerShareInput,
+): string | null {
+  return buildMessengerShareUrl(getPrimaryMessenger(code), input);
+}
 
 /** 문자열/쿠키 값 → 지원 국가 코드 (모르면 KR) */
 export function normalizeCountryCode(value: string | null | undefined): CountryCode {

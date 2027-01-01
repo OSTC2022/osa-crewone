@@ -29,6 +29,11 @@ import {
   todayDateKeyForCountry,
   todayDateKeyInTimeZone,
   validateLocalPhone,
+  getPrimaryMessenger,
+  getSecondaryMessengers,
+  getSignupProviders,
+  buildMessengerShareUrl,
+  buildCountryShareUrl,
 } from "../lib/i18n/countries.ts";
 import { isValidPhone, normalizePhone } from "../lib/format.ts";
 import { validateSignupForm, validSignupInput } from "../lib/signup-validation.ts";
@@ -389,6 +394,55 @@ test("KR 회원가입은 기존 규칙·문구 그대로 (회귀 0)", () => {
   delete legacy.birthDate;
   delete legacy.gender;
   assert.equal(validateSignupForm(legacy).ok, true);
+});
+
+// ── 9) 국가별 1:1 메신저 공유 · 간편 가입 순서 ───────────────────────────────────
+
+test("국가별 주·보조 메신저와 간편 가입 순서가 1:1 로 맞다", () => {
+  assert.equal(COUNTRIES.KR.messenger.primary, "kakao");
+  assert.deepEqual(COUNTRIES.KR.messenger.secondary, []);
+  assert.deepEqual(COUNTRIES.KR.messenger.signupProviders, ["kakao", "google", "email"]);
+
+  for (const code of ["SG", "MY"]) {
+    assert.equal(COUNTRIES[code].messenger.primary, "whatsapp", `${code} primary`);
+    assert.deepEqual(COUNTRIES[code].messenger.secondary, ["telegram"], `${code} secondary`);
+    assert.deepEqual(COUNTRIES[code].messenger.signupProviders, ["google", "email"], `${code} signup`);
+    assert.equal(COUNTRIES[code].messenger.badge, "Built for WhatsApp groups", `${code} badge`);
+  }
+
+  assert.equal(COUNTRIES.PH.messenger.primary, "messenger");
+  assert.deepEqual(COUNTRIES.PH.messenger.secondary, ["whatsapp"]);
+  assert.deepEqual(COUNTRIES.PH.messenger.signupProviders, ["google", "email"]);
+  assert.equal(COUNTRIES.PH.messenger.badge, "Built for Messenger groups");
+
+  // 모르는 국가·undefined 는 KR(카카오) 기본값
+  assert.equal(getPrimaryMessenger(undefined), "kakao");
+  assert.equal(getPrimaryMessenger("US"), "kakao");
+  assert.deepEqual(getSecondaryMessengers("sg"), ["telegram"]);
+  assert.deepEqual(getSecondaryMessengers("KR"), []);
+  assert.deepEqual(getSignupProviders("ph"), ["google", "email"]);
+  assert.deepEqual(getSignupProviders("KR"), ["kakao", "google", "email"]);
+});
+
+test("메신저 공유 URL — WhatsApp wa.me · Telegram t.me · Messenger facebook sharer · Kakao null", () => {
+  const url = "https://crewone.co.kr/cal/abc123?date=2027-01-02";
+  const message = "🏃 Alex Tan weekly run\n\n📅 Jan 2 (Sat) 07:00\n👇 link\nhttps://crewone.co.kr/cal/abc123?date=2027-01-02";
+
+  assert.equal(buildCountryShareUrl("KR", { url, text: message }), null);
+  assert.equal(buildMessengerShareUrl("kakao", { url, text: message }), null);
+
+  const wa = buildCountryShareUrl("SG", { url, text: message });
+  assert.equal(wa, `https://wa.me/?text=${encodeURIComponent(message)}`);
+  assert.equal(buildCountryShareUrl("MY", { url, text: message }), wa);
+  // 문구가 비면 링크로 대체한다
+  assert.equal(buildMessengerShareUrl("whatsapp", { url, text: "" }), `https://wa.me/?text=${encodeURIComponent(url)}`);
+
+  const tg = buildMessengerShareUrl("telegram", { url, text: "run & RSVP" });
+  assert.equal(tg, `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent("run & RSVP")}`);
+
+  const ms = buildCountryShareUrl("PH", { url, text: message });
+  assert.equal(ms, `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`);
+  assert.equal(buildMessengerShareUrl("unknown", { url, text: message }), null);
 });
 
 test("회원가입 검증의 해외 전화번호 규칙이 lib/i18n/countries.ts 와 모든 샘플에서 일치한다", () => {
