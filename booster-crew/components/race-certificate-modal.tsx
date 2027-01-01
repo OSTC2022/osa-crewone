@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -939,15 +939,18 @@ export function RaceCertificateModal({
 
 /**
  * 「🏅 완주 기록증 만들기」 버튼 + 모달 — /live 상단 등에서 비로그인도 바로 체험.
+ *  · hint 를 주면 「제목 + 보조 설명 + ›」 2줄 카드형 버튼으로 그린다 (사진 배경 합성 가치를 한눈에).
  */
 export function RaceCertificateLauncher({
   prefill,
   label = "🏅 완주 기록증 만들기",
+  hint,
   className,
   testId = "live-cert-launcher",
 }: {
   prefill?: RaceCertificatePrefill;
-  label?: string;
+  label?: ReactNode;
+  hint?: ReactNode;
   className?: string;
   testId?: string;
 }) {
@@ -963,7 +966,19 @@ export function RaceCertificateLauncher({
           "btn-ghost shrink-0 !px-3.5 !py-2 !text-[12.5px] whitespace-nowrap sm:!px-4 sm:!py-2.5 sm:!text-[13px]"
         }
       >
-        {label}
+        {hint ? (
+          <span className="flex w-full items-center justify-between gap-2">
+            <span className="min-w-0">
+              <span className="block text-[13px] leading-tight font-extrabold text-blue-700">{label}</span>
+              <span className="mt-0.5 block text-[10.5px] leading-snug font-semibold text-slate-500">{hint}</span>
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-[18px] leading-none font-bold text-blue-500">
+              ›
+            </span>
+          </span>
+        ) : (
+          label
+        )}
       </button>
       {open ? (
         <RaceCertificateModal key={prefill?.raceName ?? "free"} open onClose={() => setOpen(false)} prefill={prefill} />

@@ -259,4 +259,18 @@ test.describe("🏅 완주 기록증 카드 — 예시 이름 정화 · 사진 �
     await expectNoHorizontalOverflow(page, "/live + 기록증 모달(사진)");
     expectNoPageIssues(issues, "/live + 기록증 모달(사진)");
   });
+
+  test("/live 1탭 기록증 CTA — 사진 넣기 가치 문구가 보이고 한 번 탭으로 사진 배경 기록증 모달이 열린다", async ({ page }) => {
+    const issues = trackPageIssues(page);
+    await page.goto("/live", { waitUntil: "networkidle" });
+    const launcher = page.locator('[data-testid="live-cert-launcher"]');
+    await expect(launcher).toBeVisible();
+    await expect(launcher).toContainText("📷 사진 넣어 완주 기록증 만들기");
+    await expect(launcher).toContainText("내 사진 한 장 + 완주 기록 → 인스타 스토리용 기록증 카드");
+    await launcher.click();
+    await expect(page.locator('[data-testid="cert-dialog"]')).toBeVisible();
+    await expect(page.locator('[data-testid="cert-photo-pick"]')).toBeVisible();
+    await expectNoHorizontalOverflow(page, "/live + 기록증 1탭 CTA");
+    expectNoPageIssues(issues, "/live + 기록증 1탭 CTA");
+  });
 });

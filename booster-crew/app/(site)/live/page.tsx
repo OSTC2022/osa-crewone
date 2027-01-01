@@ -92,10 +92,6 @@ export default async function LiveListPage() {
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-stretch sm:pt-1">
             <LiveCreateRoom loggedIn={loggedIn} races={races} />
-            <RaceCertificateLauncher
-              testId="live-cert-launcher"
-              label={lv.createCert}
-            />
           </div>
         </div>
 
@@ -116,6 +112,20 @@ export default async function LiveListPage() {
           ))}
         </ol>
 
+        {/* 📷 사진 넣어 완주 기록증 — 대회 당일·직후 1탭으로 사진 배경 기록증 모달 열기 (PR #85 사진 합성 연결) */}
+        <RaceCertificateLauncher
+          testId="live-cert-launcher"
+          label={
+            locale === "ko" ? "📷 사진 넣어 완주 기록증 만들기" : "📷 Make a finish certificate with your photo"
+          }
+          hint={
+            locale === "ko"
+              ? "내 사진 한 장 + 완주 기록 → 인스타 스토리용 기록증 카드"
+              : "Your photo + finish time → story-ready certificate card"
+          }
+          className="mt-3 flex w-full items-center rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 px-3.5 py-2.5 text-left shadow-[0_10px_24px_-20px_rgba(37,99,235,0.65)] transition-colors hover:border-blue-300 hover:from-sky-100 hover:to-blue-100 sm:px-4"
+        />
+
         <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
           {locale === "ko" ? (
             <>
@@ -129,8 +139,7 @@ export default async function LiveListPage() {
         <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="live-cert-entry-note">
           {locale === "ko" ? (
             <>
-              대회가 끝나면 각 대회방의 <b className="font-bold text-blue-600">🏅 완주 기록 · 기록증</b>에서 공식 기록을 조회하고
-              자랑용 기록증 카드를 만들 수 있어요.{" "}
+              대회가 끝나면 각 대회방의 <b className="font-bold text-blue-600">🏅 완주 기록 · 기록증</b>에서 공식 기록을 조회할 수 있어요.{" "}
             </>
           ) : (
             lv.certNote + " "

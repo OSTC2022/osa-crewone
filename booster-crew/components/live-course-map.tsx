@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
+import { resolveCoursePins, type CoursePinKind } from "@/lib/live-course-pin";
 import {
   interpolateCoursePoint,
   type LiveRoom,
@@ -21,18 +22,20 @@ function escapeHtml(value: string): string {
   });
 }
 
-function makeLabelIcon(label: string, background: string): L.DivIcon {
+function makeLabelIcon(label: string, background: string, kind: CoursePinKind): L.DivIcon {
+  // 왕복 코스 통합 핀은 글자가 조금 길어(「출발 · 골인」) 좌우 여백을 살짝 줄여 다른 핀과 높이를 맞춘다
+  const pad = kind === "round-trip" ? "4px 8px" : "4px 7px";
   return L.divIcon({
     className: "live-map-pin",
     iconSize: [0, 0],
     iconAnchor: [0, 0],
-    html: `<div style="transform:translate(-50%,-130%);display:inline-flex;align-items:center;justify-content:center;background:${background};color:#fff;font-weight:800;font-size:10.5px;line-height:1;padding:4px 7px;border-radius:999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.3);white-space:nowrap">${escapeHtml(label)}</div>`,
+    html: `<div data-live-pin="${kind}" aria-label="${escapeHtml(label)}" style="transform:translate(-50%,-130%);display:inline-flex;align-items:center;justify-content:center;background:${background};color:#fff;font-weight:800;font-size:10.5px;line-height:1;padding:${pad};border-radius:999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.3);white-space:nowrap">${escapeHtml(label)}</div>`,
   });
 }
 
 /**
  * GPX 코스가 있을 때의 OpenStreetMap(Leaflet) 코스 지도 —
- * 코스 폴리라인·출발/골인·실측 통과 지점(흰 원)·러너 예상 위치 핀(배번)을 표시한다.
+ * 코스 폴리라인·출발/골인(왕복 코스는 「출발 · 골인」 통합 핀 1개)·실측 통과 지점(흰 원)·러너 예상 위치 핀(배번)을 표시한다.
  * next/dynamic(..., { ssr: false }) 으로만 불러온다.
  */
 export default function LiveCourseMap({
@@ -102,10 +105,14 @@ export default function LiveCourseMap({
     L.polyline(latlngs, { color: "#ffffff", weight: 8, opacity: 0.95 }).addTo(layer);
     L.polyline(latlngs, { color: "#2563eb", weight: 4, opacity: 0.9 }).addTo(layer);
 
-    const start = points[0];
     const finish = points[points.length - 1];
-    L.marker([start[0], start[1]], { icon: makeLabelIcon("출발", "#10b981"), interactive: false }).addTo(layer);
-    L.marker([finish[0], finish[1]], { icon: makeLabelIcon("골인", "#2563eb"), interactive: false }).addTo(layer);
+    // 출발·골인이 150m 이내인 왕복 코스는 「출발 · 골인」 통합 핀 1개, 편도 코스는 2개 핀
+    for (const pin of resolveCoursePins(points)) {
+      L.marker([pin.lat, pin.lng], {
+        icon: makeLabelIcon(pin.label, pin.color, pin.kind),
+        interactive: false,
+      }).addTo(layer);
+    }
 
     // 러너별: 실측 통과 지점(흰 원 + 러너 색 테두리), 현재 예상 위치 핀(배번)
     for (const runner of runners) {
