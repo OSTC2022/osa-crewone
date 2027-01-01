@@ -177,7 +177,7 @@ function RaceSearchField({
  * 069 — /my-plan 「대회 로드맵」 바
  *  · 서브 대회(🏁) → 메인 대회(🏆) 흐름을 D-Day 와 함께 한눈에 보여 준다.
  */
-export function RaceRoadmapBar({ setup, today }: { setup: PlanRaceSetup; today: string }) {
+export function RaceRoadmapBar({ setup, today, embedded = false }: { setup: PlanRaceSetup; today: string; embedded?: boolean }) {
   const items = useMemo(() => buildRaceRoadmap(setup, today), [setup, today]);
   const mainLabel = mainRaceDisplayName(setup);
   const mainDday = formatRaceDday(setup.mainDate, today).ddayLabel;
@@ -185,7 +185,11 @@ export function RaceRoadmapBar({ setup, today }: { setup: PlanRaceSetup; today: 
   return (
     <section
       data-testid="race-roadmap"
-      className="rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-blue-50/60 p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
+      className={
+        embedded
+          ? "rounded-xl border border-sky-100 bg-white/70 p-2.5"
+          : "rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-blue-50/60 p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h2 className="text-[12.5px] font-extrabold text-slate-900">🏁 대회 로드맵</h2>
@@ -257,12 +261,14 @@ export function MyPlanRaceSetup({
   raceOptions,
   summary,
   onSaved,
+  embedded = false,
 }: {
   setup: PlanRaceSetup;
   today: string;
   raceOptions: RaceOptionLite[];
   summary: PlanIntensitySummary;
   onSaved?: () => void;
+  embedded?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [event, setEvent] = useState<RaceSetupEvent>(setup.event);
@@ -355,7 +361,11 @@ export function MyPlanRaceSetup({
   return (
     <section
       data-testid="race-setup-card"
-      className="rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4"
+      className={
+        embedded
+          ? "rounded-xl border border-sky-100 bg-white/70 p-2.5"
+          : "rounded-2xl border border-sky-100 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-4"
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

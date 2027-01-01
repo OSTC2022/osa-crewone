@@ -4572,6 +4572,11 @@ export type TrainingPlan = {
    */
   weeklySignalsByWeek?: import('@/lib/elite-reds-brake').RedsSignalsByWeek
   /**
+   * 일별 컨디션 체크 기록(날짜 → 컨디션·증상·통증 부위) — plan_json 루트에 저장.
+   *  · 새 SQL 없음. 서버가 직전 주 기록으로 다음 주 훈련 볼륨·강도를 자동 조정한다.
+   */
+  dailyConditionsByDate?: import('@/lib/condition-scoring').DailyConditionsByDate
+  /**
    * 4단계 훈련 강도·양 프로필 — plan_json 루트에 저장된다(없는 기존 플랜은 balanced 로 하위호환).
    */
   intensityMode?: PlannerIntensityMode

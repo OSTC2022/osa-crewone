@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
+import { expandMyPlanHero, expectNoHorizontalOverflow, expectNoPageIssues, trackPageIssues } from "./helpers";
 
 /**
  * 2단계 QA — 069 「내 대회 설정(풀/하프/10km) · 서브 대회 훈련 연결 · 대회 로드맵」 390×844 모바일 E2E
@@ -30,6 +30,7 @@ test.describe("069 대회 설정 · 서브 대회 · 로드맵 (390×844)", () =
     const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
     expect(res?.status(), "/my-plan/preview HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expandMyPlanHero(page);
 
     // 로드맵 — 기본 플랜은 메인 대회만 (서브 대회 없음)
     const roadmap = page.locator('[data-testid="race-roadmap"]');
@@ -59,6 +60,7 @@ test.describe("069 대회 설정 · 서브 대회 · 로드맵 (390×844)", () =
     const res = await page.goto("/my-plan/preview?demo=10k-subs", { waitUntil: "networkidle" });
     expect(res?.status(), "/my-plan/preview?demo=10k-subs HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expandMyPlanHero(page);
 
     // 로드맵: 서브 10km(1/3) → 서브 하프(3/14) → 메인 10km(4/25)
     const roadmap = page.locator('[data-testid="race-roadmap"]');
@@ -134,6 +136,7 @@ test.describe("069 대회 설정 · 서브 대회 · 로드맵 (390×844)", () =
     const res = await page.goto("/my-plan/preview?demo=10k-subs", { waitUntil: "networkidle" });
     expect(res?.status(), "/my-plan/preview?demo=10k-subs HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expandMyPlanHero(page);
     await page.locator('[data-testid="race-setup-toggle"]').click();
     await expect(page.locator('[data-testid="race-setup-form"]')).toBeVisible();
 
@@ -197,6 +200,7 @@ test.describe("070 보강운동 포함 선택 — 러닝만 배정 회원 화면
     const res = await page.goto("/my-plan/preview?strength=off", { waitUntil: "networkidle" });
     expect(res?.status(), "/my-plan/preview?strength=off HTTP 200").toBe(200);
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
+    await expandMyPlanHero(page);
 
     // 러닝 훈련은 그대로 — 오늘의 훈련 카드 · 주간 훈련표 · 완료 체크
     await expect(page.locator('[data-testid="my-plan-today-card"]')).toBeVisible();
@@ -233,6 +237,7 @@ test.describe("070 보강운동 포함 선택 — 러닝만 배정 회원 화면
 
     const res = await page.goto("/my-plan/preview", { waitUntil: "networkidle" });
     expect(res?.status()).toBe(200);
+    await expandMyPlanHero(page);
     await expect(page.locator('[data-testid="my-plan-today-card"]')).toBeVisible();
     // 보강운동 카드·불러오기·주간 근거·달력 표시·보관함 링크 전부 0
     await expect(page.locator('[data-testid="my-plan-strength-section"]')).toHaveCount(0);

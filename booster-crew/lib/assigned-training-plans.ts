@@ -28,6 +28,12 @@ import {
   type RedsAdminSummary,
   type RedsSignals,
 } from "@/lib/elite-reds-brake";
+import {
+  applyConditionAdjustmentToDays,
+  normalizeDailyConditionsByDate,
+  summarizeConditionForTargetWeek,
+  type DailyConditionsByDate,
+} from "@/lib/condition-scoring";
 
 /* ------------------------------------------------------------------ */
 /*  타입                                                                */
@@ -100,7 +106,16 @@ export type MemberWeekFeedback = {
   signals?: RedsSignals;
 };
 
-export type MemberPlannerWeek = PlannerWeek & { coachNote: string | null; isAdjusted: boolean };
+export type MemberPlannerWeek = PlannerWeek & {
+  coachNote: string | null;
+  isAdjusted: boolean;
+  /** 일별 컨디션 점수로 자동 조정된 주차인지 */
+  conditionAdjusted?: boolean;
+  /** 이 주차 조정에 쓰인 직전 주(또는 시작 전) 컨디션 점수 */
+  conditionScore?: number | null;
+  /** 이 주차에 적용된 컨디션 조정 한 줄(예: "볼륨 90% · 강도 유지") */
+  conditionAdjustmentLabel?: string | null;
+};
 export type MemberTrainingPlan = Omit<TrainingPlan, "weeks"> & { weeks: MemberPlannerWeek[] };
 
 export type PlanReleaseInfo = {
@@ -236,6 +251,8 @@ export type MemberAssignedPlan = {
   strengthIncluded: boolean;
   /** 엘리트 코칭 엔진 2단계 — 「⚡ 엘리트 탄력·발목 강성 모드」(strengthIncluded === true && eliteStrengthMode === true 일 때만 회원 화면에 표시) */
   eliteStrengthMode: boolean;
+  /** 일별 컨디션 체크 기록 — plan_json 루트 dailyConditionsByDate 를 안전하게 정규화해 내려준다 */
+  dailyConditionsByDate: DailyConditionsByDate;
 };
 
 export type AdminAssignedPlanMeta = {
@@ -784,17 +801,43 @@ export function prepareMemberPlan(
   }
 
   const releasedRawWeeks = rawPlan.weeks.filter((w) => w.index <= release.releasedUntilWeek);
+  const dailyConditions = normalizeDailyConditionsByDate(rawPlan.dailyConditionsByDate);
   const weeks: MemberPlannerWeek[] = releasedRawWeeks.map((w) => {
     const review = byWeek.get(w.index);
     const adjusted = review ? normalizeAdjustedDays(review.adjusted_days_json) : null;
     const useAdjusted = Boolean(adjusted && adjustedDaysMatchWeek(adjusted, w.days));
-    const days = useAdjusted ? (adjusted as PlannerDay[]) : w.days;
+    let days = useAdjusted ? (adjusted as PlannerDay[]) : w.days;
+    // 일별 컨디션 자동 조정 — 코치 조정본(adjusted_days_json)이 있으면 코치 우선.
+    //  · 1주차: 훈련 시작 전 14일 기록, 2주차~: 직전 주의 일별 기록으로 점수·조정안을 계산해 이 주차에 반영한다.
+    let conditionAdjusted = false;
+    let conditionScore: number | null = null;
+    let conditionAdjustmentLabel: string | null = null;
+    if (!useAdjusted) {
+      const prevRaw = w.index > 1 ? rawPlan.weeks.find((x) => x.index === w.index - 1) ?? null : null;
+      const summary = summarizeConditionForTargetWeek({
+        targetWeek: { index: w.index, startDate: w.startDate, endDate: w.endDate },
+        previousWeek: prevRaw ? { startDate: prevRaw.startDate, endDate: prevRaw.endDate } : null,
+        records: dailyConditions,
+      });
+      if (summary.hasData && summary.adjustment) {
+        conditionScore = summary.score;
+        const needsChange = summary.adjustment.volumePct !== 100 || summary.adjustment.intensityAction !== "keep";
+        if (needsChange) {
+          days = applyConditionAdjustmentToDays(days, summary.adjustment);
+          conditionAdjusted = true;
+          conditionAdjustmentLabel = summary.adjustment.shortLabel;
+        }
+      }
+    }
     return {
       ...w,
       days,
       totalKm: round1(days.reduce((sum, d) => sum + (Number.isFinite(Number(d.distanceKm)) ? Number(d.distanceKm) : 0), 0)),
       coachNote: weekNotes[w.index]?.note ?? null,
       isAdjusted: useAdjusted,
+      conditionAdjusted,
+      conditionScore,
+      conditionAdjustmentLabel,
     };
   });
 
@@ -1065,6 +1108,7 @@ export function buildMemberAssignedPlan(
     raceSetup: readPlanRaceSetup(rawPlan, race),
     strengthIncluded: opts?.isAdmin ? strengthIncluded : false,
     eliteStrengthMode: opts?.isAdmin ? eliteStrengthMode : false,
+    dailyConditionsByDate: normalizeDailyConditionsByDate(rawPlan.dailyConditionsByDate),
   };
 }
 

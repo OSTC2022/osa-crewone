@@ -71,6 +71,7 @@ function buildPreviewPlan(
   ankleOn = false,
   ankleWeek?: number,
   reds?: string,
+  conditionDemo?: string,
 ) {
   const redsMode = reds === "yellow" || reds === "orange" || reds === "streak" ? reds : null;
   const weekShift = (ankleOn || redsMode) && ankleWeek != null && ankleWeek >= 1 ? Math.round(ankleWeek) : 1;
@@ -196,13 +197,31 @@ function buildPreviewPlan(
       released_until_week: 1,
     };
   }
+  // QA·E2E 용 — `?conditions=achilles|calf|plantar|stress_fracture|tired|good` 로 오늘(2026-12-28) 일별 컨디션 기록을 심는다.
+  //  · buildMemberAssignedPlan 이 그 기록으로 다음 주(2주차)를 자동 조정하고, 회복 기간의 러닝 세션은 대체운동으로 바뀐다.
+  const condArea = ["calf", "plantar", "achilles", "stress_fracture"].includes(String(conditionDemo ?? ""))
+    ? (conditionDemo as "calf" | "plantar" | "achilles" | "stress_fracture")
+    : null;
+  const condGood = conditionDemo === "good";
+  const condTired = conditionDemo === "tired";
+  if (condArea || condGood || condTired) {
+    plan.dailyConditionsByDate = {
+      [PREVIEW_TODAY]: {
+        date: PREVIEW_TODAY,
+        condition: condArea ? "pain" : condTired ? "tired" : "good",
+        symptoms: [],
+        painAreas: condArea ? [condArea] : [],
+        updatedAt: "2026-12-28T00:00:00.000Z",
+      },
+    };
+  }
   return buildMemberAssignedPlan(row, PREVIEW_TODAY, { reviews: [], isAdmin, nowMs: PREVIEW_NOW_MS });
 }
 
 export default async function MyPlanPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string; ankle?: string; week?: string; reds?: string }>;
+  searchParams: Promise<{ admin?: string; motion?: string; demo?: string; strength?: string; ankle?: string; week?: string; reds?: string; conditions?: string; hero?: string }>;
 }) {
   if (process.env.VERCEL_ENV === "production") notFound();
   const sp = await searchParams;
@@ -210,7 +229,7 @@ export default async function MyPlanPreviewPage({
   const hiddenIds = [...DEFAULT_HIDDEN_STRENGTH_EXERCISE_IDS];
   const ankleWeekRaw = Number(sp.week);
   const ankleWeek = Number.isInteger(ankleWeekRaw) && ankleWeekRaw >= 1 && ankleWeekRaw <= 26 ? ankleWeekRaw : undefined;
-  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek, sp.reds);
+  const plan = buildPreviewPlan(isAdmin, sp.demo, sp.strength === "off", sp.ankle === "1", ankleWeek, sp.reds, sp.conditions);
   if (!plan) notFound();
   const actualsByDate = summarizeActualLogs([
     { activity_date: "2026-12-28", distance_km: 7.66, duration_seconds: 2730, activity_type: "OUTDOOR_RUN", source: "garmin" },
@@ -227,6 +246,8 @@ export default async function MyPlanPreviewPage({
       initialMotionOverrides={isAdmin ? previewMotionOverrides(sp.motion) : undefined}
       initialHiddenIds={isAdmin ? hiddenIds : undefined}
       raceOptions={PREVIEW_RACE_OPTIONS}
+      initialHeroExpanded={sp.hero === "expanded" ? true : sp.hero === "collapsed" ? false : isAdmin}
+      conditionApiEnabled={false}
     />
   );
 }

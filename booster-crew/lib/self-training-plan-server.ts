@@ -336,6 +336,10 @@ export async function updateSelfPlanIntensity(
   if (stored.weeklySignalsByWeek && typeof stored.weeklySignalsByWeek === 'object') {
     rebuilt.weeklySignalsByWeek = stored.weeklySignalsByWeek as TrainingPlanWeeklySignals;
   }
+  // 일별 컨디션 체크 기록도 강도 재계산에서 그대로 유지한다(다음 주 자동 조정 근거)
+  if (stored.dailyConditionsByDate && typeof stored.dailyConditionsByDate === 'object') {
+    rebuilt.dailyConditionsByDate = stored.dailyConditionsByDate as NonNullable<TrainingPlan['dailyConditionsByDate']>;
+  }
   const setup = readStoredRaceSetup(stored) as PlanRaceSetup | null;
   const finalPlan = setup ? applyRaceSetupToPlan(rebuilt, setup) : rebuilt;
   finalPlan.strengthIncluded = false;

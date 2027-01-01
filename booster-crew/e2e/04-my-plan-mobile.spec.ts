@@ -136,7 +136,7 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     expectNoPageIssues(issues, "/my-plan/preview");
   });
 
-  test("주간 달력 7칸 — 3단(날짜·종류·거리) 줄바꿈/겹침 0 · 월 바뀜 1/1 · 실제 기록 점 · 💪는 진짜 근력일만 (관리자 미리보기)", async ({
+  test("세로형 주간 달력 — 요일·날짜·유형 배지·거리·완료/실제 표시 · 💪는 진짜 근력일만 (관리자 미리보기)", async ({
     page,
   }) => {
     await stubPlanApis(page);
@@ -145,38 +145,33 @@ test.describe("/my-plan 맞춤 훈련 (390×844)", () => {
     await grid.scrollIntoViewIfNeeded();
     await expect(grid).toBeVisible();
 
-    // 주간 운동생리학 근거 1줄
+    // 주간 운동생리학 근거 1줄 (관리자만)
     await expect(page.locator('[data-testid="my-plan-week-why"]')).toContainText("기초 적응기");
     await expect(page.locator('[data-testid="my-plan-week-why"]')).toContainText("주 3회");
 
-    const cells = grid.locator('button[data-testid^="plan-day-"]');
-    await expect(cells).toHaveCount(7);
+    const rows = grid.locator('button[data-testid^="plan-day-"]');
+    await expect(rows).toHaveCount(7);
     const dates = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"];
     for (const d of dates) {
-      const cell = page.locator(`[data-testid="plan-day-${d}"]`);
-      await expect(cell).toBeVisible();
-      const metrics = await cell.evaluate((el) => {
-        const spans = Array.from(el.querySelectorAll("span")).filter((s) => s.children.length === 0);
-        return {
-          w: el.clientWidth,
-          scrollW: el.scrollWidth,
-          scrollH: el.scrollHeight,
-          clientH: el.clientHeight,
-          labels: spans.map((s) => ({ text: (s.textContent ?? "").trim(), ws: getComputedStyle(s).whiteSpace })),
-        };
-      });
-      expect(metrics.scrollW, `${d} 셀 가로 넘침 없음`).toBeLessThanOrEqual(metrics.w + 1);
-      expect(metrics.scrollH, `${d} 셀 세로 넘침(줄바꿈) 없음`).toBeLessThanOrEqual(metrics.clientH + 1);
-      const kindSpan = metrics.labels.find((l) => ["이지", "휴식", "스피드", "LSD"].includes(l.text));
-      expect(kindSpan, `${d} 종류 한 줄 라벨`).toBeTruthy();
-      expect(kindSpan?.ws, `${d} whitespace-nowrap`).toBe("nowrap");
+      const row = page.locator(`[data-testid="plan-day-${d}"]`);
+      await expect(row).toBeVisible();
+      const metrics = await row.evaluate((el) => ({ w: el.clientWidth, sw: el.scrollWidth }));
+      expect(metrics.sw, `${d} 행 가로 넘침 없음`).toBeLessThanOrEqual(metrics.w + 1);
     }
 
-    // 1단 날짜 숫자 — 월이 바뀌는 1/1 만 "1/1", 나머지는 숫자만
-    await expect(page.locator('[data-testid="plan-day-2026-12-28"]')).toContainText("28");
+    // 세로 행 — 요일 · 날짜(월 바뀜 1/1) · 유형 배지 · 거리
+    const mon = page.locator('[data-testid="plan-day-2026-12-28"]');
+    await expect(mon).toContainText("월");
+    await expect(mon).toContainText("28");
+    await expect(mon).toContainText("이지런");
+    await expect(mon).toContainText("9k");
+    await expect(page.locator('[data-testid="plan-day-2026-12-29"]')).toContainText("휴식");
     await expect(page.locator('[data-testid="plan-day-2027-01-01"]')).toContainText("1/1");
     await expect(page.locator('[data-testid="plan-day-2027-01-03"]')).toContainText("LSD");
     await expect(page.locator('[data-testid="plan-day-2027-01-03"]')).toContainText("14k");
+
+    // 완료 체크(퀵 체크) 버튼 7개 — 행 오른쪽에 표시
+    await expect(grid.locator('button[data-testid^="plan-quickcheck-"]')).toHaveCount(7);
 
     // ② 48시간 규칙 — 연속 이틀 💪 0건 (월·금·일만 💪)
     const strengthFlags = {
@@ -690,10 +685,19 @@ test.describe("066 주간 공개 게이트 · 월간 달력 숨김 (390×844)", 
     await expect(page.locator('[data-testid="my-plan-view"]')).toBeVisible();
 
     // ① 월간 달력 숨김 — 주간 달력 단일 표시, 월간 전환 버튼·월간 뷰 없음
-    await expect(page.locator('[data-testid="my-plan-cal-month"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="my-plan-slider"]')).toHaveAttribute("data-active-slide", "week");
+    await expect(page.locator('[data-testid="my-plan-slide-tab-week"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="my-plan-slide-tab-month"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-slide-tab-guide"]')).toBeVisible();
     await expect(page.locator('[data-testid="my-plan-month-view"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="my-plan-cal-week-only"]')).toHaveText("주간 달력");
     await expect(page.locator('[data-testid="my-plan-admin-gate-note"]')).toHaveCount(0);
+    // 월간 슬라이드는 잠금 안내 — 미공개 미래 주차 날짜가 DOM 에 없다
+    await page.locator('[data-testid="my-plan-slide-tab-month"]').click();
+    await expect(page.locator('[data-testid="my-plan-month-locked"]')).toContainText("월간 달력은 잠겨 있어요");
+    await expect(page.locator('[data-testid="my-plan-month-view"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toHaveCount(0);
+    await page.locator('[data-testid="my-plan-slide-tab-week"]').click();
+    await expect(page.locator('[data-testid="my-plan-slider"]')).toHaveAttribute("data-active-slide", "week");
 
     // ② 공개 범위 — 1주차(12/28~1/3)만 내려오고 2주차(1/4~) 날짜는 DOM 에 없다
     await expect(page.locator('[data-testid="my-plan-week-grid"] button[data-testid^="plan-day-"]')).toHaveCount(7);
@@ -758,19 +762,19 @@ test.describe("066 주간 공개 게이트 · 월간 달력 숨김 (390×844)", 
 
     // 관리자 안내 · 주간/월간 전환 · 월간 달력 보임
     await expect(page.locator('[data-testid="my-plan-admin-gate-note"]')).toContainText("회원 화면에서는 월간 달력이 숨겨지고");
-    await expect(page.locator('[data-testid="my-plan-cal-week-only"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="my-plan-cal-month"]')).toBeVisible();
+    await expect(page.locator('[data-testid="my-plan-slide-tab-week"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="my-plan-slide-tab-month"]')).toBeVisible();
 
-    // 월간 달력 — 12월 → 다음 달(2027-01) 로 이동하면 미래 주차 날짜(1/4~)까지 보인다
-    await page.locator('[data-testid="my-plan-cal-month"]').click();
+    // 월간 달력 슬라이드 — 12월 → 다음 달(2027-01) 로 이동하면 미래 주차 날짜(1/4~)까지 보인다
+    await page.locator('[data-testid="my-plan-slide-tab-month"]').click();
     await expect(page.locator('[data-testid="my-plan-month-view"]')).toBeVisible();
     await expect(page.locator('[data-testid="my-plan-month-view"]')).toContainText("2026년 12월");
     await page.locator('[data-testid="my-plan-month-next"]').click();
     await expect(page.locator('[data-testid="my-plan-month-view"]')).toContainText("2027년 1월");
     await expect(page.locator('[data-testid="plan-day-2027-01-04"]')).toBeVisible();
 
-    // 주간 달력 복귀 → 다음 주 → 활성 → 2주차로 이동(미래 주차 열람)
-    await page.locator('[data-testid="my-plan-cal-week"]').click();
+    // 주간 달력 슬라이드 복귀 → 다음 주 → 활성 → 2주차로 이동(미래 주차 열람)
+    await page.locator('[data-testid="my-plan-slide-tab-week"]').click();
     await expect(page.locator('[data-testid="my-plan-week-view"]')).toBeVisible();
     const nextBtn = page.locator('[data-testid="my-plan-week-next"]');
     await expect(nextBtn).toBeEnabled();
