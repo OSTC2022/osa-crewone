@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 
 import { isEmailLike } from "@/lib/account";
 import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
+import { apiMessage, localizeRateLimitResponse, requestLocale } from "@/lib/i18n/api-messages";
 import { buildEmailVerificationEmail, sendMail } from "@/lib/mailer";
 import { hashPassword } from "@/lib/password";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -14,12 +15,14 @@ const EXPIRES_MINUTES = 10;
 
 /** 회원가입 이메일 6자리 인증번호 발송 (1분 쿨타임) */
 export async function POST(request: Request) {
+  // 🌐 요청 로케일 — crewone_country 쿠키가 KR·없음이면 ko(기존 한국어 그대로), SG·MY·PH 면 en
+  const locale = requestLocale(request);
   // 메일 발송이 있는 인증 API — IP당 5회/분 (같은 이메일 1분 쿨타임은 아래에서 다시 검사)
   const limited = await enforceRateLimit(request, "auth:send-email-code");
-  if (limited) return limited;
+  if (limited) return localizeRateLimitResponse(limited, locale);
   const body = await readJsonBody(request);
   const email = str(body.email).trim().toLowerCase();
-  if (!email || !isEmailLike(email)) return jsonError("올바른 이메일 주소를 입력해 주세요.");
+  if (!email || !isEmailLike(email)) return jsonError(apiMessage("invalidEmail", locale));
 
   const db = getDb();
   const { data: existing } = await db
@@ -28,7 +31,7 @@ export async function POST(request: Request) {
     .ilike("email", email)
     .maybeSingle();
   if (existing) {
-    return jsonError("이미 가입된 이메일입니다. 비밀번호 찾기를 이용해 주세요.", 409);
+    return jsonError(apiMessage("emailAlreadyRegistered", locale), 409);
   }
 
   const { data: latestRows } = await db
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
     const elapsed = (Date.now() - new Date(latest.created_at).getTime()) / 1000;
     if (elapsed < COOLDOWN_SECONDS) {
       const wait = Math.max(1, Math.ceil(COOLDOWN_SECONDS - elapsed));
-      return jsonError(`인증번호는 ${wait}초 후에 다시 발송할 수 있습니다.`, 429);
+      return jsonError(apiMessage("emailCodeCooldown", locale, { wait }), 429);
     }
   }
 
@@ -57,13 +60,13 @@ export async function POST(request: Request) {
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
   });
-  if (error) return jsonError("인증번호를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
+  if (error) return jsonError(apiMessage("emailCodeSaveFailed", locale), 500);
 
-  const mail = buildEmailVerificationEmail({ code, expiresMinutes: EXPIRES_MINUTES });
+  const mail = buildEmailVerificationEmail({ code, expiresMinutes: EXPIRES_MINUTES, locale });
   const result = await sendMail({ to: email, ...mail });
 
   if (!result.delivered && result.provider !== "none") {
-    return jsonError("인증번호 메일을 발송하지 못했습니다. 잠시 후 다시 시도해 주세요.", 502);
+    return jsonError(apiMessage("emailCodeSendFailed", locale), 502);
   }
 
   const payload: Record<string, unknown> = {
@@ -76,10 +79,9 @@ export async function POST(request: Request) {
   if (!result.delivered) {
     // 메일 서버 연결 전 초기 운영/개발 환경: 화면에서 안내할 테스트 인증번호를 함께 돌려준다.
     payload.devCode = code;
-    payload.message =
-      "메일 발송 서비스 연결 전이라 테스트 인증번호를 화면에 안내합니다. 메일 서버 연결 후에는 이메일로만 발송됩니다.";
+    payload.message = apiMessage("emailCodeDevNotice", locale);
   } else {
-    payload.message = `인증번호를 ${email}로 보냈습니다. ${EXPIRES_MINUTES}분 안에 입력해 주세요.`;
+    payload.message = apiMessage("emailCodeSent", locale, { email, expires: EXPIRES_MINUTES });
   }
   return jsonOk(payload);
 }

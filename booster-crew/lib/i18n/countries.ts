@@ -416,6 +416,26 @@ export function isCountryCode(value: unknown): value is CountryCode {
 }
 
 /**
+ * 소셜 신규 가입(oauth/complete)에 저장할 국가 결정
+ *  · body.country 가 지원 국가(KR·SG·MY·PH)면 그 값을 우선(검증된 값만)
+ *  · 없거나 알 수 없으면 쿠키(crewone_country) → 그래도 없으면 KR
+ */
+export function resolveSignupCountry(bodyCountry: unknown, cookieCountry: string | null | undefined): CountryCode {
+  const fromBody = typeof bodyCountry === "string" ? bodyCountry.trim().toUpperCase() : "";
+  if (isCountryCode(fromBody)) return fromBody;
+  return normalizeCountryCode(cookieCountry);
+}
+
+/** 국가 코드 → crew_members.country · time_zone 에 저장할 값 (KR → KR / Asia/Seoul) */
+export function signupCountryMeta(country: CountryCode | string | null | undefined): {
+  country: CountryCode;
+  timeZone: string;
+} {
+  const cfg = getCountry(country);
+  return { country: cfg.code, timeZone: cfg.timeZone };
+}
+
+/**
  * 🌍 화면 언어 결정 — 한국(KR)은 한국어(ko), 그 외 글로벌(SG·MY·PH)은 English(en).
  *  · 모르는 값·빈 값은 KR 로 정규화되므로 한국어로 안전하게 떨어진다(기존 화면 100% 유지).
  */

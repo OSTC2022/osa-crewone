@@ -13,7 +13,6 @@ import { isCalendarMonthKey } from "@/lib/crew-events";
 import { loadCrewCalendarMonth } from "@/lib/crew-events-server";
 import { COUNTRY_COOKIE, getLocaleFromCountry, normalizeCountryCode, todayDateKeyForCountry } from "@/lib/i18n/countries";
 import { formatMessage, getMessages } from "@/lib/i18n/messages";
-import { getRequestLocale } from "@/lib/i18n/server";
 import {
   buildEntryOgDescription,
   buildEntryOgTitle,
@@ -23,7 +22,7 @@ import {
   type EntryLocale,
   type EntryRunInfo,
 } from "@/lib/kakao-entry";
-import { isDateKey, todayKstDateKey } from "@/lib/kst";
+import { isDateKey } from "@/lib/kst";
 import {
   SITE_LOCALE,
   SITE_NAME_EN,
@@ -58,7 +57,13 @@ type PageProps = {
  */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { token } = await params;
-  const [found, locale] = await Promise.all([getShared(token), getRequestLocale()]);
+  const [found, jar] = await Promise.all([getShared(token), cookies()]);
+  // 🌐 본문과 같은 기준 — 방문자 국가 쿠키(crewone_country)의 시간대로 "오늘"을 계산한다.
+  //  · 자정 경계에서 미리보기(메타)의 다음 정기런과 본문 목록이 하루 어긋나지 않게 한다.
+  //  · 쿠키가 없거나 KR 이면 Asia/Seoul 그대로(기존과 동일) · SG/MY/PH 는 Asia/Singapore · Kuala_Lumpur · Manila
+  const visitorCountry = normalizeCountryCode(jar.get(COUNTRY_COOKIE)?.value);
+  const locale = getLocaleFromCountry(visitorCountry);
+  const todayKey = todayDateKeyForCountry(visitorCountry);
   const mt = getMessages(locale).cal;
   if (!found) {
     return {
@@ -72,7 +77,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   let nextRun: EntryRunInfo | null = null;
   try {
-    const week = await getRsvpWeek(token, todayKstDateKey());
+    const week = await getRsvpWeek(token, todayKey);
     if (week) {
       const picked = pickNextEntryRun(week.items.map(entryRunFromRsvpItem), week.todayKey);
       if (picked) nextRun = picked;
@@ -99,7 +104,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description,
       url,
       siteName: SITE_NAME_EN,
-      locale: SITE_LOCALE,
+      locale: locale === "en" ? "en_US" : SITE_LOCALE,
       type: "website",
       images: [
         {

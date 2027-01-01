@@ -123,7 +123,7 @@ export function OAuthCompleteView({
   next: string;
 }) {
   const router = useRouter();
-  const { locale } = useI18n();
+  const { locale, country } = useI18n();
   const en = locale === "en";
   const T = TEXT[en ? "en" : "ko"];
   const isKakao = provider === "kakao";
@@ -196,6 +196,8 @@ export function OAuthCompleteView({
           name: name.trim(),
           crewCode: code || undefined,
           teamId: teamId || undefined,
+          // 🌐 가입 국가(검증된 KR·SG·MY·PH) — 서버가 crew_members.country · time_zone 저장에 사용
+          country,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

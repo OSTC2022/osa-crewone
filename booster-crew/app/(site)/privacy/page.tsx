@@ -1,14 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = {
-  title: "개인정보처리방침",
-  description: "CrewOne(크루원) 개인정보처리방침 — 수집 항목, 수집 목적, 보유·파기, 타인 비공개 원칙, 문의처를 안내합니다.",
-};
+import { PrivacyPageEn } from "@/components/legal/privacy-en";
+import { getRequestLocale } from "@/lib/i18n/server";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getRequestLocale();
+  if (locale === "en") {
+    return {
+      title: "Privacy Policy",
+      description:
+        "CrewOne Privacy Policy — what we collect, how we use and retain it, who processes it, your rights and how to contact us.",
+    };
+  }
+  return {
+    title: "개인정보처리방침",
+    description: "CrewOne(크루원) 개인정보처리방침 — 수집 항목, 수집 목적, 보유·파기, 타인 비공개 원칙, 문의처를 안내합니다.",
+  };
+}
 
 const UPDATED = "2026년 12월 21일";
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  // 🌐 crewone_country 쿠키가 SG·MY·PH(en)면 English Privacy Policy, KR·없음이면 기존 한국어 원문 그대로
+  const locale = await getRequestLocale();
+  if (locale === "en") return <PrivacyPageEn />;
   return (
     <div className="mx-auto max-w-3xl space-y-5" data-testid="privacy-page">
       <section className="panel relative overflow-hidden p-5 sm:p-8">

@@ -3,6 +3,7 @@ import { after } from "next/server";
 
 import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
 import { issueSession, setSessionCookie } from "@/lib/auth";
+import { COUNTRY_COOKIE, resolveSignupCountry, signupCountryMeta } from "@/lib/i18n/countries";
 import { inviteSlugFromCookieHeader } from "@/lib/invite-links";
 import { recordInviteSignup } from "@/lib/invite-links-server";
 import {
@@ -65,6 +66,12 @@ export async function POST(request: Request) {
     .slice(0, 8);
   const teamId = str(body.teamId) || null;
   const db = getDb();
+
+  // 🌐 소셜 신규 가입 국가·시간대 — 요청 body 의 검증된 country 우선, 없으면 crewone_country 쿠키, 기본 KR
+  //  · SG → Asia/Singapore · MY → Asia/Kuala_Lumpur · PH → Asia/Manila · KR → Asia/Seoul
+  //  · crew_members.country · time_zone (069_global_country_signup.sql) 에 함께 저장한다
+  const signupCountry = resolveSignupCountry(body.country, jar.get(COUNTRY_COOKIE)?.value);
+  const signupMeta = signupCountryMeta(signupCountry);
 
   // 같은 소셜 계정이 이미 연결돼 있으면(중복 제출 등) 그 회원으로 바로 로그인 처리
   const { data: linkedRaw } = await db
@@ -136,6 +143,8 @@ export async function POST(request: Request) {
       team_id: validTeamId,
       crew_role: "member",
       join_status: joinStatus,
+      country: signupMeta.country,
+      time_zone: signupMeta.timeZone,
       updated_at: now,
     })
     .select("id")

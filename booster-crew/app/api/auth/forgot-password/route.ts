@@ -1,13 +1,9 @@
 import { isEmailLike, normalizeUsername } from "@/lib/account";
 import { jsonError, jsonOk, readJsonBody, str } from "@/lib/api";
 import { isValidPhone, normalizePhone } from "@/lib/format";
+import { apiMessage, localizeRateLimitResponse, requestLocale } from "@/lib/i18n/api-messages";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import {
-  MAIL_NOT_CONFIGURED_MESSAGE,
-  buildPasswordResetEmail,
-  isMailConfigured,
-  sendMail,
-} from "@/lib/mailer";
+import { buildPasswordResetEmail, isMailConfigured, mailNotConfiguredMessage, sendMail } from "@/lib/mailer";
 import {
   RESET_TOKEN_TTL_MINUTES,
   createResetToken,
@@ -28,25 +24,27 @@ export const dynamic = "force-dynamic";
  *  · 계정 존재 여부·토큰·재설정 링크는 응답에 절대 직접 노출하지 않는다.
  *  · 메일 발송 서비스(RESEND_API_KEY / SMTP_URL)가 연결되지 않았으면 발송하지 못했음을 안내한다.
  *    (플랫폼 관리자 /admin 에서 요청된 재설정 링크를 확인·전달할 수 있다)
+ *  · 🌐 요청 로케일(crewone_country 쿠키) — KR·없음이면 기존 한국어 그대로, SG·MY·PH 면 응답·메일 모두 영문
  */
 export async function POST(request: Request) {
+  const locale = requestLocale(request);
   // 메일 발송이 있는 인증 API — IP당 5회/분
   const limited = await enforceRateLimit(request, "auth:forgot-password");
-  if (limited) return limited;
+  if (limited) return localizeRateLimitResponse(limited, locale);
   const body = await readJsonBody(request);
   const username = normalizeUsername(body.username);
   const name = str(body.name);
   const contactRaw = str(body.contact);
 
-  if (!username) return jsonError("아이디(또는 이메일)를 입력해 주세요.");
-  if (name.length < 2) return jsonError("이름을 2자 이상 입력해 주세요.");
-  if (!contactRaw) return jsonError("연락처(또는 이메일)를 입력해 주세요.");
+  if (!username) return jsonError(apiMessage("forgotUsernameRequired", locale));
+  if (name.length < 2) return jsonError(apiMessage("forgotNameRequired", locale));
+  if (!contactRaw) return jsonError(apiMessage("forgotContactRequired", locale));
 
   const contactIsEmail = isEmailLike(contactRaw.toLowerCase());
   const contactEmail = contactIsEmail ? contactRaw.toLowerCase() : "";
   const contactPhone = contactIsEmail ? "" : normalizePhone(contactRaw);
   if (!contactIsEmail && !isValidPhone(contactPhone)) {
-    return jsonError("연락처(또는 이메일)를 정확히 입력해 주세요.");
+    return jsonError(apiMessage("forgotContactInvalid", locale));
   }
 
   const db = getDb();
@@ -63,7 +61,8 @@ export async function POST(request: Request) {
   }
 
   const mailReady = isMailConfigured();
-  const genericOk = "입력하신 정보와 일치하는 계정이 있으면 재설정 안내를 보내드립니다. 메일함에서 [크루원] 비밀번호 재설정 안내를 확인해 주세요. (링크 유효시간 30분)";
+  const notConfigured = mailNotConfiguredMessage(locale);
+  const genericOk = apiMessage("forgotGenericOk", locale);
 
   const contactMatches = Boolean(
     member &&
@@ -76,7 +75,7 @@ export async function POST(request: Request) {
 
   if (!member || !contactMatches) {
     // 계정이 없거나 정보가 다름 — 응답으로 계정 존재 여부를 드러내지 않는다
-    return jsonOk({ sent: false, message: mailReady ? genericOk : MAIL_NOT_CONFIGURED_MESSAGE });
+    return jsonOk({ sent: false, message: mailReady ? genericOk : notConfigured });
   }
 
   // 이전 미사용 토큰은 폐기 (한 계정에 유효 토큰 1개만)
@@ -96,7 +95,7 @@ export async function POST(request: Request) {
   });
   if (insertError) {
     console.error("[forgot-password] token insert failed:", insertError.message);
-    return jsonError("재설정 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
+    return jsonError(apiMessage("forgotProcessFailed", locale), 500);
   }
 
   const toEmail =
@@ -111,12 +110,13 @@ export async function POST(request: Request) {
       resetUrl,
       expiresMinutes: RESET_TOKEN_TTL_MINUTES,
       siteUrl: siteUrlFromEnv(),
+      locale,
     });
     const result = await sendMail({ to: toEmail, ...mail });
     if (result.delivered) {
       return jsonOk({ sent: true, message: genericOk });
     }
-    return jsonOk({ sent: false, message: MAIL_NOT_CONFIGURED_MESSAGE });
+    return jsonOk({ sent: false, message: notConfigured });
   }
 
   // 등록된 이메일이 없거나 메일 발송 서비스가 아직 연결되지 않음 → 운영자 전달 안내
@@ -125,5 +125,5 @@ export async function POST(request: Request) {
     member.id,
     mailReady ? "(no email on account)" : "(mail not configured)",
   );
-  return jsonOk({ sent: false, message: MAIL_NOT_CONFIGURED_MESSAGE });
+  return jsonOk({ sent: false, message: notConfigured });
 }
