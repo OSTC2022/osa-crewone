@@ -810,7 +810,7 @@ export function PublicCalendarRsvp({
   return (
     <>
       {/* ── 1) 크루 캘린더 (최상단) — 크루명 + 월간 달력 ── */}
-      <section className="panel relative overflow-hidden p-4 sm:p-5" data-testid="public-calendar-section" data-month={month.monthKey}>
+      <section className="panel relative overflow-hidden p-3.5 sm:p-5" data-testid="public-calendar-section" data-month={month.monthKey}>
         <div className="pointer-events-none absolute -top-16 -right-14 h-40 w-40 rounded-full bg-blue-100/70 blur-3xl" />
         <div className="relative">
           <div className="flex items-start justify-between gap-2">
@@ -836,7 +836,7 @@ export function PublicCalendarRsvp({
             ) : null}
           </div>
 
-          <div className="mt-3 flex items-center gap-1.5">
+          <div className="mt-2.5 flex items-center gap-1.5">
             <button
               type="button"
               data-testid="public-calendar-prev"
@@ -878,9 +878,9 @@ export function PublicCalendarRsvp({
             </button>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-7 gap-1 text-center text-[10.5px] font-extrabold sm:text-[11px]">
+          <div className="mt-1.5 grid grid-cols-7 gap-1 text-center text-[10.5px] font-extrabold sm:text-[11px]">
             {weekdayShort.map((label, i) => (
-              <div key={label} className={`py-1 ${i === 0 ? "text-rose-400" : i === 6 ? "text-blue-400" : "text-slate-400"}`}>
+              <div key={label} className={`py-0.5 ${i === 0 ? "text-rose-400" : i === 6 ? "text-blue-400" : "text-slate-400"}`}>
                 {label}
               </div>
             ))}
@@ -908,7 +908,7 @@ export function PublicCalendarRsvp({
                       : formatMessage(cb.dayAria, { date: cell.dateKey })
                   }
                   onClick={() => selectDate(cell.dateKey)}
-                  className={`relative flex h-[54px] flex-col items-center justify-start rounded-xl border pt-1.5 transition-colors ${
+                  className={`relative flex h-[46px] flex-col items-center justify-start rounded-xl border pt-1 transition-colors sm:h-[56px] ${
                     isSelected
                       ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                       : cell.inMonth
@@ -931,7 +931,7 @@ export function PublicCalendarRsvp({
                   >
                     {cell.day}
                   </span>
-                  <span className="mt-1 flex h-1.5 items-center justify-center gap-[3px]" aria-hidden>
+                  <span className="mt-0.5 flex h-1.5 items-center justify-center gap-[3px]" aria-hidden>
                     {dots.map((cls, i) => (
                       <span key={i} className={`h-1.5 w-1.5 rounded-full ${cls}`} />
                     ))}
@@ -951,7 +951,7 @@ export function PublicCalendarRsvp({
       {/* ── 2) 선택한 날짜 — 일정 목록(여러 개면 전환) + 참여(투표) 박스 하나 ── */}
       <section
         ref={daySectionRef}
-        className="panel p-4 sm:p-5"
+        className="panel p-3.5 sm:p-5"
         data-testid="public-day-section"
         data-selected-date={selection.date}
         data-rsvp-enabled={enabled ? "true" : "false"}
