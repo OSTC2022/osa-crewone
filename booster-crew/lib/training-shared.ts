@@ -3,6 +3,14 @@
  * (OneStep-Coach 주간 러닝 훈련 스케줄 구조를 크루원 크루 단위로 이식)
  */
 import type { CrewRegularRunSchedule } from "./crew-regular-run";
+import {
+  normalizeMapLinkInput,
+  normalizeSmartTrainingTime,
+  parseSmartTrainingTimes,
+  type TrainingPresetView,
+} from "./training-input";
+
+export type { TrainingPresetFields, TrainingPresetKind, TrainingPresetView } from "./training-input";
 
 export const TRAINING_WEEKDAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"] as const;
 /** 영문 요일 약어 — MON=0 … SUN=6 (trainingWeekdayLabels("en") 로 고른다 · 기본 ko 무회귀) */
@@ -114,6 +122,8 @@ export type TrainingWeekBundle = {
     weekSnapshots: TrainingSnapshotView[];
     templates: TrainingSnapshotView[];
     places: TrainingPlaceView[];
+    /** 훈련 프리셋(내용·스케줄) — 주간 훈련 하루 내용(day) · 정기런(regular) */
+    presets: TrainingPresetView[];
   };
   canEdit: boolean;
   members: TrainingMemberOption[];
@@ -183,22 +193,31 @@ export function formatWeekRangeLabel(weekStart: string, locale: string | null | 
   return `${startText} ~ ${endText}`;
 }
 
-/** HH:MM 정규화 */
+/**
+ * HH:MM 정규화 — 숫자만 입력해도 스마트 변환("1730"→"17:30" · "930"→"09:30" · "19"→"19:00")
+ *  · "17:30" · "9:05" · "17:30:00" 같은 기존 표기도 그대로 받는다
+ *  · 범위 밖(25:00 등)·형식 오류는 null
+ */
 export function normalizeTrainingTime(value: string | null | undefined): string | null {
   const raw = value?.trim() ?? "";
   if (!raw) return null;
-  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
-  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  const withSeconds = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw);
+  if (withSeconds) {
+    const hour = Number(withSeconds[1]);
+    const minute = Number(withSeconds[2]);
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+    if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+    return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  }
+  return normalizeSmartTrainingTime(raw);
 }
 
 export function parseTrainingTimeList(value: string | null | undefined): string[] {
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return [];
+  const parsed = parseSmartTrainingTimes(raw);
+  if (parsed.ok) return parsed.times;
+  // 스마트 변환 실패(예: "25:00") — 기존 방식대로 유효한 토큰만 남긴다
   const seen = new Set<string>();
   const times: string[] = [];
   for (const part of raw.split(/[,，\n/|·]+/)) {
@@ -298,7 +317,11 @@ export function normalizeSnapshotDays(raw: unknown): TrainingDayInput[] {
       target_distance: String(row.target_distance ?? ""),
       target_pace: String(row.target_pace ?? ""),
       location_label: String(row.location_label ?? ""),
-      map_url: String(row.map_url ?? ""),
+      map_url: (() => {
+        const rawMap = String(row.map_url ?? "");
+        const checked = normalizeMapLinkInput(rawMap);
+        return checked.ok ? checked.value : rawMap;
+      })(),
       is_hidden: Boolean(row.is_hidden),
       is_regular_run: Boolean(row.is_regular_run),
     });

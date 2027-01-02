@@ -31,6 +31,7 @@ export const CREW_REGULAR_RUN_MEMO_MAX = 200;
 export const CREW_REGULAR_RUN_SUMMARY_MAX = 600;
 export const CREW_REGULAR_RUN_DISTANCE_MAX = 40;
 export const CREW_REGULAR_RUN_PACE_MAX = 40;
+export const CREW_REGULAR_RUN_MAP_MAX = 500;
 
 export function crewRegularRunSettingKey(crewId: string): string {
   return `${CREW_REGULAR_RUN_SETTING_PREFIX}${String(crewId ?? "").trim()}`;
@@ -45,6 +46,8 @@ export type CrewRegularRunSchedule = {
   time: string | null;
   /** 기본 장소 (선택) */
   location: string;
+  /** 장소 지도/주소 링크 (선택 · https://...) */
+  mapUrl: string;
   /** 정기런 이름 (비우면 "정기런") */
   title: string;
   /** 정기런 메모 (선택) */
@@ -68,6 +71,7 @@ export const EMPTY_CREW_REGULAR_RUN_SCHEDULE: CrewRegularRunSchedule = {
   weekdays: [],
   time: null,
   location: "",
+  mapUrl: "",
   title: "",
   memo: "",
   repeatTraining: false,
@@ -136,6 +140,7 @@ export function normalizeCrewRegularRunSetting(raw: unknown): CrewRegularRunSche
     weekdays,
     time,
     location: clampText(rec.location, CREW_REGULAR_RUN_LOCATION_MAX),
+    mapUrl: clampText(rec.mapUrl ?? rec.map_url, CREW_REGULAR_RUN_MAP_MAX),
     title: clampText(rec.title, CREW_REGULAR_RUN_TITLE_MAX),
     memo: clampText(rec.memo, CREW_REGULAR_RUN_MEMO_MAX),
     repeatTraining: rec.repeatTraining === true,
@@ -154,6 +159,7 @@ export function crewRegularRunSettingValue(schedule: CrewRegularRunSchedule): Re
     weekdays: schedule.weekdays,
     time: schedule.time,
     location: schedule.location,
+    mapUrl: schedule.mapUrl,
     title: schedule.title,
     memo: schedule.memo,
     repeatTraining: schedule.repeatTraining,
@@ -266,7 +272,7 @@ export function regularRunDefaultContent(schedule: CrewRegularRunSchedule): Regu
     target_distance: schedule.repeatTraining ? schedule.targetDistance.trim() : "",
     target_pace: schedule.repeatTraining ? schedule.targetPace.trim() : "",
     location_label: schedule.location.trim(),
-    map_url: "",
+    map_url: schedule.mapUrl.trim(),
   };
 }
 

@@ -24,6 +24,15 @@ import { loadCrewRegularRunSchedule, saveCrewRegularRunSchedule } from "@/lib/cr
 import { invalidateTtlCache } from "@/lib/server-cache";
 import { getDb } from "@/lib/supabase";
 import {
+  decodePresetSnapshotDays,
+  encodePresetSnapshotDays,
+  isPresetSnapshotDays,
+  normalizeMapLinkInput,
+  normalizeTrainingPresetInput,
+  parseSmartTrainingTimes,
+  type TrainingPresetView,
+} from "@/lib/training-input";
+import {
   TRAINING_WEEKDAY_LABELS,
   addDays,
   buildWeekPayload,
@@ -37,7 +46,6 @@ import {
   normalizeSnapshotDays,
   normalizeTrainingTime,
   resolveTrainingMapHref,
-  serializeTrainingTimes,
   trainingDayHasContent,
   type TrainingDayInput,
   type TrainingDayView,
@@ -448,7 +456,14 @@ export async function loadTrainingWeekBundle(
     days: normalizeSnapshotDays(row.days),
     saved_at: row.saved_at,
   });
-  const templates = snapshotRows.filter((row) => row.is_template).map(toSnapshotView);
+  // 훈련 프리셋(내용·스케줄)은 같은 crew_training_snapshots 테이블의 is_template 행을 마커 객체로 구분해 보관한다
+  const presetRows = snapshotRows.filter((row) => row.is_template && isPresetSnapshotDays(row.days));
+  const presets: TrainingPresetView[] = presetRows
+    .map(toPresetView)
+    .filter((preset): preset is TrainingPresetView => preset !== null);
+  const templates = snapshotRows
+    .filter((row) => row.is_template && !isPresetSnapshotDays(row.days))
+    .map(toSnapshotView);
   const weekSnapshots = snapshotRows
     .filter((row) => !row.is_template)
     .map(toSnapshotView)
@@ -476,7 +491,7 @@ export async function loadTrainingWeekBundle(
     // 비로그인 미리보기 — 그 주 일정만 보여 주고 지난 주차·라이브러리는 내보내지 않는다
     previousWritten: guest ? null : previousWritten,
     recentWeeks: guest ? [] : recentWeeks,
-    library: guest ? { weekSnapshots: [], templates: [], places: [] } : { weekSnapshots, templates, places },
+    library: guest ? { weekSnapshots: [], templates: [], places: [], presets: [] } : { weekSnapshots, templates, places, presets },
     canEdit: viewer ? isCrewManager(viewer) : false,
     members: guest ? [] : members,
     viewerMemberId: viewer?.id ?? "",
@@ -488,6 +503,50 @@ export async function loadTrainingWeekBundle(
 export type TrainingResult<T = Record<string, unknown>> =
   | ({ ok: true } & T)
   | { ok: false; error: string };
+
+const TIME_FORMAT_ERROR = "시간은 HH:MM 형식으로 입력해 주세요. (예: 1730 → 17:30)";
+const TIME_RANGE_ERROR = "시간은 00:00~23:59 범위로 입력해 주세요.";
+const MAP_LINK_ERROR = "지도 링크는 https:// 주소로 입력해 주세요. (예: https://map.naver.com/...)";
+
+function toPresetView(row: CrewTrainingSnapshotRow): TrainingPresetView | null {
+  const decoded = decodePresetSnapshotDays(row.days);
+  if (!decoded) return null;
+  return {
+    id: row.id,
+    kind: decoded.kind,
+    name: row.name,
+    title: decoded.title,
+    training_summary: decoded.training_summary,
+    training_time: decoded.training_time,
+    target_distance: decoded.target_distance,
+    target_pace: decoded.target_pace,
+    location_label: decoded.location_label,
+    map_url: decoded.map_url,
+    memo: decoded.memo,
+    repeat_training: decoded.repeat_training,
+    saved_at: row.saved_at,
+  };
+}
+
+/** 저장 전 원본 요일 초안의 시간·지도 링크 검사 — 잘못된 값이면 저장하지 않고 알린다 */
+function validateRawTrainingDays(rawDays: unknown): { ok: true } | { ok: false; error: string } {
+  if (!Array.isArray(rawDays)) return { ok: true };
+  for (const item of rawDays) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const rawTime = typeof row.training_time === "string" ? row.training_time.trim() : "";
+    if (rawTime) {
+      const parsed = parseSmartTrainingTimes(rawTime);
+      if (!parsed.ok) return { ok: false, error: parsed.code === "range" ? TIME_RANGE_ERROR : TIME_FORMAT_ERROR };
+    }
+    const rawMap = typeof row.map_url === "string" ? row.map_url.trim() : "";
+    if (rawMap) {
+      const check = normalizeMapLinkInput(rawMap);
+      if (!check.ok) return { ok: false, error: MAP_LINK_ERROR };
+    }
+  }
+  return { ok: true };
+}
 
 function weekFingerprint(day: { training_summary?: string | null; is_hidden?: boolean | null }): string {
   return `${(day.training_summary ?? "").trim()}|${day.is_hidden ? "1" : "0"}`;
@@ -506,6 +565,8 @@ export async function saveTrainingWeek(
   const weekStartRaw = normalizeDateKey(weekStartInput) ?? todayKstDateKey();
   const weekStart = getMondayKeyForDateKey(weekStartRaw);
   const dates = TRAINING_WEEKDAY_LABELS.map((_, i) => addDays(weekStart, i));
+  const rawCheck = validateRawTrainingDays(rawDays);
+  if (!rawCheck.ok) return { ok: false, error: rawCheck.error };
 
   // 클라이언트 초안 → 7요일 정규화 (날짜는 서버가 주차 기준으로 고정)
   const loaded = Array.isArray(rawDays)
@@ -520,6 +581,11 @@ export async function saveTrainingWeek(
     schedule_date: addDays(weekStart, day.weekday),
   }));
   const payload = buildWeekPayload(merged);
+  for (const day of payload) {
+    const mapCheck = normalizeMapLinkInput(day.map_url);
+    if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
+    day.map_url = mapCheck.value;
+  }
 
   // 매주 정기런 고정 — 가상 정기런 기본값 그대로인 날은 실제 행을 만들지 않는다(설정을 바꾸면 다음 주에도 바로 반영)
   const { schedule: regularRun } = await loadCrewRegularRunSchedule(crewId);
@@ -748,8 +814,12 @@ export async function saveRegularRunSchedule(
   if (rawTime && !normalizeTrainingTime(rawTime)) {
     return { ok: false, error: "시간은 HH:MM 형식으로 입력해 주세요." };
   }
+  const rawMapUrl = typeof rawRec.mapUrl === "string" ? rawRec.mapUrl : typeof rawRec.map_url === "string" ? rawRec.map_url : "";
+  const mapCheck = normalizeMapLinkInput(rawMapUrl);
+  if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
+  const nextRaw = { ...rawRec, mapUrl: mapCheck.value };
   const previous = loaded.schedule;
-  const next = buildNextRegularRunSchedule(rawSchedule, previous);
+  const next = buildNextRegularRunSchedule(nextRaw, previous);
   if (next.enabled && next.weekdays.length === 0) {
     return { ok: false, error: "매주 정기런 요일을 하나 이상 선택해 주세요." };
   }
@@ -817,6 +887,8 @@ export type RegularRunWeekInput = {
   target_distance: string;
   target_pace: string;
   location_label: string;
+  /** 없으면(예전 클라이언트) 기존 행의 지도 링크를 그대로 둔다 */
+  map_url?: string;
 };
 
 /**
@@ -836,27 +908,30 @@ export async function saveRegularRunWeekOverride(
   const scheduleDate = normalizeDateKey(scheduleDateInput);
   if (!scheduleDate) return { ok: false, error: "정기런 날짜를 올바르게 선택해 주세요." };
   const timeRaw = (input.training_time ?? "").trim();
-  const time = serializeTrainingTimes(timeRaw || null);
-  if (timeRaw && !time) {
-    return { ok: false, error: "시간은 HH:MM 형식으로 입력해 주세요." };
+  const timeParsed = parseSmartTrainingTimes(timeRaw || null);
+  if (!timeParsed.ok) {
+    return { ok: false, error: timeParsed.code === "range" ? TIME_RANGE_ERROR : TIME_FORMAT_ERROR };
   }
+  const time = timeParsed.value;
+  const db = getDb();
+  let rawMapInput = input.map_url;
+  if (rawMapInput === undefined) {
+    // map_url 을 보내지 않은 예전 클라이언트 — 기존 행의 지도 링크를 유지한다
+    const { data: prevRow } = await db
+      .from("crew_training_days")
+      .select("map_url")
+      .eq("crew_id", crewId)
+      .eq("schedule_date", scheduleDate)
+      .maybeSingle();
+    rawMapInput = (prevRow as { map_url?: string } | null)?.map_url ?? "";
+  }
+  const mapCheck = normalizeMapLinkInput(rawMapInput ?? "");
+  if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
 
   const loaded = await loadCrewRegularRunSchedule(crewId);
   const schedule = loaded.schedule;
   const summary = input.training_summary.trim().slice(0, 600) || schedule.title.trim() || "정기런";
 
-  const db = getDb();
-  const { data: existingData, error: findError } = await db
-    .from("crew_training_days")
-    .select("*")
-    .eq("crew_id", crewId)
-    .eq("schedule_date", scheduleDate)
-    .maybeSingle();
-  if (findError) {
-    console.error("[crew-training] regular run week lookup", findError.message);
-    return { ok: false, error: "정기런을 수정하지 못했습니다." };
-  }
-  const existing = existingData as CrewTrainingDayRow | null;
   const { error: upsertError } = await db.from("crew_training_days").upsert(
     {
       crew_id: crewId,
@@ -867,7 +942,7 @@ export async function saveRegularRunWeekOverride(
       target_distance: input.target_distance.trim().slice(0, 40),
       target_pace: input.target_pace.trim().slice(0, 40),
       location_label: input.location_label.trim().slice(0, 120),
-      map_url: existing?.map_url ?? "",
+      map_url: mapCheck.value.slice(0, 500),
       is_hidden: false,
       is_regular_run: true,
       updated_at: new Date().toISOString(),
@@ -1105,7 +1180,9 @@ export async function saveTrainingPlace(
     return { ok: false, error: "크루장·운영진만 장소를 저장할 수 있습니다." };
   }
   const label = input.location_label.trim().slice(0, 80);
-  const mapUrl = input.map_url.trim().slice(0, 500);
+  const mapCheck = normalizeMapLinkInput(input.map_url);
+  if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
+  const mapUrl = mapCheck.value.slice(0, 500);
   if (!label) return { ok: false, error: "장소 이름을 먼저 입력해주세요." };
 
   const db = getDb();
@@ -1168,7 +1245,9 @@ export async function updateTrainingPlace(
     return { ok: false, error: "크루장·운영진만 장소를 수정할 수 있습니다." };
   }
   const label = input.location_label.trim().slice(0, 80);
-  const mapUrl = input.map_url.trim().slice(0, 500);
+  const mapCheck = normalizeMapLinkInput(input.map_url);
+  if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
+  const mapUrl = mapCheck.value.slice(0, 500);
   if (!placeId) return { ok: false, error: "수정할 장소를 선택해 주세요." };
   if (!label) return { ok: false, error: "장소 이름을 입력해주세요." };
 
@@ -1237,6 +1316,8 @@ export async function saveTrainingTemplate(
   }
   const name = nameInput.trim().slice(0, 40);
   if (!name) return { ok: false, error: "훈련 세트 이름을 입력해주세요." };
+  const rawCheck = validateRawTrainingDays(rawDays);
+  if (!rawCheck.ok) return { ok: false, error: rawCheck.error };
   const days = buildWeekPayload(normalizeSnapshotDays(rawDays)).filter((day) => trainingDayHasContent(day));
   if (days.length === 0) return { ok: false, error: "저장할 훈련 내용이 없습니다." };
 
@@ -1281,6 +1362,125 @@ export async function deleteTrainingSnapshot(
     .eq("crew_id", crewId);
   if (error) return { ok: false, error: "삭제에 실패했습니다." };
   return { ok: true };
+}
+
+/**
+ * 훈련 프리셋(내용·스케줄) 저장 · 덮어쓰기 (크루장·운영진)
+ *  · 주간 훈련 하루 내용(day) · 정기런(regular)의 제목·시간·장소·지도 링크·거리·페이스·상세 내용
+ *  · crew_training_snapshots(is_template=true) 행을 마커 객체 days 로 재사용 — 새 테이블·컬럼 없음
+ *  · presetId 가 있으면 그 프리셋을, 없으면 같은 이름·종류의 프리셋이 있으면 덮어쓴다
+ */
+export async function saveTrainingPreset(
+  crewId: string,
+  actor: CrewMemberRow,
+  rawInput: unknown,
+): Promise<TrainingResult<{ preset: TrainingPresetView; overwritten: boolean }>> {
+  if (!isCrewManager(actor) || actor.crew_id !== crewId) {
+    return { ok: false, error: "크루장·운영진만 프리셋을 저장할 수 있습니다." };
+  }
+  const rawRec = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {};
+  const normalized = normalizeTrainingPresetInput(rawRec);
+  if (!normalized.ok) {
+    const message =
+      normalized.code === "name"
+        ? "프리셋 이름을 입력해주세요."
+        : normalized.code === "time_format"
+          ? TIME_FORMAT_ERROR
+          : normalized.code === "time_range"
+            ? TIME_RANGE_ERROR
+            : MAP_LINK_ERROR;
+    return { ok: false, error: message };
+  }
+  const presetInput = normalized.preset;
+  const presetId = typeof rawRec.presetId === "string" ? rawRec.presetId.trim() : "";
+  const days = encodePresetSnapshotDays(presetInput);
+  const db = getDb();
+  const now = new Date().toISOString();
+
+  if (presetId) {
+    const { data: rowData, error: findError } = await db
+      .from("crew_training_snapshots")
+      .select("*")
+      .eq("crew_id", crewId)
+      .eq("id", presetId)
+      .maybeSingle();
+    if (findError) {
+      console.error("[crew-training] find preset", findError.message);
+      return { ok: false, error: "프리셋 저장에 실패했습니다." };
+    }
+    const row = rowData as CrewTrainingSnapshotRow | null;
+    if (!row || !row.is_template || !isPresetSnapshotDays(row.days)) {
+      return { ok: false, error: "저장된 프리셋을 찾을 수 없습니다." };
+    }
+    const { data: updated, error: updateError } = await db
+      .from("crew_training_snapshots")
+      .update({ name: presetInput.name, days, saved_at: now })
+      .eq("id", presetId)
+      .eq("crew_id", crewId)
+      .select("*")
+      .maybeSingle();
+    if (updateError) {
+      console.error("[crew-training] overwrite preset", updateError.message);
+      return { ok: false, error: "프리셋 저장에 실패했습니다." };
+    }
+    const view = updated ? toPresetView(updated as CrewTrainingSnapshotRow) : null;
+    return {
+      ok: true,
+      preset: view ?? { ...presetInput, id: presetId, saved_at: now },
+      overwritten: true,
+    };
+  }
+
+  const { data: existingRows, error: listError } = await db
+    .from("crew_training_snapshots")
+    .select("*")
+    .eq("crew_id", crewId)
+    .eq("is_template", true);
+  if (listError) {
+    console.error("[crew-training] list presets", listError.message);
+    return { ok: false, error: "프리셋 저장에 실패했습니다." };
+  }
+  const nameKey = presetInput.name.toLowerCase();
+  const same = ((existingRows ?? []) as CrewTrainingSnapshotRow[]).find((row) => {
+    if (!isPresetSnapshotDays(row.days)) return false;
+    const decoded = decodePresetSnapshotDays(row.days);
+    return Boolean(decoded && decoded.kind === presetInput.kind && row.name.trim().toLowerCase() === nameKey);
+  });
+  if (same) {
+    const { data: updated, error: updateError } = await db
+      .from("crew_training_snapshots")
+      .update({ name: presetInput.name, days, saved_at: now })
+      .eq("id", same.id)
+      .eq("crew_id", crewId)
+      .select("*")
+      .maybeSingle();
+    if (updateError) {
+      console.error("[crew-training] overwrite preset by name", updateError.message);
+      return { ok: false, error: "프리셋 저장에 실패했습니다." };
+    }
+    const view = updated ? toPresetView(updated as CrewTrainingSnapshotRow) : null;
+    return {
+      ok: true,
+      preset: view ?? { ...presetInput, id: same.id, saved_at: now },
+      overwritten: true,
+    };
+  }
+
+  const { data: inserted, error: insertError } = await db
+    .from("crew_training_snapshots")
+    .insert({ crew_id: crewId, name: presetInput.name, week_start_date: null, is_template: true, days, saved_at: now })
+    .select("*")
+    .maybeSingle();
+  if (insertError) {
+    console.error("[crew-training] save preset", insertError.message);
+    return { ok: false, error: "프리셋 저장에 실패했습니다." };
+  }
+  const view = inserted ? toPresetView(inserted as CrewTrainingSnapshotRow) : null;
+  return {
+    ok: true,
+    preset: view ?? { ...presetInput, id: `preset-${now}`, saved_at: now },
+    overwritten: false,
+  };
 }
 
 export function trainingDateLabel(dateKey: string | null | undefined): string | null {

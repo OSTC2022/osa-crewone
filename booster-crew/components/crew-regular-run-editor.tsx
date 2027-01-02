@@ -5,10 +5,16 @@ import { useState } from "react";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { KakaoShareCopyButton, resolvePublicCalendarShareUrl } from "@/components/kakao-share-copy-button";
+import { MapLinkInput, SmartTimeInput } from "@/components/training-inputs";
 import { formatMessage } from "@/lib/i18n/messages";
 import type { EntryRunInfo } from "@/lib/kakao-entry";
 import { todayKstDateKey } from "@/lib/kst";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
+import {
+  normalizeMapLinkInput,
+  parseSmartTrainingTimes,
+  type TrainingPresetView,
+} from "@/lib/training-input";
 import {
   CREW_REGULAR_RUN_DISTANCE_MAX,
   CREW_REGULAR_RUN_LOCATION_MAX,
@@ -33,13 +39,12 @@ import {
   formatDateWithWeekdayLabel,
   formatTrainingTimesLabel,
   normalizeDateKey,
-  normalizeTrainingTime,
-  serializeTrainingTimes,
   trainingDayHasContent,
   trainingWeekdayLabel,
   trainingWeekdayLabels,
   type TrainingDayInput,
   type TrainingDayView,
+  type TrainingPlaceView,
   type TrainingWeekBundle,
   type TrainingWeekday,
 } from "@/lib/training-shared";
@@ -53,15 +58,17 @@ export type RegularRunModalRequest = {
   weekday?: TrainingWeekday;
   /** 편집기 초안 요일 내용을 설정 기본값으로 미리 채울 때 (매주 고정 설정 열기) */
   seed?: TrainingDayInput | null;
+  /** 저장된 정기런 프리셋을 불러와 설정 폼에 미리 채울 때 */
+  preset?: TrainingPresetView | null;
 };
 
 type Tone = "ok" | "err";
 
-async function postTraining(
+async function postTraining<T extends Record<string, unknown> = Record<string, unknown>>(
   crewId: string,
   payload: Record<string, unknown>,
   fallback: { request: string; network: string },
-): Promise<{ ok: true; bundle: TrainingWeekBundle | null } | { ok: false; error: string }> {
+): Promise<({ ok: true; bundle: TrainingWeekBundle | null } & T) | { ok: false; error: string }> {
   try {
     const res = await fetch("/api/crew/training", {
       method: "POST",
@@ -72,7 +79,7 @@ async function postTraining(
     if (!res.ok || data.ok !== true) {
       return { ok: false, error: typeof data.error === "string" ? data.error : fallback.request };
     }
-    return { ok: true, bundle: (data.bundle as TrainingWeekBundle | undefined) ?? null };
+    return { ...(data as T), ok: true, bundle: (data.bundle as TrainingWeekBundle | undefined) ?? null };
   } catch {
     return { ok: false, error: fallback.network };
   }
@@ -294,6 +301,12 @@ type ModalProps = {
   onClose: () => void;
   onApplied: (bundle: TrainingWeekBundle) => void;
   onToast: (text: string, tone?: Tone) => void;
+  /** 저장된 장소 칩 — 있으면 정기런 폼에서 바로 불러오기·저장 */
+  places?: TrainingPlaceView[];
+  /** 저장된 정기런 프리셋 칩 */
+  presets?: TrainingPresetView[];
+  /** 장소·프리셋 저장 후 서버가 돌려준 번들 반영 (없으면 onApplied 사용) */
+  onBundle?: (bundle: TrainingWeekBundle) => void;
 };
 
 /** 모달은 열릴 때만 마운트한다 — 폼 초기값을 useState 초기화로 한 번에 잡기 위함(효과 내 setState 없음) */
@@ -311,9 +324,13 @@ function RegularRunModalBody({
   onClose,
   onApplied,
   onToast,
+  places = [],
+  presets = [],
+  onBundle,
 }: ModalProps & { request: RegularRunModalRequest }) {
   const { locale, m } = useI18n();
   const rr = m.regularRunEditor;
+  const preset = request.preset ?? null;
   const dateKey = normalizeDateKey(request.dateKey ?? null);
   const showWeekTab = Boolean(dateKey);
   const [tab, setTab] = useState<"week" | "schedule">(request.mode === "week" && dateKey ? "week" : "schedule");
@@ -346,14 +363,16 @@ function RegularRunModalBody({
   );
   const [enabled, setEnabled] = useState(seed || !hasStoredConfig ? true : base.enabled);
   const [weekdays, setWeekdays] = useState<TrainingWeekday[]>(initialWeekdays);
-  const [time, setTime] = useState(seed && !base.time ? seedTime : (base.time ?? ""));
-  const [location, setLocation] = useState(seed && !base.location ? seed.location_label : base.location);
-  const [title, setTitle] = useState(base.title);
-  const [memo, setMemo] = useState(base.memo);
-  const [repeatTraining, setRepeatTraining] = useState(seed ? true : base.repeatTraining);
-  const [summary, setSummary] = useState(seed && !base.trainingSummary ? seed.training_summary : base.trainingSummary);
-  const [distance, setDistance] = useState(seed && !base.targetDistance ? seed.target_distance : base.targetDistance);
-  const [pace, setPace] = useState(seed && !base.targetPace ? seed.target_pace : base.targetPace);
+  const [time, setTime] = useState(preset ? (preset.training_time ?? "") : seed && !base.time ? seedTime : (base.time ?? ""));
+  const [location, setLocation] = useState(preset ? preset.location_label : seed && !base.location ? seed.location_label : base.location);
+  const [mapUrl, setMapUrl] = useState(preset ? preset.map_url : base.mapUrl);
+  const [title, setTitle] = useState(preset ? preset.title : base.title);
+  const [memo, setMemo] = useState(preset ? preset.memo : base.memo);
+  const [repeatTraining, setRepeatTraining] = useState(preset ? preset.repeat_training : seed ? true : base.repeatTraining);
+  const [summary, setSummary] = useState(preset ? preset.training_summary : seed && !base.trainingSummary ? seed.training_summary : base.trainingSummary);
+  const [distance, setDistance] = useState(preset ? preset.target_distance : seed && !base.targetDistance ? seed.target_distance : base.targetDistance);
+  const [pace, setPace] = useState(preset ? preset.target_pace : seed && !base.targetPace ? seed.target_pace : base.targetPace);
+  const [presetName, setPresetName] = useState("");
 
   // ── 이번 주만 수정 폼 — 그 날짜의 현재 내용(없으면 매주 반복 기본값)으로 초기화 ──
   const initialWeek = (() => {
@@ -365,6 +384,7 @@ function RegularRunModalBody({
         distance: day.target_distance,
         pace: day.target_pace,
         location: day.location_label,
+        mapUrl: day.map_url ?? "",
       };
     }
     if (dateKey && isRegularRunScheduledOn(base, dateKey)) {
@@ -375,6 +395,7 @@ function RegularRunModalBody({
         distance: content.target_distance,
         pace: content.target_pace,
         location: content.location_label,
+        mapUrl: content.map_url ?? "",
       };
     }
     // 휴런으로 건너뛴 날도 편집/휴런 취소 때 기본값을 보여 준다
@@ -390,15 +411,17 @@ function RegularRunModalBody({
         distance: content.target_distance,
         pace: content.target_pace,
         location: content.location_label,
+        mapUrl: content.map_url ?? "",
       };
     }
-    return { summary: "", time: "", distance: "", pace: "", location: "" };
+    return { summary: "", time: "", distance: "", pace: "", location: "", mapUrl: "" };
   })();
   const [weekSummary, setWeekSummary] = useState(initialWeek.summary);
   const [weekTime, setWeekTime] = useState(initialWeek.time);
   const [weekDistance, setWeekDistance] = useState(initialWeek.distance);
   const [weekPace, setWeekPace] = useState(initialWeek.pace);
   const [weekLocation, setWeekLocation] = useState(initialWeek.location);
+  const [weekMapUrl, setWeekMapUrl] = useState(initialWeek.mapUrl);
 
   const weekMode = tab === "week" && showWeekTab;
   const skippedThisDate = Boolean(dateKey && isRegularRunSkippedOn(schedule, dateKey));
@@ -413,16 +436,151 @@ function RegularRunModalBody({
     );
   }
 
+  function mapErrorMessage(code: "protocol" | "format"): string {
+    return code === "protocol" ? rr.errMapLinkProtocol : rr.errMapLinkFormat;
+  }
+
+  function applyPresetFields(fields: {
+    title: string;
+    training_summary: string;
+    training_time: string | null;
+    target_distance: string;
+    target_pace: string;
+    location_label: string;
+    map_url: string;
+    memo: string;
+    repeat_training: boolean;
+  }) {
+    if (weekMode) {
+      setWeekSummary(fields.training_summary || fields.title);
+      setWeekTime(fields.training_time ?? "");
+      setWeekDistance(fields.target_distance);
+      setWeekPace(fields.target_pace);
+      setWeekLocation(fields.location_label);
+      setWeekMapUrl(fields.map_url);
+    } else {
+      setTitle(fields.title);
+      setSummary(fields.training_summary);
+      setTime(fields.training_time ?? "");
+      setDistance(fields.target_distance);
+      setPace(fields.target_pace);
+      setLocation(fields.location_label);
+      setMapUrl(fields.map_url);
+      setMemo(fields.memo);
+      setRepeatTraining(fields.repeat_training);
+    }
+    setError(null);
+  }
+
+  function applyRegularPreset(next: TrainingPresetView) {
+    applyPresetFields(next);
+    onToast(formatMessage(rr.toastPresetLoaded, { name: next.name }), "ok");
+  }
+
+  function applyPlaceChip(place: TrainingPlaceView) {
+    if (weekMode) {
+      setWeekLocation(place.location_label);
+      setWeekMapUrl(place.map_url);
+    } else {
+      setLocation(place.location_label);
+      setMapUrl(place.map_url);
+    }
+    setError(null);
+  }
+
+  async function savePlaceFromModal() {
+    const label = (weekMode ? weekLocation : location).trim();
+    const rawMap = weekMode ? weekMapUrl : mapUrl;
+    if (!label) {
+      setError(rr.errPlaceName);
+      return;
+    }
+    const mapCheck = normalizeMapLinkInput(rawMap);
+    if (!mapCheck.ok) {
+      setError(mapErrorMessage(mapCheck.code));
+      return;
+    }
+    setError(null);
+    setSaving("place");
+    const result = await postTraining<{ duplicate?: boolean; updated?: boolean }>(
+      crewId,
+      { action: "save-place", weekStart, location_label: label, map_url: mapCheck.value },
+      { request: rr.errRequest, network: rr.errNetwork },
+    );
+    setSaving(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.bundle) (onBundle ?? onApplied)(result.bundle);
+    if (result.duplicate) onToast(formatMessage(rr.toastPlaceExists, { label }), "ok");
+    else if (result.updated) onToast(formatMessage(rr.toastPlaceMapUpdated, { label }), "ok");
+    else onToast(formatMessage(rr.toastPlaceSaved, { label }), "ok");
+  }
+
+  async function saveRegularPreset() {
+    const name = presetName.trim();
+    if (!name) {
+      setError(rr.errPresetName);
+      return;
+    }
+    const timeParsed = parseSmartTrainingTimes(time);
+    if (!timeParsed.ok) {
+      setError(timeParsed.code === "range" ? rr.errTimeRange : rr.errTimeFormat);
+      return;
+    }
+    const mapCheck = normalizeMapLinkInput(mapUrl);
+    if (!mapCheck.ok) {
+      setError(mapErrorMessage(mapCheck.code));
+      return;
+    }
+    setError(null);
+    setSaving("preset");
+    const result = await postTraining<{ overwritten?: boolean }>(
+      crewId,
+      {
+        action: "save-preset",
+        weekStart,
+        name,
+        kind: "regular",
+        title: title.trim(),
+        training_summary: summary.trim(),
+        training_time: timeParsed.value,
+        target_distance: distance.trim(),
+        target_pace: pace.trim(),
+        location_label: location.trim(),
+        map_url: mapCheck.value,
+        memo: memo.trim(),
+        repeat_training: repeatTraining,
+      },
+      { request: rr.errRequest, network: rr.errNetwork },
+    );
+    setSaving(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.bundle) (onBundle ?? onApplied)(result.bundle);
+    setPresetName("");
+    onToast(formatMessage(result.overwritten ? rr.toastPresetOverwritten : rr.toastPresetSaved, { name }), "ok");
+  }
+
   async function saveSchedule() {
     if (enabled && weekdays.length === 0) {
       setError(rr.errPickWeekday);
       return;
     }
-    const timeRaw = time.trim();
-    if (timeRaw && normalizeTrainingTime(timeRaw) === null) {
-      setError(rr.errTime);
+    const timeParsed = parseSmartTrainingTimes(time);
+    if (!timeParsed.ok) {
+      setError(timeParsed.code === "range" ? rr.errTimeRange : rr.errTimeFormat);
       return;
     }
+    const mapCheck = normalizeMapLinkInput(mapUrl);
+    if (!mapCheck.ok) {
+      setError(mapErrorMessage(mapCheck.code));
+      return;
+    }
+    const timeRaw = timeParsed.value ?? "";
     setSaving("schedule");
     setError(null);
     const result = await postTraining(
@@ -435,6 +593,7 @@ function RegularRunModalBody({
         weekdays,
         time: timeRaw,
         location: location.trim(),
+        mapUrl: mapCheck.value,
         title: title.trim(),
         memo: memo.trim(),
         repeatTraining,
@@ -463,9 +622,14 @@ function RegularRunModalBody({
 
   async function saveWeek() {
     if (!dateKey) return;
-    const timeRaw = weekTime.trim();
-    if (timeRaw && serializeTrainingTimes(timeRaw) === null) {
-      setError(rr.errTime);
+    const timeParsed = parseSmartTrainingTimes(weekTime);
+    if (!timeParsed.ok) {
+      setError(timeParsed.code === "range" ? rr.errTimeRange : rr.errTimeFormat);
+      return;
+    }
+    const mapCheck = normalizeMapLinkInput(weekMapUrl);
+    if (!mapCheck.ok) {
+      setError(mapErrorMessage(mapCheck.code));
       return;
     }
     if (!weekSummary.trim()) {
@@ -481,10 +645,11 @@ function RegularRunModalBody({
       weekStart,
       scheduleDate: dateKey,
       training_summary: weekSummary.trim(),
-      training_time: timeRaw,
+      training_time: timeParsed.value ?? "",
       target_distance: weekDistance.trim(),
       target_pace: weekPace.trim(),
       location_label: weekLocation.trim(),
+      map_url: mapCheck.value,
       },
       { request: rr.errRequest, network: rr.errNetwork },
     );
@@ -617,13 +782,14 @@ function RegularRunModalBody({
               />
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <input
-                data-testid="regular-run-week-time-input"
-                aria-label={rr.ariaWeekTime}
+              <SmartTimeInput
+                testId="regular-run-week-time-input"
+                ariaLabel={rr.ariaWeekTime}
                 className="field text-[13px]"
                 placeholder={rr.phWeekTime}
                 value={weekTime}
-                onChange={(e) => setWeekTime(e.target.value)}
+                onChange={(next) => setWeekTime(next ?? "")}
+                messages={{ format: rr.errTimeFormat, range: rr.errTimeRange }}
               />
               <input
                 data-testid="regular-run-week-distance-input"
@@ -644,15 +810,76 @@ function RegularRunModalBody({
                 onChange={(e) => setWeekPace(e.target.value)}
               />
             </div>
-            <input
-              data-testid="regular-run-week-location-input"
-              aria-label={rr.ariaWeekLocation}
-              className="field text-[13px]"
-              placeholder={rr.phWeekLocation}
-              maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
-              value={weekLocation}
-              onChange={(e) => setWeekLocation(e.target.value)}
-            />
+            <div className="space-y-1.5">
+              <div className="flex min-w-0 items-stretch gap-1.5">
+                <input
+                  data-testid="regular-run-week-location-input"
+                  aria-label={rr.ariaWeekLocation}
+                  className="field min-w-0 flex-1 text-[13px]"
+                  placeholder={rr.phWeekLocation}
+                  maxLength={CREW_REGULAR_RUN_LOCATION_MAX}
+                  value={weekLocation}
+                  onChange={(e) => setWeekLocation(e.target.value)}
+                />
+                <button
+                  type="button"
+                  data-testid="regular-run-week-save-place"
+                  className="btn-ghost shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px] !font-extrabold"
+                  title={rr.savePlaceTitle}
+                  disabled={saving != null || !weekLocation.trim()}
+                  onClick={() => void savePlaceFromModal()}
+                >
+                  {saving === "place" ? m.common.saving : rr.savePlace}
+                </button>
+              </div>
+              <MapLinkInput
+                testId="regular-run-week-map-input"
+                ariaLabel={rr.labelMap}
+                className="field text-[13px]"
+                placeholder={rr.phMap}
+                value={weekMapUrl}
+                onChange={setWeekMapUrl}
+                messages={{ protocol: rr.errMapLinkProtocol, format: rr.errMapLinkFormat }}
+              />
+              {places.length > 0 ? (
+                <div className="flex min-w-0 items-center gap-2" data-testid="regular-run-week-place-strip">
+                  <span className="shrink-0 text-[10.5px] font-extrabold text-slate-400">{rr.savedPlaces}</span>
+                  <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5">
+                    {places.map((place, index) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        data-testid={`regular-run-week-place-chip-${index}`}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 active:scale-95"
+                        title={formatMessage(rr.placeChipTitle, { target: place.map_url || place.location_label })}
+                        onClick={() => applyPlaceChip(place)}
+                      >
+                        📍 {place.location_label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {presets.length > 0 ? (
+              <div className="flex min-w-0 items-center gap-1.5" data-testid="regular-run-week-preset-strip">
+                <span className="shrink-0 text-[10.5px] font-extrabold text-slate-400">{rr.presetHeading}</span>
+                <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5">
+                  {presets.map((item, index) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`regular-run-week-preset-chip-${index}`}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-white px-2.5 text-[11px] font-extrabold text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-50 active:scale-95"
+                      title={rr.presetChipTitle}
+                      onClick={() => applyRegularPreset(item)}
+                    >
+                      {item.kind === "regular" ? "🏃" : "⚡"} {item.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               {skippedThisDate ? (
@@ -756,13 +983,14 @@ function RegularRunModalBody({
                 <label htmlFor="rr-time" className="mb-1 block text-[11.5px] font-extrabold text-slate-700">
                   {rr.labelTime}
                 </label>
-                <input
+                <SmartTimeInput
                   id="rr-time"
-                  data-testid="regular-run-time-input"
+                  testId="regular-run-time-input"
                   className="field text-[13px]"
                   placeholder={rr.phTime}
                   value={time}
-                  onChange={(e) => setTime(e.target.value)}
+                  onChange={(next) => setTime(next ?? "")}
+                  messages={{ format: rr.errTimeFormat, range: rr.errTimeRange }}
                 />
               </div>
               <div>
@@ -779,6 +1007,49 @@ function RegularRunModalBody({
                   onChange={(e) => setLocation(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex min-w-0 items-stretch gap-1.5">
+                <MapLinkInput
+                  testId="regular-run-map-input"
+                  ariaLabel={rr.labelMap}
+                  className="field min-w-0 flex-1 text-[13px]"
+                  placeholder={rr.phMap}
+                  value={mapUrl}
+                  onChange={setMapUrl}
+                  messages={{ protocol: rr.errMapLinkProtocol, format: rr.errMapLinkFormat }}
+                />
+                <button
+                  type="button"
+                  data-testid="regular-run-save-place"
+                  className="btn-ghost shrink-0 whitespace-nowrap !px-2.5 !py-0 !text-[11.5px] !font-extrabold"
+                  title={rr.savePlaceTitle}
+                  disabled={saving != null || !location.trim()}
+                  onClick={() => void savePlaceFromModal()}
+                >
+                  {saving === "place" ? m.common.saving : rr.savePlace}
+                </button>
+              </div>
+              {places.length > 0 ? (
+                <div className="flex min-w-0 items-center gap-2" data-testid="regular-run-place-strip">
+                  <span className="shrink-0 text-[10.5px] font-extrabold text-slate-400">{rr.savedPlaces}</span>
+                  <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5">
+                    {places.map((place, index) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        data-testid={`regular-run-place-chip-${index}`}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold text-slate-700 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 active:scale-95"
+                        title={formatMessage(rr.placeChipTitle, { target: place.map_url || place.location_label })}
+                        onClick={() => applyPlaceChip(place)}
+                      >
+                        📍 {place.location_label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -881,6 +1152,53 @@ function RegularRunModalBody({
                   : ""}
               </p>
             ) : null}
+
+            {/* 정기런 프리셋 — 이름 붙여 저장, 1탭 불러오기(같은 이름으로 저장하면 덮어쓰기) */}
+            <div className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5" data-testid="regular-run-preset-box">
+              <p className="text-[11.5px] font-extrabold text-indigo-700">{rr.presetHeading}</p>
+              {presets.length > 0 ? (
+                <div className="no-scrollbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5" data-testid="regular-run-preset-strip">
+                  {presets.map((item, index) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`regular-run-preset-chip-${index}`}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-white px-2.5 text-[11px] font-extrabold text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-50 active:scale-95"
+                      title={rr.presetChipTitle}
+                      onClick={() => applyRegularPreset(item)}
+                    >
+                      {item.kind === "regular" ? "🏃" : "⚡"} {item.name}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex min-w-0 gap-1.5">
+                <input
+                  data-testid="regular-run-preset-name-input"
+                  aria-label={rr.ariaPresetName}
+                  className="field min-w-0 flex-1 !py-1.5 !text-[12.5px]"
+                  placeholder={rr.presetNamePh}
+                  maxLength={40}
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void saveRegularPreset();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="regular-run-preset-save-btn"
+                  className="btn-primary shrink-0 whitespace-nowrap !px-3 !py-1.5 !text-[11.5px]"
+                  disabled={saving != null || !presetName.trim()}
+                  onClick={() => void saveRegularPreset()}
+                >
+                  {saving === "preset" ? m.common.saving : rr.presetSaveBtn}
+                </button>
+              </div>
+            </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
