@@ -151,7 +151,7 @@ export function Sub3BattleCard({
             </span>
             <span
               data-testid="sub3-leader"
-              className="mt-1 max-w-[82px] text-center text-[9.5px] leading-tight font-bold text-slate-500"
+              className="mt-1 max-w-[104px] text-center text-[9.5px] leading-tight font-bold break-keep text-slate-500"
             >
               {leaderText}
             </span>
