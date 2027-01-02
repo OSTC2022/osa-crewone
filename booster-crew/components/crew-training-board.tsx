@@ -1873,17 +1873,15 @@ export function CrewTrainingBoard({
                             if (e.key === "Enter") void addPlaceFromLibrary();
                           }}
                         />
-                        <input
-                          data-testid="library-place-new-map"
-                          aria-label={rb.ariaNewPlaceMap}
+                        <MapLinkInput
+                          testId="library-place-new-map"
+                          ariaLabel={rb.ariaNewPlaceMap}
                           className="field min-w-0 !py-1.5 !text-[12.5px]"
                           placeholder={rb.phMap}
-                          maxLength={500}
                           value={newPlaceMap}
-                          onChange={(e) => setNewPlaceMap(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void addPlaceFromLibrary();
-                          }}
+                          onChange={setNewPlaceMap}
+                          messages={{ protocol: rb.errMapLinkProtocol, format: rb.errMapLinkFormat }}
+                          onEnter={() => void addPlaceFromLibrary()}
                         />
                         <button
                           type="button"
@@ -1946,17 +1944,15 @@ export function CrewTrainingBoard({
                                   value={editPlaceLabel}
                                   onChange={(e) => setEditPlaceLabel(e.target.value)}
                                 />
-                                <input
-                                  data-testid={`library-place-edit-map-${index}`}
-                                  aria-label={rb.ariaEditPlaceMap}
+                                <MapLinkInput
+                                  testId={`library-place-edit-map-${index}`}
+                                  ariaLabel={rb.ariaEditPlaceMap}
                                   className="field !py-1.5 !text-[12.5px]"
                                   placeholder={rb.phMap}
-                                  maxLength={500}
                                   value={editPlaceMap}
-                                  onChange={(e) => setEditPlaceMap(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") void saveEditPlace(place);
-                                  }}
+                                  onChange={setEditPlaceMap}
+                                  messages={{ protocol: rb.errMapLinkProtocol, format: rb.errMapLinkFormat }}
+                                  onEnter={() => void saveEditPlace(place)}
                                 />
                                 <div className="flex items-center justify-end gap-1.5">
                                   <button
