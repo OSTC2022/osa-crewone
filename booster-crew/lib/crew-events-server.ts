@@ -35,9 +35,11 @@ import {
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import {
   hasRecurringRegularRun,
+  isRegularRunScheduledOn,
   nextRegularRunDateOnOrAfter,
   projectRegularRunCalendarDates,
   regularRunHeadline,
+  resolveRegularRunDayContent,
 } from "@/lib/crew-regular-run";
 import { loadAllCrewRegularRunSchedules, loadCrewRegularRunSchedule } from "@/lib/crew-regular-run-server";
 import { getCrewApprovedMembers } from "@/lib/crew-memberships";
@@ -472,6 +474,8 @@ export async function loadCrewCalendarMonth(
     publicView ? [] : events.filter((ev) => ev.isRegularRun).map((ev) => ev.dateKey),
   );
 
+  // 매주 정기런 고정 — 조회 시점 가상 전개. 이미 실제 정기런 행이나 '정기런' 크루 일정이 있는 날은 두 번 띄우지 않는다
+  const regularRunSchedule = regularRunLoad.schedule;
   const regularRuns: CrewCalendarRegularItem[] = regularRows
     .filter((row) => {
       const dateKey = String(row.schedule_date ?? "").slice(0, 10);
@@ -479,21 +483,23 @@ export async function loadCrewCalendarMonth(
     })
     .map((row) => {
       const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+      // 예전 정기런 행에 빈 시간·장소가 남아 있어도 매주 정기런 설정의 기본값을 채워 보여 준다
+      const resolved =
+        hasRecurringRegularRun(regularRunSchedule) && isRegularRunScheduledOn(regularRunSchedule, dateKey)
+          ? resolveRegularRunDayContent({ ...row, is_regular_run: true }, regularRunSchedule)
+          : null;
       return {
         id: row.id,
         dateKey,
-        summary: (row.training_summary ?? "").trim(),
-        time: (row.training_time ?? "").trim() || null,
-        location: (row.location_label ?? "").trim() || null,
-        targetDistance: (row.target_distance ?? "").trim() || null,
-        pace: (row.target_pace ?? "").trim() || null,
+        summary: resolved ? resolved.training_summary.trim() : (row.training_summary ?? "").trim(),
+        time: resolved ? resolved.training_time : (row.training_time ?? "").trim() || null,
+        location: resolved ? resolved.location_label || null : (row.location_label ?? "").trim() || null,
+        targetDistance: resolved ? resolved.target_distance || null : (row.target_distance ?? "").trim() || null,
+        pace: resolved ? resolved.target_pace || null : (row.target_pace ?? "").trim() || null,
         guestRsvps: publicView ? [] : guestRsvpsByKey.get(`regular:${row.id}:${dateKey}`) ?? [],
         participation: publicView ? undefined : participationForDay(row.id),
       };
     });
-
-  // 매주 정기런 고정 — 조회 시점 가상 전개. 이미 실제 정기런 행이나 '정기런' 크루 일정이 있는 날은 두 번 띄우지 않는다
-  const regularRunSchedule = regularRunLoad.schedule;
   if (hasRecurringRegularRun(regularRunSchedule)) {
     const realRegularDates = regularRuns.map((run) => run.dateKey);
     const regularEventDates = events.filter((ev) => ev.isRegularRun).map((ev) => ev.dateKey);
