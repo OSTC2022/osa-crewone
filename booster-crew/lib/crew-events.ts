@@ -326,6 +326,42 @@ export type CrewCalendarMember = {
 /** 공개 캘린더 비로그인 간편 참여 체크 1건 — 닉네임만(개인정보 없음) */
 export type CrewGuestRsvp = { id: string; nickname: string };
 
+/** 캘린더 참여자 명단 1행 — 참여 신청 크루원 이름 · 역할 · 출석 여부 */
+export type CrewCalendarParticipantRow = {
+  id: string;
+  name: string;
+  crewRole: string | null;
+  attended: boolean;
+};
+
+/**
+ * 참여 신청 명단 → 화면용 행 목록 (신청 순서 유지 · 중복 id 제거)
+ *  · signedUpMemberIds 순서 그대로 · attendedMemberIds 에 있으면 attended=true
+ *  · 승인 크루원 목록에서 이름을 못 찾으면(탈퇴·미승인 등) unknownName 으로 대신 표시
+ *  · [👥 참여 N명] 버튼을 누르면 뜨는 참여자 명단 모달이 쓴다
+ */
+export function buildCalendarParticipantList(input: {
+  signedUpMemberIds: readonly string[];
+  attendedMemberIds?: readonly string[] | null;
+  members: readonly CrewCalendarMember[];
+  unknownName?: string;
+}): CrewCalendarParticipantRow[] {
+  const byId = new Map((input.members ?? []).map((m) => [m.id, m]));
+  const attended = new Set(input.attendedMemberIds ?? []);
+  const unknown = (input.unknownName ?? "").trim() || "크루원";
+  const seen = new Set<string>();
+  const rows: CrewCalendarParticipantRow[] = [];
+  for (const rawId of input.signedUpMemberIds ?? []) {
+    const id = String(rawId ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const member = byId.get(id);
+    const name = (member?.name ?? "").trim() || unknown;
+    rows.push({ id, name, crewRole: member?.crew_role ?? null, attended: attended.has(id) });
+  }
+  return rows;
+}
+
 export type CrewCalendarRaceParticipant = {
   id: string;
   name: string;

@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { CrewCalendarBoard } from "@/components/crew-calendar-board";
 import { getSession, isCrewAdmin, isPendingCrewMember, isPlatformAdmin, platformAdminViewerForCrew, sessionMemberForCrew } from "@/lib/auth";
-import { getCrewCalendarShare } from "@/lib/crew-calendar-share";
+import { getOrEnsureCrewCalendarShare } from "@/lib/crew-calendar-share";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import { isCalendarMonthKey, parseCrewDdaySetting } from "@/lib/crew-events";
 import { loadCrewCalendarMonth, loadCrewDdayContext } from "@/lib/crew-events-server";
@@ -92,7 +92,8 @@ export default async function CrewCalendarPage({
   const [initialMonth, ddayContext, share] = await Promise.all([
     loadCrewCalendarMonth(crew, monthParam, { canManage, viewerMemberId: viewer.id }),
     loadCrewDdayContext(crew),
-    getCrewCalendarShare(crew.id),
+    // 공개 캘린더는 모든 크루에 기본 항상 ON — 명시 OFF 가 아니면 크루원이 캘린더를 열 때 토큰을 자동 확보(발급/조회)
+    getOrEnsureCrewCalendarShare(crew.id, viewer.id),
   ]);
 
   return (
@@ -102,8 +103,6 @@ export default async function CrewCalendarPage({
         initialDdaySetting={ddaySetting}
         initialDday={ddayContext.dday}
         initialShareToken={share?.token ?? null}
-        initialShareRsvpEnabled={share?.rsvpEnabled ?? true}
-        canManageShare={canManage}
         initialSelectedDate={selectedDate}
         initialFocusEventId={focusEventId}
       />
