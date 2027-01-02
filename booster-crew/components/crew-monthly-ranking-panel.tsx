@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AttendanceRankingCard, MileageRankingCard } from "@/components/crew-ranking-cards";
-import { RankingCarousel } from "@/components/ranking-carousel";
+import { RoomEventCard, Sub3BattleCard } from "@/components/crew-ranking-extra-cards";
+import { RankingCarousel, type RankingCarouselSlide } from "@/components/ranking-carousel";
 import { RankingPrizeRow } from "@/components/ranking-prize-box";
 import {
   createCrewMonthlyRankingCache,
@@ -17,6 +18,8 @@ import {
   type CrewMonthlyRankingPayload,
 } from "@/lib/crew-monthly-ranking";
 import { getMessages } from "@/lib/i18n/messages";
+import type { RoomEventSummary } from "@/lib/room-event";
+import { resolveRoomRankingSlideOrder } from "@/lib/room-ranking-slides";
 
 /**
  * 크루방 「🏅 크루방 월간 랭킹」 패널 — 달력 ◀ ▶ 즉시 전환
@@ -31,6 +34,10 @@ import { getMessages } from "@/lib/i18n/messages";
  *  · 연속 클릭은 최신 요청 번호(seq)로 늦게 온 응답을 무시하고, 언마운트 시 진행 중 요청을 abort 한다
  *  · 기존 마크업·data-testid·i18n(KO/EN) 유지 — 상품 저장(RankingPrizeRow → router.refresh)으로 새 SSR props 가 오면
  *    그 달 데이터는 서버 값(initial)을 우선 보여 주고 캐시에도 반영한다
+ *  · 슬라이드 탭 순서(lib/room-ranking-slides.ts)
+ *      평소: 마일리지 → 출석 → Sub-3 vs 크루원
+ *      이벤트(챌린지) 진행 중: 이벤트 → 마일리지 → 출석 → Sub-3 vs 크루원
+ *    좌우 스와이프·‹ › 버튼 모두 양방향 순환(마지막 ↔ 첫 번째)
  */
 export function CrewMonthlyRankingPanel({
   crewId,
@@ -38,6 +45,7 @@ export function CrewMonthlyRankingPanel({
   canEditRankingPrize,
   locale,
   initial,
+  activeEvent = null,
 }: {
   crewId: string;
   viewerId: string;
@@ -46,8 +54,11 @@ export function CrewMonthlyRankingPanel({
   locale?: string | null;
   /** SSR 첫 렌더 Payload — room/page.tsx 와 API 가 같은 로더로 계산한 값 */
   initial: CrewMonthlyRankingPayload;
+  /** 진행 중인 이벤트(챌린지) 요약 — 있으면 캐러셀 맨 앞에 「이벤트」 슬라이드가 추가된다 */
+  activeEvent?: RoomEventSummary | null;
 }) {
   const rp = getMessages(locale).crewRoomPage;
+  const rc = getMessages(locale).crewRanking;
   const currentMonthKey = initial.currentMonthKey;
   // 지금 고른 달(라벨은 즉시 갱신) — 화면 카드는 그 달 데이터가 도착하면 바뀐다
   const [selectionMonth, setSelectionMonth] = useState(initial.monthKey);
@@ -173,12 +184,92 @@ export function CrewMonthlyRankingPanel({
   const nextTarget = shiftMonth(selectionMonth, 1);
   const canGoNext = nextTarget <= currentMonthKey;
 
+  // 슬라이드 탭 순서 — 평소: 마일리지 → 출석 → Sub-3 vs 크루원 · 이벤트 진행 중: 이벤트 → 마일리지 → 출석 → Sub-3 vs 크루원
+  const slideOrder = resolveRoomRankingSlideOrder({ hasActiveEvent: Boolean(activeEvent) });
+  const eventBar = activeEvent ? (
+    <div className="flex items-center gap-1.5 rounded-xl border border-rose-100 bg-gradient-to-r from-rose-50/80 via-white to-sky-50/70 px-2.5 py-1.5 text-[11px] leading-none font-bold text-slate-600">
+      <span className="shrink-0 text-[10.5px] font-extrabold whitespace-nowrap text-rose-600">🔥 {rp.slideEvent}</span>
+      <span className="min-w-0 flex-1 truncate">{rc.eventBarHint}</span>
+    </div>
+  ) : null;
+  const sub3Bar = (
+    <div className="flex items-center gap-1.5 rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/70 px-2.5 py-1.5 text-[11px] leading-none font-bold text-slate-600">
+      <span className="shrink-0 text-[10.5px] font-extrabold whitespace-nowrap text-indigo-700">👑 {rp.slideSub3}</span>
+      <span className="min-w-0 flex-1 truncate">{rc.sub3BarHint}</span>
+    </div>
+  );
+  const slides: RankingCarouselSlide[] = [];
+  for (const id of slideOrder) {
+    if (id === "event") {
+      if (!activeEvent) continue;
+      slides.push({
+        id: "event",
+        label: rp.slideEvent,
+        icon: "🔥",
+        bar: eventBar,
+        node: <RoomEventCard crewId={crewId} event={activeEvent} locale={locale} />,
+      });
+    } else if (id === "mileage") {
+      slides.push({
+        id: "mileage",
+        label: rp.slideMileage,
+        icon: "🏅",
+        bar: (
+          <RankingPrizeRow
+            key={`ranking-prize-mileage-${display.monthKey}`}
+            crewId={crewId}
+            kind="mileage"
+            text={display.rankingPrizes.mileage}
+            canManage={canEditRankingPrize}
+            rouletteHref={`/crews/${crewId}/roulette?mode=month&period=${display.monthKey}&kind=mileage`}
+            rouletteEnabled={display.rouletteEnabled.mileage}
+          />
+        ),
+        node: <MileageRankingCard viewerId={viewerId} members={display.ranked} locale={locale} />,
+      });
+    } else if (id === "attendance") {
+      slides.push({
+        id: "attendance",
+        label: rp.slideAttendance,
+        icon: "✅",
+        bar: (
+          <RankingPrizeRow
+            key={`ranking-prize-attendance-${display.monthKey}`}
+            crewId={crewId}
+            kind="attendance"
+            text={display.rankingPrizes.attendance}
+            canManage={canEditRankingPrize}
+            rouletteHref={`/crews/${crewId}/roulette?mode=month&period=${display.monthKey}&kind=attendance`}
+            rouletteEnabled={display.rouletteEnabled.attendance}
+          />
+        ),
+        node: (
+          <AttendanceRankingCard
+            viewerId={viewerId}
+            entries={display.attendanceRanking}
+            locale={locale}
+          />
+        ),
+      });
+    } else if (id === "sub3") {
+      slides.push({
+        id: "sub3",
+        label: rp.slideSub3,
+        icon: "👑",
+        bar: sub3Bar,
+        node: <Sub3BattleCard viewerId={viewerId} members={display.ranked} locale={locale} />,
+      });
+    }
+  }
+
   return (
     <section
       className="panel relative overflow-hidden p-3 sm:p-4"
       data-testid="crew-monthly-ranking"
       data-month={selectionMonth}
       data-loading={loading ? "true" : "false"}
+      data-active-event={activeEvent ? "true" : "false"}
+      data-slide-count={slides.length}
     >
       <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
       <div className="relative flex items-center justify-between gap-2">
@@ -247,50 +338,7 @@ export function CrewMonthlyRankingPanel({
           aria-busy={loading}
           className={`transition-opacity duration-150 ${loading ? "opacity-60" : "opacity-100"}`}
         >
-          <RankingCarousel
-            slides={[
-              {
-                id: "mileage",
-                label: rp.slideMileage,
-                icon: "🏅",
-                bar: (
-                  <RankingPrizeRow
-                    key={`ranking-prize-mileage-${display.monthKey}`}
-                    crewId={crewId}
-                    kind="mileage"
-                    text={display.rankingPrizes.mileage}
-                    canManage={canEditRankingPrize}
-                    rouletteHref={`/crews/${crewId}/roulette?mode=month&period=${display.monthKey}&kind=mileage`}
-                    rouletteEnabled={display.rouletteEnabled.mileage}
-                  />
-                ),
-                node: <MileageRankingCard viewerId={viewerId} members={display.ranked} locale={locale} />,
-              },
-              {
-                id: "attendance",
-                label: rp.slideAttendance,
-                icon: "✅",
-                bar: (
-                  <RankingPrizeRow
-                    key={`ranking-prize-attendance-${display.monthKey}`}
-                    crewId={crewId}
-                    kind="attendance"
-                    text={display.rankingPrizes.attendance}
-                    canManage={canEditRankingPrize}
-                    rouletteHref={`/crews/${crewId}/roulette?mode=month&period=${display.monthKey}&kind=attendance`}
-                    rouletteEnabled={display.rouletteEnabled.attendance}
-                  />
-                ),
-                node: (
-                  <AttendanceRankingCard
-                    viewerId={viewerId}
-                    entries={display.attendanceRanking}
-                    locale={locale}
-                  />
-                ),
-              },
-            ]}
-          />
+          <RankingCarousel slides={slides} />
         </div>
       </div>
     </section>

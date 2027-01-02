@@ -89,6 +89,8 @@ export type CrewMonthlyRankingMemberSeed = {
   avatarUrl: string | null;
   avatarFrame?: string | null;
   crewRole: string;
+  /** Sub-3 주자(풀코스 3:00:00 미만) — sub3MemberIds 와 합쳐 판정 */
+  sub3?: boolean;
 };
 
 export type CrewMonthlyRankingMileageLog = {
@@ -107,6 +109,8 @@ export type BuildCrewMonthlyRankingInput = {
   garminMemberIds?: Iterable<string>;
   rankingPrizes?: CrewRankingPrizes | null;
   rouletteEnabled?: Partial<CrewMonthlyRouletteFlags> | null;
+  /** Sub-3 주자 member id — 「👑 Sub-3 vs 크루원」 카드용 (기준: lib/crew-sub3.ts) */
+  sub3MemberIds?: Iterable<string> | null;
 };
 
 /**
@@ -140,6 +144,11 @@ export function buildCrewMonthlyRankingPayload(input: BuildCrewMonthlyRankingInp
   const garminIds = new Set<string>();
   for (const id of input.garminMemberIds ?? []) garminIds.add(id);
 
+  const sub3Ids = new Set<string>();
+  for (const id of input.sub3MemberIds ?? []) {
+    if (typeof id === "string" && id.length > 0) sub3Ids.add(id);
+  }
+
   const rankingMembers: CrewRankingMember[] = membersList.map((m) => ({
     id: m.id,
     name: m.name,
@@ -150,6 +159,7 @@ export function buildCrewMonthlyRankingPayload(input: BuildCrewMonthlyRankingInp
     runCount: runsByMember.get(m.id) ?? 0,
     attendanceCount: attendanceByMember.get(m.id) ?? 0,
     garminConnected: garminIds.has(m.id),
+    sub3: m.sub3 === true || sub3Ids.has(m.id),
   }));
 
   const ranked = sortMileageRanking(rankingMembers);
@@ -247,6 +257,7 @@ function normalizeRankedMember(raw: unknown): CrewRankingMember | null {
     runCount: num(m.runCount),
     attendanceCount: num(m.attendanceCount),
     garminConnected: m.garminConnected === true,
+    sub3: m.sub3 === true,
   };
 }
 

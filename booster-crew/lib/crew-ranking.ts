@@ -116,6 +116,8 @@ export type CrewRankingMember = {
   /** 이번 달 정기런 출석 인정 횟수 */
   attendanceCount: number;
   garminConnected: boolean;
+  /** Sub-3 주자(풀코스 PB/공식 기록 3:00:00 미만) — 「Sub-3 vs 크루원」 카드용 (기준: lib/crew-sub3.ts) */
+  sub3?: boolean;
 };
 
 export type AttendanceRecordLite = {

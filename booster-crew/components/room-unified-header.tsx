@@ -6,6 +6,7 @@ import { CrewBadgeSummary } from "@/components/crew-badge-summary";
 import { MileageThemeBox, MonthlyMileageGauge, Sub3Badge } from "@/components/crew-card";
 import { crewAchievementGlow } from "@/components/crew-card-utils";
 import { RoomHeroCardSlider } from "@/components/room-hero-card-slider";
+import { RoomHeaderCollapsible } from "@/components/room-header-collapsible";
 import { CrewSettingsGear } from "@/components/crew-settings-gear";
 import { CrewCardFlipBack } from "@/components/crew-card-flip-back";
 import { CompetitionStarButton } from "@/components/competition-star-button";
@@ -49,6 +50,7 @@ export async function RoomUnifiedHeader({
   crewBadgeStats,
   canManage = false,
   isCompetitionCrew = false,
+  defaultExpanded = false,
 }: {
   entry: CrewDirectoryEntry;
   crew: { id: string; name: string; invite_code: string; approval_status?: string | null };
@@ -61,6 +63,8 @@ export async function RoomUnifiedHeader({
   canManage?: boolean;
   /** 이 크루가 로그인 회원의 메인(대항전 대표) 크루인지 — 좌측 상단 별표(★/☆) */
   isCompetitionCrew?: boolean;
+  /** 기본값 false = 컴팩트 요약 바만(접힘). true 면 처음부터 전체 카드가 펼쳐진 상태 (QA 미리보기 전용) */
+  defaultExpanded?: boolean;
 }) {
   const locale = await getRequestLocale();
   const rh = getMessages(locale).roomHeader;
@@ -186,6 +190,16 @@ export async function RoomUnifiedHeader({
     : undefined;
 
   return (
+    <RoomHeaderCollapsible
+      defaultExpanded={defaultExpanded}
+      crewName={e.name}
+      crewColor={e.color}
+      avatarUrl={e.avatarUrl}
+      emblemVisualId={emblemDisplay.visualId}
+      memberCount={e.memberCount}
+      showMemberCount={showMemberCount}
+      nextRun={run ? { ddayLabel: run.ddayLabel, dateLabel: `${run.weekdayLabel} ${run.dateShort}` } : null}
+    >
     <section
       data-testid="room-unified-header"
       data-has-cover={hasCover ? "true" : "false"}
@@ -598,5 +612,6 @@ export async function RoomUnifiedHeader({
         }
       />
     </section>
+    </RoomHeaderCollapsible>
   );
 }
