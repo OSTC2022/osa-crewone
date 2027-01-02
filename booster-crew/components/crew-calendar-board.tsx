@@ -729,9 +729,6 @@ export function CrewCalendarBoard({
   const participantAttendedCount =
     participantParticipation?.attendedCount ?? participantParticipation?.attendedMemberIds.length ?? 0;
   const participantQueryTrimmed = participantQuery.trim();
-  const participantVisibleRows = participantQueryTrimmed
-    ? filterRowsByName(participantRoster, participantQueryTrimmed, (row) => row.name)
-    : participantRoster;
   const participantSearchMatches = participantQueryTrimmed
     ? filterRowsByName(month.members ?? [], participantQueryTrimmed, (member) => member.name)
     : [];
@@ -2024,16 +2021,16 @@ export function CrewCalendarBoard({
               </div>
             ) : null}
 
-            {participantVisibleRows.length === 0 ? (
+            {participantRoster.length === 0 ? (
               <p
                 data-testid="calendar-participants-empty"
                 className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500"
               >
-                {participantQueryTrimmed && participantRoster.length > 0 ? cb.participantSearchEmpty : cb.participantsEmpty}
+                {cb.participantsEmpty}
               </p>
             ) : (
               <ul className="max-h-[320px] space-y-1.5 overflow-y-auto" data-testid="calendar-participants-list">
-                {participantVisibleRows.map((row) => {
+                {participantRoster.map((row) => {
                   const role = roleBadgeLabel(row.crewRole ?? "", cb);
                   const confirming = canManage && participantConfirmId === row.id;
                   const busy = participantBusy === row.id;

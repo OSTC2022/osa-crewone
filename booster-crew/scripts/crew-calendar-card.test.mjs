@@ -161,7 +161,8 @@ test("통합 참여/출석 명단 모달 — 운영진 이름 검색 추가(부�
   // 검색은 lib/compact-ui.ts 의 공용 검색 함수 재사용 (부분 일치 + 한글 초성)
   assert.match(BOARD, /import \{ filterRowsByName \} from "@\/lib\/compact-ui"/);
   assert.match(BOARD, /filterRowsByName\(month\.members \?\? \[\], participantQueryTrimmed, \(member\) => member\.name\)/);
-  assert.match(BOARD, /filterRowsByName\(participantRoster, participantQueryTrimmed, \(row\) => row\.name\)/);
+  // 검색은 추가 후보만 추린다 — 명단 자체는 검색 중에도 그대로 보인다
+  assert.ok(!BOARD.includes("participantVisibleRows"), "명단을 검색어로 걸러 숨기지 않는다");
   // 상단 검색 입력칸 — 운영진·크루장 전용
   assert.match(
     BOARD,
