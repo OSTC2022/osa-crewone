@@ -56,8 +56,8 @@ test("출석 관리 — 별도 진입 버튼·체크리스트 모달·안내 문
   assert.ok(!BOARD.includes("training-attendance-modal"), "출석 관리 체크리스트 모달이 남아 있음");
   assert.ok(!BOARD.includes("buildAttendanceChecklist"), "출석 관리 체크리스트 생성 참조가 남아 있음");
   assert.ok(!BOARD.includes("attendanceDayId") && !BOARD.includes("attendanceQuery"));
-  // 참여자 명단의 출석 인정/취소 토글과 API 는 그대로 유지
-  assert.match(BOARD, /data-testid=\{`attendance-toggle-\$\{signup\.member_id\}`\}/);
+  // 참여자 명단(통합 명단 행)의 출석 인정/취소 토글과 API 는 그대로 유지
+  assert.match(BOARD, /data-testid=\{`attendance-toggle-\$\{row\.id\}`\}/);
   assert.match(BOARD, /action: "toggle-attendance"/);
   // 공통 이름 검색 규칙(부분 일치 · 한글 초성)을 그대로 쓴다
   assert.match(COMPACT_UI, /export function filterRowsByName/);

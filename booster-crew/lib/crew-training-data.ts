@@ -1200,7 +1200,9 @@ export async function staffAddTrainingSignup(
   actor: CrewMemberRow,
   dayId: string,
   memberId: string,
-): Promise<TrainingResult<{ alreadySignedUp: boolean; signupCount: number; signups: TrainingSignup[] }>> {
+): Promise<
+  TrainingResult<{ alreadySignedUp: boolean; signupCount: number; signups: TrainingSignup[]; attendedMemberIds: string[] }>
+> {
   if (!isCrewManager(actor) || actor.crew_id !== crewId) {
     return { ok: false, error: "크루장·운영진만 참여자를 추가할 수 있습니다." };
   }
@@ -1225,7 +1227,8 @@ export async function staffAddTrainingSignup(
     .maybeSingle();
   if (existing?.id) {
     const signups = await fetchDaySignups(crewId, day.id);
-    return { ok: true, alreadySignedUp: true, signupCount: signups.length, signups };
+    const attendedMemberIds = await fetchDayAttendanceIds(crewId, day.id);
+    return { ok: true, alreadySignedUp: true, signupCount: signups.length, signups, attendedMemberIds };
   }
   const { error } = await db.from("crew_training_signups").insert({
     crew_id: crewId,
@@ -1238,7 +1241,8 @@ export async function staffAddTrainingSignup(
   // 운영진이 대리로 추가한 정기런 참여도 자동 출석 인정
   await acceptRsvpAttendance(crewId, day, memberId);
   const signups = await fetchDaySignups(crewId, day.id);
-  return { ok: true, alreadySignedUp: false, signupCount: signups.length, signups };
+  const attendedMemberIds = await fetchDayAttendanceIds(crewId, day.id);
+  return { ok: true, alreadySignedUp: false, signupCount: signups.length, signups, attendedMemberIds };
 }
 
 export async function staffRemoveTrainingSignup(
@@ -1246,7 +1250,7 @@ export async function staffRemoveTrainingSignup(
   actor: CrewMemberRow,
   dayId: string,
   memberId: string,
-): Promise<TrainingResult<{ signupCount: number; signups: TrainingSignup[] }>> {
+): Promise<TrainingResult<{ signupCount: number; signups: TrainingSignup[]; attendedMemberIds: string[] }>> {
   if (!isCrewManager(actor) || actor.crew_id !== crewId) {
     return { ok: false, error: "크루장·운영진만 참여자를 삭제할 수 있습니다." };
   }
@@ -1260,7 +1264,8 @@ export async function staffRemoveTrainingSignup(
   if (error) return { ok: false, error: "참여자 삭제에 실패했습니다." };
   await withdrawRsvpAttendance(crewId, dayId, memberId);
   const signups = await fetchDaySignups(crewId, dayId);
-  return { ok: true, signupCount: signups.length, signups };
+  const attendedMemberIds = await fetchDayAttendanceIds(crewId, dayId);
+  return { ok: true, signupCount: signups.length, signups, attendedMemberIds };
 }
 
 function placeView(row: CrewTrainingPlaceRow): TrainingPlaceView {
