@@ -208,25 +208,24 @@ test("고른 정기런 + /cal/{token} 링크 → 카톡 공지 문구 한 덩어
   assert.ok(fallback.endsWith(url));
 });
 
-test("크루방 페이지 — 크루장·운영진(canManage)일 때만 공지 데이터를 불러온다 (일반 크루원 미노출)", () => {
+test("크루방 홈 — 공개 캘린더 공지 바는 없앴고(2027-01-02), CTA 컴포넌트·미리보기는 그대로 남는다", () => {
   const roomPage = fs.readFileSync(path.join(ROOT, "app/(site)/crews/[id]/(tabs)/room/page.tsx"), "utf8");
   assert.match(roomPage, /const canManage = isMember && \(isCrewAdmin\(viewerMember\) \|\| isPlatformAdmin\(viewerMember\)\);/);
-  assert.match(roomPage, /canManage && showRoomHeader\s*\n\s*\? loadCaptainKakaoNotice\(crew\)/);
-  assert.match(roomPage, /if \(!notice\) return null;/);
-  // 공개 캘린더 공지 바는 크루방 홈(ranking) 탭에서만 RoomUnifiedHeader 바로 아래에 렌더한다
-  //  · 게시판·멤버·마일리지 탭에서는 상단 큰 크루 카드와 함께 이 바도 그리지 않는다
-  const renders = roomPage.match(/\{renderCaptainNotice\(captainNotice\)\}/g) ?? [];
-  assert.equal(renders.length, 1);
-  const rankingAt = roomPage.indexOf('if (activeTab === "ranking")');
-  const mileageAt = roomPage.indexOf('if (activeTab === "mileage")');
-  const noticeAt = roomPage.indexOf("{renderCaptainNotice(captainNotice)}");
-  assert.ok(rankingAt >= 0 && noticeAt > rankingAt && noticeAt < mileageAt);
+  // 크루방 홈(ranking) 상단 크루 카드 바로 아래 '공개 캘린더 켜짐 · 카톡 공지 복사' 바 제거 — 공지 데이터도 더 불러오지 않는다
+  assert.ok(!roomPage.includes("renderCaptainNotice"));
+  assert.ok(!roomPage.includes("CaptainKakaoNoticeCta"));
+  assert.ok(!roomPage.includes("loadCaptainKakaoNotice"));
+  // 상단 큰 크루 카드는 크루방 홈(ranking) 분기 안에만 그대로 있다
   assert.ok(roomPage.includes('const showRoomHeader = activeTab === "ranking";'));
+  assert.equal((roomPage.match(/<RoomUnifiedHeader/g) ?? []).length, 1);
 
-  // CTA 컴포넌트는 기존 공개 공유 API · kakao-entry 문구 빌더 · 공식 주소 빌더를 재사용한다
+  // 기능 자체(공개 공유 API · kakao-entry 문구 빌더 · 공식 주소 빌더)는 CTA 컴포넌트에 그대로 남는다
   const cta = fs.readFileSync(path.join(ROOT, "components/captain-kakao-notice-cta.tsx"), "utf8");
   assert.match(cta, /fetch\("\/api\/crew\/calendar-share"/);
   assert.match(cta, /buildKakaoEntryMessage/);
   assert.match(cta, /buildCalendarShareUrl/);
   assert.match(cta, /whitespace-pre-line/);
+  // 미리보기 라우트(/preview/captain-kakao-notice)도 그대로 유지한다
+  const preview = fs.readFileSync(path.join(ROOT, "app/(site)/preview/captain-kakao-notice/page.tsx"), "utf8");
+  assert.ok(preview.includes("<CaptainKakaoNoticeCta"));
 });

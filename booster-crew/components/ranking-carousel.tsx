@@ -17,7 +17,6 @@ import {
   cardRealToTrack,
   nearestCardTrack,
   resolveCardTrackSettle,
-  stepCardTarget,
   wrapCardIndex,
 } from "@/lib/room-card-slider";
 import { ROOM_SWIPE_IGNORE_ATTR } from "@/lib/room-swipe";
@@ -44,10 +43,11 @@ const SCROLL_SETTLE_DELAY_MS = 130;
  *
  *  · 슬라이드 수는 2~4장(마일리지 → 출석 → Sub-3 vs 크루원, 이벤트 진행 중이면 앞에 이벤트) — 순서는 호출부가 정한다
  *  · 무한 순환 트랙: [clone(마지막), 1, 2, …, N, clone(첫 번째)] (lib/room-card-slider.ts)
- *      - 마지막에서 오른쪽으로 밀면(또는 ›) clone(1) 로 넘어간 뒤 멈추면 실제 1번으로 즉시 점프(seamless)
- *      - 첫 번째에서 왼쪽으로 밀면(또는 ‹) clone(마지막) 로 넘어간 뒤 멈추면 실제 마지막으로 즉시 점프
- *      - ‹ › 버튼은 한 칸씩 양방향 순환(마지막 → 첫 번째, 첫 번째 → 마지막)
- *  · 탭 줄: 슬라이드가 많아 한 줄에 다 안 들어가면 가로 스크롤되고, 활성 탭이 가운데로 자동 정렬된다
+ *      - 마지막에서 오른쪽으로 밀면 clone(1) 로 넘어간 뒤 멈추면 실제 1번으로 즉시 점프(seamless)
+ *      - 첫 번째에서 왼쪽으로 밀면 clone(마지막) 로 넘어간 뒤 멈추면 실제 마지막으로 즉시 점프
+ *      - ‹ › 화살표 버튼은 없다(2027-01-02 제거) — 탭 직접 클릭과 좌우 스와이프만으로 양방향 순환
+ *  · 탭 줄: 화살표 자리를 비워 탭이 줄 전체 폭을 나눠 갖고, 390px에서 3개 탭이 잘리지 않는다
+ *    (이벤트 진행 중 4장처럼 한 줄에 다 안 들어갈 때만 가로로 스크롤되며 활성 탭이 가운데로 자동 정렬)
  *  · 모바일: 신용카드 넘기듯 좌우 스와이프 (snap-x mandatory) — 카드 높이는 활성 카드에 맞춘다
  *  · 활성 슬라이드의 컴팩트 바(🎁 이번 달 상품 · 룰렛 진입 칩 등)는 탭 줄 바로 아래에 보인다
  *  · 바깥 크루방 메뉴 스와이프(CrewRoomSwipeArea)가 이 슬라이드의 가로 스와이프를 절대 가로채지 않도록
@@ -194,20 +194,6 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
     strip.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
   }, [active, count]);
 
-  const step = useCallback(
-    (dir: 1 | -1) => {
-      const el = scrollerRef.current;
-      if (!el || count <= 1) return;
-      const width = el.clientWidth;
-      if (width <= 0) return;
-      const cur = activeRealRef.current;
-      const { targetReal, targetTrack } = stepCardTarget(cur, dir, count);
-      setActive(targetReal);
-      el.scrollTo({ left: width * targetTrack, behavior: "smooth" });
-    },
-    [count, setActive],
-  );
-
   const goToReal = useCallback(
     (targetRaw: number) => {
       const el = scrollerRef.current;
@@ -240,55 +226,34 @@ export function RankingCarousel({ slides }: { slides: RankingCarouselSlide[] }) 
       data-active-slide={activeSlide?.id ?? ""}
       data-slide-count={count}
     >
-      {/* 탭 줄 — 슬라이드가 많으면 가로 스크롤 + 활성 탭 자동 정렬, 오른쪽에 컴팩트 ‹ › 화살표 */}
-      <div className="mt-2 flex items-center gap-1.5">
-        <div
-          ref={tabStripRef}
-          role="tablist"
-          aria-label={rp.rankingCarouselAria}
-          className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-sky-50/80 p-1 ring-1 ring-sky-100 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {slides.map((slide, i) => (
-            <button
-              key={slide.id}
-              type="button"
-              role="tab"
-              aria-selected={active === i}
-              aria-controls={`ranking-slide-${slide.id}`}
-              data-testid={`ranking-tab-${slide.id}`}
-              data-slide-tab={i}
-              onClick={() => goToReal(i)}
-              className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-extrabold whitespace-nowrap transition-colors ${
-                active === i
-                  ? "bg-white text-blue-700 shadow-[0_4px_12px_-6px_rgba(37,99,235,0.45)] ring-1 ring-sky-200"
-                  : "text-slate-500 hover:text-blue-700"
-              }`}
-            >
-              {slide.icon ? <span aria-hidden="true">{slide.icon}</span> : null}
-              <span>{slide.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+      {/* 탭 줄 — 화살표 없이 탭이 줄 전체 폭을 나눠 갖는다(390px에서 3개 탭이 잘리지 않게).
+          슬라이드가 4장(이벤트 진행 중)처럼 한 줄에 다 안 들어갈 때만 가로로 스크롤된다. */}
+      <div
+        ref={tabStripRef}
+        role="tablist"
+        aria-label={rp.rankingCarouselAria}
+        className="relative mt-2 flex items-stretch gap-1 overflow-x-auto rounded-xl bg-sky-50/80 p-1 ring-1 ring-sky-100 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {slides.map((slide, i) => (
           <button
+            key={slide.id}
             type="button"
-            data-testid="ranking-carousel-prev"
-            aria-label={rp.rankingCarouselPrev}
-            onClick={() => step(-1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
+            role="tab"
+            aria-selected={active === i}
+            aria-controls={`ranking-slide-${slide.id}`}
+            data-testid={`ranking-tab-${slide.id}`}
+            data-slide-tab={i}
+            onClick={() => goToReal(i)}
+            className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11.5px] font-extrabold whitespace-nowrap transition-colors sm:px-2.5 sm:text-[12px] ${
+              active === i
+                ? "bg-white text-blue-700 shadow-[0_4px_12px_-6px_rgba(37,99,235,0.45)] ring-1 ring-sky-200"
+                : "text-slate-500 hover:text-blue-700"
+            }`}
           >
-            ‹
+            {slide.icon ? <span aria-hidden="true" className="shrink-0 leading-none">{slide.icon}</span> : null}
+            <span>{slide.label}</span>
           </button>
-          <button
-            type="button"
-            data-testid="ranking-carousel-next"
-            aria-label={rp.rankingCarouselNext}
-            onClick={() => step(1)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-sky-200 bg-white text-[13px] font-extrabold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700"
-          >
-            ›
-          </button>
-        </div>
+        ))}
       </div>
 
       {/* 활성 슬라이드의 컴팩트 바 (🎁 이번 달 상품 · 룰렛 진입 칩 등) */}

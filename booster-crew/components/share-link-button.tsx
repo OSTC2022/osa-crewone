@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SHARE_COPY_FAIL_TOAST, SHARE_COPY_TOAST } from "@/lib/share-links";
 
@@ -55,12 +55,16 @@ export function ShareLinkButton({
   url,
   beforeUrl,
   label = "🔗 링크 복사",
+  ariaLabel,
+  busyLabel = "준비 중…",
   testId,
   title = "카톡 공지용 링크 복사 — 붙여넣기만 하면 바로 열려요",
   toastText = SHARE_COPY_TOAST,
   className = "inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50",
   nativeShare = false,
   nativeLabel = "📤 공유 시트",
+  nativeAriaLabel,
+  nativeFirst = false,
   nativeTestId,
   nativeClassName = className,
   shareTitle,
@@ -70,13 +74,22 @@ export function ShareLinkButton({
 }: {
   url: string;
   beforeUrl?: () => Promise<string | null> | string | null;
-  label?: string;
+  /** 버튼 내용 — 글자 대신 아이콘을 넣을 수 있다 */
+  label?: ReactNode;
+  /** 아이콘 전용 링크 버튼의 스크린리더 이름(aria-label) */
+  ariaLabel?: string;
+  /** 복사 준비 중일 때 버튼 안에 보여 줄 내용 */
+  busyLabel?: ReactNode;
   testId?: string;
   title?: string;
   toastText?: string;
   className?: string;
   nativeShare?: boolean;
-  nativeLabel?: string;
+  nativeLabel?: ReactNode;
+  /** 아이콘 전용 공유 시트 버튼의 스크린리더 이름(aria-label) */
+  nativeAriaLabel?: string;
+  /** true 면 공유 시트 버튼을 링크 복사 버튼 앞(왼쪽)에 그린다 */
+  nativeFirst?: boolean;
   nativeTestId?: string;
   nativeClassName?: string;
   shareTitle?: string;
@@ -172,31 +185,39 @@ export function ShareLinkButton({
     }
   }
 
+  const copyButton = (
+    <button
+      type="button"
+      data-testid={testId}
+      data-share-url={url}
+      disabled={disabled || busy}
+      aria-label={ariaLabel}
+      title={title}
+      onClick={() => void handleCopy()}
+      className={className}
+    >
+      {busy ? busyLabel : label}
+    </button>
+  );
+  const nativeButton = nativeShare && canNativeShare ? (
+    <button
+      type="button"
+      data-testid={nativeTestId ?? (testId ? `${testId}-native` : undefined)}
+      disabled={disabled || busy}
+      aria-label={nativeAriaLabel}
+      title="공유 시트로 보내기"
+      onClick={() => void handleNativeShare()}
+      className={nativeClassName}
+    >
+      {nativeLabel}
+    </button>
+  ) : null;
+
   return (
     <>
-      <button
-        type="button"
-        data-testid={testId}
-        data-share-url={url}
-        disabled={disabled || busy}
-        title={title}
-        onClick={() => void handleCopy()}
-        className={className}
-      >
-        {busy ? "준비 중…" : label}
-      </button>
-      {nativeShare && canNativeShare ? (
-        <button
-          type="button"
-          data-testid={nativeTestId ?? (testId ? `${testId}-native` : undefined)}
-          disabled={disabled || busy}
-          title="공유 시트로 보내기"
-          onClick={() => void handleNativeShare()}
-          className={nativeClassName}
-        >
-          {nativeLabel}
-        </button>
-      ) : null}
+      {nativeFirst ? nativeButton : null}
+      {copyButton}
+      {nativeFirst ? null : nativeButton}
       {toast ? (
         <div
           className="pointer-events-none fixed inset-x-0 top-20 z-[70] flex justify-center px-4"

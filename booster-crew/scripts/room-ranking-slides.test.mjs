@@ -456,13 +456,19 @@ test("buildCrewMonthlyRankingPayload — sub3MemberIds 가 ranked · 출석 랭�
 /*  6. 화면 구조 · i18n 회귀 방지                                                */
 /* -------------------------------------------------------------------------- */
 
-test("랭킹 캐러셀 — 무한 순환 트랙 · 양방향 화살표 · 스와이프 가드 · 탭 자동 정렬", () => {
+test("랭킹 캐러셀 — 무한 순환 트랙 · ‹ › 화살표 없음 · 스와이프 가드 · 탭 자동 정렬", () => {
   const src = read("components/ranking-carousel.tsx");
   assert.ok(src.includes("buildRoomCardTrack"));
   assert.ok(src.includes("resolveCardTrackSettle"));
-  assert.ok(src.includes("stepCardTarget"));
   assert.ok(src.includes("nearestCardTrack"));
   assert.ok(src.includes("ROOM_SWIPE_IGNORE_ATTR"));
+  // 2027-01-02 — 탭 줄 오른쪽 원형 ‹ › 화살표 버튼을 없앴다(탭 직접 클릭 + 좌우 무한 순환 스와이프는 그대로)
+  assert.ok(!src.includes("ranking-carousel-prev"));
+  assert.ok(!src.includes("ranking-carousel-next"));
+  assert.ok(!src.includes("stepCardTarget"));
+  assert.ok(!src.includes("rankingCarouselPrev"));
+  // 화살표 자리를 비워 탭이 줄 전체 폭을 나눠 갖는다 (390px에서 3개 탭이 잘리지 않게)
+  assert.ok(src.includes("flex-1"));
   // 바깥 메뉴 스와이프로 터치가 새지 않도록 네 터치 이벤트 모두 stopPropagation
   assert.ok(src.includes("onTouchStart={stopTouch}"));
   assert.ok(src.includes("onTouchMove={stopTouch}"));
@@ -472,8 +478,6 @@ test("랭킹 캐러셀 — 무한 순환 트랙 · 양방향 화살표 · 스와
   // 기존 testid 유지 + 새 순환용 속성
   for (const id of [
     'data-testid="ranking-carousel-wrap"',
-    'data-testid="ranking-carousel-prev"',
-    'data-testid="ranking-carousel-next"',
     'data-testid="ranking-carousel-viewport"',
     'data-testid="ranking-carousel"',
     'data-testid="ranking-active-bar"',

@@ -120,6 +120,10 @@ export default async function SharedTrainingPage({
     const bundle = await loadTrainingWeekBundle(crew, scoped.member, weekStart);
     return (
       <div className="space-y-4">
+        {/* 상단 박스에서 파란 크루명 배지를 뺐다 — 공유 링크에서는 어느 크루의 훈련표인지 이 한 줄로 알려 준다 */}
+        <p className="px-1 text-[11.5px] font-bold text-slate-500" data-testid="shared-training-crew-name">
+          {crew.name}
+        </p>
         <CrewTrainingBoard
           initialBundle={bundle}
           weekHrefBase={weekHrefBase}

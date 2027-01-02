@@ -19,13 +19,11 @@ import { CrewMembersPanel, type RoomMemberItem } from "@/components/crew-members
 import { HChipStrip } from "@/components/h-scroll-chips";
 import { RoomBoardList } from "@/components/room-board-list";
 import { RoomUnifiedHeader } from "@/components/room-unified-header";
-import { CaptainKakaoNoticeCta } from "@/components/captain-kakao-notice-cta";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { buildBoardShareUrl } from "@/lib/share-links";
 import { SITE_URL } from "@/lib/site-brand";
 import { loadCrewBadges } from "@/lib/crew-badges-server";
 import { getCrewDirectory, type CrewDirectoryEntry } from "@/lib/crew-directory";
-import { loadCaptainKakaoNotice, type CaptainKakaoNoticeData } from "@/lib/captain-kakao-notice-server";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import { parseStoredMonthlyTargetKm, resolveCrewMonthlyTargetKm } from "@/lib/crew-monthly-target";
 import { parseCardCustomization } from "@/lib/card-custom";
@@ -68,25 +66,6 @@ function withFreshCrewOverrides(
     monthlyTargetKm: resolveCrewMonthlyTargetKm(monthlyKm, crew.monthly_target_km),
     monthlyTargetIsCustom: parseStoredMonthlyTargetKm(crew.monthly_target_km) !== null,
   };
-}
-
-/**
- * 크루장·운영진 전용 '첫 3초 카톡 공지' CTA — 크루방 홈(ranking) 탭에서만 RoomUnifiedHeader 바로 아래.
- *  · 캡틴 공지 데이터가 없으면(일반 크루원 · canManage=false) 아무것도 그리지 않는다.
- *  · 게시판·멤버·마일리지 탭에서는 상단 큰 크루 카드와 함께 이 바도 그리지 않는다(탭 본문이 메뉴바 바로 아래).
- */
-function renderCaptainNotice(notice: CaptainKakaoNoticeData | null | undefined) {
-  if (!notice) return null;
-  return (
-    <CaptainKakaoNoticeCta
-      crewId={notice.crewId}
-      crewName={notice.crewName}
-      initialShareEnabled={notice.shareEnabled}
-      initialToken={notice.token}
-      run={notice.run}
-      regularRunInfo={notice.regularRunInfo}
-    />
-  );
 }
 
 export default async function CrewRoomPage({
@@ -182,17 +161,10 @@ export default async function CrewRoomPage({
   const tabOrder = normalizeRoomTabOrder(crew.room_tab_order);
   // 쿼리스트링 tab 이 없으면 운영진이 저장한 순서의 맨 앞 탭이 기본 진입 화면
   const activeTab: RoomTabKey = isRoomTabKey(sp.tab) ? sp.tab : tabOrder[0];
-  // 상단 큰 크루 카드(RoomUnifiedHeader)와 그 아래 공개 캘린더 공지 바는 크루방 홈(ranking) 탭에서만 그린다.
+  // 상단 큰 크루 카드(RoomUnifiedHeader)는 크루방 홈(ranking) 탭에서만 그린다.
   //  · 게시판·멤버·마일리지 탭에서는 메뉴바 바로 아래에 탭 본문이 곧장 나오고, 카드용 데이터도 불러오지 않는다.
+  //  · 크루 카드 바로 아래 '공개 캘린더 켜짐 · 카톡 공지 복사' 바는 없앴다 — 공개 캘린더 ON/OFF 와 카톡 공지는 크루 캘린더 화면에서 그대로 쓴다.
   const showRoomHeader = activeTab === "ranking";
-  // 크루장·운영진에게만 · 크루방 홈 탭에서만: 공개 공유 상태 + 다음 정기런(카톡 공지 CTA 데이터)을 불러 둔다
-  const captainNoticePromise: Promise<CaptainKakaoNoticeData | null> =
-    canManage && showRoomHeader
-      ? loadCaptainKakaoNotice(crew).catch((error) => {
-          console.error("[room] captain notice", error instanceof Error ? error.message : error);
-          return null;
-        })
-      : Promise.resolve(null);
   if (activeTab === "training") redirect(`/crews/${crew.id}/training`);
   if (activeTab === "marathon") redirect(`/crews/${crew.id}/marathon`);
   if (activeTab === "calendar") redirect(`/crews/${crew.id}/calendar`);
@@ -214,11 +186,10 @@ export default async function CrewRoomPage({
     //  · 월간 랭킹 데이터(랭킹·상품·룰렛 설정)는 API 와 같은 로더(loadCrewMonthlyRanking)로 계산해 첫 화면은 SSR 로 즉시 그리고,
     //    달력 ◀ ▶ 전환은 CrewMonthlyRankingPanel 이 전용 API 로 그 달 데이터만 바꿔 끼운다(전체 페이지 재로딩 없음).
     const membersList = await getMembersByCrew(crew.id);
-    const [directory, hero, crewBadgeTask, captainNotice, rankingInitial, activeEvent] = await Promise.all([
+    const [directory, hero, crewBadgeTask, rankingInitial, activeEvent] = await Promise.all([
       getCrewDirectory(),
       loadRoomHeroExtras(crew),
       loadCrewBadges(db, crew),
-      captainNoticePromise,
       loadCrewMonthlyRanking({ crewId: crew.id, monthKey, currentMonthKey, membersList }),
       // 🔥 진행 중인 챌린지가 있을 때만 랭킹 캐러셀 맨 앞에 「이벤트」 슬라이드 — 없으면 null (무거운 집계 안 읽음)
       loadRoomActiveEvent(crew.id),
@@ -231,7 +202,7 @@ export default async function CrewRoomPage({
 
     return (
       <div className="space-y-5">
-        {crewEntry ? (
+        {crewEntry && showRoomHeader ? (
           <RoomUnifiedHeader
             entry={crewEntry}
             crew={{
@@ -249,7 +220,6 @@ export default async function CrewRoomPage({
             isCompetitionCrew={crewMembership?.isCompetitionCrew ?? false}
           />
         ) : null}
-        {renderCaptainNotice(captainNotice)}
 
         {/* 초컴팩트 3줄 헤더 — ① 제목+월 선택 ② 마일리지↔출석 50:50 탭 ③ 🎁 이번 달 상품·🎡 룰렛 바 → 포디움이 바로 보인다 */}
         <CrewMonthlyRankingPanel
@@ -273,8 +243,8 @@ export default async function CrewRoomPage({
     // 실제 개인 마일리지(crew_mileage_logs.distance_km 100%) — 이 크루 승인 크루원 기록을 크루원 기준으로 합산
     const membersList = await getMembersByCrew(crew.id);
     const memberIds = membersList.map((m) => m.id);
-    // 상단 큰 크루 카드(RoomUnifiedHeader)·공개 캘린더 공지 바는 크루방 홈(ranking) 탭 전용 —
-    // 마일리지 탭은 카드 데이터(히어로·뱃지·공지)를 불러오지 않고 탭 본문만 바로 그린다.
+    // 상단 큰 크루 카드(RoomUnifiedHeader)는 크루방 홈(ranking) 탭 전용 —
+    // 마일리지 탭은 카드 데이터(히어로·뱃지)를 불러오지 않고 탭 본문만 바로 그린다.
     const [logsRes, viewerShoeBoard] = await Promise.all([
       memberIds.length > 0
         ? db
