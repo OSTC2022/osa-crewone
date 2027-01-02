@@ -11,6 +11,7 @@ import {
   isCrewCardTierUnlocked,
   parseCrewCardCustomization,
 } from "@/lib/crew-card-custom";
+import { parseCrewEventOptionsMap, withCrewEventOptions } from "@/lib/crew-event-options";
 import {
   CREW_MILEAGE_THEMES,
   crewMileageThemeProgress,
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
     if (badgeIds.length >= CREW_CARD_MAX_PICKED_BADGES) break;
   }
 
+  const eventOptions = parseCrewEventOptionsMap(crew.card_customization);
   const next = {
     topColor: top.id,
     glow: glow.id,
@@ -97,6 +99,8 @@ export async function POST(request: Request) {
     memberVisibility: parsed.memberVisibility,
     // 크루 카드 D-Day 설정은 꾸미기 저장 때 건드리지 않고 현재 DB 값을 그대로 보존한다
     ddaySetting: existing.ddaySetting,
+    // 캘린더 일정별 참여 옵션(참여 버튼 · 연결된 투표)도 그대로 보존한다
+    ...(Object.keys(eventOptions).length > 0 ? withCrewEventOptions({}, eventOptions) : {}),
     // 운영자 해금 플래그·메모는 꾸미기 저장 때도 그대로 보존한다
     ...(unlockAll ? { adminUnlockAll: true } : {}),
     ...(existing.unlockNote ? { unlockNote: existing.unlockNote } : {}),

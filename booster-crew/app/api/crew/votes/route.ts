@@ -3,8 +3,7 @@ import { revalidatePath } from "next/cache";
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember, str } from "@/lib/api";
 import { isCrewAdmin, isPlatformAdmin } from "@/lib/auth";
 import { parseCrewVoteInput } from "@/lib/crew-votes";
-import { loadCrewVotes } from "@/lib/crew-votes-server";
-import { getDb } from "@/lib/supabase";
+import { createCrewVoteRecord, loadCrewVotes } from "@/lib/crew-votes-server";
 
 export const dynamic = "force-dynamic";
 
@@ -40,37 +39,17 @@ export async function POST(request: Request) {
   if (!parsed.ok) return jsonError(parsed.error, 400);
   const input = parsed.value;
 
-  const db = getDb();
-  const { data: voteData, error: voteErr } = await db
-    .from("crew_votes")
-    .insert({
-      crew_id: crewId,
-      created_by: member.id,
-      title: input.title,
-      description: input.description,
-      allow_multiple: input.allowMultiple,
-      closes_at: input.closesAt,
-    })
-    .select("id")
-    .maybeSingle();
-  if (voteErr || !voteData) {
-    console.error("[crew/votes] insert vote", voteErr?.message);
-    return jsonError("투표를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
-  }
-  const voteId = (voteData as { id: string }).id;
-
-  const optionRows = input.options.map((label, index) => ({
-    vote_id: voteId,
-    label,
-    position: index,
-  }));
-  const { error: optionErr } = await db.from("crew_vote_options").insert(optionRows);
-  if (optionErr) {
-    console.error("[crew/votes] insert options", optionErr.message);
-    // 선택지 저장 실패 시 빈 투표가 남지 않게 정리
-    await db.from("crew_votes").delete().eq("id", voteId).eq("crew_id", crewId);
-    return jsonError("투표 선택지를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
-  }
+  const created = await createCrewVoteRecord({
+    crewId,
+    createdBy: member.id,
+    title: input.title,
+    description: input.description,
+    allowMultiple: input.allowMultiple,
+    closesAt: input.closesAt,
+    options: input.options,
+  });
+  if (!created.ok) return jsonError(created.error, 500);
+  const voteId = created.voteId;
 
   const votes = await loadCrewVotes(crewId, member.id, {
     isCrewAdmin: isCrewAdmin(member) || isPlatformAdmin(member),

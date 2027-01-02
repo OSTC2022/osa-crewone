@@ -11,6 +11,14 @@ import { MemberAvatar } from "@/components/member-avatar";
 import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { type CalendarParticipationState } from "@/lib/crew-attendance-sync";
+import { defaultEventRsvpEnabled } from "@/lib/crew-event-options";
+import {
+  CREW_VOTE_OPTION_LABEL_MAX,
+  CREW_VOTE_OPTION_MAX,
+  CREW_VOTE_OPTION_MIN,
+  CREW_VOTE_TITLE_MAX,
+  type CrewVoteItem,
+} from "@/lib/crew-votes";
 import {
   filterRowsByName,
   isWeekRowCollapsed,
@@ -57,6 +65,14 @@ type EventForm = {
   memo: string;
   pinnedDday: boolean;
   isRegularRun: boolean;
+  /** 참여 옵션 — 일정 카드에 참여 스위치를 보여 줄지 */
+  rsvpEnabled: boolean;
+  /** 참여 옵션 — 이 일정에 메뉴 투표를 붙일지 */
+  pollEnabled: boolean;
+  pollTitle: string;
+  pollOptions: string[];
+  /** 수정 시 이미 연결된 투표 id (있으면 저장 때 그 투표를 고친다) */
+  pollId: string | null;
   recurrence: CrewEventRecurrence;
   recurrenceUntil: string;
 };
@@ -93,16 +109,23 @@ function recurrenceLabel(id: string, cb: Messages["calBoard"]): string {
 }
 
 function emptyForm(dateKey: string): EventForm {
+  const eventType: CrewEventType = "정모";
   return {
     id: null,
     title: "",
-    eventType: "정모",
+    eventType,
     eventDate: dateKey,
     startTime: "",
     location: "",
     memo: "",
     pinnedDday: false,
     isRegularRun: false,
+    // 참여 버튼 기본값 — 기존 유형 규칙(정기런·번개 ON, 그 밖 OFF)
+    rsvpEnabled: defaultEventRsvpEnabled(eventType, false),
+    pollEnabled: false,
+    pollTitle: "",
+    pollOptions: ["", ""],
+    pollId: null,
     recurrence: "none",
     recurrenceUntil: "",
   };
@@ -231,6 +254,8 @@ export function CrewCalendarBoard({
   const [shareToken, setShareToken] = useState<string | null>(initialShareToken);
   const [rsvpDeleting, setRsvpDeleting] = useState<string | null>(null);
   const [joinBusy, setJoinBusy] = useState<string | null>(null);
+  /** 일정 카드 메뉴 투표 — 저장 중인 "pollId:optionId" */
+  const [pollBusy, setPollBusy] = useState<string | null>(null);
   const [focusEventId] = useState<string | null>(initialFocusEventId);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const { todayKey, monthKey, events, races, regularRuns } = initialMonth;
@@ -506,6 +531,7 @@ export function CrewCalendarBoard({
   }
   function openEdit(ev: CrewCalendarEventItem) {
     setFormError(null);
+    const editPollOptions = ev.poll ? ev.poll.options.map((opt) => opt.label) : [];
     setForm({
       id: ev.id,
       title: ev.title,
@@ -517,9 +543,33 @@ export function CrewCalendarBoard({
       memo: ev.memo ?? "",
       pinnedDday: ev.isPinnedDday,
       isRegularRun: ev.isRegularRun,
+      rsvpEnabled: ev.rsvpEnabled,
+      pollEnabled: Boolean(ev.poll),
+      pollTitle: ev.poll?.title ?? "",
+      pollOptions:
+        editPollOptions.length >= CREW_VOTE_OPTION_MIN
+          ? editPollOptions
+          : [...editPollOptions, ...Array.from({ length: CREW_VOTE_OPTION_MIN - editPollOptions.length }, () => "")],
+      pollId: ev.poll?.id ?? null,
       recurrence: ev.recurrence,
       recurrenceUntil: ev.recurrenceUntil ?? "",
     });
+  }
+
+  /* ── 일정 폼 투표 메뉴 입력 ── */
+  function updatePollOption(index: number, value: string) {
+    if (!form) return;
+    const next = [...form.pollOptions];
+    next[index] = value;
+    setForm({ ...form, pollOptions: next });
+  }
+  function addPollOption() {
+    if (!form || form.pollOptions.length >= CREW_VOTE_OPTION_MAX) return;
+    setForm({ ...form, pollOptions: [...form.pollOptions, ""] });
+  }
+  function removePollOption(index: number) {
+    if (!form || form.pollOptions.length <= CREW_VOTE_OPTION_MIN) return;
+    setForm({ ...form, pollOptions: form.pollOptions.filter((_, i) => i !== index) });
   }
 
   /* ── 정기런 카드 ✏️ — 주간 훈련표로 이동하지 않고, 이 자리에서 편집·저장·확인 ──
@@ -650,12 +700,14 @@ export function CrewCalendarBoard({
         return { ...run, participation: merge(run.participation ?? emptyParticipation(run.id), run.id) };
       }),
       events: prev.events.map((ev) => {
-        if (!ev.isRegularRun) return ev;
         const isTarget = Boolean(input.eventId && ev.id === input.eventId && ev.dateKey === input.dateKey);
-        const sameDayRow = input.dayId != null && ev.participation?.dayId === input.dayId;
-        const sameDateNoRow =
-          ev.dateKey === input.dateKey && input.eventId != null && (ev.participation?.dayId ?? null) === null;
-        if (!isTarget && !sameDayRow && !sameDateNoRow) return ev;
+        if (!isTarget) {
+          if (!ev.isRegularRun) return ev;
+          const sameDayRow = input.dayId != null && ev.participation?.dayId === input.dayId;
+          const sameDateNoRow =
+            ev.dateKey === input.dateKey && input.eventId != null && (ev.participation?.dayId ?? null) === null;
+          if (!sameDayRow && !sameDateNoRow) return ev;
+        }
         return { ...ev, participation: merge(ev.participation ?? emptyParticipation(null), null) };
       }),
     }));
@@ -739,7 +791,16 @@ export function CrewCalendarBoard({
         signedUpMemberIds: (data.signups ?? []).map((s) => s.member_id),
         attendedMemberIds: data.attendedMemberIds ?? [],
       });
-      showToast(signedUp ? cb.joinDoneToast : cb.joinCancelToast);
+      // 정기런 일정은 자동 출석 인정 안내, 일반 일정(번개 등)은 참여 명단 안내
+      showToast(
+        signedUp
+          ? ev.isRegularRun
+            ? cb.joinDoneToast
+            : cb.joinEventDoneToast
+          : ev.isRegularRun
+            ? cb.joinCancelToast
+            : cb.joinEventCancelToast,
+      );
       // 그 날짜 훈련표 정기런 행이 새로 만들어졌을 수 있어 달력(참여·출석 상태)을 최신으로 다시 불러온다
       await loadMonth(month.monthKey, { keepSelection: true });
     } catch (err) {
@@ -940,6 +1001,29 @@ export function CrewCalendarBoard({
         return;
       }
     }
+    // 참여 옵션 — 투표를 켜면 제목(비우면 일정 제목)·메뉴(최소 2개, 중복 금지)를 검증한다
+    let pollPayload: { title: string; options: string[] } | null = null;
+    if (form.pollEnabled) {
+      const pollTitle = form.pollTitle.trim() || title;
+      if (pollTitle.length > CREW_VOTE_TITLE_MAX) {
+        setFormError(formatMessage(cb.pollTitleTooLong, { max: CREW_VOTE_TITLE_MAX }));
+        return;
+      }
+      const options = form.pollOptions.map((o) => o.trim()).filter(Boolean);
+      if (options.length < CREW_VOTE_OPTION_MIN) {
+        setFormError(formatMessage(cb.pollMinOptions, { min: CREW_VOTE_OPTION_MIN }));
+        return;
+      }
+      if (new Set(options).size !== options.length) {
+        setFormError(cb.pollDupOptions);
+        return;
+      }
+      if (options.some((o) => o.length > CREW_VOTE_OPTION_LABEL_MAX)) {
+        setFormError(formatMessage(cb.pollOptionTooLong, { max: CREW_VOTE_OPTION_LABEL_MAX }));
+        return;
+      }
+      pollPayload = { title: pollTitle, options };
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -958,6 +1042,8 @@ export function CrewCalendarBoard({
           memo: form.memo.trim(),
           pinnedDday: form.pinnedDday,
           isRegularRun: form.isRegularRun,
+          rsvpEnabled: form.rsvpEnabled,
+          poll: pollPayload && form.pollEnabled ? pollPayload : null,
           recurrence: form.recurrence,
           recurrenceUntil,
         }),
@@ -1136,13 +1222,117 @@ export function CrewCalendarBoard({
     );
   }
 
+  /* ── 일정 카드 메뉴 투표 — 기존 크루 투표 API(/api/crew/votes/{id}/vote) 재사용 ── */
+  async function voteOnEventPoll(poll: CrewVoteItem, optionId: string) {
+    if (pollBusy || poll.isClosed) return;
+    setPollBusy(`${poll.id}:${optionId}`);
+    try {
+      const res = await fetch(`/api/crew/votes/${encodeURIComponent(poll.id)}/vote`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ crewId, optionIds: [optionId] }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; votes?: CrewVoteItem[] }
+        | null;
+      if (!res.ok || !data || data.ok !== true) {
+        throw new Error((uiLocale === "en" ? null : data?.error) || cb.pollVoteError);
+      }
+      const updated = Array.isArray(data.votes) ? data.votes.find((v) => v.id === poll.id) ?? null : null;
+      if (!updated) throw new Error(cb.pollVoteError);
+      const changed = poll.myVoted;
+      setMonth((prev) => ({
+        ...prev,
+        events: prev.events.map((ev) => (ev.poll && ev.poll.id === updated.id ? { ...ev, poll: updated } : ev)),
+      }));
+      showToast(changed ? cb.pollChangedToast : cb.pollVotedToast);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : cb.pollVoteError);
+    } finally {
+      setPollBusy(null);
+    }
+  }
+
+  /** 일정 카드에 붙은 메뉴 투표 — 제목 + 메뉴별 득표/비율 · 멤버는 눌러서 바로 투표(1개 선택) */
+  function renderEventPoll(ev: CrewCalendarEventItem) {
+    const poll = ev.poll;
+    if (!poll) return null;
+    return (
+      <div
+        className="mt-2.5 rounded-xl border border-violet-100 bg-violet-50/50 px-2.5 py-2"
+        data-testid={`calendar-event-poll-${ev.id}`}
+        data-poll-id={poll.id}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="min-w-0 text-[11.5px] font-extrabold break-keep text-violet-800">🗳️ {poll.title}</span>
+          {poll.isClosed ? (
+            <span
+              data-testid={`calendar-event-poll-closed-${ev.id}`}
+              className="shrink-0 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[9.5px] font-extrabold text-slate-500"
+            >
+              {cb.pollClosed}
+            </span>
+          ) : null}
+          <span
+            className="ml-auto shrink-0 text-[10.5px] font-bold text-violet-700/70 tabular-nums"
+            data-testid={`calendar-event-poll-total-${ev.id}`}
+          >
+            {formatMessage(cb.pollTotalVoters, { count: poll.totalVoters })}
+          </span>
+        </div>
+        <div className="mt-1.5 space-y-1">
+          {poll.options.map((opt) => {
+            const selected = opt.votedByMe;
+            const optionBusy = pollBusy === `${poll.id}:${opt.id}`;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`calendar-event-poll-option-${ev.id}-${opt.id}`}
+                data-selected={selected ? "true" : "false"}
+                data-count={opt.count}
+                disabled={poll.isClosed || pollBusy !== null}
+                aria-pressed={selected}
+                onClick={() => void voteOnEventPoll(poll, opt.id)}
+                className={`relative flex h-8 w-full items-center justify-between gap-2 overflow-hidden rounded-lg border px-2.5 text-left text-[11.5px] font-extrabold transition active:scale-[0.99] disabled:cursor-default ${
+                  selected
+                    ? "border-violet-500 bg-white text-violet-800 ring-1 ring-violet-300"
+                    : "border-violet-100 bg-white text-slate-700 hover:border-violet-300"
+                }`}
+              >
+                <span
+                  className="absolute inset-y-0 left-0 bg-violet-100/70"
+                  style={{ width: `${Math.max(0, Math.min(100, opt.percent))}%` }}
+                  aria-hidden
+                />
+                <span className="relative z-10 flex min-w-0 items-center gap-1">
+                  {selected ? <span aria-hidden>✓</span> : null}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                <span className="relative z-10 shrink-0 text-[10.5px] font-bold whitespace-nowrap text-violet-700 tabular-nums">
+                  {optionBusy
+                    ? cb.joinBusy
+                    : formatMessage(cb.pollOptionCount, { count: opt.count, percent: opt.percent })}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {!poll.isClosed && !poll.myVoted ? (
+          <p className="mt-1 text-[10px] font-semibold text-violet-700/70">{cb.pollVoteHint}</p>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4" data-testid="crew-calendar-page" data-month={month.monthKey}>
+    <div className="space-y-3" data-testid="crew-calendar-page" data-month={month.monthKey}>
       {/* 캘린더 헤더 — 초깔끔 미니멀 **딱 2줄** (주간 훈련표 헤더와 같은 결)
           1줄: [크루 캘린더] ................ [공유 시트 아이콘][링크 복사 아이콘] (글자 없음 · 32×32 원형)
           2줄: [◀][2027년 1월][▶][오늘] .... [＋ 일정 추가]
           → 바로 아래 범례 · 달력. 공개 캘린더는 모든 크루에 기본 항상 ON 이라 [참여 체크 받는 중][공유 끄기] 3줄 토글 칩은 없다. */}
-      <section className="panel relative overflow-hidden p-3.5 sm:p-4">
+      <section className="panel relative overflow-hidden p-3 sm:p-3.5">
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
         {/* 1줄 — 제목(아이콘·설명 문구 없음) + 우상단 아이콘 2개: 공유 시트(왼쪽) → 링크 복사(오른쪽) */}
         <div className="relative flex items-center gap-1.5">
@@ -1232,7 +1422,7 @@ export function CrewCalendarBoard({
         </div>
 
         {/* 범례 — 크루 일정 · 대회 참가 · 정기런 (우측 안내 문구 없음 · 운영진 3줄 토글 칩 없음 — 공개 캘린더는 기본 항상 ON) */}
-        <div className="relative mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-bold text-slate-500" data-testid="calendar-legend">
+        <div className="relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-slate-500" data-testid="calendar-legend">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden />
             {cb.legendCrew}
@@ -1255,19 +1445,19 @@ export function CrewCalendarBoard({
           data-testid="calendar-grid"
           onPointerDown={handleGridPointerDown}
           style={{ touchAction: "pan-y" }}
-          className={`relative mt-3 select-none transition-opacity ${loading ? "opacity-60" : "opacity-100"}`}
+          className={`relative mt-2 select-none transition-opacity ${loading ? "opacity-60" : "opacity-100"}`}
         >
-          <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-extrabold sm:gap-1.5 sm:text-[11.5px]">
+          <div className="grid grid-cols-7 gap-0.5 text-center text-[10.5px] font-extrabold sm:gap-1 sm:text-[11.5px]">
             {cb.weekdays.map((label, i) => (
               <div
                 key={label}
-                className={`py-1 ${i === 0 ? "text-rose-400" : i === 6 ? "text-blue-400" : "text-slate-400"}`}
+                className={`py-0.5 ${i === 0 ? "text-rose-400" : i === 6 ? "text-blue-400" : "text-slate-400"}`}
               >
                 {label}
               </div>
             ))}
           </div>
-          <div className="mt-0.5" data-testid="calendar-weeks" data-view={calendarView}>
+          <div data-testid="calendar-weeks" data-view={calendarView}>
             {weeks.map((week, weekIndex) => {
               const collapsed = isWeekRowCollapsed(calendarView, weekIndex, activeWeekRow);
               return (
@@ -1276,10 +1466,10 @@ export function CrewCalendarBoard({
                   data-testid={`calendar-week-row-${weekIndex}`}
                   data-collapsed={collapsed ? "true" : "false"}
                   aria-hidden={collapsed ? true : undefined}
-                  className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out ${weekIndex > 0 && !collapsed ? "mt-1 sm:mt-1.5" : ""}`}
+                  className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out ${weekIndex > 0 && !collapsed ? "mt-0.5 sm:mt-1" : ""}`}
                   style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
                 >
-                  <div className={`min-h-0 grid grid-cols-7 gap-1 sm:gap-1.5 ${collapsed ? "pointer-events-none" : ""}`}>
+                  <div className={`min-h-0 grid grid-cols-7 gap-0.5 sm:gap-1 ${collapsed ? "pointer-events-none" : ""}`}>
                     {week.map((cell) => {
                       const dayEvents = eventsByDate.get(cell.dateKey) ?? [];
                       const dayRaces = racesByDate.get(cell.dateKey) ?? [];
@@ -1303,7 +1493,7 @@ export function CrewCalendarBoard({
                             if (suppressClickRef.current) return;
                             setSelectedDate(cell.dateKey);
                           }}
-                          className={`relative flex h-[54px] flex-col items-center justify-start rounded-xl border pt-1.5 pb-1 transition-colors sm:h-[68px] sm:rounded-2xl sm:pt-2 ${
+                          className={`relative flex h-[44px] flex-col items-center justify-start rounded-xl border pt-1 pb-0.5 transition-colors sm:h-[56px] sm:rounded-2xl sm:pt-1.5 ${
                             isSelected
                               ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                               : cell.inMonth
@@ -1328,7 +1518,7 @@ export function CrewCalendarBoard({
                           </span>
                           {hasAny ? (
                             <span
-                              className="mt-1 flex flex-wrap items-center justify-center gap-[3px]"
+                              className="mt-0.5 flex flex-wrap items-center justify-center gap-[3px]"
                               data-testid={`calendar-cell-dots-${cell.dateKey}`}
                             >
                               {dayEvents.slice(0, 2).map((ev) => (
@@ -1373,7 +1563,7 @@ export function CrewCalendarBoard({
         </div>
 
         {/* 달력 접기 ↔ 달력 펼쳐보기 — 캘린더 하단 중앙 버튼 1개 (선택한 날짜가 속한 1주 ↔ 월 전체) */}
-        <div className="mt-2 flex justify-center">
+        <div className="mt-1.5 flex justify-center">
           <button
             type="button"
             data-testid="calendar-view-toggle"
@@ -1396,7 +1586,7 @@ export function CrewCalendarBoard({
       </section>
 
       {/* 선택 날짜 — 그날의 일정 & 참가 크루원 */}
-      <section className="panel p-4 sm:p-5" data-testid="calendar-day-panel" data-selected-date={selectedDate}>
+      <section className="panel p-3.5 sm:p-4" data-testid="calendar-day-panel" data-selected-date={selectedDate}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[15px] font-extrabold text-slate-900" data-testid="calendar-day-title">
@@ -1523,7 +1713,8 @@ export function CrewCalendarBoard({
                     </div>
                   </div>
                   {renderGuestRsvps(ev.guestRsvps, `calendar-event-rsvps-${ev.id}-${ev.dateKey}`)}
-                  {!isPublicView && ev.isRegularRun
+                  {!isPublicView ? renderEventPoll(ev) : null}
+                  {!isPublicView && ev.rsvpEnabled
                     ? renderParticipationActions({
                         kind: "event",
                         id: ev.id,
@@ -1784,7 +1975,9 @@ export function CrewCalendarBoard({
                       type="button"
                       data-testid={`calendar-event-type-${t.id}`}
                       aria-pressed={active}
-                      onClick={() => setForm({ ...form, eventType: t.id })}
+                      onClick={() =>
+                        setForm({ ...form, eventType: t.id, rsvpEnabled: defaultEventRsvpEnabled(t.id, form.isRegularRun) })
+                      }
                       className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-extrabold transition ${
                         active ? "border-blue-500 bg-blue-600 text-white" : `${t.chipClass} hover:border-blue-300`
                       }`}
@@ -1919,7 +2112,10 @@ export function CrewCalendarBoard({
                   data-testid="calendar-event-regular-toggle"
                   className="peer sr-only"
                   checked={form.isRegularRun}
-                  onChange={(e) => setForm({ ...form, isRegularRun: e.target.checked })}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setForm({ ...form, isRegularRun: checked, rsvpEnabled: checked ? true : form.rsvpEnabled });
+                  }}
                 />
                 <span className="h-6 w-11 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-500 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300" />
                 <span className="pointer-events-none absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
@@ -1946,6 +2142,136 @@ export function CrewCalendarBoard({
                 <span className="pointer-events-none absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
               </span>
             </label>
+            {/* 참여 옵션 — 모든 유형 공통: 참여 버튼 ON/OFF · 투표 만들기 ON/OFF(제목 + 메뉴 추가) */}
+            <div
+              className="rounded-2xl border border-violet-100 bg-violet-50/40 p-3"
+              data-testid="calendar-event-options-section"
+            >
+              <div className="text-[11.5px] font-extrabold text-slate-800">{cb.optionsSectionTitle}</div>
+              <div className="mt-2 space-y-2">
+                <label
+                  htmlFor="cal-event-rsvp"
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-sky-100 bg-white px-3 py-2"
+                >
+                  <span>
+                    <span className="block text-[12px] font-extrabold text-slate-800">{cb.optionRsvpLabel}</span>
+                    <span className="mt-0.5 block text-[10.5px] text-slate-500">{cb.optionRsvpNote}</span>
+                  </span>
+                  <span className="relative inline-flex shrink-0">
+                    <input
+                      id="cal-event-rsvp"
+                      type="checkbox"
+                      data-testid="calendar-event-rsvp-toggle"
+                      className="peer sr-only"
+                      checked={form.rsvpEnabled}
+                      onChange={(e) => setForm({ ...form, rsvpEnabled: e.target.checked })}
+                    />
+                    <span className="h-6 w-11 rounded-full bg-slate-300 transition-colors peer-checked:bg-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-300" />
+                    <span className="pointer-events-none absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+                  </span>
+                </label>
+                <label
+                  htmlFor="cal-event-poll"
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-violet-100 bg-white px-3 py-2"
+                >
+                  <span>
+                    <span className="block text-[12px] font-extrabold text-slate-800">{cb.optionPollLabel}</span>
+                    <span className="mt-0.5 block text-[10.5px] text-slate-500">{cb.optionPollNote}</span>
+                  </span>
+                  <span className="relative inline-flex shrink-0">
+                    <input
+                      id="cal-event-poll"
+                      type="checkbox"
+                      data-testid="calendar-event-poll-toggle"
+                      className="peer sr-only"
+                      checked={form.pollEnabled}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        setForm({
+                          ...form,
+                          pollEnabled: enabled,
+                          pollOptions:
+                            enabled && form.pollOptions.length < CREW_VOTE_OPTION_MIN
+                              ? ["", ""]
+                              : form.pollOptions,
+                        });
+                      }}
+                    />
+                    <span className="h-6 w-11 rounded-full bg-slate-300 transition-colors peer-checked:bg-violet-600 peer-focus-visible:ring-2 peer-focus-visible:ring-violet-300" />
+                    <span className="pointer-events-none absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+                  </span>
+                </label>
+                {form.pollEnabled ? (
+                  <div
+                    className="space-y-2 rounded-xl border border-violet-100 bg-white p-2.5"
+                    data-testid="calendar-event-poll-fields"
+                  >
+                    <div>
+                      <label htmlFor="cal-event-poll-title" className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                        {cb.pollTitleLabel}
+                      </label>
+                      <input
+                        id="cal-event-poll-title"
+                        data-testid="calendar-event-poll-title"
+                        className="field"
+                        value={form.pollTitle}
+                        maxLength={CREW_VOTE_TITLE_MAX}
+                        placeholder={cb.pollTitlePlaceholder}
+                        onChange={(e) => setForm({ ...form, pollTitle: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <div className="mb-1 text-[11px] font-extrabold text-slate-700">{cb.pollOptionsLabel}</div>
+                      <ul className="space-y-1.5" data-testid="calendar-event-poll-options">
+                        {form.pollOptions.map((value, idx) => (
+                          <li key={idx} className="flex items-center gap-1.5">
+                            <input
+                              data-testid={`calendar-event-poll-option-${idx}`}
+                              className="field !h-9"
+                              value={value}
+                              maxLength={CREW_VOTE_OPTION_LABEL_MAX}
+                              placeholder={formatMessage(cb.pollOptionPlaceholder, { n: idx + 1 })}
+                              aria-label={formatMessage(cb.pollOptionPlaceholder, { n: idx + 1 })}
+                              onChange={(e) => updatePollOption(idx, e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              data-testid={`calendar-event-poll-option-remove-${idx}`}
+                              aria-label={formatMessage(cb.pollOptionRemoveAria, { n: idx + 1 })}
+                              disabled={form.pollOptions.length <= CREW_VOTE_OPTION_MIN}
+                              onClick={() => removePollOption(idx)}
+                              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-white text-[12px] font-extrabold text-rose-600 transition hover:bg-rose-50 disabled:cursor-default disabled:opacity-30"
+                            >
+                              ✕
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        data-testid="calendar-event-poll-add"
+                        disabled={form.pollOptions.length >= CREW_VOTE_OPTION_MAX}
+                        onClick={addPollOption}
+                        className="mt-1.5 inline-flex h-8 w-full items-center justify-center rounded-xl border border-dashed border-violet-300 bg-violet-50/60 text-[11.5px] font-extrabold text-violet-700 transition hover:bg-violet-100 disabled:opacity-40"
+                      >
+                        {cb.pollOptionAdd}
+                      </button>
+                    </div>
+                    {form.pollId ? (
+                      <p className="text-[10.5px] leading-snug font-semibold text-violet-700/80">{cb.pollEditNote}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {form.id && form.pollId && !form.pollEnabled ? (
+                  <p
+                    data-testid="calendar-event-poll-remove-note"
+                    className="rounded-lg border border-rose-100 bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600"
+                  >
+                    {cb.pollRemoveNote}
+                  </p>
+                ) : null}
+              </div>
+            </div>
             {formError ? (
               <p role="alert" data-testid="calendar-event-error" className="text-[11.5px] font-bold text-rose-600">
                 {formError}
