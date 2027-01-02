@@ -34,6 +34,7 @@ import { getPendingJoinRequestCount, getPendingJoinRequests } from "@/lib/join-r
 import { isDateKey, todayKstDateKey } from "@/lib/kst";
 import { getCrewRoomPosts } from "@/lib/room-data";
 import { loadRoomHeroExtras } from "@/lib/room-hero";
+import { loadRoomActiveEvent } from "@/lib/room-event-server";
 import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, isRoomCategory } from "@/lib/room";
 import { isMonthKey, monthLabel, monthRange, round1, shiftMonth } from "@/lib/crew-monthly-ranking";
 import { loadCrewMonthlyRanking } from "@/lib/crew-monthly-ranking-server";
@@ -213,12 +214,14 @@ export default async function CrewRoomPage({
     //  · 월간 랭킹 데이터(랭킹·상품·룰렛 설정)는 API 와 같은 로더(loadCrewMonthlyRanking)로 계산해 첫 화면은 SSR 로 즉시 그리고,
     //    달력 ◀ ▶ 전환은 CrewMonthlyRankingPanel 이 전용 API 로 그 달 데이터만 바꿔 끼운다(전체 페이지 재로딩 없음).
     const membersList = await getMembersByCrew(crew.id);
-    const [directory, hero, crewBadgeTask, captainNotice, rankingInitial] = await Promise.all([
+    const [directory, hero, crewBadgeTask, captainNotice, rankingInitial, activeEvent] = await Promise.all([
       getCrewDirectory(),
       loadRoomHeroExtras(crew),
       loadCrewBadges(db, crew),
       captainNoticePromise,
       loadCrewMonthlyRanking({ crewId: crew.id, monthKey, currentMonthKey, membersList }),
+      // 🔥 진행 중인 챌린지가 있을 때만 랭킹 캐러셀 맨 앞에 「이벤트」 슬라이드 — 없으면 null (무거운 집계 안 읽음)
+      loadRoomActiveEvent(crew.id),
     ]);
     const crewEntryRaw = directory.entries.find((e) => e.id === crew.id) ?? null;
     // ⚙ 카드 꾸미기·크루원 공개 범위·월간 목표는 TTL 디렉터리 캐시 대신 이 요청의 최신 crews 행 값으로 덮어써 저장 직후 즉시 반영
@@ -255,6 +258,7 @@ export default async function CrewRoomPage({
           canEditRankingPrize={canEditRankingPrize}
           locale={locale}
           initial={rankingInitial}
+          activeEvent={activeEvent}
         />
       </div>
     );

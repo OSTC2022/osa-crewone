@@ -196,6 +196,8 @@ export default async function RoomSwipePreviewPage({
       crewBadgeStats: PREVIEW_BADGE_STATS,
       canManage: false,
       isCompetitionCrew: true,
+      // 미리보기·E2E 는 기존처럼 전체 카드(하단 3장 슬라이드)가 바로 보이는 펼칀 상태로 시작한다
+      defaultExpanded: true,
     });
   } else if (activeKey === "board") {
     // 게시판 탭 — 안쪽에 가로 스크롤 스트립을 두어 "안쪽 가로 스와이프는 바깥 메뉴를 넘기지 않는다"를 검증한다

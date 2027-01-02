@@ -18,6 +18,7 @@ export {
   parseStoredMonthlyTargetKm,
   resolveCrewMonthlyTargetKm,
 } from "@/lib/crew-monthly-target";
+import { parseFullMarathonMinutes as parseFullPbMinutes } from "@/lib/crew-sub3";
 import { countEarnedCrewBadgesFromStats, loadCrewBadgeStatsBulk } from "@/lib/crew-badge-bulk";
 import { loadCrewDdayMap } from "@/lib/crew-events-server";
 import { normalizeCrewEmblemFrameId, type CrewEmblemFrameId, type CrewEmblemStats } from "@/lib/crew-emblem-frames";
@@ -114,20 +115,8 @@ export type CrewDirectoryEntry = {
   emblemStats: CrewEmblemStats;
 };
 
-/** 풀코스 PB 문자열을 분(minute)으로 변환 — "02:55:00", "2:55:00", "2:55", "2시간 55분" 등 */
-export function parseFullPbMinutes(raw: string | null | undefined): number | null {
-  const text = (raw ?? "").trim();
-  if (!text) return null;
-  const hms = text.match(/^(\d{1,2})\s*[:시간]\s*(\d{1,2})\s*(?:[:분]\s*(\d{1,2})(?:\.\d+)?\s*초?)?/);
-  if (hms) {
-    const h = Number(hms[1]);
-    const m = Number(hms[2]);
-    const s = Number(hms[3] ?? 0);
-    if (m >= 60) return null;
-    return h * 60 + m + s / 60;
-  }
-  return null;
-}
+/** 풀코스 PB 문자열을 분(minute)으로 변환 — "02:55:00", "2:55:00", "2:55", "2시 55분" 등 (구현: lib/crew-sub3.ts) */
+export { parseFullMarathonMinutes as parseFullPbMinutes } from "@/lib/crew-sub3";
 
 function computeCrewBadges(entry: {
   memberCount: number;
