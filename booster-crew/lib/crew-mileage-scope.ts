@@ -32,8 +32,10 @@ export function simpleMileageCrewIds(
   logCrewId: string | null | undefined,
   memberCrews: Map<string, string[]>,
 ): string[] {
-  const ids = new Set<string>();
-  if (logCrewId) ids.add(logCrewId);
+  // 무소속 시절의 개인 기록(crew_id NULL)은 어느 크루의 단순 마일리지에도 반영하지 않는다.
+  //  · 개인 기록은 본인 화면에만 남고, 크루 집계는 크루에 귀속된 기록(crew_id 있음)부터 시작한다.
+  if (!logCrewId) return [];
+  const ids = new Set<string>([logCrewId]);
   if (memberId) {
     for (const crewId of memberCrews.get(memberId) ?? []) ids.add(crewId);
   }

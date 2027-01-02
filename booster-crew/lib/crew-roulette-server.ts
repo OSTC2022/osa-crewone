@@ -293,6 +293,8 @@ async function loadPeriodValues(params: {
       .from("crew_mileage_logs")
       .select("member_id, distance_km, activity_date")
       .in("member_id", memberIds)
+      // 무소속 시절 개인 기록(crew_id NULL)은 크루 룰렛 추첨 집계에 넣지 않는다
+      .not("crew_id", "is", null)
       .gte("activity_date", start)
       .lte("activity_date", end);
     if (error) console.error("[crew-roulette] mileage logs", error.code, error.message);

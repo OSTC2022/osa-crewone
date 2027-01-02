@@ -21,6 +21,8 @@ import { extractRunDetailMetaFromRaw } from "@/lib/run-detail";
  *  · 로그인 본인(memberId) 명의로만 저장한다 (호출 라우트가 세션 검증).
  *  · 개인 마일리지는 실제 원거리 100% (distance_km = credited_km = mileage_counted true).
  *  · 대항전/시즌 점수(season_counted_km)만 진행 중 시즌 + 참전 크루 룰을 적용한다 (수동 기록과 동일).
+ *  · 무소속 회원(대항전 대표 크루 없음)도 개인 기록으로 저장한다 — crew_id·season_id·team_id 는 NULL,
+ *    시즌 점수 계산은 하지 않는다(어느 크루 집계에도 섞이지 않는다).
  *  · 중복 방지:
  *      1) 같은 파일(해시) — source='file_upload' + external_id 로 한 번만
  *      2) 같은 시각(±60초) + 같은 거리(±2% 또는 50m) — 기존 기록(가민·순토·코로스·수동·파일)과 겹치면 제외
@@ -258,17 +260,10 @@ export async function importActivityFilesForMember(input: {
     return { summary: { total: 0, success: 0, duplicate: 0, failed: 0 }, results: [] };
   }
 
+  // 대항전 대표 크루가 없어도(무소속) 개인 기록은 저장한다 — crew_id NULL · 시즌 점수 없음
   const competition = await getCompetitionMembership(memberId).catch(() => null);
-  if (!competition) {
-    const results: ActivityImportFileResult[] = entries.map((e) => ({
-      fileName: e.fileName,
-      status: "failed",
-      reason: "기록을 받을 크루가 없습니다. 먼저 크루에 가입해 주세요.",
-    }));
-    return { summary: summarizeImportResults(results), results };
-  }
-  const compCrewId = competition.crew_id;
-  const compTeamId = competition.team_id ?? null;
+  const compCrewId = competition?.crew_id ?? null;
+  const compTeamId = competition?.team_id ?? null;
 
   // 후보 날짜 범위의 기존 기록을 한 번에 읽어 중복 판정에 쓴다.
   const dates = entries.map((e) => e.activity.activityDate).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
@@ -374,8 +369,8 @@ export async function importActivityFilesForMember(input: {
     let seasonId: string | null = null;
     let seasonCountedKm: number | null = null;
     try {
-      const season = await findActiveSeasonForDate(a.activityDate);
-      const entryRow = season ? await getSeasonEntry(season.id, compCrewId) : null;
+      const season = compCrewId ? await findActiveSeasonForDate(a.activityDate) : null;
+      const entryRow = season && compCrewId ? await getSeasonEntry(season.id, compCrewId) : null;
       if (season && entryRow) {
         const rules = resolveRules(season, entryRow);
         const { data: todaySeasonLogs } = await db

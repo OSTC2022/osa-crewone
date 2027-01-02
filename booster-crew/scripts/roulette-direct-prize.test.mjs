@@ -153,6 +153,7 @@ function createFakeDb() {
         if (f.op === "gte") return String(row[col]) >= String(f.val);
         if (f.op === "lte") return String(row[col]) <= String(f.val);
         if (f.op === "is") return (row[col] ?? null) === f.val;
+        if (f.op === "not_is") return f.val === null ? row[col] != null : row[col] !== f.val;
         return true;
       });
 
@@ -194,6 +195,10 @@ function createFakeDb() {
       },
       is(col, val) {
         q.filters[col] = { op: "is", val };
+        return b;
+      },
+      not(col, op, val) {
+        q.filters[col] = { op: op === "is" ? "not_is" : `not_${op}`, val };
         return b;
       },
       update(patch) {
@@ -250,8 +255,10 @@ function resetState() {
     tables: {
       crew_site_settings: [],
       crew_mileage_logs: [
-        { member_id: PARK.id, distance_km: 120.9, activity_date: "2026-12-10" },
-        { member_id: KIM.id, distance_km: 50, activity_date: "2026-12-12" },
+        { crew_id: CREW_A, member_id: PARK.id, distance_km: 120.9, activity_date: "2026-12-10" },
+        { crew_id: CREW_A, member_id: KIM.id, distance_km: 50, activity_date: "2026-12-12" },
+        // 무소속 시절 개인 기록(crew_id NULL) — 크루 룰렛 집계에 섞이면 안 된다
+        { crew_id: null, member_id: KIM.id, distance_km: 77, activity_date: "2026-12-13" },
       ],
       crew_attendance_records: [
         { crew_id: CREW_A, member_id: PARK.id, status: "attended", attended_date: "2026-12-03" },

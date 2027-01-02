@@ -599,15 +599,10 @@ export async function applyOneStepGarminImport(
       importedKm: 0,
     };
 
+    // 무소속 회원(대항전 대표 크루 없음)도 가민 기록을 개인 기록으로 적재한다 (crew_id NULL · 시즌 점수 없음)
     const competition = await getCompetitionMembership(target.crewMemberId).catch(() => null);
-    if (!competition) {
-      result.failed = pending.length;
-      result.error = "대항전 크루 소속이 없어 저장하지 못했습니다.";
-      memberResults.push(result);
-      continue;
-    }
-    const compCrewId = competition.crew_id;
-    const compTeamId = competition.team_id ?? null;
+    const compCrewId = competition?.crew_id ?? null;
+    const compTeamId = competition?.team_id ?? null;
 
     for (const c of pending) {
       if (isCandidateAlreadyImported(c, existingLogs)) {
@@ -617,8 +612,8 @@ export async function applyOneStepGarminImport(
       let seasonId: string | null = null;
       let seasonCountedKm: number | null = null;
       try {
-        const season = await findActiveSeasonForDate(c.activityDate);
-        const entryRow = season ? await getSeasonEntry(season.id, compCrewId) : null;
+        const season = compCrewId ? await findActiveSeasonForDate(c.activityDate) : null;
+        const entryRow = season && compCrewId ? await getSeasonEntry(season.id, compCrewId) : null;
         if (season && entryRow) {
           const rules = resolveRules(season, entryRow);
           const { data: todaySeasonLogs } = await db

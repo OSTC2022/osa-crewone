@@ -60,13 +60,13 @@ export function resolveFocusSection(focusMode: boolean, initialTab: MeInitialTab
 }
 
 export function planMeSections(input: MeSectionPlanInput): MeSectionPlan {
-  const crewless = Boolean(input.crewless);
   const focusSection = resolveFocusSection(Boolean(input.focusMode), input.initialTab ?? "vdot");
   const recordsCount = Math.max(0, Number(input.recordsCount) || 0);
   const badgesCount = Math.max(0, Number(input.badgesCount) || 0);
 
-  // 크루원(승인·소속)의 일반 화면 — 요약 · 시계 섹션 · 2장 슬라이더 · 직접 입력
-  const fullView = focusSection === null && !crewless;
+  // 일반 화면 — 무소속 회원도 크루원과 같은 개인 기록 화면(요약 · 시계 연동 · 2장 슬라이더 · 직접 입력)을 본다.
+  //  · 크루 전용 요소(크루 순위·크루명 등)는 MeView 안에서 crewless 분기로 숨기거나 다른 값으로 바꾼다.
+  const fullView = focusSection === null;
 
   const showSummary = fullView;
   const showWatchSections = fullView;
@@ -74,10 +74,9 @@ export function planMeSections(input: MeSectionPlanInput): MeSectionPlan {
   const showManualInput = fullView;
 
   const showVdotFocus = focusSection === "vdot";
-  // 무소속 회원도 일반 화면에서는 러닝 기록 카드를 본다(기록 0건이면 빈 상태 카드) · 포커스(러닝 기록)에서도 같은 카드
-  const showRecords = focusSection === "records" || (focusSection === null && crewless);
-  const showBadges =
-    badgesCount > 0 && (focusSection === "badges" || (focusSection === null && !crewless));
+  // 러닝 기록 카드 — 포커스(러닝 기록)에서 단독 표시. 일반 화면에서는 2장 슬라이더 안에 들어간다.
+  const showRecords = focusSection === "records";
+  const showBadges = badgesCount > 0 && (focusSection === "badges" || focusSection === null);
   const showBadgesEmpty = focusSection === "badges" && badgesCount === 0;
   const showWatchModal = true;
   // 러닝 기록 카드(무소속 단독 · 포커스 러닝 기록 · 크루원 슬라이더 안)에 기록이 0건이면 ⌚ 시계 연동하기 빈 상태 카드

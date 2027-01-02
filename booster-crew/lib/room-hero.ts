@@ -177,7 +177,9 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
       db
         .from("crew_mileage_logs")
         .select("member_id, activity_date, distance_km, credited_km, mileage_counted, raw_payload")
-        .in("member_id", memberIds),
+        .in("member_id", memberIds)
+        // 무소속 시절 개인 기록(crew_id NULL)은 크루방 뱃지·통계에 넣지 않는다
+        .not("crew_id", "is", null),
       db.from("crew_garmin_connections").select("member_id").in("member_id", memberIds),
       db
         .from("crew_official_records")

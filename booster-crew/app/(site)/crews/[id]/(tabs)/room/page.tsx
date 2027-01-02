@@ -277,6 +277,8 @@ export default async function CrewRoomPage({
             .from("crew_mileage_logs")
             .select("member_id, distance_km, activity_date")
             .in("member_id", memberIds)
+            // 무소속 시절 개인 기록(crew_id NULL)은 크루 마일리지에 집계하지 않는다
+            .not("crew_id", "is", null)
             .gte("activity_date", monthStart)
             .lte("activity_date", monthEnd)
         : Promise.resolve({ data: [] as { member_id: string; distance_km: number | string; activity_date: string }[], error: null }),
@@ -352,6 +354,8 @@ export default async function CrewRoomPage({
             .from("crew_mileage_logs")
             .select("member_id, distance_km, activity_date")
             .in("member_id", memberIds)
+            // 무소속 시절 개인 기록(crew_id NULL)은 크루 마일리지에 집계하지 않는다
+            .not("crew_id", "is", null)
             .gte("activity_date", monthStart)
             .lte("activity_date", monthEnd)
         : Promise.resolve({ data: [] as { member_id: string; distance_km: number | string; activity_date: string }[], error: null }),
@@ -397,6 +401,7 @@ export default async function CrewRoomPage({
             .from("crew_mileage_logs")
             .select("member_id, distance_km")
             .in("member_id", memberIds)
+            .not("crew_id", "is", null)
         : { data: [] as { member_id: string; distance_km: number | string }[], error: null };
     const monthly = new Map<string, number>();
     for (const log of (logsRes.data as { member_id: string; distance_km: number | string }[] | null) ?? []) {
