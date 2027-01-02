@@ -4228,6 +4228,32 @@ export const KO = {
     messengerShareTitle: "정기런·참석 현황·링크가 담긴 공유 문구를 복사해 Messenger로 보냅니다",
     messengerShareCopied: "Messenger 공유 문구를 복사했어요 — Messenger 채팅에 붙여 넣으세요",
     messengerShareShared: "Messenger로 공유했어요",
+    kakaoJoinCta: "💬 카카오로 1초 참여",
+    kakaoJoinPreparing: "카카오 로그인 준비 중이에요 · 지금은 이름만 입력하고 참석할 수 있어요.",
+    kakaoJoinedToast: "✅ {name} 님 참석 완료!",
+    nameOnlyJoin: "이름만 입력하고 참석",
+    otherName: "다른 이름",
+    otherNameAria: "{title} 다른 이름으로 참여 체크",
+    otherDone: "✅ {name} 님 참여 체크 완료",
+  },
+
+  /** 카톡 인앱 브라우저 → 외부 브라우저(크롬·사파리) 탈출 안내 바 */
+  kakaoInApp: {
+    regionAria: "카카오톡 외부 브라우저 안내",
+    title: "카카오톡 안에서 보고 있어요",
+    hint: "이미 로그인하셨다면 외부 브라우저로 열기 — 다시 로그인 없이 이어져요.",
+    openExternal: "외부 브라우저로 열기",
+    copyUrl: "주소 복사",
+    copied: "주소를 복사했어요",
+    copyFailed: "주소를 복사하지 못했어요",
+    dismissAria: "안내 닫기",
+  },
+
+  /** /cal/{token} 공개 캘린더 — 날짜 선택 + 선택한 날짜의 참여(투표) 박스 */
+  publicCal: {
+    dayEmpty: "선택한 날짜에 예정된 일정이 없어요",
+    nextRunJump: "다음 정기런 보기 · {date}",
+    outsideWeek: "참여 체크는 이번 주(오늘부터 7일) 일정에서 할 수 있어요.",
   },
 
   /** /my-plan — 배정 맞춤 훈련 회원 화면 (PR #74 파일 스위프) */
@@ -9037,6 +9063,32 @@ export const EN: Messages = {
     messengerShareTitle: "Copy the run details and send them to Messenger",
     messengerShareCopied: "Messenger message copied — paste it into your chat.",
     messengerShareShared: "Shared to Messenger",
+    kakaoJoinCta: "💬 Join in 1 tap with Kakao",
+    kakaoJoinPreparing: "Kakao login isn't ready yet — you can still join by typing your name.",
+    kakaoJoinedToast: "✅ You're in, {name}!",
+    nameOnlyJoin: "Join with my name only",
+    otherName: "Another name",
+    otherNameAria: "RSVP for {title} with another name",
+    otherDone: "✅ {name}, you're going",
+  },
+
+  /** KakaoTalk in-app browser → open in the system browser */
+  kakaoInApp: {
+    regionAria: "Open in browser notice",
+    title: "You're viewing this inside KakaoTalk",
+    hint: "Already logged in? Open in your browser — no need to log in again.",
+    openExternal: "Open in browser",
+    copyUrl: "Copy link",
+    copied: "Link copied",
+    copyFailed: "Couldn't copy the link",
+    dismissAria: "Close notice",
+  },
+
+  /** /cal/{token} public calendar — pick a date, then RSVP in the box below */
+  publicCal: {
+    dayEmpty: "No events on the selected date.",
+    nextRunJump: "See the next run · {date}",
+    outsideWeek: "RSVP is open for this week's events (today + 7 days).",
   },
 
   myPlan: {

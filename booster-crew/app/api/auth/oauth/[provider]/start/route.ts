@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
+import { AUTO_RSVP_PARAM, sanitizeAutoRsvpNext } from "@/lib/crew-rsvp";
 import {
   OAUTH_STATE_COOKIE,
   OAUTH_STATE_MAX_AGE,
@@ -18,6 +19,14 @@ import {
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ provider: string }> };
+
+/** next 안에 autoRsvp 쿼리가 들어 있는지 — 들어 있으면 /cal/{token} 전용 검증을 쓴다 */
+function rawNextHasAutoRsvp(nextRaw: string | null): boolean {
+  if (!nextRaw) return false;
+  const q = nextRaw.indexOf("?");
+  if (q < 0) return false;
+  return new URLSearchParams(nextRaw.slice(q + 1)).has(AUTO_RSVP_PARAM);
+}
 
 /**
  * GET /api/auth/oauth/[provider]/start — 카카오·구글 OAuth 승인 화면으로 이동.
@@ -39,7 +48,13 @@ export async function GET(request: Request, ctx: RouteContext) {
   const provider = rawProvider;
 
   const mode: OAuthMode = reqUrl.searchParams.get("mode") === "link" ? "link" : "login";
-  const next = sanitizeOAuthNext(reqUrl.searchParams.get("next"));
+  // ?next= 값 검증 — autoRsvp(참석 자동 체크)가 붙은 복귀는 같은 사이트의 /cal/{token} 경로만 허용한다
+  //  (통과 못 하면 /home 으로 — 외부 URL·다른 경로로의 오픈 리다이렉트를 막는다)
+  const nextRaw = reqUrl.searchParams.get("next");
+  const nextHasAutoRsvp = rawNextHasAutoRsvp(nextRaw);
+  const next = nextHasAutoRsvp
+    ? (sanitizeAutoRsvpNext(nextRaw) ?? "/home")
+    : sanitizeOAuthNext(nextRaw);
 
   const errorRedirect = (code: string): NextResponse => {
     if (mode === "link") {

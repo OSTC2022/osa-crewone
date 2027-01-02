@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { KakaoInAppBrowserBar } from "@/components/kakao-inapp-browser-bar";
 import { LoginView } from "@/components/login-view";
 import { getSession } from "@/lib/auth";
 import {
@@ -150,6 +151,8 @@ export default async function LoginPage({
 
   return (
     <div className="mx-auto max-w-xl py-4">
+      {/* 카톡 인앱 브라우저일 때만 — 이미 로그인한 폰 브라우저로 이어 열도록 [외부 브라우저로 열기] 안내 */}
+      <KakaoInAppBrowserBar className="mb-4" />
       <LoginView
         initialCode={initialCode}
         nextPath={nextPath}

@@ -3,10 +3,12 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
-import { CrewCalendarBoard } from "@/components/crew-calendar-board";
+import { KakaoInAppBrowserBar } from "@/components/kakao-inapp-browser-bar";
 import { PublicCalendarRsvp } from "@/components/public-calendar-rsvp";
 import { PublicGrowthCta } from "@/components/public-growth-cta";
 import { getSession, isCrewAdmin, isPlatformAdmin, sessionMemberForCrew } from "@/lib/auth";
+import { getOAuthProviderStatus } from "@/lib/oauth";
+import { parseAutoRsvpKey } from "@/lib/crew-rsvp";
 import { resolveCrewCalendarShareByToken } from "@/lib/crew-calendar-share";
 import { loadPublicRsvpWeek } from "@/lib/crew-rsvp-server";
 import { isCalendarMonthKey } from "@/lib/crew-events";
@@ -45,7 +47,7 @@ const getRsvpWeek = cache(async (token: string, todayKey: string) => {
 
 type PageProps = {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ month?: string; date?: string; event?: string }>;
+  searchParams: Promise<{ month?: string; date?: string; event?: string; autoRsvp?: string }>;
 };
 
 /**
@@ -132,33 +134,42 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 /**
- * 공개 크루 캘린더 — `/cal/{token}` (카톡방에 던진 링크 하나로 1탭 진입하는 첫 화면)
+ * 공개 크루 캘린더 — `/cal/{token}` (카톡방에 던진 링크 하나로 1탭 진입하는 첫 화면 · 원스텝 캘린더 스타일)
  *  · 크루방 캘린더의 [🔗 링크 복사] 로 만든 공유 링크 · 로그인 없이 열람
  *  · 크루 일정(제목·종류·날짜·시간·장소·메모·반복·정기런) + 정기런만 공개
  *    — 작성자 이름 · 크루원 이름 · 대회 참가자 명단은 표시하지 않는다
- *  · 첫 화면 히어로: 다음 정기런 일시·장소·거리/페이스·지금 참석 인원 + [🙋 참석하기] 원탭 참석
- *    (이름은 한 번만 입력하면 브라우저에 기억 — 다음부터 1탭)
- *  · 비로그인 게스트: [1초 가입하고 참석 →] → 가입 후 이 화면으로 복귀 · 로그인한 비크루원: [크루 가입 신청 →]
- *  · 크루원: [크루방 캘린더로 가기 →] — 보던 날짜·일정 그대로 크루방 캘린더로 이어진다
- *  · 달 이동(< > · 좌우 스와이프 · 오늘)은 GET /api/public/calendar/{token}?month=YYYY-MM
+ *  · 레이아웃(위→아래): ① 카톡 인앱 브라우저일 때만 얇은 [외부 브라우저로 열기] 바
+ *      ② 크루명 + 월간 달력(< 2027년 1월 > 오늘) — 날짜 셀 탭 즉시 선택
+ *      ③ 선택한 날짜의 「참여(투표) 박스」 하나 — 같은 날 일정이 여러 개면 눌러서 전환
+ *  · 카톡 인앱 브라우저로 열면 [외부 브라우저로 열기] 한 탭 — 이미 로그인된 폰 브라우저 세션으로 이어 간다
+ *  · 비로그인 게스트: [💬 카카오로 1초 참여] → 카카오 로그인 후 ?autoRsvp=<일정>&from=kakao 로 돌아오면 회원 이름으로 참석 체크 자동 완료
+ *      · 이름만 남기고 싶으면 [이름만 입력하고 참석] · [1초 가입하고 참석 →] → 가입 후 이 화면으로 복귀
+ *    로그인한 비크루원: [🙋 참여 체크] + [크루 가입 신청 →]
+ *    승인 크루원: 참석 상태에 따라 [🙋 참여 체크] / [✅ 참석 완료 · 취소]
+ *  · 달 이동(< > · 오늘)은 GET /api/public/calendar/{token}?month=YYYY-MM · 선택한 날짜·일정은 ?month=&date=&event= 로 동기화
+ *  · 동적 OG 메타데이터(다음 정기런·엠블럼 이미지)는 기존 그대로
  */
 export default async function SharedCrewCalendarPage({ params, searchParams }: PageProps) {
   const [{ token }, sp, session] = await Promise.all([params, searchParams, getSession()]);
   const found = await getShared(token);
   if (!found) notFound();
   const { crew, share } = found;
-  // 딥링크 — ?date=YYYY-MM-DD 로 그 날을 바로 선택, 달이 없으면 그 날의 달을 연다 (?event= 는 그 일정 카드로 스크롤)
-  const selectedDate = isDateKey(sp.date) ? sp.date : null;
+  // ?autoRsvp=<targetType>:<targetId>:<YYYY-MM-DD> (카카오 로그인 복귀) 가 있으면 그 일정·날짜를 바로 선택한다
+  const autoRsvpKey = parseAutoRsvpKey(sp.autoRsvp);
+  const autoRsvpParts = autoRsvpKey ? autoRsvpKey.split(":") : null;
+  const autoRsvpDate = autoRsvpKey ? autoRsvpKey.slice(-10) : null;
+  // 딥링크 — ?date=YYYY-MM-DD 로 그 날을 바로 선택, 달이 없으면 그 날의 달을 연다 (?event= 는 그 일정을 선택)
+  const selectedDate = isDateKey(sp.date) ? sp.date : autoRsvpDate && isDateKey(autoRsvpDate) ? autoRsvpDate : null;
   const monthParam = isCalendarMonthKey(sp.month) ? sp.month : (selectedDate ? selectedDate.slice(0, 7) : null);
-  const focusEventId = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
+  const eventParam = typeof sp.event === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sp.event) ? sp.event : null;
+  const autoTargetId = autoRsvpParts && autoRsvpParts[1] && /^[A-Za-z0-9_-]{1,64}$/.test(autoRsvpParts[1]) ? autoRsvpParts[1] : null;
+  const focusEventId = eventParam ?? autoTargetId;
   const crewLite = { id: crew.id, card_customization: crew.card_customization, name: crew.name };
 
   // 🌐 공유 캘린더 UTC+8 대응 — 방문자의 국가 쿠키(crewone_country) 시간대로 "오늘"을 계산한다.
-  //  · 쿠키가 없거나 KR 이면 Asia/Seoul 그대로(기존과 완전히 같음) · SG/MY/PH 는 Asia/Singapore · Kuala_Lumpur · Manila
+  //  · 쿠키가 없거나 KR 이면 Asia/Seoul 그대로 · SG/MY/PH 는 Asia/Singapore · Kuala_Lumpur · Manila
   const visitorCountry = normalizeCountryCode((await cookies()).get(COUNTRY_COOKIE)?.value);
   const todayKey = todayDateKeyForCountry(visitorCountry);
-  const locale = getLocaleFromCountry(visitorCountry);
-  const ct = getMessages(locale).cal;
 
   const [initialMonth, cachedWeek] = await Promise.all([
     loadCrewCalendarMonth(crewLite, monthParam, { canManage: false, publicView: true, todayKey }),
@@ -173,7 +184,7 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
     approvedScoped && (isCrewAdmin(approvedScoped.member) || isPlatformAdmin(approvedScoped.member)),
   );
 
-  // 크루원이 공유 링크로 들어왔을 때 같은 날짜의 크루방 캘린더(참석 버튼 있음)로 바로 이어지게
+  // 크루원이 공유 링크로 들어왔을 때 같은 날짜의 크루방 캘린더(참석 버튼 있음)로 바로 이어지게 — 로그인 링크 복귀 대상
   const deepParams = new URLSearchParams();
   if (monthParam) deepParams.set("month", monthParam);
   if (selectedDate) deepParams.set("date", selectedDate);
@@ -188,42 +199,35 @@ export default async function SharedCrewCalendarPage({ params, searchParams }: P
   const joinHref = `/lounge?tab=crews&crew=${encodeURIComponent(crew.id)}`;
 
   const viewerMode: "guest" | "member" | "nonMember" = !session ? "guest" : approvedScoped ? "member" : "nonMember";
+  // [💬 카카오로 1초 참여] 버튼 — 카카오 OAuth 키가 등록된 환경에서만 실제 로그인으로 넘어간다
+  const kakaoOAuthReady = getOAuthProviderStatus().kakao;
 
   return (
     <div className="space-y-4" data-testid="shared-calendar-page">
+      {/* ① 카톡 인앱 브라우저일 때만 보이는 [외부 브라우저로 열기] 안내 바 (일반 브라우저·PWA 에서는 렌더 안 함) */}
+      <KakaoInAppBrowserBar />
+      {/* ② 크루 캘린더(최상단 달력) → ③ 선택한 날짜의 참여 박스 */}
       <PublicCalendarRsvp
         token={share.token}
         crewId={crew.id}
         crewName={crew.name}
         initialTodayKey={rsvpWeek.todayKey}
         initialEnabled={rsvpWeek.enabled}
-        initialFrom={rsvpWeek.from}
-        initialTo={rsvpWeek.to}
         initialItems={rsvpWeek.items}
+        initialMonth={initialMonth}
+        initialSelectedDate={selectedDate}
+        initialFocusEvent={focusEventId}
         canManage={canManageRsvps}
         viewer={{
           mode: viewerMode,
           memberName: session?.member.name ?? null,
-          roomHref: roomCalendarHref,
           loginHref,
           signupHref,
           joinHref,
-        }}
-        banner={{
-          title: formatMessage(ct.bannerTitle, { crew: crew.name }),
-          description: ct.bannerDescription,
-          goRoom: ct.goRoom,
-          loginAndGo: ct.loginAndGo,
+          selfHref,
+          kakaoOAuthReady,
         }}
       >
-        <CrewCalendarBoard
-          initialMonth={initialMonth}
-          initialDdaySetting={{ enabled: false, sourceType: "auto" }}
-          initialDday={null}
-          publicToken={token}
-          initialSelectedDate={selectedDate}
-          initialFocusEventId={focusEventId}
-        />
         {!session ? <PublicGrowthCta variant="calendar" crewId={crew.id} crewName={crew.name} /> : null}
       </PublicCalendarRsvp>
     </div>
