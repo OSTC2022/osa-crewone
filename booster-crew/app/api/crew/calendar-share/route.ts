@@ -5,6 +5,7 @@ import { isCrewAdmin, isPlatformAdmin } from "@/lib/auth";
 import {
   ensureCrewCalendarShare,
   getCrewCalendarShare,
+  isCrewCalendarShareExplicitlyOff,
   revokeCrewCalendarShare,
   setCrewCalendarRsvpEnabled,
 } from "@/lib/crew-calendar-share";
@@ -30,8 +31,10 @@ export async function GET(request: Request) {
   const crewId = (url.searchParams.get("crewId") ?? "").trim();
   const member = scopedApprovedMember(auth.session, crewId);
   if (!member) return jsonError("이 크루의 크루원만 캘린더를 공유할 수 있습니다.", 403);
+  // 공개 캘린더는 기본 항상 ON — 명시적으로 OFF 저장된 크루만 enabled:false (명시 OFF 여도 토큰 행은 남아 있을 수 있다)
   const share = await getCrewCalendarShare(crewId);
-  return jsonOk({ enabled: Boolean(share), share });
+  const explicitlyOff = await isCrewCalendarShareExplicitlyOff(crewId);
+  return jsonOk({ enabled: Boolean(share) && !explicitlyOff, share });
 }
 
 export async function POST(request: Request) {
