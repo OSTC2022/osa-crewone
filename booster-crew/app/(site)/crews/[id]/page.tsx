@@ -28,6 +28,7 @@ import {
 import { buildCrewStats, buildMemberStats, buildTeamStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
 import type { CrewMileageLogRow, CrewRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export default async function CrewPage({
   const db = getDb();
   // 크루 · 대표 시즌 · 세션을 병렬로 조회
   const [{ data: crewData }, current, session] = await Promise.all([
-    db.from("crews").select("*").eq("id", id).maybeSingle(),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", id).maybeSingle(),
     getCurrentSeason(),
     getSession(),
   ]);

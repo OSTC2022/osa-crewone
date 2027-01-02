@@ -4,6 +4,7 @@ import type { SeasonPhase } from "@/lib/season";
 import { buildCrewStats, type CrewSeasonStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow, CrewSeasonRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export type SeasonBattleSnapshot = {
   season: CrewSeasonRow | null;
@@ -24,7 +25,7 @@ export async function loadSeasonBattleSnapshot(): Promise<SeasonBattleSnapshot> 
 
   const db = getDb();
   const [{ data: crewsData }, membershipsData, logs] = await Promise.all([
-    db.from("crews").select("*").order("created_at", { ascending: true }),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
     // 다중 크루(crew_memberships) 기준 — 회원이 2개 크루에 있으면 두 크루 인원/평균에 포함
     getAllApprovedMemberships().catch(() => []),
     getSeasonLogs(season),

@@ -7,6 +7,7 @@ import {
   type StrengthGuideOverride,
   type StrengthGuideOverrides,
 } from "@/lib/strength-guide-overrides";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 
 /**
@@ -39,19 +40,14 @@ function isMissingTableError(error: DbErrorLike): boolean {
 export async function loadStrengthGuideOverrides(): Promise<StrengthGuideOverridesLoad> {
   if (!isDbConfigured()) return { overrides: {}, storage: "unavailable" };
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", STRENGTH_GUIDE_OVERRIDES_SETTING_KEY)
-      .maybeSingle();
-    if (error) {
-      if (!isMissingTableError(error)) {
-        console.error("[strength-guide-overrides] load failed", error.code, error.message);
+    const res = await readCrewSiteSetting(STRENGTH_GUIDE_OVERRIDES_SETTING_KEY);
+    if (!res.ok) {
+      if (res.error && !isMissingTableError(res.error)) {
+        console.error("[strength-guide-overrides] load failed", res.error.code, res.error.message);
       }
       return { overrides: {}, storage: "unavailable" };
     }
-    return { overrides: normalizeStrengthGuideOverridesSetting((data as { value?: unknown } | null)?.value), storage: "db" };
+    return { overrides: normalizeStrengthGuideOverridesSetting(res.value), storage: "db" };
   } catch (error) {
     console.error("[strength-guide-overrides] load failed", error instanceof Error ? error.message : error);
     return { overrides: {}, storage: "unavailable" };
@@ -70,6 +66,7 @@ async function writeStrengthGuideOverrides(db: SupabaseClient, overrides: Streng
     { onConflict: "key" },
   );
   if (error) return { ok: false, code: error.code ?? null, message: error.message };
+  invalidateCrewSiteSetting(STRENGTH_GUIDE_OVERRIDES_SETTING_KEY);
   return { ok: true };
 }
 

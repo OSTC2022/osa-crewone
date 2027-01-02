@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 
 import { isEmailLike, isValidBirthDate6, isValidGenderDigit, normalizeInstagramHandle } from "@/lib/account";
 import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api";
+import { invalidateAvatarPresence } from "@/lib/avatar-proxy-server";
 import { normalizeFeaturedPb, normalizePbDetails } from "@/lib/pb";
 import { getDb } from "@/lib/supabase";
 
@@ -118,6 +119,8 @@ export async function POST(request: Request) {
     console.error("[me/profile] update", error.message);
     return jsonError("정보를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
   }
+  // 아바타 경량 프록시 보유 캐시 즉시 무효화 + 화면 캐시 무효화
+  if (has("avatarUrl")) invalidateAvatarPresence("member", member.id);
   // 프로필 사진·PB·한 줄 소개가 홈·광장·크루방·프로필 모달·/me 어디서나 즉시 최신 값으로 보이도록 캐시 무효화
   revalidatePath("/", "layout");
   revalidatePath("/home");

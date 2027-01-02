@@ -7,6 +7,7 @@ import {
   type ShopCouponRules,
   type ShopTierKey,
 } from "@/lib/shop";
+import { readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb } from "@/lib/supabase";
 import type { CrewShopProductRow } from "@/lib/types";
 
@@ -38,17 +39,12 @@ export async function getShopProducts(includeHidden = false): Promise<CrewShopPr
 /** 사이트 설정(crew_site_settings)에서 쿠폰 규칙 읽기 */
 export async function getShopCouponRules(): Promise<ShopCouponRules> {
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", SHOP_COUPON_RULES_KEY)
-      .maybeSingle();
-    if (error) {
-      console.error("[shop-data] getShopCouponRules", error.message);
+    const res = await readCrewSiteSetting(SHOP_COUPON_RULES_KEY);
+    if (!res.ok) {
+      console.error("[shop-data] getShopCouponRules", res.error?.message ?? "unavailable");
       return DEFAULT_SHOP_COUPON_RULES;
     }
-    const value = (data as { value: unknown } | null)?.value;
+    const value = res.value;
     return normalizeCouponRules(value ?? DEFAULT_SHOP_COUPON_RULES);
   } catch (error) {
     console.error("[shop-data] getShopCouponRules", error instanceof Error ? error.message : error);

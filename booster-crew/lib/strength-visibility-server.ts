@@ -4,6 +4,7 @@ import {
   normalizeHiddenStrengthExerciseIds,
   resolveHiddenStrengthExerciseIdsSetting,
 } from "@/lib/training-strength-library";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 
 /**
@@ -44,19 +45,14 @@ function defaultLoad(storage: "db" | "unavailable"): StrengthVisibilityLoad {
 export async function loadStrengthHiddenExerciseIds(): Promise<StrengthVisibilityLoad> {
   if (!isDbConfigured()) return defaultLoad("unavailable");
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", STRENGTH_HIDDEN_EXERCISE_SETTING_KEY)
-      .maybeSingle();
-    if (error) {
-      if (!isMissingTableError(error)) {
-        console.error("[strength-visibility] load failed", error.code, error.message);
+    const res = await readCrewSiteSetting(STRENGTH_HIDDEN_EXERCISE_SETTING_KEY);
+    if (!res.ok) {
+      if (res.error && !isMissingTableError(res.error)) {
+        console.error("[strength-visibility] load failed", res.error.code, res.error.message);
       }
       return defaultLoad("unavailable");
     }
-    const raw = (data as { value?: unknown } | null)?.value;
+    const raw = res.value;
     if (raw === undefined || raw === null) return defaultLoad("db");
     return { hiddenIds: resolveHiddenStrengthExerciseIdsSetting(raw), storage: "db", source: "saved" };
   } catch (error) {
@@ -94,6 +90,7 @@ export async function saveStrengthHiddenExerciseIds(hiddenIds: string[]): Promis
       console.error("[strength-visibility] save failed", error.code, error.message);
       return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
     }
+    invalidateCrewSiteSetting(STRENGTH_HIDDEN_EXERCISE_SETTING_KEY);
     return { ok: true, hiddenIds: normalized };
   } catch (error) {
     console.error("[strength-visibility] save failed", error instanceof Error ? error.message : error);

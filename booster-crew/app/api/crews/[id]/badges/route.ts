@@ -6,6 +6,7 @@ import { normalizeCrewEmblemFrameId, type CrewEmblemStats } from "@/lib/crew-emb
 import { loadRoomHeroExtras } from "@/lib/room-hero";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const db = getDb();
-  const { data } = await db.from("crews").select("*").eq("id", id).maybeSingle();
+  const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return jsonError("크루를 찾을 수 없습니다.", 404);
   const crew = data as CrewRow;
   const [{ badges, stats }, hero, directory] = await Promise.all([

@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/supabase";
+import { resolveMemberAvatarUrls } from "@/lib/avatar-proxy-server";
 import { hasBlockedMember } from "@/lib/blocks";
 import {
   excludeActorMemberIds,
@@ -215,12 +216,12 @@ export async function listNotifications(
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_member_id).filter((v): v is string => Boolean(v))));
     const actorMap = new Map<string, { name: string; avatarUrl: string | null }>();
     if (actorIds.length > 0) {
-      const { data: actors } = await db
-        .from("crew_members")
-        .select("id, name, avatar_url")
-        .in("id", actorIds);
-      for (const a of (actors as { id: string; name: string; avatar_url: string | null }[]) ?? []) {
-        actorMap.set(a.id, { name: a.name, avatarUrl: a.avatar_url ?? null });
+      const [{ data: actors }, avatarUrls] = await Promise.all([
+        db.from("crew_members").select("id, name").in("id", actorIds),
+        resolveMemberAvatarUrls(actorIds),
+      ]);
+      for (const a of (actors as { id: string; name: string }[]) ?? []) {
+        actorMap.set(a.id, { name: a.name, avatarUrl: avatarUrls.get(a.id) ?? null });
       }
     }
     return {

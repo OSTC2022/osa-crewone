@@ -1,3 +1,4 @@
+import { resolveMemberAvatarUrls } from "@/lib/avatar-proxy-server";
 import { LOUNGE_PAGE_SIZE, type LoungeCategory } from "@/lib/lounge";
 import { getBlockedMemberIds } from "@/lib/blocks";
 import { parseImageUrls } from "@/lib/media-shared";
@@ -85,7 +86,7 @@ async function getAuthorLookup(): Promise<(authorId: string | null) => LoungeAut
   const [{ data: membersData }, { data: crewsData }] = await Promise.all([
     db
       .from("crew_members")
-      .select("id, name, crew_id, crew_role, avatar_url")
+      .select("id, name, crew_id, crew_role")
       .eq("join_status", "approved")
       .order("created_at", { ascending: true }),
     db.from("crews").select("id, name, color"),
@@ -93,10 +94,11 @@ async function getAuthorLookup(): Promise<(authorId: string | null) => LoungeAut
   const crewById = new Map(
     ((crewsData as { id: string; name: string; color: string }[]) ?? []).map((c) => [c.id, c]),
   );
+  const memberRows =
+    (membersData as { id: string; name: string; crew_id: string | null }[] | null) ?? [];
+  const avatarUrls = await resolveMemberAvatarUrls(memberRows.map((m) => m.id));
   const memberById = new Map(
-    ((membersData as { id: string; name: string; crew_id: string | null; avatar_url?: string | null }[]) ?? []).map(
-      (m) => [m.id, m],
-    ),
+    memberRows.map((m) => [m.id, { ...m, avatar_url: avatarUrls.get(m.id) ?? null }]),
   );
   return (authorId: string | null) => {
     if (!authorId) return { id: null, name: "크루원", crewName: null, crewColor: null, avatarUrl: null };

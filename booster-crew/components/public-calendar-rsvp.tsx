@@ -430,12 +430,12 @@ export function PublicCalendarRsvp({
     }
   }, [token, applyWeek]);
 
-  // 첫 화면에서 내가 남긴 항목(owned) 표시 + 보고 있는 동안 60초마다 명단 갱신
+  // 첫 화면에서 내가 남긴 항목(owned) 표시 + 보고 있는 동안 180초마다 명단 갱신 (탭이 숨겨지면 건너뛰고 복귀 시 1회)
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh();
-    }, 60_000);
+    }, 180_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };

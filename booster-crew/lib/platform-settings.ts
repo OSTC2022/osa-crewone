@@ -1,3 +1,4 @@
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb } from "@/lib/supabase";
 
 /**
@@ -12,19 +13,15 @@ export const BETA_INSTANT_CREW_APPROVAL_DEFAULT = true;
 
 export async function getBetaInstantCrewApproval(): Promise<boolean> {
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", BETA_INSTANT_CREW_APPROVAL_KEY)
-      .maybeSingle();
-    if (error) {
-      if (error.code !== "42P01" && error.code !== "PGRST205") {
-        console.error("[platform-settings] getBetaInstantCrewApproval", error.message);
+    const res = await readCrewSiteSetting(BETA_INSTANT_CREW_APPROVAL_KEY);
+    if (!res.ok) {
+      const code = res.error?.code ?? "";
+      if (code !== "42P01" && code !== "PGRST205" && res.error?.message) {
+        console.error("[platform-settings] getBetaInstantCrewApproval", res.error.message);
       }
       return BETA_INSTANT_CREW_APPROVAL_DEFAULT;
     }
-    const value = (data as { value?: unknown } | null)?.value;
+    const value = res.value;
     if (value && typeof value === "object") {
       const enabled = (value as { enabled?: unknown }).enabled;
       if (typeof enabled === "boolean") return enabled;
@@ -53,6 +50,7 @@ export async function setBetaInstantCrewApproval(
       { onConflict: "key" },
     );
     if (error) return { ok: false, error: error.message };
+    invalidateCrewSiteSetting(BETA_INSTANT_CREW_APPROVAL_KEY);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "설정을 저장하지 못했습니다." };

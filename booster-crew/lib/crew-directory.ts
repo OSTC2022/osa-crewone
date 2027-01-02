@@ -18,6 +18,8 @@ export {
   parseStoredMonthlyTargetKm,
   resolveCrewMonthlyTargetKm,
 } from "@/lib/crew-monthly-target";
+import { withCrewAvatarProxy, withMemberAvatarProxy } from "@/lib/avatar-proxy-server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 import { parseFullMarathonMinutes as parseFullPbMinutes } from "@/lib/crew-sub3";
 import { countEarnedCrewBadgesFromStats, loadCrewBadgeStatsBulk } from "@/lib/crew-badge-bulk";
 import { loadCrewDdayMap } from "@/lib/crew-events-server";
@@ -177,10 +179,10 @@ async function loadCrewDirectory(): Promise<CrewDirectoryData> {
     const cutoffDay = cutoff.slice(0, 10);
 
     const [crewsRes, membersRes, membershipRows, logsRes, postsRes, rsvpsRes, loungeRes, current] = await Promise.all([
-      db.from("crews").select("*").order("created_at", { ascending: true }),
+      db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
       db
         .from("crew_members")
-        .select("id, crew_id, pb_full, name, avatar_url, crew_role, card_customization")
+        .select("id, crew_id, pb_full, name, crew_role, card_customization")
         .eq("join_status", "approved"),
       // 다중 크루(crew_memberships) 기준 소속 쌍 — 2번째 크루도 인원·Sub-3·대항전 평균에 포함
       getAllApprovedMemberships().catch(() => []),
@@ -192,10 +194,10 @@ async function loadCrewDirectory(): Promise<CrewDirectoryData> {
       getCurrentSeason().catch(() => null),
     ]);
 
-    const crews = ((crewsRes.data as CrewRow[]) ?? []).filter(
-      (c) => (c.approval_status ?? "approved") === "approved",
+    const crews = await withCrewAvatarProxy(
+      ((crewsRes.data as CrewRow[]) ?? []).filter((c) => (c.approval_status ?? "approved") === "approved"),
     );
-    const members =
+    const members = await withMemberAvatarProxy(
       (membersRes.data as {
         id: string;
         crew_id: string;
@@ -204,7 +206,8 @@ async function loadCrewDirectory(): Promise<CrewDirectoryData> {
         avatar_url?: string | null;
         crew_role?: string | null;
         card_customization?: unknown;
-      }[]) ?? [];
+      }[]) ?? [],
+    );
     const membershipMembers = (membershipRows ?? []).map((m) => ({
       id: m.id,
       crew_id: m.crew_id,

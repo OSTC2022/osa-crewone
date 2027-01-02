@@ -3,8 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** 랭킹 보드 실시간 갱신 — 45초마다 서버 컴포넌트를 새로 읽는다. (잦은 갱신으로 인한 체감 지연 방지) */
-export function AutoRefresh({ intervalMs = 45000 }: { intervalMs?: number }) {
+/** 랭킹 보드 실시간 갱신 기본 주기 — 180초 (Egress·Log 절감, 탭이 보일 때만 router.refresh) */
+export const AUTO_REFRESH_DEFAULT_MS = 180_000;
+
+/** 랭킹 보드 실시간 갱신 — 180초마다 서버 컴포넌트를 새로 읽는다. (탭이 숨겨져 있으면 건너뛴다) */
+export function AutoRefresh({ intervalMs = AUTO_REFRESH_DEFAULT_MS }: { intervalMs?: number }) {
   const router = useRouter();
 
   useEffect(() => {

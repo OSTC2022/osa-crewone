@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 
 import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api";
+import { invalidateAvatarPresence } from "@/lib/avatar-proxy-server";
 import { isCrewAdmin, isPlatformAdmin, resolveManagedCrew } from "@/lib/auth";
 import { CREW_DESCRIPTION_MAX, normalizeInstagramHandle } from "@/lib/account";
 import {
@@ -196,6 +197,8 @@ export async function POST(request: Request) {
     }
     return jsonError(error.message, 500);
   }
+  // 크루 대표 사진 변경 시 아바타 경량 프록시 보유 캐시 즉시 무효화
+  if (has("avatarUrl")) invalidateAvatarPresence("crew", crew.id);
   // 홈·광장 크루 탐색·크루 소개 모달·크루방 헤더·크루 관리가 같은 최신 crews 값을 즉시 다시 읽도록 캐시 무효화
   invalidateTtlCache("crew-directory");
   revalidatePath("/", "layout");

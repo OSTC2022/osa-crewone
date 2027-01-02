@@ -7,6 +7,7 @@ import {
   type CrewRankingPrizes,
   type RankingKind,
 } from "@/lib/crew-ranking";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 
 /**
@@ -24,17 +25,12 @@ export async function loadCrewRankingPrizes(crewId: string): Promise<CrewRanking
   const id = String(crewId ?? "").trim();
   if (!id || !isDbConfigured()) return { ...EMPTY_CREW_RANKING_PRIZES };
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", rankingPrizeSettingKey(id))
-      .maybeSingle();
-    if (error) {
-      console.error("[crew-ranking-prizes] load failed", error.code, error.message);
+    const res = await readCrewSiteSetting(rankingPrizeSettingKey(id));
+    if (!res.ok) {
+      console.error("[crew-ranking-prizes] load failed", res.error?.code, res.error?.message);
       return { ...EMPTY_CREW_RANKING_PRIZES };
     }
-    return parseCrewRankingPrizes((data as { value?: unknown } | null)?.value);
+    return parseCrewRankingPrizes(res.value);
   } catch (error) {
     console.error("[crew-ranking-prizes] load failed", error instanceof Error ? error.message : error);
     return { ...EMPTY_CREW_RANKING_PRIZES };
@@ -81,6 +77,7 @@ export async function saveCrewRankingPrize(input: {
       console.error("[crew-ranking-prizes] save failed", upsertError.code, upsertError.message);
       return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
     }
+    invalidateCrewSiteSetting(key);
     return { ok: true, prizes: next };
   } catch (error) {
     console.error("[crew-ranking-prizes] save failed", error instanceof Error ? error.message : error);

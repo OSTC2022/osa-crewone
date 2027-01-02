@@ -11,6 +11,7 @@ import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,7 +27,7 @@ export default async function RoomPostPage({
   const { id, postId } = await params;
   const db = getDb();
   const [{ data: crewData }, session] = await Promise.all([
-    db.from("crews").select("*").eq("id", id).maybeSingle(),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", id).maybeSingle(),
     getSession(),
   ]);
   if (!crewData) notFound();

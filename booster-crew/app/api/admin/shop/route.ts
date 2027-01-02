@@ -10,6 +10,7 @@ import {
 } from "@/lib/shop";
 import { SHOP_COUPON_RULES_KEY } from "@/lib/shop-data";
 import { OFFICIAL_BANK_SETTING_KEY } from "@/lib/shop-store-server";
+import { invalidateCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb } from "@/lib/supabase";
 import type { CrewShopProductRow } from "@/lib/types";
 
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
         { onConflict: "key" },
       );
     if (error) return jsonError(error.message, 500);
+    invalidateCrewSiteSetting(OFFICIAL_BANK_SETTING_KEY);
     revalidatePath("/shop");
     return jsonOk({ bank: { bankName, bankAccount, bankHolder } });
   }
@@ -65,6 +67,7 @@ export async function POST(request: Request) {
       .from("crew_site_settings")
       .upsert({ key: SHOP_COUPON_RULES_KEY, value: rules, updated_at: nowIso }, { onConflict: "key" });
     if (error) return jsonError(error.message, 500);
+    invalidateCrewSiteSetting(SHOP_COUPON_RULES_KEY);
     revalidatePath("/shop");
     return jsonOk({ couponRules: rules });
   }

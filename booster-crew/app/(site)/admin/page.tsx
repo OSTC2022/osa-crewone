@@ -24,6 +24,7 @@ import type {
   CrewSeasonRow,
   CrewSubscriptionEventRow,
 } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "플랫폼 관리" };
@@ -102,7 +103,7 @@ export default async function AdminPage() {
   // 현재 시즌·베타 스위치도 같은 병렬 단계로 (기존: 순차 await 2회)
   const [current, crewsRes, membersRes, seasonsRes, eventsRes, resetRes, garminRes, logsRes, betaInstantCrewApproval, membershipRows, allMembershipsRes, inviteLinks, oauthRes] = await Promise.all([
     getCurrentSeason(),
-    db.from("crews").select("*").order("created_at", { ascending: true }),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
     db
       .from("crew_members")
       .select(

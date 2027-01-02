@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { readCrewSiteSetting } from "@/lib/crew-site-settings";
+
 import {
   DEFAULT_FREE_SHIPPING_OVER_KRW,
   DEFAULT_SHIPPING_FEE_KRW,
@@ -171,13 +173,19 @@ export function defaultOfficialBank(): OfficialBank {
 
 export async function getOfficialBank(db?: SupabaseClient): Promise<OfficialBank> {
   try {
-    const client = db ?? getDb();
-    const { data } = await client
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", OFFICIAL_BANK_SETTING_KEY)
-      .maybeSingle();
-    const value = (data as { value?: Record<string, unknown> } | null)?.value ?? {};
+    // db 를 주입받는 호출(테스트 mock)은 그대로 쓰고, 기본 경로만 60초 TTL 캐시를 쓴다
+    let value: Record<string, unknown> = {};
+    if (db) {
+      const { data } = await db
+        .from("crew_site_settings")
+        .select("value")
+        .eq("key", OFFICIAL_BANK_SETTING_KEY)
+        .maybeSingle();
+      value = (data as { value?: Record<string, unknown> } | null)?.value ?? {};
+    } else {
+      const res = await readCrewSiteSetting(OFFICIAL_BANK_SETTING_KEY);
+      if (res.ok && res.value && typeof res.value === "object") value = res.value as Record<string, unknown>;
+    }
     const fromDb: OfficialBank = {
       bankName: String(value.bankName ?? "").trim(),
       bankAccount: String(value.bankAccount ?? "").trim(),

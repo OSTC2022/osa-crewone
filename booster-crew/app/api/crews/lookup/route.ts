@@ -4,6 +4,7 @@ import { jsonError, jsonOk } from "@/lib/api";
 import { apiMessage, requestLocale } from "@/lib/i18n/api-messages";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow, CrewTeamRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!code) return jsonError(apiMessage("crewCodeRequired", locale));
 
   const db = getDb();
-  const { data: crew } = await db.from("crews").select("*").eq("invite_code", code).maybeSingle();
+  const { data: crew } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("invite_code", code).maybeSingle();
   if (!crew) return jsonError(apiMessage("crewNotFound", locale), 404);
   const row = crew as CrewRow;
 

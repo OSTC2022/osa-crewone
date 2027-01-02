@@ -11,6 +11,8 @@ import path from "node:path";
 
 import sharp from "sharp";
 
+import { isAvatarProxyPath, type AvatarKind } from "@/lib/avatar-proxy";
+import { loadRawAvatarUrl } from "@/lib/avatar-proxy-server";
 import { isPublicImageUrl } from "@/lib/crew-og";
 
 export type CrewOgFont = {
@@ -112,7 +114,13 @@ async function readEmblemBytes(avatarUrl: string): Promise<Buffer | null> {
  *  · 비어 있거나 읽지 못하면 null — 호출부는 크루 이니셜 모노그램으로 그린다.
  */
 export async function loadCrewEmblemDataUrl(avatarUrl: string | null | undefined): Promise<string | null> {
-  const raw = typeof avatarUrl === "string" ? avatarUrl.trim() : "";
+  let raw = typeof avatarUrl === "string" ? avatarUrl.trim() : "";
+  // 화면용 경량 프록시 주소(/api/avatar/crew/{id}?v=…)면 DB 원본(data URL·https)을 읽어 온다
+  if (isAvatarProxyPath(raw)) {
+    const match = /^\/api\/avatar\/(member|crew)\/([^/?#]+)/.exec(raw);
+    if (!match) return null;
+    raw = (await loadRawAvatarUrl(match[1] as AvatarKind, decodeURIComponent(match[2]))) ?? "";
+  }
   if (!raw) return null;
   const bytes = await readEmblemBytes(raw);
   if (!bytes) return null;

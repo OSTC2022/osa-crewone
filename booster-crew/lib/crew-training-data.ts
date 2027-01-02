@@ -67,6 +67,8 @@ import type {
   CrewTrainingSignupRow,
   CrewTrainingSnapshotRow,
 } from "@/lib/types";
+import { withCrewAvatarProxyOne } from "@/lib/avatar-proxy-server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 type SignupJoinRow = CrewTrainingSignupRow & {
   member: { name: string } | { name: string }[] | null;
@@ -87,8 +89,8 @@ export async function findCrewByInviteCode(rawCode: string): Promise<CrewRow | n
   const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   if (!code) return null;
   const db = getDb();
-  const { data } = await db.from("crews").select("*").eq("invite_code", code).maybeSingle();
-  return (data as CrewRow | null) ?? null;
+  const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("invite_code", code).maybeSingle();
+  return (await withCrewAvatarProxyOne((data as CrewRow | null) ?? null)) as CrewRow | null;
 }
 
 /** 크루 id 로 크루 찾기 — 라이브 트래킹 공유 링크(/live/{key}) 처럼 crew_id 만 있는 곳에서 크루 엠블럼·이름을 읽을 때 사용 */
@@ -96,8 +98,8 @@ export async function findCrewById(rawId: string): Promise<CrewRow | null> {
   const id = rawId.trim();
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const db = getDb();
-  const { data } = await db.from("crews").select("*").eq("id", id).maybeSingle();
-  return (data as CrewRow | null) ?? null;
+  const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+  return (await withCrewAvatarProxyOne((data as CrewRow | null) ?? null)) as CrewRow | null;
 }
 
 function memberNameOf(raw: SignupJoinRow["member"]): string {

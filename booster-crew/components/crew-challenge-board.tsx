@@ -1348,7 +1348,7 @@ export function CrewChallengeBoard({
               <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900 sm:text-[22px]">
                 {rb.pageTitle}
               </h1>
-              <AutoRefresh intervalMs={30000} />
+              <AutoRefresh intervalMs={180000} />
             </div>
             <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-slate-600">
               {rb.pageIntro}

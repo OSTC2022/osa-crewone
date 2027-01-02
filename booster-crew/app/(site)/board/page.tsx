@@ -10,6 +10,8 @@ import { DefendingChampionBanner, SeasonPodium } from "@/components/season-podiu
 import { getBattleAdjustments, orderByAdjustments } from "@/lib/battle-adjustments";
 import { rankCrewStats, type PodiumEntry } from "@/lib/season-ranking";
 import { getSession, isPendingCrewMember } from "@/lib/auth";
+import { withCrewAvatarProxy } from "@/lib/avatar-proxy-server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 import { getCrewDirectory } from "@/lib/crew-directory";
 import {
   getCurrentSeason,
@@ -216,7 +218,7 @@ export default async function BoardPage() {
   const [directory, current, crewsRes, membersRes, endedSeasons] = await Promise.all([
     getCrewDirectory(),
     getCurrentSeason(),
-    db.from("crews").select("*").order("created_at", { ascending: true }),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
     db.from("crew_members").select("id, crew_id, name, team_id").eq("join_status", "approved").order("created_at", { ascending: true }),
     getEndedSeasons(),
   ]);
@@ -237,8 +239,8 @@ export default async function BoardPage() {
   ]);
   const crewsData = crewsRes.data;
   const membersData = membersRes.data;
-  const crews = ((crewsData as CrewRow[]) ?? []).filter(
-    (c) => (c.approval_status ?? "approved") === "approved",
+  const crews = await withCrewAvatarProxy(
+    ((crewsData as CrewRow[]) ?? []).filter((c) => (c.approval_status ?? "approved") === "approved"),
   );
   const members = (membersData as Pick<CrewMemberRow, "id" | "crew_id" | "name" | "team_id">[]) ?? [];
 

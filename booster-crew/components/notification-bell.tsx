@@ -186,7 +186,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
  * 헤더 인앱 알림 종(🔔) + 미읽음 빨간 점 → 드롭다운 알림함.
  *  · 목록은 열 때 /api/notifications 에서 최신 20개를 읽는다.
  *  · 항목을 누르면 읽음 처리 후 해당 글로 이동, [전체 읽음] 지원.
- *  · 60초마다(화면이 보일 때) 미읽음 개수를 가볍게 동기화한다.
+ *  · 180초마다(화면이 보일 때) 미읽음 개수만 가볍게 동기화하고, 탭으로 돌아오면 1회 갱신한다.
  *  · 상단 컴팩트 바: [휴대폰 알림 받기] 웹 푸시 토글 + [⚙️ 설정] 종류별 ON/OFF 6종
  */
 export function NotificationBell({ initialUnread = 0, testId = "notification-bell" }: { initialUnread?: number; testId?: string }) {
@@ -321,19 +321,41 @@ export function NotificationBell({ initialUnread = 0, testId = "notification-bel
     void refreshPushState();
   }, [open, load, loadPrefs, refreshPushState]);
 
+  // 180초 주기 · 탭이 보일 때만 미읽음 개수만 동기화(초경량) — 패널이 열려 있을 때만 목록도 다시 읽는다
+  const lastBadgeSyncRef = useRef(0);
+  const refreshBadge = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notifications/unread", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; unreadCount?: number };
+        if (data.ok === true && typeof data.unreadCount === "number") setUnread(data.unreadCount);
+      }
+    } catch {
+      /* 조용히 다음 기회에 다시 */
+    }
+    if (open) void load(true);
+  }, [open, load]);
+
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load(true);
-    }, 60_000);
-    const onFocus = () => {
-      if (document.visibilityState === "visible") void load(true);
+    const sync = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      // visibilitychange + focus 가 동시에 올 때 한 번만
+      if (now - lastBadgeSyncRef.current < 5_000) return;
+      lastBadgeSyncRef.current = now;
+      void refreshBadge();
     };
-    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshBadge();
+    }, 180_000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("focus", sync);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("focus", sync);
     };
-  }, [load]);
+  }, [refreshBadge]);
 
   useEffect(() => {
     if (!open) return;

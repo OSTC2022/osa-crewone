@@ -1,10 +1,14 @@
+import { cache } from "react";
+
 import { parseCardCustomization } from "@/lib/card-custom";
+import { resolveMemberAvatarUrls, withCrewAvatarProxy, withMemberAvatarProxy } from "@/lib/avatar-proxy-server";
 import {
   MAX_CREWS_ERROR,
   MAX_CREWS_PER_MEMBER,
   countMemberCrewSlots,
   evaluateCrewApproval,
 } from "@/lib/crew-limit";
+import { CREW_PUBLIC_COLUMNS, MEMBER_PUBLIC_COLUMNS } from "@/lib/query-columns";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow } from "@/lib/types";
 
@@ -73,11 +77,11 @@ export async function listMembershipsForMember(memberId: string): Promise<CrewMe
   return (data as CrewMembershipRow[] | null) ?? [];
 }
 
-export async function listMembershipsWithCrew(memberId: string): Promise<SessionMembership[]> {
+async function loadMembershipsWithCrew(memberId: string): Promise<SessionMembership[]> {
   const db = getDb();
   const { data, error } = await db
     .from("crew_memberships")
-    .select("*, crew:crews(*)")
+    .select(`id, member_id, crew_id, role, team_id, join_status, is_primary, is_competition_crew, joined_at, created_at, updated_at, crew:crews(${CREW_PUBLIC_COLUMNS})`)
     .eq("member_id", memberId)
     .order("is_primary", { ascending: false })
     .order("joined_at", { ascending: true });
@@ -87,9 +91,16 @@ export async function listMembershipsWithCrew(memberId: string): Promise<Session
     }
     return [];
   }
+  // crews 행은 avatar_url(base64) 없이 읽었으므로 경량 프록시 주소를 채운다
+  const crewRows = (data as (CrewMembershipRow & { crew?: unknown })[])
+    .map((raw) => unwrapCrew(raw.crew))
+    .filter((c): c is CrewRow => Boolean(c));
+  const proxiedCrews = await withCrewAvatarProxy(crewRows);
+  const proxiedById = new Map(proxiedCrews.map((c) => [c.id, c]));
   const out: SessionMembership[] = [];
   for (const raw of data as (CrewMembershipRow & { crew?: unknown })[]) {
-    const crew = unwrapCrew(raw.crew);
+    const rawCrew = unwrapCrew(raw.crew);
+    const crew = rawCrew ? proxiedById.get(rawCrew.id) ?? rawCrew : null;
     if (!crew) continue;
     out.push({
       id: raw.id,
@@ -106,6 +117,9 @@ export async function listMembershipsWithCrew(memberId: string): Promise<Session
   }
   return out;
 }
+
+/** 요청(React render) 안에서 같은 회원 소속 조회를 공유한다 */
+export const listMembershipsWithCrew = cache(loadMembershipsWithCrew);
 
 export async function getCrewMembership(memberId: string, crewId: string): Promise<CrewMembershipRow | null> {
   const db = getDb();
@@ -162,7 +176,7 @@ export async function getCrewRoleOfMember(memberId: string, crewId: string): Pro
  * 크루의 승인 크루원 전체 — crew_memberships 기준(다중 크루) + 계정 프로필(crew_members) 결합.
  * 각 행의 crew_id/crew_role/team_id/join_status 는 '이 크루에서의' 소속 정보로 덮어쓴다.
  */
-export async function getCrewApprovedMembers(crewId: string): Promise<CrewMemberRow[]> {
+async function loadCrewApprovedMembers(crewId: string): Promise<CrewMemberRow[]> {
   const db = getDb();
   const { data: msData, error: msError } = await db
     .from("crew_memberships")
@@ -177,25 +191,25 @@ export async function getCrewApprovedMembers(crewId: string): Promise<CrewMember
     // 폴백(마이그레이션 전)
     const { data } = await db
       .from("crew_members")
-      .select("*")
+      .select(MEMBER_PUBLIC_COLUMNS)
       .eq("crew_id", crewId)
       .eq("join_status", "approved")
       .order("created_at", { ascending: true });
-    return (data as CrewMemberRow[]) ?? [];
+    return withMemberAvatarProxy((data as CrewMemberRow[] | null) ?? []);
   }
   const msRows = msData as { member_id: string; role: string; team_id: string | null; joined_at: string }[];
   if (msRows.length === 0) return [];
   const msByMember = new Map(msRows.map((m) => [m.member_id, m]));
   const { data: memberData, error: memberError } = await db
     .from("crew_members")
-    .select("*")
+    .select(MEMBER_PUBLIC_COLUMNS)
     .in("id", msRows.map((m) => m.member_id))
     .order("created_at", { ascending: true });
   if (memberError) {
     console.error("[memberships] getCrewApprovedMembers members", memberError.message);
     return [];
   }
-  const rows = (memberData as CrewMemberRow[] | null) ?? [];
+  const rows = await withMemberAvatarProxy((memberData as unknown as CrewMemberRow[] | null) ?? []);
   return rows.map((row) => {
     const ms = msByMember.get(row.id);
     if (!ms) return row;
@@ -208,6 +222,9 @@ export async function getCrewApprovedMembers(crewId: string): Promise<CrewMember
     };
   });
 }
+
+/** 크루방·홈·레이아웃이 같은 요청 안에서 여러 번 불러도 한 번만 조회한다 */
+export const getCrewApprovedMembers = cache(loadCrewApprovedMembers);
 
 /** 전체 크루의 승인 소속(멤버십) 쌍 — 디렉터리·대항전·뱃지 집계용 (회원이 2개 크루면 두 크루 모두 포함) */
 export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]> {
@@ -222,9 +239,12 @@ export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]
     }
     const { data } = await db
       .from("crew_members")
-      .select("id, crew_id, name, team_id, pb_full, crew_role, avatar_url, card_customization")
+      .select("id, crew_id, name, team_id, pb_full, crew_role, card_customization")
       .eq("join_status", "approved");
-    return ((data as (MembershipMemberRow & { card_customization?: unknown })[] | null) ?? []).map((m) => ({
+    const fallbackRows = await withMemberAvatarProxy(
+      (data as (MembershipMemberRow & { card_customization?: unknown })[] | null) ?? [],
+    );
+    return fallbackRows.map((m) => ({
       ...m,
       avatarFrame: parseCardCustomization(m.card_customization).avatarFrame,
     }));
@@ -234,12 +254,13 @@ export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]
   const memberIds = [...new Set(rows.map((r) => r.member_id))];
   const { data: memData } = await db
     .from("crew_members")
-    .select("id, name, pb_full, avatar_url, card_customization")
+    .select("id, name, pb_full, card_customization")
     .in("id", memberIds);
+  const avatarUrls = await resolveMemberAvatarUrls(memberIds);
   const byId = new Map(
     (
       (memData as
-        | { id: string; name: string; pb_full: string | null; avatar_url?: string | null; card_customization?: unknown }[]
+        | { id: string; name: string; pb_full: string | null; card_customization?: unknown }[]
         | null) ?? []
     ).map((m) => [m.id, m]),
   );
@@ -254,7 +275,7 @@ export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]
       team_id: r.team_id ?? null,
       pb_full: m.pb_full ?? null,
       crew_role: r.role ?? "member",
-      avatar_url: m.avatar_url ?? null,
+      avatar_url: avatarUrls.get(m.id) ?? null,
       avatarFrame: parseCardCustomization(m.card_customization).avatarFrame,
     });
   }
@@ -262,7 +283,7 @@ export async function getAllApprovedMemberships(): Promise<MembershipMemberRow[]
 }
 
 /** 승인+대기 합계 크루 수 (대기 중인 가입 신청 포함 · 가입 신청·개설 슬롯 계산용) */
-export async function countMemberCrews(memberId: string): Promise<number> {
+async function loadMemberCrewCount(memberId: string): Promise<number> {
   const db = getDb();
   const memberships = await listMembershipsForMember(memberId);
   const { data: apps, error } = await db
@@ -275,6 +296,9 @@ export async function countMemberCrews(memberId: string): Promise<number> {
     : ((apps as { crew_id: string }[] | null) ?? []).map((app) => app.crew_id);
   return countMemberCrewSlots(memberships, pendingCrewIds);
 }
+
+/** 헤더·페이지가 같은 요청 안에서 함께 불러도 한 번만 조회한다 */
+export const countMemberCrews = cache(loadMemberCrewCount);
 
 /** 크루의 승인 크루원 수 (멤버십 기준) */
 export async function countApprovedCrewMembers(crewId: string): Promise<number> {

@@ -9,6 +9,7 @@ import type {
   CrewChallengeRow,
   CrewRow,
 } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ async function requireCrewSession(crewId: string) {
 
 async function resolveCrew(crewId: string): Promise<CrewRow | null> {
   const db = getDb();
-  const { data } = await db.from("crews").select("*").eq("id", crewId).maybeSingle();
+  const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", crewId).maybeSingle();
   return (data as CrewRow | null) ?? null;
 }
 

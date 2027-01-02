@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import { cache } from "react";
 
+import { withCrewAvatarProxyOne, withMemberAvatarProxyOne } from "@/lib/avatar-proxy-server";
 import { listMembershipsWithCrew, MAX_CREWS_PER_MEMBER, type SessionMembership } from "@/lib/crew-memberships";
+import { CREW_PUBLIC_COLUMNS, MEMBER_SESSION_COLUMNS } from "@/lib/query-columns";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow } from "@/lib/types";
 
@@ -217,9 +219,11 @@ async function readActiveCrewCookie(): Promise<string | null> {
  *  · crew_memberships 가 아직 없는(마이그레이션 전) 경우 예전 단일 크루 방식으로 폴백한다.
  */
 async function buildSessionContext(
-  row: CrewMemberRow,
+  rowInput: CrewMemberRow,
   primaryCrew: CrewRow | null,
 ): Promise<SessionContext> {
+  // hot 경로 — avatar_url(base64)을 조회에서 빼고 경량 프록시 주소만 채운다
+  const row = ((await withMemberAvatarProxyOne(rowInput)) ?? rowInput) as CrewMemberRow;
   let memberships: SessionMembership[] = [];
   try {
     memberships = await listMembershipsWithCrew(row.id);
@@ -288,8 +292,8 @@ async function buildSessionContext(
 async function loadCrewById(crewId: string): Promise<CrewRow | null> {
   try {
     const db = getDb();
-    const { data } = await db.from("crews").select("*").eq("id", crewId).maybeSingle();
-    return (data as CrewRow | null) ?? null;
+    const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", crewId).maybeSingle();
+    return (await withCrewAvatarProxyOne((data as CrewRow | null) ?? null)) as CrewRow | null;
   } catch {
     return null;
   }
@@ -300,14 +304,15 @@ async function loadMemberAndCrew(memberId: string): Promise<SessionContext | nul
   // 한 번의 쿼리로 회원 + 주 크루를 함께 읽는다 (FK crew_members.crew_id → crews.id)
   const { data } = await db
     .from("crew_members")
-    .select("*, crews!crew_members_crew_id_fkey(*)")
+    .select(`${MEMBER_SESSION_COLUMNS}, crews!crew_members_crew_id_fkey(${CREW_PUBLIC_COLUMNS})`)
     .eq("id", memberId)
     .maybeSingle();
   if (!data) return null;
-  const { crews, ...memberFields } = data as CrewMemberRow & { crews?: CrewRow | CrewRow[] | null };
+  const { crews, ...memberFields } = data as unknown as CrewMemberRow & { crews?: CrewRow | CrewRow[] | null };
   const row = memberFields as CrewMemberRow;
-  const crewRow = Array.isArray(crews) ? (crews[0] ?? null) : (crews ?? null);
-  return buildSessionContext(row, (crewRow as CrewRow | null) ?? null);
+  const embeddedCrew = (Array.isArray(crews) ? (crews[0] ?? null) : (crews ?? null)) as CrewRow | null;
+  const crewRow = (await withCrewAvatarProxyOne(embeddedCrew)) as CrewRow | null;
+  return buildSessionContext(row, crewRow);
 }
 
 /**
@@ -324,7 +329,9 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
     // 1) 새 세션 테이블 — 세션 + 회원 + 소속 크루를 한 번의 조회로 함께 읽는다
     const { data: sessionData, error: sessionError } = await db
       .from("crew_sessions")
-      .select("token, member_id, last_seen_at, expires_at, crew_members(*, crews!crew_members_crew_id_fkey(*))")
+      .select(
+        `token, member_id, last_seen_at, expires_at, crew_members(${MEMBER_SESSION_COLUMNS}, crews!crew_members_crew_id_fkey(${CREW_PUBLIC_COLUMNS}))`,
+      )
       .eq("token", token)
       .maybeSingle();
 
@@ -359,24 +366,35 @@ export const getSession = cache(async (): Promise<SessionContext | null> => {
       touchMemberLastActive(db, joined.id, joined.last_active_at, nowMs);
       const { crews: embeddedCrews, ...memberFields } = joined;
       const row = memberFields as CrewMemberRow;
-      const crewRow = Array.isArray(embeddedCrews) ? (embeddedCrews[0] ?? null) : (embeddedCrews ?? null);
-      return buildSessionContext(row, (crewRow as CrewRow | null) ?? null);
+      const embeddedCrewRow = (Array.isArray(embeddedCrews) ? (embeddedCrews[0] ?? null) : (embeddedCrews ?? null)) as
+        | CrewRow
+        | null;
+      const crewRow = (await withCrewAvatarProxyOne(embeddedCrewRow)) as CrewRow | null;
+      return buildSessionContext(row, crewRow);
     }
 
     if (sessionError) {
       // 세션 테이블이 아직 없을 때 → 레거시 컬럼만 확인
-      const { data: legacy } = await db.from("crew_members").select("*").eq("session_token", token).maybeSingle();
+      const { data: legacy } = await db
+        .from("crew_members")
+        .select(MEMBER_SESSION_COLUMNS)
+        .eq("session_token", token)
+        .maybeSingle();
       if (!legacy) return null;
-      const row = legacy as CrewMemberRow;
+      const row = legacy as unknown as CrewMemberRow;
       touchMemberLastActive(db, row.id, row.last_active_at, Date.now());
       const crew = row.crew_id ? await loadCrewById(row.crew_id) : null;
       return buildSessionContext(row, crew);
     }
 
     // 2) 레거시 쿠키(crew_members.session_token) → 세션 테이블로 승격
-    const { data: legacy } = await db.from("crew_members").select("*").eq("session_token", token).maybeSingle();
+    const { data: legacy } = await db
+      .from("crew_members")
+      .select(MEMBER_SESSION_COLUMNS)
+      .eq("session_token", token)
+      .maybeSingle();
     if (!legacy) return null;
-    const row = legacy as CrewMemberRow;
+    const row = legacy as unknown as CrewMemberRow;
     const now = new Date();
     touchMemberLastActive(db, row.id, row.last_active_at, now.getTime());
     await db

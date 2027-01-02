@@ -9,6 +9,7 @@ import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 import { getMessages } from "@/lib/i18n/messages";
 import { getRequestLocale } from "@/lib/i18n/server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,7 +27,7 @@ export default async function RoomPostNewPage({
   const { id } = await params;
   const sp = await searchParams;
   const db = getDb();
-  const { data: crewData } = await db.from("crews").select("*").eq("id", id).maybeSingle();
+  const { data: crewData } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!crewData) notFound();
   const crew = crewData as CrewRow;
 
