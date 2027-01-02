@@ -54,6 +54,14 @@ const {
 } = await import("../lib/crew-rsvp.ts");
 const { createOAuthStateToken, sanitizeOAuthNext, verifyOAuthStateToken } = await import("../lib/oauth.ts");
 const { entryDateHeading } = await import("../lib/kakao-entry.ts");
+const {
+  ACCORDION_NONE_KEY,
+  resolveAccordionKey,
+  rsvpToggleActive,
+  rsvpToggleTap,
+  sortDayEntries,
+  toggleAccordionKey,
+} = await import("../lib/public-calendar-view.ts");
 
 // ── 실제 카톡 인앱 브라우저 User-Agent 예시 ───────────────────────────────────
 const KAKAO_ANDROID_UA =
@@ -273,4 +281,66 @@ test("선택한 날짜 헤더 — '1월 4일 월요일' / 'Monday, Jan 4', 잘�
   assert.equal(entryDateHeading("2027-1-4", "ko"), "");
   assert.equal(entryDateHeading("", "ko"), "");
   assert.equal(entryDateHeading(null, "ko"), "");
+});
+
+// ── 6) 아코디언 정렬(정기런 맨 위) · 1개 펼침 · [ 참여 | 취소 ] 알약 토글 ──────────────
+test("그날 일정 정렬 — 정기런을 항상 맨 위, 그다음 시작 시간 · 제목 (원본 유지)", () => {
+  const list = [
+    { key: "event:b", title: "저녁 번개런 5km", isRegularRun: false, startTime: "19:00" },
+    { key: "event:a", title: "아침 정모", isRegularRun: false, startTime: "07:00" },
+    { key: "regular:r2", title: "저녁 정기런", isRegularRun: true, startTime: "19:00" },
+    { key: "regular:r1", title: "아침 정기런", isRegularRun: true, startTime: "07:00" },
+    { key: "event:c", title: "종일 일정", isRegularRun: false, startTime: null },
+  ];
+  const sorted = sortDayEntries(list);
+  assert.deepEqual(
+    sorted.map((e) => e.key),
+    ["regular:r1", "regular:r2", "event:a", "event:b", "event:c"],
+  );
+  // 맨 위는 항상 정기런 — 늦은 시간의 정기런이어도 이른 아침 일반 일정보다 위
+  const onlyLateRun = sortDayEntries([
+    { key: "event:early", title: "아침 정모", isRegularRun: false, startTime: "06:00" },
+    { key: "regular:late", title: "야간 정기런", isRegularRun: true, startTime: "21:00" },
+  ]);
+  assert.equal(onlyLateRun[0].key, "regular:late");
+  // 원본 배열은 그대로
+  assert.equal(list[0].key, "event:b");
+});
+
+test("아코디언 펼침 — 기본은 첫 일정(정기런 맨 위), 다시 누르면 접힘, 다른 일정을 누르면 그 일정만 펼침", () => {
+  const keys = ["regular:r1", "event:e1", "event:e2"];
+  // 기본(null) → 첫 일정 펼침
+  assert.equal(resolveAccordionKey(null, keys), "regular:r1");
+  assert.equal(resolveAccordionKey(undefined, keys), "regular:r1");
+  // 펼친 일정을 다시 누르면 → 접힘
+  const closed = toggleAccordionKey("regular:r1", "regular:r1");
+  assert.equal(closed, ACCORDION_NONE_KEY);
+  assert.equal(resolveAccordionKey(closed, keys), null);
+  // 다른 일정을 누르면 → 그 일정 하나만 펼침(앞서 열려 있던 정기런은 요약 바로 접힘)
+  const switched = toggleAccordionKey("regular:r1", "event:e1");
+  assert.equal(switched, "event:e1");
+  assert.equal(resolveAccordionKey(switched, keys), "event:e1");
+  // 접힌 상태에서 다시 누르면 → 그 일정 펼침
+  assert.equal(toggleAccordionKey(ACCORDION_NONE_KEY, "event:e2"), "event:e2");
+  // 목록에 없는 키(다른 날짜로 바뀜) → 그날 첫 일정으로 되돌림
+  assert.equal(resolveAccordionKey("event:other-day", keys), "regular:r1");
+  assert.equal(resolveAccordionKey("regular:r1", []), null);
+  // 같은 날 일정이 1개면 → 그 일정이 기본 펼침
+  assert.equal(resolveAccordionKey(null, ["event:only"]), "event:only");
+});
+
+test("[ 참여 | 취소 ] 알약 토글 — 참여 중이면 왼쪽 참여 블루 불, 미참여면 오른쪽 취소가 회색 알약", () => {
+  assert.deepEqual(rsvpToggleActive(true), { join: true, cancel: false });
+  assert.deepEqual(rsvpToggleActive(false), { join: false, cancel: true });
+});
+
+test("[ 참여 | 취소 ] 탭 결과 — 참여/취소 전환, 이미 활성인 쪽은 무시, 미참여에서 취소는 열린 패널만 닫음", () => {
+  // 미참여 상태에서 [참여] → 참여(이름 있으면 1탭 · 없으면 카카오/이름 패널)
+  assert.equal(rsvpToggleTap(false, "join"), "join");
+  // 참여 중 상태에서 [취소] → 취소
+  assert.equal(rsvpToggleTap(true, "cancel"), "cancel");
+  // 이미 활성인 쪽을 다시 누르면 아무 일도 안 함
+  assert.equal(rsvpToggleTap(true, "join"), "noop");
+  // 미참여 상태(취소 활성)에서 [취소] → 열려 있던 패널만 닫음
+  assert.equal(rsvpToggleTap(false, "cancel"), "close");
 });

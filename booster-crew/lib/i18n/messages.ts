@@ -4235,6 +4235,10 @@ export const KO = {
     otherName: "다른 이름",
     otherNameAria: "{title} 다른 이름으로 참여 체크",
     otherDone: "✅ {name} 님 참여 체크 완료",
+    toggleJoin: "참여",
+    toggleGroupAria: "참여 상태 — 참여 또는 취소",
+    badgeJoined: "✓ 참여",
+    badgeNotJoined: "미참여",
   },
 
   /** 카톡 인앱 브라우저 → 외부 브라우저(크롬·사파리) 탈출 안내 바 */
@@ -9070,6 +9074,10 @@ export const EN: Messages = {
     otherName: "Another name",
     otherNameAria: "RSVP for {title} with another name",
     otherDone: "✅ {name}, you're going",
+    toggleJoin: "Join",
+    toggleGroupAria: "RSVP state — join or cancel",
+    badgeJoined: "✓ Going",
+    badgeNotJoined: "Not going",
   },
 
   /** KakaoTalk in-app browser → open in the system browser */

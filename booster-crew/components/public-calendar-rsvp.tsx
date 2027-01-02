@@ -28,6 +28,13 @@ import {
 import { entryDateHeading, entryDateLabel, entryRelativeDay, formatEntryAttendees } from "@/lib/kakao-entry";
 import { formatMessage } from "@/lib/i18n/messages";
 import { formatShortDate, weekdayOfDateKey } from "@/lib/kst";
+import {
+  resolveAccordionKey,
+  rsvpToggleActive,
+  rsvpToggleTap,
+  sortDayEntries,
+  toggleAccordionKey,
+} from "@/lib/public-calendar-view";
 
 const EN_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -124,12 +131,6 @@ function writeStoredNickname(value: string) {
 
 /* ─────────────────────────── 날짜 선택 · 일정 목록 순수 helper ─────────────────────────── */
 
-function sortDayEntries(list: PublicRsvpItem[]): PublicRsvpItem[] {
-  return [...list].sort(
-    (a, b) => (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99") || a.title.localeCompare(b.title, "ko"),
-  );
-}
-
 /** 그 달 데이터에서 일정·정기런이 있는 날짜 집합 */
 function monthEntryDates(month: CrewCalendarMonth): Set<string> {
   const dates = new Set<string>();
@@ -155,7 +156,7 @@ function pickDateForMonth(month: CrewCalendarMonth, weekItems: PublicRsvpItem[],
   return [...dates].sort()[0] ?? `${month.monthKey}-01`;
 }
 
-/** 이번 주 밖(또는 참여 체크가 꺼진 달)의 날짜 — 월간 데이터에서 읽기 전용 참여 박스 항목을 만든다 */
+/** 이번 주 밖(또는 참여 체크가 꺼진 달)의 날짜 — 월간 데이터에서 읽기 전용 일정 항목을 만든다 */
 function readOnlyDayEntries(month: CrewCalendarMonth, dateKey: string): PublicRsvpItem[] {
   const out: PublicRsvpItem[] = [];
   for (const ev of month.events) {
@@ -281,11 +282,15 @@ function buildKakaoReturnPath(selfHref: string, entry: PublicRsvpItem): string |
  *
  *  1) 맨 위: 크루명 + 월간 달력(< 2027년 1월 > 오늘) — 날짜 셀을 탭하면 즉시 선택 강조
  *      · 일정이 있는 날은 종류별 점(파랑=크루 일정 · 초록=정기런), 기본 선택은 ?date= → 오늘 → 가장 가까운 일정 날짜
- *  2) 달력 바로 아래: 선택한 날짜의 「참여(투표) 박스」 하나
- *      · 같은 날 일정이 여러 개면 일정 목록을 먼저 보여 주고, 누른 일정의 현황·참석자 칩·참여 버튼으로 박스가 즉시 바뀐다
- *      · 로그인(또는 닉네임 기억): 입력칸 없이 [🙋 참여 체크] / [✅ 참석 완료 · 취소] 1탭 · [다른 이름으로 참석] 으로만 변경
- *      · 비로그인 게스트: [💬 카카오로 1초 참여] (로그인 복귀 시 autoRsvp 자동 참석 체크) + [이름만 입력하고 참석]
- *      · 비크루원 로그인 회원: 참여 박스 아래 [크루 가입 신청 →]
+ *  2) 달력 바로 아래: 선택한 날짜의 일정 목록 — **정기런이 항상 맨 위**, 기본으로 펼쳐진 아코디언(하나만 펼침)
+ *      · 맨 윗줄은 1줄 요약 바(시간 · 제목 · 인원수 · 내 상태 배지 ✓ 참여/미참여) — 다른 일정을 누르면 그 일정이 펼쳐지고
+ *        앞서 열려 있던 일정은 요약 바로 접힌다
+ *      · 펼친 일정 본문: 종류·D-day 배지 · 장소/거리/페이스 · 지금 N명 참석 중 · 참석자 칩(내 것 `나 · ✕`, 운영진 `✕` 삭제)
+ *        + 원스텝 형식 2단 알약 토글 [ 참여 | 취소 ]
+ *          → 참여 중이면 왼쪽 `참여` 에 크루원 블루 불, 미참여면 오른쪽 `취소` 가 회색 알약으로 활성
+ *          → 로그인(또는 닉네임 기억) 상태면 [참여] 한 탭으로 즉시 참여 / [취소] 한 탭으로 취소
+ *          → 비로그인 게스트(이름 미저장)는 [참여] 탭 시 [💬 카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널이 열림
+ *      · 비크루원 로그인 회원: 펼친 박스 아래 [크루 가입 신청 →]
  *      · 일정이 없는 날: 안내 + [다음 정기런 보기 · 1/4(월)] 바로 점프
  *      · 이번 주(오늘~7일) 밖 일정은 현황만 보여 주고 참여 체크는 이번 주 일정에서 받는다
  *  3) 날짜·일정 선택은 주소의 ?month=&date=&event= 와 동기화된다 (카톡 공유 딥링크와 같은 모양)
@@ -346,14 +351,18 @@ export function PublicCalendarRsvp({
       focusTargetId: initialFocusEvent,
     }),
   );
+  /** 펼쳐진 일정 키 — null 이면 그날 첫 일정(정기런 맨 위), "__none__" 이면 전부 접힘 */
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [savedNickname, setSavedNickname] = useState<string | null>(null);
   const [nicknameLoaded, setNicknameLoaded] = useState(false);
-  /** 이름 입력 폼을 연 참여 박스 항목 키 — [이름만 입력하고 참석] · [다른 이름으로 참석] 을 누른 항목 */
+  /** 이름 입력 폼을 연 일정 키 — [이름만 입력하고 참석] · [다른 이름으로 참석] 을 누른 일정 */
   const [askNameKey, setAskNameKey] = useState<string | null>(null);
+  /** 게스트가 [참여] 를 눌렀을 때 미니 패널([카카오로 1초 참여] + [이름만 입력하고 참석])을 연 일정 키 */
+  const [guestPromptKey, setGuestPromptKey] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [boxInView, setBoxInView] = useState(true);
   const toastTimerRef = useRef<number | null>(null);
@@ -379,7 +388,7 @@ export function PublicCalendarRsvp({
     };
   }, []);
 
-  // 기억해 둔 닉네임(없으면 로그인 회원 이름) — 있으면 [🙋 참여 체크] 가 1탭으로 끝난다
+  // 기억해 둔 닉네임(없으면 로그인 회원 이름) — 있으면 [참여] 한 탭으로 끝난다
   useEffect(() => {
     const stored = readStoredNickname();
     if (stored) {
@@ -431,7 +440,7 @@ export function PublicCalendarRsvp({
     };
   }, [refresh]);
 
-  /* ── 지금 선택한 날짜의 일정 목록 · 선택된 항목 ── */
+  /* ── 지금 선택한 날짜의 일정(정기런 맨 위) · 펼쳐진 일정 ── */
   const weekDayItems = useMemo(
     () => sortDayEntries(items.filter((it) => it.occurrenceDate === selection.date)),
     [items, selection.date],
@@ -441,7 +450,9 @@ export function PublicCalendarRsvp({
     () => (fromWeek ? weekDayItems : readOnlyDayEntries(month, selection.date)),
     [fromWeek, weekDayItems, month, selection.date],
   );
-  const selectedEntry = dayEntries.find((e) => e.targetId === selection.targetId) ?? dayEntries[0] ?? null;
+  const entryKeys = useMemo(() => dayEntries.map((e) => e.key), [dayEntries]);
+  const expandedKey = resolveAccordionKey(openKey, entryKeys);
+  const expandedEntry = dayEntries.find((e) => e.key === expandedKey) ?? null;
   /** 이번 주(오늘~7일) 참여 체크 목록에서 온 항목만 참여 체크 가능 (이번 주 밖은 현황만) */
   const canRsvp = enabled && fromWeek;
   const dotsByDate = useMemo(() => buildDotsByDate(month), [month]);
@@ -496,13 +507,13 @@ export function PublicCalendarRsvp({
     const url = new URL(window.location.href);
     url.searchParams.set("month", month.monthKey);
     url.searchParams.set("date", selection.date);
-    const targetId = selectedEntry?.targetId ?? selection.targetId;
+    const targetId = expandedEntry?.targetId ?? selection.targetId;
     if (targetId) url.searchParams.set("event", targetId);
     else url.searchParams.delete("event");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [month.monthKey, selection.date, selection.targetId, selectedEntry?.targetId]);
+  }, [month.monthKey, selection.date, selection.targetId, expandedEntry?.targetId]);
 
-  // 참여 박스가 화면 밖으로 나가면 하단 고정 바를 띄운다 (sticky)
+  // 펼친 일정 박스가 화면 밖으로 나가면 하단 고정 바를 띄운다 (sticky)
   useEffect(() => {
     const el = boxRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -515,23 +526,30 @@ export function PublicCalendarRsvp({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [selectedEntry?.key, canRsvp]);
+  }, [expandedEntry?.key, canRsvp]);
 
-  const entryOwned = selectedEntry ? (selectedEntry.rsvps.find((entry) => entry.owned) ?? null) : null;
-  const entryBusy = selectedEntry ? busyKey === selectedEntry.key : false;
-  const entryError = selectedEntry ? errors[selectedEntry.key] : undefined;
+  const entryOwned = expandedEntry ? (expandedEntry.rsvps.find((entry) => entry.owned) ?? null) : null;
+  const entryBusy = expandedEntry ? busyKey === expandedEntry.key : false;
   const hasSavedName = nicknameLoaded && Boolean(savedNickname);
   // 이름 입력 폼은 ① [이름만 입력하고 참석]·[다른 이름으로 참석] 을 눌렀을 때 ② 로그인했지만 참여 체크에 쓸 이름이 없을 때만
   const formOpen = Boolean(
-    selectedEntry &&
+    expandedEntry &&
       canRsvp &&
       !entryOwned &&
-      (askNameKey === selectedEntry.key || (nicknameLoaded && !savedNickname && viewer.mode !== "guest")),
+      (askNameKey === expandedEntry.key || (nicknameLoaded && !savedNickname && viewer.mode !== "guest")),
   );
-  // 비로그인 게스트 · 기억된 이름 없음 · 이름 폼 닫힘 → [💬 카카오로 1초 참여] 가 메인 CTA
-  const guestKakaoFirst = Boolean(selectedEntry && canRsvp && !entryOwned && viewer.mode === "guest" && !hasSavedName && !formOpen);
+  // 비로그인 게스트(이름 미저장)가 [참여] 를 누르면 열리는 미니 패널 — [카카오로 1초 참여] + [이름만 입력하고 참석]
+  const promptOpen = Boolean(
+    expandedEntry &&
+      canRsvp &&
+      !entryOwned &&
+      !formOpen &&
+      guestPromptKey === expandedEntry.key &&
+      viewer.mode === "guest" &&
+      !hasSavedName,
+  );
   const kakaoReady = viewer.kakaoOAuthReady !== false;
-  const showSticky = Boolean(selectedEntry) && canRsvp && !boxInView;
+  const showSticky = Boolean(expandedEntry) && canRsvp && !boxInView;
 
   function clearError(key: string) {
     setErrors((prev) => {
@@ -581,6 +599,7 @@ export function PublicCalendarRsvp({
           await refresh();
           rememberNickname(check.value);
           setAskNameKey(null);
+          setGuestPromptKey(null);
           showToast(opts.successToast ?? formatMessage(et.joinedDone, { name: check.value }));
           return true;
         }
@@ -590,6 +609,7 @@ export function PublicCalendarRsvp({
       rememberNickname(check.value);
       setDrafts((prev) => ({ ...prev, [item.key]: "" }));
       setAskNameKey(null);
+      setGuestPromptKey(null);
       showToast(
         opts?.successToast ??
           formatMessage(t.toastJoined, { name: check.value, date: formatShortDate(item.occurrenceDate) }),
@@ -674,7 +694,9 @@ export function PublicCalendarRsvp({
           }
           return { date: pickDateForMonth(next, items, nextToday), targetId: null };
         });
+        setOpenKey(null);
         setAskNameKey(null);
+        setGuestPromptKey(null);
       } catch (err) {
         setMonthError(err instanceof Error ? err.message : cb.loadError);
       } finally {
@@ -697,13 +719,17 @@ export function PublicCalendarRsvp({
       return;
     }
     setSelection({ date: todayKey, targetId: null });
+    setOpenKey(null);
     setAskNameKey(null);
+    setGuestPromptKey(null);
   }
 
-  /** 달력에서 날짜를 누르면 그 날짜의 첫 일정으로 전환 — 참여 박스가 화면 밖이면 부드럽게 끌어올린다 */
+  /** 달력에서 날짜를 누르면 그 날짜의 첫 일정(정기런 맨 위)이 펼쳐진다 — 박스가 화면 밖이면 부드럽게 끌어올린다 */
   function selectDate(dateKey: string) {
     setSelection((prev) => (prev.date === dateKey && prev.targetId === null ? prev : { date: dateKey, targetId: null }));
+    setOpenKey(null);
     setAskNameKey(null);
+    setGuestPromptKey(null);
     requestAnimationFrame(() => {
       const el = daySectionRef.current;
       if (!el) return;
@@ -714,10 +740,12 @@ export function PublicCalendarRsvp({
     });
   }
 
-  /** 같은 날 다른 일정을 누르면 아래 참여 박스가 그 일정의 현황·참석자·참여 버튼으로 즉시 바뀐다 */
-  function selectEntry(entry: PublicRsvpItem) {
-    setSelection({ date: selection.date, targetId: entry.targetId });
+  /** 아코디언 — 다른 일정을 누르면 그 일정이 펼쳐지고 앞서 열려 있던 일정은 1줄 요약 바로 접힌다. 펼친 것을 다시 누르면 접힘 */
+  function toggleEntry(entry: PublicRsvpItem) {
+    setOpenKey(toggleAccordionKey(expandedKey, entry.key));
     setAskNameKey(null);
+    setGuestPromptKey(null);
+    setSelection((prev) => (prev.targetId === entry.targetId ? prev : { date: prev.date, targetId: entry.targetId }));
   }
 
   function jumpToNextRun() {
@@ -727,39 +755,71 @@ export function PublicCalendarRsvp({
       return;
     }
     setSelection({ date: nextRun.date, targetId: nextRun.targetId });
+    // 정기런이 맨 위 기본 펼침 — 다음 정기런이 정기런이면 첫 항목이 그 일정이다
+    setOpenKey(null);
     setAskNameKey(null);
+    setGuestPromptKey(null);
     requestAnimationFrame(() => {
       const el = daySectionRef.current;
       if (el) window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 68), behavior: "smooth" });
     });
   }
 
-  /* ── 참여 1탭 동작 ── */
-  function oneTapJoin() {
-    if (!selectedEntry || entryBusy) return;
-    void join(selectedEntry, savedNickname ?? "");
+  /* ── [ 참여 | 취소 ] 알약 토글 동작 ── */
+  function handleToggleTap(entry: PublicRsvpItem, owned: PublicRsvpEntry | null, tapped: "join" | "cancel") {
+    if (busyKey) return;
+    const action = rsvpToggleTap(Boolean(owned), tapped);
+    if (action === "noop") return; // 이미 활성인 쪽 — 상태 표시만
+    if (action === "close") {
+      // 미참여 상태에서 [취소] — 열려 있던 이름/카카오 패널만 닫는다
+      setGuestPromptKey(null);
+      setAskNameKey(null);
+      return;
+    }
+    if (action === "cancel") {
+      if (owned) {
+        setAskNameKey(null);
+        setGuestPromptKey(null);
+        void removeEntry(entry, owned);
+      }
+      return;
+    }
+    // action === "join"
+    clearError(entry.key);
+    if (nicknameLoaded && savedNickname) {
+      // 로그인(회원 이름) 또는 기억된 닉네임 → 1탭 즉시 참여
+      void join(entry, savedNickname);
+      return;
+    }
+    if (viewer.mode === "guest") {
+      // 게스트 · 기억된 이름 없음 → [카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널
+      setGuestPromptKey(entry.key);
+      setAskNameKey(null);
+      return;
+    }
+    // 로그인했지만 참여 체크에 쓸 수 있는 이름이 없음 → 이름 입력 폼
+    setNameInput("");
+    setAskNameKey(entry.key);
+    requestAnimationFrame(() => window.setTimeout(() => nameInputRef.current?.focus(), 80));
   }
 
-  function openNameForm() {
-    if (!selectedEntry) return;
+  function openNameFormFor(entry: PublicRsvpItem) {
+    setGuestPromptKey(null);
     setNameInput(savedNickname ?? "");
-    setAskNameKey(selectedEntry.key);
-    requestAnimationFrame(() => {
-      boxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      window.setTimeout(() => nameInputRef.current?.focus(), 220);
-    });
+    setAskNameKey(entry.key);
+    requestAnimationFrame(() => window.setTimeout(() => nameInputRef.current?.focus(), 80));
   }
 
   /** [💬 카카오로 1초 참여] — 카카오 OAuth 로그인 뒤 이 화면(?autoRsvp=<이 일정>&from=kakao)으로 돌아와 참석 체크를 자동 완료한다 */
-  function startKakaoOneTap() {
-    if (!selectedEntry || entryBusy) return;
-    clearError(selectedEntry.key);
+  function startKakaoOneTap(entry: PublicRsvpItem) {
+    if (busyKey) return;
+    clearError(entry.key);
     if (!kakaoReady) {
       showToast(et.kakaoJoinPreparing);
       return;
     }
     // UUID 가 아닌 가상 정기런(매주 고정)은 autoRsvp 를 싣지 못한다 — 로그인만 하고 돌아와 1탭 참석
-    const nextPath = buildKakaoReturnPath(viewer.selfHref, selectedEntry) ?? viewer.selfHref;
+    const nextPath = buildKakaoReturnPath(viewer.selfHref, entry) ?? viewer.selfHref;
     const start = new URL("/api/auth/oauth/kakao/start", window.location.origin);
     start.searchParams.set("mode", "login");
     start.searchParams.set("next", nextPath);
@@ -767,17 +827,8 @@ export function PublicCalendarRsvp({
   }
 
   function handleStickyJoin() {
-    if (!selectedEntry || entryBusy) return;
-    if (formOpen) {
-      openNameForm();
-      return;
-    }
-    if (savedNickname) {
-      oneTapJoin();
-      return;
-    }
-    // 게스트 · 기억된 이름 없음 → 참여 박스의 [💬 카카오로 1초 참여] 로 안내
-    boxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!expandedEntry || entryBusy) return;
+    handleToggleTap(expandedEntry, entryOwned, "join");
   }
 
   /* ── 달력 셀 ── */
@@ -787,14 +838,10 @@ export function PublicCalendarRsvp({
       ? `${cb.months[Number(month.monthKey.slice(5, 7)) - 1]} ${month.monthKey.slice(0, 4)}`
       : formatMessage(cb.monthTitle, { year: month.monthKey.slice(0, 4), month: Number(month.monthKey.slice(5, 7)) });
 
-  const entryMeta = selectedEntry?.eventType ? crewEventTypeMeta(selectedEntry.eventType) : null;
-  const entryRel = selectedEntry ? entryRelativeDay(selectedEntry.occurrenceDate, todayKey, locale) : null;
-  const entryTitle = (selectedEntry?.title ?? "").trim();
-  const showEntryTitle = Boolean(entryTitle) && !(selectedEntry?.isRegularRun && entryTitle === "정기런");
-  const entryTarget = selectedEntry ? [selectedEntry.distance, selectedEntry.pace].filter(Boolean).join(" · ") : "";
-  const entryCountText = selectedEntry ? formatEntryAttendees(selectedEntry.count, locale) : "";
-  const kindLabel = selectedEntry
-    ? selectedEntry.isRegularRun
+  const entryMeta = expandedEntry?.eventType ? crewEventTypeMeta(expandedEntry.eventType) : null;
+  const entryCountText = expandedEntry ? formatEntryAttendees(expandedEntry.count, locale) : "";
+  const kindLabel = expandedEntry
+    ? expandedEntry.isRegularRun
       ? cb.regularRun
       : entryMeta?.label ?? null
     : null;
@@ -803,8 +850,8 @@ export function PublicCalendarRsvp({
         date: `${formatShortDate(nextRun.date)}(${weekdayShort[weekdayOfDateKey(nextRun.date)]})`,
       })
     : "";
-  const stickyWhen = selectedEntry
-    ? `${entryDateLabel(selectedEntry.occurrenceDate, locale)}${selectedEntry.startTime ? ` ${selectedEntry.startTime}` : ""}`
+  const stickyWhen = expandedEntry
+    ? `${entryDateLabel(expandedEntry.occurrenceDate, locale)}${expandedEntry.startTime ? ` ${expandedEntry.startTime}` : ""}`
     : "";
 
   return (
@@ -948,7 +995,7 @@ export function PublicCalendarRsvp({
         </div>
       </section>
 
-      {/* ── 2) 선택한 날짜 — 일정 목록(여러 개면 전환) + 참여(투표) 박스 하나 ── */}
+      {/* ── 2) 선택한 날짜 — 정기런 맨 위 아코디언 일정 목록 (하나만 펼침) + [ 참여 | 취소 ] 알약 토글 ── */}
       <section
         ref={daySectionRef}
         className="panel p-3.5 sm:p-5"
@@ -995,373 +1042,406 @@ export function PublicCalendarRsvp({
             ) : null}
           </div>
         ) : (
-          <>
-            {/* 같은 날 일정이 여러 개면 — 누른 일정으로 아래 참여 박스가 즉시 전환된다 */}
-            {dayEntries.length > 1 ? (
-              <ul className="mt-3 space-y-1.5" data-testid="public-day-list">
-                {dayEntries.map((entry) => {
-                  const meta = entry.eventType ? crewEventTypeMeta(entry.eventType) : null;
-                  const active = selectedEntry?.key === entry.key;
-                  return (
-                    <li key={entry.key}>
-                      <button
-                        type="button"
-                        onClick={() => selectEntry(entry)}
-                        data-testid={`public-day-item-${entry.key}`}
-                        data-selected={active ? "true" : "false"}
-                        aria-pressed={active}
-                        className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                          active
-                            ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/60"
-                            : "border-sky-100 bg-white hover:border-sky-300 hover:bg-sky-50/40"
+          <ul className="mt-3 space-y-2" data-testid="public-day-list">
+            {dayEntries.map((entry) => {
+              const meta = entry.eventType ? crewEventTypeMeta(entry.eventType) : null;
+              const isOpen = expandedEntry?.key === entry.key;
+              const owned = entry.rsvps.find((r) => r.owned) ?? null;
+              const busy = busyKey === entry.key;
+              const err = errors[entry.key];
+              const rel = entryRelativeDay(entry.occurrenceDate, todayKey, locale);
+              const target = [entry.distance, entry.pace].filter(Boolean).join(" · ");
+              const countText = formatEntryAttendees(entry.count, locale);
+              const dotClass = entry.isRegularRun ? "bg-emerald-500" : meta?.dotClass ?? "bg-slate-400";
+              const timeLabel = entry.startTime ?? (entry.isRegularRun ? cb.regularRun : meta?.label ?? cb.regularRun);
+              const nameForm = isOpen && formOpen;
+              const prompt = isOpen && promptOpen;
+              const toggle = rsvpToggleActive(Boolean(owned));
+              return (
+                <li
+                  key={entry.key}
+                  data-testid={`public-day-card-${entry.key}`}
+                  data-open={isOpen ? "true" : "false"}
+                  data-rsvp-key={entry.key}
+                  className={`overflow-hidden rounded-2xl border transition ${
+                    isOpen
+                      ? "border-blue-400 bg-gradient-to-b from-blue-50/60 via-white to-white ring-2 ring-blue-400/30"
+                      : "border-sky-100 bg-white"
+                  }`}
+                >
+                  {/* 1줄 요약 바 — 누르면 그 일정이 펼쳐지고 앞서 열려 있던 일정은 이 줄로 접힌다 */}
+                  <button
+                    type="button"
+                    onClick={() => toggleEntry(entry)}
+                    data-testid={`public-day-item-${entry.key}`}
+                    data-selected={isOpen ? "true" : "false"}
+                    aria-expanded={isOpen}
+                    className={`flex w-full items-center gap-2 px-3 py-2.5 text-left transition ${isOpen ? "" : "hover:bg-sky-50/60"}`}
+                  >
+                    <span
+                      data-testid="public-entry-when"
+                      className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded-lg border px-1.5 py-1 text-[11.5px] font-extrabold whitespace-nowrap tabular-nums ${
+                        isOpen ? "border-blue-200 bg-white text-blue-700" : "border-sky-100 bg-sky-50 text-slate-700"
+                      }`}
+                    >
+                      {timeLabel}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                        <span data-testid="public-entry-title" className="truncate text-[13px] font-extrabold text-slate-900">
+                          {entry.title}
+                        </span>
+                      </span>
+                    </span>
+                    {fromWeek ? (
+                      <span data-testid="public-entry-row-count" className="shrink-0 text-[11px] font-extrabold whitespace-nowrap text-emerald-700">
+                        {locale === "ko" ? <>🙋 {entry.count}명</> : <>🙋 {entry.count}</>}
+                      </span>
+                    ) : null}
+                    {fromWeek ? (
+                      <span
+                        data-testid="public-entry-row-status"
+                        data-joined={owned ? "true" : "false"}
+                        className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold whitespace-nowrap ${
+                          owned
+                            ? "border-blue-300 bg-blue-600 text-white"
+                            : "border-slate-200 bg-white text-slate-400"
                         }`}
                       >
-                        <span
-                          className={`inline-flex min-w-[46px] shrink-0 items-center justify-center rounded-lg border px-1.5 py-1 text-[11.5px] font-extrabold whitespace-nowrap tabular-nums ${
-                            active ? "border-blue-200 bg-white text-blue-700" : "border-sky-100 bg-sky-50 text-slate-700"
-                          }`}
-                        >
-                          {entry.startTime ?? (entry.isRegularRun ? cb.regularRun : meta?.label ?? cb.regularRun)}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-1">
-                            {entry.isRegularRun ? (
-                              <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-emerald-700">
-                                {t.regularRunBadge}
-                              </span>
-                            ) : meta ? (
-                              <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${meta.chipClass}`}>
-                                {meta.label}
-                              </span>
-                            ) : null}
-                            <span className="truncate text-[13px] font-extrabold text-slate-900">{entry.title}</span>
+                        {owned ? et.badgeJoined : et.badgeNotJoined}
+                      </span>
+                    ) : null}
+                    <svg
+                      viewBox="0 0 24 24"
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2.6}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+
+                  {/* 펼친 일정 본문 — 정보 · 현황 · [ 참여 | 취소 ] 알약 토글 */}
+                  {isOpen ? (
+                    <div
+                      ref={boxRef}
+                      data-testid={`public-rsvp-box-${entry.key}`}
+                      data-rsvp-key={entry.key}
+                      data-target-id={entry.targetId}
+                      className="px-3 pt-2.5 pb-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {entry.isRegularRun ? (
+                          <span
+                            data-testid="public-entry-kind"
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700"
+                          >
+                            {t.regularRunBadge}
                           </span>
-                          {entry.location ? (
-                            <span className="mt-0.5 block truncate text-[11px] font-semibold text-slate-500">
-                              📍 {entry.location}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="shrink-0 text-[11px] font-extrabold text-emerald-700">
-                          {fromWeek ? (
-                            locale === "ko" ? (
-                              <>🙋 {entry.count}명</>
+                        ) : meta ? (
+                          <span
+                            data-testid="public-entry-kind"
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${meta.chipClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                        ) : null}
+                        {rel ? (
+                          <span
+                            data-testid="public-entry-relative-day"
+                            className="rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-extrabold text-white"
+                          >
+                            {rel}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {entry.location || target ? (
+                        <p data-testid="public-entry-meta" className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12.5px] font-semibold text-slate-600">
+                          {entry.location ? <span data-testid="public-entry-location">📍 {entry.location}</span> : null}
+                          {target ? <span data-testid="public-entry-target">🎯 {target}</span> : null}
+                        </p>
+                      ) : null}
+
+                      {/* 참석 현황·명단 — 이번 주 참여 체크 목록에서 온 항목만 실제 데이터가 있다 */}
+                      {fromWeek ? (
+                        <div className="mt-2.5" data-testid="public-entry-attendees">
+                          <span
+                            data-testid="public-entry-count"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-extrabold text-emerald-700"
+                          >
+                            {countText || et.attendeesNone}
+                          </span>
+                          {/* 참석자 닉네임 칩 — 내 것이면 [나]·✕ 취소, 운영진은 아무나 ✕ 삭제 */}
+                          <div className="mt-1.5" data-testid="public-entry-roster">
+                            {entry.rsvps.length === 0 ? (
+                              <p className="text-[11px] font-semibold text-slate-400">{t.noRsvps}</p>
                             ) : (
-                              formatMessage(t.count, { count: entry.count })
-                            )
-                          ) : null}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
+                              <div className="flex flex-wrap gap-1">
+                                {entry.rsvps.map((rv) => (
+                                  <span
+                                    key={rv.id}
+                                    data-testid={`public-rsvp-entry-${rv.id}`}
+                                    data-owned={rv.owned ? "true" : "false"}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                                      rv.owned
+                                        ? "border-blue-300 bg-blue-50 text-blue-700"
+                                        : "border-sky-100 bg-slate-50 text-slate-700"
+                                    }`}
+                                  >
+                                    {rv.nickname}
+                                    {rv.owned ? <span className="text-[9.5px] font-extrabold text-blue-500">{t.me}</span> : null}
+                                    {rv.owned || canManage ? (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void removeEntry(entry, rv)}
+                                        aria-label={
+                                          rv.owned
+                                            ? formatMessage(t.cancelAria, { name: rv.nickname })
+                                            : formatMessage(t.adminDeleteAria, { name: rv.nickname })
+                                        }
+                                        data-testid={rv.owned ? "public-entry-rsvp-cancel" : "public-rsvp-admin-delete"}
+                                        className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                                      >
+                                        ✕
+                                      </button>
+                                    ) : null}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
 
-            {/* 참여(투표) 박스 — 선택된 일정 하나의 현황 · 참석자 칩 · 참여 버튼 */}
-            {selectedEntry ? (
-              <div
-                ref={boxRef}
-                data-testid={`public-rsvp-box-${selectedEntry.key}`}
-                data-rsvp-key={selectedEntry.key}
-                data-target-id={selectedEntry.targetId}
-                className="mt-3 rounded-2xl border border-blue-100 bg-gradient-to-b from-blue-50/50 via-white to-white p-3.5"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {selectedEntry.isRegularRun ? (
-                    <span
-                      data-testid="public-entry-kind"
-                      className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700"
-                    >
-                      {t.regularRunBadge}
-                    </span>
-                  ) : entryMeta ? (
-                    <span
-                      data-testid="public-entry-kind"
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${entryMeta.chipClass}`}
-                    >
-                      {entryMeta.label}
-                    </span>
-                  ) : null}
-                  {entryRel ? (
-                    <span
-                      data-testid="public-entry-relative-day"
-                      className="rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-extrabold text-white"
-                    >
-                      {entryRel}
-                    </span>
-                  ) : null}
-                </div>
-
-                <h3
-                  data-testid="public-entry-when"
-                  className="mt-1.5 text-[19px] leading-snug font-extrabold tracking-tight tabular-nums text-slate-900"
-                >
-                  {selectedEntry.startTime ? `🕐 ${selectedEntry.startTime}` : entryTitle || kindLabel || cb.regularRun}
-                </h3>
-                {selectedEntry.startTime && showEntryTitle ? (
-                  <p data-testid="public-entry-title" className="mt-0.5 text-[14px] leading-snug font-bold break-keep text-slate-800">
-                    {entryTitle}
-                  </p>
-                ) : null}
-
-                {selectedEntry.location || entryTarget ? (
-                  <p data-testid="public-entry-meta" className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12.5px] font-semibold text-slate-600">
-                    {selectedEntry.location ? <span data-testid="public-entry-location">📍 {selectedEntry.location}</span> : null}
-                    {entryTarget ? <span data-testid="public-entry-target">🎯 {entryTarget}</span> : null}
-                  </p>
-                ) : null}
-
-                {/* 참석 현황·명단 — 이번 주 참여 체크 목록에서 온 항목만 실제 데이터가 있다 */}
-                {fromWeek ? (
-                  <div className="mt-2.5" data-testid="public-entry-attendees">
-                    <span
-                      data-testid="public-entry-count"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-extrabold text-emerald-700"
-                    >
-                      {entryCountText || et.attendeesNone}
-                    </span>
-                    {/* 참석자 닉네임 칩 — 내 것이면 [나]·✕ 취소, 운영진은 아무나 ✕ 삭제 */}
-                    <div className="mt-1.5" data-testid="public-entry-roster">
-                      {selectedEntry.rsvps.length === 0 ? (
-                        <p className="text-[11px] font-semibold text-slate-400">{t.noRsvps}</p>
+                      {/* 원스텝 형식 2단 알약 토글 [ 참여 | 취소 ] — 참여 중이면 왼쪽 참여에 블루 불, 미참여면 오른쪽 취소가 회색 알약 */}
+                      {!canRsvp ? (
+                        <p
+                          data-testid={enabled ? "public-rsvp-outside-week" : "public-rsvp-disabled"}
+                          className="mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3 py-2.5 text-[11.5px] font-semibold text-slate-500"
+                        >
+                          {enabled ? pc.outsideWeek : t.disabled}
+                        </p>
                       ) : (
-                        <div className="flex flex-wrap gap-1">
-                          {selectedEntry.rsvps.map((entry) => (
-                            <span
-                              key={entry.id}
-                              data-testid={`public-rsvp-entry-${entry.id}`}
-                              data-owned={entry.owned ? "true" : "false"}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
-                                entry.owned
-                                  ? "border-blue-300 bg-blue-50 text-blue-700"
-                                  : "border-sky-100 bg-slate-50 text-slate-700"
+                        <>
+                          <div
+                            role="group"
+                            aria-label={et.toggleGroupAria}
+                            data-testid="public-entry-toggle"
+                            data-joined={owned ? "true" : "false"}
+                            className="mt-3 flex w-full items-center rounded-full border border-sky-200 bg-sky-50/70 p-1"
+                          >
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-pressed={toggle.join}
+                              data-testid="public-entry-toggle-join"
+                              data-active={toggle.join ? "true" : "false"}
+                              onClick={() => handleToggleTap(entry, owned, "join")}
+                              className={`h-10 flex-1 rounded-full text-[13.5px] font-extrabold transition disabled:opacity-60 ${
+                                toggle.join
+                                  ? "bg-blue-600 text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.95)]"
+                                  : "text-slate-500 hover:text-blue-700"
                               }`}
                             >
-                              {entry.nickname}
-                              {entry.owned ? <span className="text-[9.5px] font-extrabold text-blue-500">{t.me}</span> : null}
-                              {entry.owned || canManage ? (
-                                <button
-                                  type="button"
-                                  disabled={entryBusy}
-                                  onClick={() => void removeEntry(selectedEntry, entry)}
-                                  aria-label={
-                                    entry.owned
-                                      ? formatMessage(t.cancelAria, { name: entry.nickname })
-                                      : formatMessage(t.adminDeleteAria, { name: entry.nickname })
-                                  }
-                                  data-testid={entry.owned ? "public-entry-rsvp-cancel" : "public-rsvp-admin-delete"}
-                                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                                >
-                                  ✕
-                                </button>
-                              ) : null}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : null}
+                              {busy ? t.submitBusy : et.toggleJoin}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-pressed={toggle.cancel}
+                              data-testid="public-entry-toggle-cancel"
+                              data-active={toggle.cancel ? "true" : "false"}
+                              onClick={() => handleToggleTap(entry, owned, "cancel")}
+                              className={`h-10 flex-1 rounded-full text-[13.5px] font-extrabold transition disabled:opacity-60 ${
+                                toggle.cancel
+                                  ? "bg-slate-200 text-slate-700 shadow-sm"
+                                  : "text-slate-400 hover:text-slate-600"
+                              }`}
+                            >
+                              {et.cancel}
+                            </button>
+                          </div>
 
-                {/* 참여 CTA — 미참석이면 참여 버튼이 메인, 참석 중이면 [✅ 참석 완료 · 취소] */}
-                {!canRsvp ? (
-                  <p
-                    data-testid={enabled ? "public-rsvp-outside-week" : "public-rsvp-disabled"}
-                    className="mt-3 rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-3 py-2.5 text-[11.5px] font-semibold text-slate-500"
-                  >
-                    {enabled ? pc.outsideWeek : t.disabled}
-                  </p>
-                ) : entryOwned ? (
-                  <div
-                    data-testid="public-entry-joined"
-                    className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5"
-                  >
-                    <p className="min-w-0 flex-1 text-[13px] font-extrabold break-keep text-emerald-700">
-                      {formatMessage(et.joinedDone, { name: entryOwned.nickname })}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={entryBusy}
-                      onClick={() => void removeEntry(selectedEntry, entryOwned)}
-                      data-testid="public-entry-cancel"
-                      className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-emerald-300 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-100 disabled:opacity-50"
-                    >
-                      {entryBusy ? t.submitBusy : et.cancel}
-                    </button>
-                  </div>
-                ) : formOpen ? (
-                  <>
-                    <form
-                      className="mt-3"
-                      data-testid="public-entry-name-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void join(selectedEntry, nameInput);
-                      }}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          ref={nameInputRef}
-                          value={nameInput}
-                          onChange={(e) => {
-                            setNameInput(e.target.value);
-                            clearError(selectedEntry.key);
-                          }}
-                          maxLength={RSVP_NICKNAME_MAX}
-                          placeholder={t.namePlaceholder}
-                          aria-label={formatMessage(t.nameAria, { title: selectedEntry.title })}
-                          autoComplete="name"
-                          inputMode="text"
-                          data-testid="public-entry-name-input"
-                          className="field min-w-0 flex-1 !h-12 !text-[14px]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={entryBusy}
-                          data-testid="public-entry-join"
-                          className="btn-primary shrink-0 !h-12 !px-4 !py-0 !text-[13.5px] whitespace-nowrap disabled:opacity-55"
-                        >
-                          {entryBusy ? t.submitBusy : et.joinCta}
-                        </button>
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed font-semibold text-slate-500">{et.nicknameOnceHint}</p>
-                    </form>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      {viewer.mode === "guest" ? (
-                        <button
-                          type="button"
-                          onClick={startKakaoOneTap}
-                          data-testid="public-entry-kakao-join"
-                          className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#FEE500] px-3 text-[12.5px] font-extrabold text-[#191919] ring-1 ring-black/5 transition hover:bg-[#F9DB00] active:bg-[#F2D400]"
-                        >
-                          {et.kakaoJoinCta}
-                        </button>
-                      ) : (
-                        <span />
+                          {/* 미참여일 때만 — 게스트 미니 패널([카카오로 1초 참여] + [이름만 입력하고 참석]) 또는 이름 입력 폼 */}
+                          {!owned && prompt ? (
+                            <div className="mt-2 space-y-1.5" data-testid="public-entry-guest-prompt">
+                              <button
+                                type="button"
+                                onClick={() => startKakaoOneTap(entry)}
+                                data-testid="public-entry-kakao-join"
+                                className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#FEE500] px-4 text-[13.5px] font-extrabold text-[#191919] shadow-[0_10px_22px_-16px_rgba(180,140,0,0.9)] ring-1 ring-black/5 transition hover:bg-[#F9DB00] active:bg-[#F2D400]"
+                              >
+                                {et.kakaoJoinCta}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openNameFormFor(entry)}
+                                data-testid="public-entry-name-only"
+                                className="flex h-10 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+                              >
+                                {et.nameOnlyJoin}
+                              </button>
+                            </div>
+                          ) : null}
+
+                          {!owned && nameForm ? (
+                            <div className="mt-2">
+                              <form
+                                data-testid="public-entry-name-form"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void join(entry, nameInput);
+                                }}
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    ref={nameInputRef}
+                                    value={nameInput}
+                                    onChange={(e) => {
+                                      setNameInput(e.target.value);
+                                      clearError(entry.key);
+                                    }}
+                                    maxLength={RSVP_NICKNAME_MAX}
+                                    placeholder={t.namePlaceholder}
+                                    aria-label={formatMessage(t.nameAria, { title: entry.title })}
+                                    autoComplete="name"
+                                    inputMode="text"
+                                    data-testid="public-entry-name-input"
+                                    className="field min-w-0 flex-1 !h-11 !text-[13.5px]"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={busy}
+                                    data-testid="public-entry-name-submit"
+                                    className="btn-primary shrink-0 !h-11 !px-3.5 !py-0 !text-[13px] whitespace-nowrap disabled:opacity-55"
+                                  >
+                                    {busy ? t.submitBusy : et.joinCta}
+                                  </button>
+                                </div>
+                                <p className="mt-1.5 text-[11px] leading-relaxed font-semibold text-slate-500">
+                                  {et.nicknameOnceHint}
+                                </p>
+                              </form>
+                              <div className="mt-1.5 flex items-center justify-between gap-2">
+                                {viewer.mode === "guest" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => startKakaoOneTap(entry)}
+                                    data-testid="public-entry-kakao-join"
+                                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#FEE500] px-3 text-[12px] font-extrabold text-[#191919] ring-1 ring-black/5 transition hover:bg-[#F9DB00] active:bg-[#F2D400]"
+                                  >
+                                    {et.kakaoJoinCta}
+                                  </button>
+                                ) : (
+                                  <span />
+                                )}
+                                {savedNickname ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAskNameKey(null);
+                                      setNameInput(savedNickname);
+                                      clearError(entry.key);
+                                    }}
+                                    data-testid="public-entry-name-cancel"
+                                    className="shrink-0 px-2 py-1 text-[11px] font-bold whitespace-nowrap text-slate-500 underline-offset-2 hover:underline"
+                                  >
+                                    {et.cancel}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {/* 로그인·기억된 이름이 있으면 이름 변경 링크만 작게 (입력칸 없음) */}
+                          {!owned && hasSavedName && !nameForm ? (
+                            <div className="mt-1.5 flex items-center justify-between gap-2">
+                              <p className="min-w-0 truncate text-[11px] font-semibold text-slate-500">
+                                {savedNickname ? formatMessage(et.attendingAs, { name: savedNickname }) : ""}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => openNameFormFor(entry)}
+                                data-testid="public-entry-change-name"
+                                className="shrink-0 text-[11px] font-bold whitespace-nowrap text-blue-600 underline-offset-2 hover:underline"
+                              >
+                                {et.changeName}
+                              </button>
+                            </div>
+                          ) : null}
+                        </>
                       )}
-                      {savedNickname ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAskNameKey(null);
-                            setNameInput(savedNickname);
-                            clearError(selectedEntry.key);
-                          }}
-                          data-testid="public-entry-name-cancel"
-                          className="shrink-0 px-2 py-1 text-[11px] font-bold whitespace-nowrap text-slate-500 underline-offset-2 hover:underline"
+
+                      {err ? (
+                        <p role="alert" data-testid="public-entry-error" className="mt-1.5 text-[11.5px] font-bold text-rose-600">
+                          {err}
+                        </p>
+                      ) : null}
+
+                      {/* 비크루원 로그인 회원 — 크루 가입 신청은 참여 박스 아래 깔끔한 보조 버튼으로 */}
+                      {viewer.mode === "nonMember" ? (
+                        <Link
+                          href={viewer.joinHref}
+                          data-testid="public-entry-join-crew"
+                          className="mt-2 flex h-10 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
                         >
-                          {et.cancel}
-                        </button>
+                          {et.joinCrewCta}
+                        </Link>
+                      ) : viewer.mode === "guest" ? (
+                        /* 게스트 — 가입·로그인은 보조 링크 한 줄 */
+                        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1 text-[11.5px] font-bold text-slate-500">
+                          <Link
+                            href={viewer.signupHref}
+                            data-testid="public-entry-signup"
+                            className="px-1 py-1 text-blue-600 underline-offset-2 transition hover:underline"
+                          >
+                            {et.signupCta}
+                          </Link>
+                          <span aria-hidden="true" className="text-slate-300">
+                            ·
+                          </span>
+                          <Link
+                            href={viewer.loginHref}
+                            data-testid="public-entry-login"
+                            className="px-1 py-1 transition hover:text-blue-700"
+                          >
+                            {et.loginCta}
+                          </Link>
+                        </div>
+                      ) : null}
+
+                      <p className="mt-2 text-[10.5px] leading-relaxed font-semibold text-slate-400">{et.privacyNote}</p>
+                      {canManage && canRsvp ? (
+                        <p data-testid="public-rsvp-admin-hint" className="mt-1 text-[11px] font-bold text-blue-600">
+                          {t.adminHint}
+                        </p>
                       ) : null}
                     </div>
-                  </>
-                ) : hasSavedName ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={entryBusy}
-                      onClick={oneTapJoin}
-                      data-testid="public-entry-join"
-                      className="btn-primary mt-3 !h-12 w-full !py-0 !text-[14.5px] disabled:opacity-55"
-                    >
-                      {entryBusy ? t.submitBusy : et.joinCta}
-                    </button>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <p className="min-w-0 truncate text-[11px] font-semibold text-slate-500">
-                        {savedNickname ? formatMessage(et.attendingAs, { name: savedNickname }) : ""}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={openNameForm}
-                        data-testid="public-entry-change-name"
-                        className="shrink-0 text-[11px] font-bold whitespace-nowrap text-blue-600 underline-offset-2 hover:underline"
-                      >
-                        {et.changeName}
-                      </button>
-                    </div>
-                  </>
-                ) : guestKakaoFirst ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={startKakaoOneTap}
-                      data-testid="public-entry-kakao-join"
-                      className="mt-3 flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[#FEE500] px-4 text-[14.5px] font-extrabold text-[#191919] shadow-[0_10px_22px_-16px_rgba(180,140,0,0.9)] ring-1 ring-black/5 transition hover:bg-[#F9DB00] active:bg-[#F2D400]"
-                    >
-                      {et.kakaoJoinCta}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openNameForm}
-                      data-testid="public-entry-name-only"
-                      className="mt-1.5 flex h-10 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-                    >
-                      {et.nameOnlyJoin}
-                    </button>
-                  </>
-                ) : null}
-
-                {entryError ? (
-                  <p role="alert" data-testid="public-entry-error" className="mt-1.5 text-[11.5px] font-bold text-rose-600">
-                    {entryError}
-                  </p>
-                ) : null}
-
-                {/* 비크루원 로그인 회원 — 크루 가입 신청은 참여 박스 아래 깔끔한 보조 버튼으로 */}
-                {viewer.mode === "nonMember" ? (
-                  <Link
-                    href={viewer.joinHref}
-                    data-testid="public-entry-join-crew"
-                    className="mt-2 flex h-10 w-full items-center justify-center rounded-xl border border-sky-200 bg-white text-[12px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-                  >
-                    {et.joinCrewCta}
-                  </Link>
-                ) : viewer.mode === "guest" ? (
-                  /* 게스트 — 가입·로그인은 보조 링크 한 줄 (메인은 위의 [💬 카카오로 1초 참여] / [🙋 참석하기]) */
-                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1 text-[11.5px] font-bold text-slate-500">
-                    <Link
-                      href={viewer.signupHref}
-                      data-testid="public-entry-signup"
-                      className="px-1 py-1 text-blue-600 underline-offset-2 transition hover:underline"
-                    >
-                      {et.signupCta}
-                    </Link>
-                    <span aria-hidden="true" className="text-slate-300">
-                      ·
-                    </span>
-                    <Link
-                      href={viewer.loginHref}
-                      data-testid="public-entry-login"
-                      className="px-1 py-1 transition hover:text-blue-700"
-                    >
-                      {et.loginCta}
-                    </Link>
-                  </div>
-                ) : null}
-
-                <p className="mt-2 text-[10.5px] leading-relaxed font-semibold text-slate-400">{et.privacyNote}</p>
-                {canManage && canRsvp ? (
-                  <p data-testid="public-rsvp-admin-hint" className="mt-1 text-[11px] font-bold text-blue-600">
-                    {t.adminHint}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-          </>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
       {children}
 
-      {/* 하단 고정 바 — 참여 박스가 화면 밖으로 밀렸을 때도 선택한 일정 참여를 한 탭으로 */}
-      {showSticky && selectedEntry ? (
+      {/* 하단 고정 바 — 펼친 일정 박스가 화면 밖으로 밀렸을 때도 참여를 한 탭으로 */}
+      {showSticky && expandedEntry ? (
         <div className="sticky bottom-3 z-40 mx-auto w-full max-w-md" data-testid="public-entry-sticky">
           <div className="flex items-center gap-2 rounded-2xl border border-blue-100 bg-white/95 p-2 pl-3.5 shadow-[0_14px_34px_-14px_rgba(37,99,235,0.55)] backdrop-blur">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-extrabold tabular-nums text-slate-900">
                 {stickyWhen}
-                {selectedEntry.location ? ` · ${selectedEntry.location}` : ""}
+                {expandedEntry.location ? ` · ${expandedEntry.location}` : ""}
               </p>
               <p className="truncate text-[10.5px] font-bold text-blue-600">{entryCountText || crewName}</p>
             </div>
