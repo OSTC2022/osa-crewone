@@ -8,6 +8,7 @@ import {
   compareQuickMembers,
   normalizeQuickMemberCountry,
   normalizeQuickMemberCountryFilter,
+  normalizeQuickGarminFilter,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickSearchQuery,
@@ -144,7 +145,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
     }
     return first;
   })();
-  const [membersRes, appsRes, crewsRes, dir] = await Promise.all([
+  const [membersRes, appsRes, crewsRes, dir, garminIdSet] = await Promise.all([
     pendingMembersQuery,
     db
       .from("crew_join_applications")
@@ -157,6 +158,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
       .eq("approval_status", "pending")
       .order("created_at", { ascending: true }),
     loadCrewDirectory(db),
+    loadGarminConnectedMemberIds(db),
   ]);
   if (membersRes.error) console.error("[admin-quick-access] pending members", membersRes.error.message);
   if (appsRes.error) console.error("[admin-quick-access] pending applications", appsRes.error.message);
@@ -259,6 +261,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
         email: m.email,
         oauthProviders: pendingOauthByMember.get(m.id) ?? [],
       }),
+      garminConnected: Boolean(garminIdSet?.has(m.id)),
       crewId: crew.id,
       crewName: crew.name,
       crewColor: crew.color,
@@ -287,6 +290,7 @@ export async function loadQuickPending(db: SupabaseClient): Promise<QuickPending
         email: applicant.email,
         oauthProviders: pendingOauthByMember.get(applicant.id) ?? [],
       }),
+      garminConnected: Boolean(garminIdSet?.has(applicant.id)),
       crewId: crew.id,
       crewName: crew.name,
       crewColor: crew.color,
@@ -365,10 +369,44 @@ async function loadOauthProvidersByMember(
   return map;
 }
 
+/**
+ * 가민 연동 회원 id 집합 — crew_garmin_connections.member_id (회원당 1행, UNIQUE).
+ *  · 크루원의 「가민 연동」 판별은 회원 상세(loadQuickMemberDetail)·미리보기(/api/members/[id])·/admin 과
+ *    같은 기준인 crew_garmin_connections 행 존재 여부다(원스텝 garmin_connections 는 별개 — 여기서 보지 않는다).
+ *  · 테이블이 없거나 조회가 실패하면 null — 가민 표시 없이 총회원 목록이 정상 동작하는 안전 폴백.
+ *  · Supabase 기본 1000행 상한을 피하려고 1000건씩 끝까지 읽는다.
+ */
+async function loadGarminConnectedMemberIds(db: SupabaseClient): Promise<Set<string> | null> {
+  try {
+    const ids = new Set<string>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await db
+        .from("crew_garmin_connections")
+        .select("member_id")
+        .order("member_id", { ascending: true })
+        .range(from, from + 999);
+      if (error) {
+        if (!isMissingTableError(error.message)) {
+          console.error("[admin-quick-access] garmin connections", error.message);
+        }
+        return null;
+      }
+      const chunk = (data as Array<{ member_id: string | null }> | null) ?? [];
+      for (const row of chunk) if (row.member_id) ids.add(row.member_id);
+      if (chunk.length < 1000) break;
+    }
+    return ids;
+  } catch (error) {
+    console.error("[admin-quick-access] garmin connections", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
 function toQuickMemberOption(
   row: MemberListRow,
   crewById: Map<string, CrewDir>,
   oauthByMember: Map<string, string[]>,
+  garminIds: Set<string> | null = null,
 ): QuickMemberOption {
   const crew = row.crew_id ? crewById.get(row.crew_id) : undefined;
   return {
@@ -385,6 +423,7 @@ function toQuickMemberOption(
       email: row.email,
       oauthProviders: oauthByMember.get(row.id) ?? [],
     }),
+    garminConnected: Boolean(garminIds?.has(row.id)),
     crewId: row.crew_id ?? null,
     crewName: crew?.name ?? "무소속",
     crewColor: crew?.color ?? "#64748b",
@@ -405,7 +444,8 @@ type MemberPageResult = { rows: MemberListRow[]; count: number; error: string | 
  *  · orFilter: 검색 PostgREST or 필터(검색어 없으면 null) · country: 국가 필터(null 이면 전체)
  *    - KR 은 country.eq.KR OR country.is.null, 해외는 country.eq.<코드> — 검색어와 함께 걸린다
  *  · joined: created_at 오름/내림 · active: last_active_at 오름/내림(기록 없음 NULL 은 방향과 무관하게 항상 맨 뒤)
- *  · name: 전체를 읽어 compareQuickMembers(name, dir) 로 정렬한 뒤 페이지를 잘라 페이지 경계에서도 순서가 유지된다
+ *  · 이름: 전체를 읽어 compareQuickMembers(name, dir) 로 정렬한 뒤 페이지를 잘라 페이지 경계에서도 순서가 유지된다
+ *  · garminMemberIds: 가민 연동자만 보기 필터를 켰을 때의 대상 id 목록(AND 조건). 빈 배열이면 결과 0명, null 이면 필터 없음
  */
 async function queryMemberPage(
   db: SupabaseClient,
@@ -417,13 +457,18 @@ async function queryMemberPage(
   limit: number,
   /** false 면 country 컬럼(069)이 없는 DB — country 를 빼고 조회한다(모두 KR 로 정규화) */
   includeCountry: boolean = true,
+  garminMemberIds: string[] | null = null,
 ): Promise<MemberPageResult> {
+  if (garminMemberIds && garminMemberIds.length === 0) {
+    return { rows: [], count: 0, error: null };
+  }
   const combinedOr = buildQuickMemberCountryOrFilter(orFilter, country);
   const columns: string = includeCountry ? MEMBER_LIST_COLUMNS : MEMBER_LIST_COLUMNS_BASE;
   const base = () => {
     const sel = db.from("crew_members").select(columns, { count: "exact" });
     let q = combinedOr ? sel.or(combinedOr) : sel;
     if (country && country !== "KR") q = q.eq("country", country);
+    if (garminMemberIds) q = q.in("id", garminMemberIds);
     return q;
   };
 
@@ -474,7 +519,8 @@ async function queryMemberPage(
  *  · 검색어가 있으면 각 항목 ilike + 크루명 일치 회원 합집합 전체 (같은 상한·페이지)
  *  · sort=joined|active|name · dir=asc|desc (기본 joined·desc) — 목록과 검색 결과 모두 같은 정렬
  *  · country=all|KR|SG|MY|PH (기본 all) — 검색어·정렬과 함께 걸린다(null 은 KR)
- *  · 응답에 매칭 전체 수(matchedTotal) · 전체 회원 수(totalMembers) · 다음 페이지 여부(hasMore) · sort · dir · country · countryCounts 를 함께 담는다
+ *  · garmin=1 — 가민 연동자만 보기(기본 꺼짐) · 검색어·국가·정렬과 함께 걸린다
+ *  · 응답에 매칭 전체 수(matchedTotal) · 전체 회원 수(totalMembers) · 다음 페이지 여부(hasMore) · sort · dir · country · countryCounts · garminOnly · garminCount 를 함께 담는다
  */
 export async function searchQuickMembers(
   db: SupabaseClient,
@@ -485,24 +531,27 @@ export async function searchQuickMembers(
     sort?: string | null;
     dir?: string | null;
     country?: string | null;
+    garmin?: string | null;
   } = {},
 ): Promise<QuickMemberListPayload> {
   const q = normalizeQuickSearchQuery(rawQuery);
   const { limit, offset } = normalizeQuickMemberPaging(options.limit, options.offset);
   const { sort, dir } = normalizeQuickMemberSort(options.sort, options.dir);
   const country = normalizeQuickMemberCountryFilter(options.country);
+  const garminOnly = normalizeQuickGarminFilter(options.garmin);
   const dir0 = await loadCrewDirectory(db);
   const crewById = new Map(dir0.map((c) => [c.id, c]));
 
-  // 전체 회원 수 + 국가별 수 — 069(country 컬럼) 미적용 DB 에서는 모두 KR 로 안전하게 넘어간다
+  // 전체 회원 수 + 국가별 수 + 가민 연동 id 집합 — 069(country 컬럼) 미적용·가민 테이블 부재 DB 에서도 안전하게 넘어간다
   const emptyCrewMatch: { data: Array<{ id: string }> | null; error: null } = { data: null, error: null };
-  const [totalRes, krRes, sgRes, myRes, phRes, crewMatchRes] = await Promise.all([
+  const [totalRes, krRes, sgRes, myRes, phRes, crewMatchRes, garminIdSet] = await Promise.all([
     db.from("crew_members").select("id", { count: "exact", head: true }),
     db.from("crew_members").select("id", { count: "exact", head: true }).or("country.eq.KR,country.is.null"),
     db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "SG"),
     db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "MY"),
     db.from("crew_members").select("id", { count: "exact", head: true }).eq("country", "PH"),
     q ? db.from("crews").select("id").ilike("name", `%${q}%`) : Promise.resolve(emptyCrewMatch),
+    loadGarminConnectedMemberIds(db),
   ]);
   if (totalRes.error) console.error("[admin-quick-access] search total", totalRes.error.message);
   if (crewMatchRes.error) console.error("[admin-quick-access] search crews", crewMatchRes.error.message);
@@ -518,6 +567,8 @@ export async function searchQuickMembers(
   const countryCounts: QuickCountryCounts = countryReady
     ? { KR: krRes.count ?? 0, SG: sgRes.count ?? 0, MY: myRes.count ?? 0, PH: phRes.count ?? 0 }
     : { KR: totalMembers, SG: 0, MY: 0, PH: 0 };
+  // 가민 연동 회원 수 — 테이블이 없거나 실패하면 0 (목록은 가민 표시 없이 정상 동작)
+  const garminCount = garminIdSet ? garminIdSet.size : 0;
 
   // country 컬럼이 없는 DB — 모두 KR 이므로 KR 필터는 전체와 같고, 해외 필터는 0명
   let effectiveCountry: QuickCountryCode | null = country === "all" ? null : country;
@@ -537,6 +588,8 @@ export async function searchQuickMembers(
         dir,
         country,
         countryCounts,
+        garminOnly,
+        garminCount,
       };
     }
   }
@@ -553,13 +606,23 @@ export async function searchQuickMembers(
     orFilter = filters.join(",");
   }
 
-  const page = await queryMemberPage(db, orFilter, effectiveCountry, sort, dir, offset, limit, countryReady);
+  const page = await queryMemberPage(
+    db,
+    orFilter,
+    effectiveCountry,
+    sort,
+    dir,
+    offset,
+    limit,
+    countryReady,
+    garminOnly ? [...(garminIdSet ?? [])] : null,
+  );
   if (page.error) console.error("[admin-quick-access] search page", page.error);
   const oauthByMember = await loadOauthProvidersByMember(
     db,
     page.error ? [] : page.rows.map((r) => r.id),
   );
-  const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember));
+  const members = page.error ? [] : page.rows.map((row) => toQuickMemberOption(row, crewById, oauthByMember, garminIdSet));
   const matchedTotal = page.error ? 0 : page.count;
   // 전체 수 집계가 실패했을 때만 매칭 수로 대체(기존과 같은 폴백)
   const totalEcho = totalCountRaw ?? matchedTotal;
@@ -575,6 +638,8 @@ export async function searchQuickMembers(
     dir,
     country,
     countryCounts,
+    garminOnly,
+    garminCount,
   };
 }
 

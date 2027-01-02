@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 
 import { IconShield, IconX } from "@/components/crewone-icons";
 import { CrewIntroModal } from "@/components/crew-directory";
+import { GarminBadge, GarminIcon } from "@/components/garmin-badge";
 import { MemberProfileModal } from "@/components/member-profile-modal";
 import { SignupMethodBadges } from "@/components/signup-method-badge";
 import type { CrewDirectoryEntry } from "@/lib/crew-directory";
@@ -44,6 +45,7 @@ import {
   quickCountryDetailLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
+  quickGarminChipLabel,
   quickJoinStatusLabel,
   quickSortDefaultDir,
   quickSortSummaryLabel,
@@ -499,6 +501,10 @@ export function AdminQuickAccessPanel({
   const [country, setCountry] = useState<QuickMemberCountryFilter>("all");
   /** 국가별 전체 회원 수 — 칩 라벨 숫자 (서버 countryCounts) */
   const [countryCounts, setCountryCounts] = useState<QuickCountryCounts | null>(null);
+  // 가민 연동자만 보기 — 켜면 검색어·국가 필터·정렬과 함께 조합된다(서버 필터)
+  const [garminOnly, setGarminOnly] = useState(false);
+  /** 가민 연동 회원 수 — 필터 칩 라벨 숫자 (서버 garminCount · 전체 기준) */
+  const [garminCount, setGarminCount] = useState<number | null>(null);
   const changeSort = useCallback(
     (next: QuickMemberSort) => {
       if (next === sort) {
@@ -600,13 +606,14 @@ export function AdminQuickAccessPanel({
       async () => {
         try {
           const data = await apiJson(
-            `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=0&sort=${sort}&dir=${dir}&country=${country}`,
+            `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=0&sort=${sort}&dir=${dir}&country=${country}&garmin=${garminOnly ? "1" : "0"}`,
           );
           if (cancelled) return;
           const list = (data.members as QuickMemberOption[] | undefined) ?? [];
           setResults(list);
           setResultQuery(typeof data.query === "string" ? data.query : q);
           setCountryCounts(data.countryCounts ? normalizeQuickCountryCounts(data.countryCounts) : null);
+          if (typeof data.garminCount === "number") setGarminCount(Math.max(0, Math.trunc(data.garminCount)));
           setResultMeta({
             matchedTotal: typeof data.matchedTotal === "number" ? data.matchedTotal : list.length,
             totalMembers: typeof data.totalMembers === "number" ? data.totalMembers : list.length,
@@ -627,7 +634,7 @@ export function AdminQuickAccessPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [tab, query, selectedMemberId, sort, dir, country, showToast]);
+  }, [tab, query, selectedMemberId, sort, dir, country, garminOnly, showToast]);
 
   // 「더 보기」 — 200명을 넘길 때만 다음 페이지를 이어 붙인다
   const loadMoreMembers = useCallback(async () => {
@@ -636,10 +643,11 @@ export function AdminQuickAccessPanel({
     setLoadingMore(true);
     try {
       const data = await apiJson(
-        `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=${results.length}&sort=${sort}&dir=${dir}&country=${country}`,
+        `/api/admin/quick-access/members?q=${encodeURIComponent(q)}&offset=${results.length}&sort=${sort}&dir=${dir}&country=${country}&garmin=${garminOnly ? "1" : "0"}`,
       );
       const more = (data.members as QuickMemberOption[] | undefined) ?? [];
       if (data.countryCounts) setCountryCounts(normalizeQuickCountryCounts(data.countryCounts));
+      if (typeof data.garminCount === "number") setGarminCount(Math.max(0, Math.trunc(data.garminCount)));
       setResults((prev) => {
         const base = prev ?? [];
         const seen = new Set(base.map((m) => m.id));
@@ -655,7 +663,7 @@ export function AdminQuickAccessPanel({
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, searching, results, query, sort, dir, country, showToast]);
+  }, [loadingMore, searching, results, query, sort, dir, country, garminOnly, showToast]);
 
   const people = pending?.people ?? [];
   const crews = pending?.crews ?? [];
@@ -670,6 +678,7 @@ export function AdminQuickAccessPanel({
     totalMembers: totalCount,
     country,
     sortSummary,
+    garminOnly,
   });
 
   async function processPending(person: QuickPendingPerson, action: "approve" | "reject") {
@@ -882,6 +891,7 @@ export function AdminQuickAccessPanel({
           ? { ...prev, [target.country]: Math.max(0, prev[target.country] - 1) }
           : prev,
       );
+      if (detail.garmin.connected) setGarminCount((prev) => (prev == null ? prev : Math.max(0, prev - 1)));
       setSelectedMemberId(null);
       setDetail(null);
       setPendingSource(null);
@@ -1133,6 +1143,10 @@ export function AdminQuickAccessPanel({
                                   >
                                     {quickCountryBadgeLabel(p.country)}
                                   </span>
+                                  <GarminBadge
+                                    connected={p.garminConnected}
+                                    testId={`admin-quick-pending-garmin-${p.kind}-${p.id}`}
+                                  />
                                   <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700">
                                     {QUICK_PENDING_KIND_LABEL[p.kind]}
                                   </span>
@@ -1406,6 +1420,34 @@ export function AdminQuickAccessPanel({
                   );
                 })}
               </div>
+              {/* 가민 연동 필터 — 누르면 가민 연동자만 모아 본다 (검색어·국가 필터·정렬과 조합) */}
+              <div
+                role="group"
+                aria-label="가민 연동 필터"
+                data-testid="admin-quick-garmin-bar"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGarminOnly((prev) => !prev)}
+                  aria-pressed={garminOnly}
+                  data-testid="admin-quick-garmin-filter"
+                  title="가민 연동 회원만 보기 (다시 누르면 전체)"
+                  className={`inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold whitespace-nowrap transition-colors ${
+                    garminOnly
+                      ? "border-[#007CC3] bg-[#007CC3] text-white shadow-sm"
+                      : "border-sky-200 bg-white text-slate-600 hover:bg-[#e6f4fb] hover:text-[#007CC3]"
+                  }`}
+                >
+                  <GarminIcon size={12} tone={garminOnly ? "inverse" : "brand"} />
+                  <span className="tabular-nums" data-testid="admin-quick-garmin-count">
+                    {quickGarminChipLabel(garminCount)}
+                  </span>
+                </button>
+                <span className="text-[11px] font-semibold text-slate-400" data-testid="admin-quick-garmin-hint">
+                  {garminOnly ? "가민 연동자만 보는 중" : "연동자만 보기"}
+                </span>
+              </div>
               {/* 정렬 토글 — 가입순 · 접속일순 · ㄱㄴㄷ순, 활성 기준을 다시 누르면 오름↑/내림↓ 전환 */}
               <div
                 role="group"
@@ -1478,6 +1520,10 @@ export function AdminQuickAccessPanel({
                             >
                               {quickCountryBadgeLabel(m.country)}
                             </span>
+                            <GarminBadge
+                              connected={m.garminConnected}
+                              testId={`admin-quick-member-garmin-${m.id}`}
+                            />
                             <span
                               className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: `${m.crewColor}1f`, color: m.crewColor }}
@@ -2001,6 +2047,11 @@ function MemberDetailPanel({
                   총관리자
                 </span>
               ) : null}
+              <GarminBadge
+                connected={detail.garmin.connected}
+                size="md"
+                testId="admin-quick-detail-garmin-badge"
+              />
             </div>
             <p className="mt-0.5 text-[11.5px] text-slate-500">
               {[
@@ -2352,6 +2403,7 @@ function MemberDetailPanel({
                   ? `연결됨${detail.garmin.connectedAt ? ` · ${formatKstDateTime(detail.garmin.connectedAt)}` : ""}`
                   : "미연동"
               }
+              testId="admin-quick-detail-garmin"
             />
             <InfoItem
               label="누적 · 이번 달 마일리지"

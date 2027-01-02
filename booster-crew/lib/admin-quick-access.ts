@@ -59,6 +59,8 @@ export type QuickPendingPerson = {
   phone: string | null;
   /** 가입·로그인 수단(카카오·구글·일반) — 소셜 간편가입 배지 */
   signupMethods: QuickSignupMethod[];
+  /** 가민 연동 여부 — crew_garmin_connections 행 존재(선택 필드, 구 응답에는 없을 수 있다) */
+  garminConnected?: boolean;
   /** 신청 대상 크루 */
   crewId: string;
   crewName: string;
@@ -99,6 +101,8 @@ export type QuickMemberOption = {
   country: QuickCountryCode;
   /** 가입·로그인 수단(카카오·구글·네이버·일반) — 목록 행 배지 */
   signupMethods: QuickSignupMethod[];
+  /** 가민 연동 여부 — crew_garmin_connections 행 존재(선택 필드, 구 응답에는 없을 수 있다) */
+  garminConnected?: boolean;
   crewId: string | null;
   crewName: string;
   crewColor: string;
@@ -282,6 +286,10 @@ export type QuickMemberListPayload = {
   country: QuickMemberCountryFilter;
   /** 국가별 전체 회원 수 (검색어와 무관한 전체 기준) */
   countryCounts: QuickCountryCounts;
+  /** 가민 연동자만 보기 필터 적용 여부 */
+  garminOnly: boolean;
+  /** 가민 연동 회원 수 (검색어·국가 필터와 무관한 전체 기준 — 가민 연동 필터 칩 숫자) */
+  garminCount: number;
 };
 
 /* ── 가입 국가(KR · SG · MY · PH) — 운영자 콘솔 「총회원」 국가별 필터 · 배지 ─────── */
@@ -367,6 +375,49 @@ export function countQuickMembersByCountry(members: Array<{ country?: string | n
   return counts;
 }
 
+/* ── 가민(Garmin) 연동 — 운영자 콘솔 「총회원」 가민 아이콘 배지 · 필터 칩 ───────── */
+
+/** 가민 배지 라벨 — 파란 아이콘 옆에 붙는 짧은 글자 */
+export const QUICK_GARMIN_LABEL = "가민";
+/** 가민 브랜드 톤 — 배지 강조색(산뜻한 스카이 블루) */
+export const QUICK_GARMIN_COLOR = "#007CC3";
+
+/** 가민 필터 쿼리 정제 — `1`·`true`·`on`·`garmin`(대소문자 무관)만 켜짐, 나머지·빈 값은 전체(false) */
+export function normalizeQuickGarminFilter(raw: string | null | undefined): boolean {
+  const v = String(raw ?? "").trim().toLowerCase();
+  return v === "1" || v === "true" || v === "on" || v === "garmin";
+}
+
+/** 회원 1명의 가민 연동 여부 — 값이 없으면 미연동(false) */
+export function isQuickMemberGarminConnected(
+  member: { garminConnected?: boolean | null } | null | undefined,
+): boolean {
+  return Boolean(member?.garminConnected);
+}
+
+/** 클라이언트 즉시 필터용 — onlyGarmin 이면 가민 연동자만, 아니면 목록 그대로 */
+export function filterQuickMembersByGarmin<T extends { garminConnected?: boolean | null }>(
+  members: T[],
+  onlyGarmin: boolean,
+): T[] {
+  if (!onlyGarmin) return members;
+  return members.filter((m) => Boolean(m.garminConnected));
+}
+
+/** 목록 안 가민 연동 회원 수 */
+export function countQuickGarminConnected(members: Array<{ garminConnected?: boolean | null }>): number {
+  let n = 0;
+  for (const m of members) if (m.garminConnected) n += 1;
+  return n;
+}
+
+/** 가민 필터 칩 라벨 — 예: `가민 3` · 수를 아직 모르면 `가민 …` */
+export function quickGarminChipLabel(count: number | null | undefined): string {
+  if (count === null || count === undefined) return `${QUICK_GARMIN_LABEL} …`;
+  const n = Math.max(0, Math.trunc(Number(count) || 0));
+  return `${QUICK_GARMIN_LABEL} ${n}`;
+}
+
 /**
  * 회원 목록 PostgREST or 필터에 국가 조건을 합친다.
  *  · KR 은 country.eq.KR OR country.is.null — 검색 or 필터가 있으면 and(or(검색),or(KR)) 로 묶는다
@@ -391,14 +442,21 @@ export function buildQuickMemberSummaryText(input: {
   totalMembers: number;
   country: QuickMemberCountryFilter;
   sortSummary: string;
+  /** 가민 연동자만 보기 필터가 켜졌는지(기본 false) */
+  garminOnly?: boolean;
 }): string {
   const q = String(input.query ?? "").trim();
   const matched = Math.max(0, Math.trunc(Number(input.matchedTotal) || 0));
   const total = Math.max(0, Math.trunc(Number(input.totalMembers) || 0));
+  const garminOnly = Boolean(input.garminOnly);
   if (q) {
     const shown = input.resultQuery || q;
-    const scope = input.country === "all" ? "" : ` ${quickCountryChipLabel(input.country)}`;
+    const scope = `${input.country === "all" ? "" : ` ${quickCountryChipLabel(input.country)}`}${garminOnly ? ` ${QUICK_GARMIN_LABEL}` : ""}`;
     return `'${shown}'${scope} 검색 결과 ${matched}명 / 전체 ${total}명 · ${input.sortSummary}`;
+  }
+  if (garminOnly) {
+    const head = input.country === "all" ? `${QUICK_GARMIN_LABEL} 연동` : `${quickCountryChipLabel(input.country)} ${QUICK_GARMIN_LABEL} 연동`;
+    return `${head} ${matched}명 (${input.sortSummary}) · 이름·아이디·이메일·전화번호·크루명으로 검색`;
   }
   if (input.country === "all") {
     return `전체 ${total}명 (${input.sortSummary}) · 이름·아이디·이메일·전화번호·크루명으로 검색`;
