@@ -14,36 +14,48 @@ export function RoomPostAdminActions({
   postId,
   pinned,
   category,
+  scheduledAt = null,
+  scheduledPending = false,
   testIdPrefix = "room-manage",
   canManage = true,
   postAuthorId = null,
   viewerId = null,
   onBlocked,
+  onPublished,
 }: {
   postId: string;
   pinned: boolean;
   category: string;
+  /** 예약 발행 시각(있으면 예약 중 글) */
+  scheduledAt?: string | null;
+  /** 아직 공개 전인 예약 대기 글 — 운영진에게만 `🚀 지금 발행` 메뉴를 보여 준다 */
+  scheduledPending?: boolean;
   testIdPrefix?: string;
   canManage?: boolean;
   postAuthorId?: string | null;
   viewerId?: string | null;
   /** 차단 성공 시 즉시 해당 회원의 글을 목록에서 숨기는 콜백(낙관적 UI) */
   onBlocked?: (authorId: string) => void;
+  /** 지금 발행 성공 시 목록에서 예약 배지를 즉시 걷어내는 콜백(낙관적 UI) */
+  onPublished?: (postId: string) => void;
 }) {
   const router = useRouter();
   const { m } = useI18n();
   const rpa = m.roomPostAdmin;
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const [busy, setBusy] = useState<"pin" | "notice" | "delete" | "block" | null>(null);
+  const [busy, setBusy] = useState<"pin" | "notice" | "delete" | "block" | "publish" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 삭제 성공 시 서버 새로고침을 기다리지 않고 목록에서 즉시 숨긴다
   const [deleted, setDeleted] = useState(false);
+  // 지금 발행 성공 시 즉시 예약 배지·예약 메뉴를 걷어낸다
+  const [published, setPublished] = useState(false);
   // 서버 refresh가 끝나기 전에도 버튼 라벨이 즉시 바뀌도록 낙관적 로컬 값을 우선 사용한다.
   const [localPinned, setLocalPinned] = useState<boolean | null>(null);
   const [localCategory, setLocalCategory] = useState<string | null>(null);
   const isPinned = localPinned ?? pinned;
   const isNotice = (localCategory ?? category) === "notice";
+  const showPublishNow = Boolean(canManage && scheduledPending && scheduledAt && !published);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const openedAtRef = useRef(0);
@@ -94,7 +106,7 @@ export function RoomPostAdminActions({
     const rect = btnRef.current?.getBoundingClientRect();
     if (rect) {
       const MENU_W = 176;
-      const MENU_H = canManage && canBlock ? 204 : 120;
+      const MENU_H = 48 + (canManage ? 108 + (showPublishNow ? 36 : 0) : 0) + (canBlock ? 36 : 0);
       const left = Math.min(Math.max(8, rect.right - MENU_W), window.innerWidth - MENU_W - 8);
       const top =
         rect.bottom + 6 + MENU_H > window.innerHeight ? Math.max(8, rect.top - MENU_H - 6) : rect.bottom + 6;
@@ -196,6 +208,24 @@ export function RoomPostAdminActions({
     }
   }
 
+  /** ⏰ 예약 대기 글을 지금 바로 공개 — scheduledAt 빈 값 = 예약 해제(즉시 발행) */
+  async function publishNow() {
+    if (busy) return;
+    setOpen(false);
+    setBusy("publish");
+    setError(null);
+    try {
+      await request(`/api/room/posts/${postId}`, "PATCH", { scheduledAt: "" });
+      setPublished(true);
+      onPublished?.(postId);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : rpa.errPublish);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (deleted) return null;
   if (!canOpenMenu) return null;
 
@@ -234,6 +264,22 @@ export function RoomPostAdminActions({
         >
           {canManage ? (
             <>
+              {showPublishNow && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`${testIdPrefix}-publish-${postId}`}
+                  disabled={busy != null}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void publishNow();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-extrabold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-40"
+                >
+                  {rpa.publishNow}
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"

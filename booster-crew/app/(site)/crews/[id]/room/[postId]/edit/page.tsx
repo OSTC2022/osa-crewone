@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { PostForm } from "@/components/post-form";
-import { getSession, isCrewAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isCrewManagerOrAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
 import { isoToKstLocalInput } from "@/lib/room";
 import { getCrewPostDetail } from "@/lib/room-data";
+import { isScheduledPostPending } from "@/lib/room-schedule";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 import { getMessages } from "@/lib/i18n/messages";
@@ -45,7 +46,7 @@ export default async function RoomPostEditPage({
       </div>
     );
   }
-  const admin = isCrewAdmin(scoped.member);
+  const admin = isCrewManagerOrAdmin(scoped.member);
   if (detail.post.author_id !== session.member.id && !admin) {
     return (
       <div className="panel mx-auto max-w-lg p-8 text-center">
@@ -56,8 +57,12 @@ export default async function RoomPostEditPage({
       </div>
     );
   }
+  // ⏰ 예약 대기 글은 운영진만 수정할 수 있다(일반 크루원에게는 없는 글)
+  if (isScheduledPostPending(detail.post.scheduled_at) && !admin) notFound();
 
   const post = detail.post;
+  // 이미 공개된(예약 시각이 지난) 글은 예약 토글을 끈 상태로 연다 — 저장할 때 과거 시각으로 막히지 않게
+  const pendingSchedule = isScheduledPostPending(post.scheduled_at);
   return (
     <PostForm
       mode="edit"
@@ -66,6 +71,7 @@ export default async function RoomPostEditPage({
       crewColor={crew.color}
       postId={postId}
       canNotice={admin}
+      canSchedule={admin}
       initial={{
         category: post.category,
         title: post.title,
@@ -77,6 +83,7 @@ export default async function RoomPostEditPage({
         meetupPace: post.meetup_pace ?? "",
         meetupCapacity: post.meetup_capacity != null ? String(post.meetup_capacity) : "",
         courseKm: post.course_km != null ? String(post.course_km) : "",
+        scheduledAt: pendingSchedule ? isoToKstLocalInput(post.scheduled_at) : "",
       }}
     />
   );

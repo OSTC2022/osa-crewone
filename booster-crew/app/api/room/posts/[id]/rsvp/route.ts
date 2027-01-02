@@ -1,4 +1,6 @@
 import { jsonError, jsonOk, requireSession, scopedApprovedMember } from "@/lib/api";
+import { isCrewManagerOrAdmin } from "@/lib/auth";
+import { isScheduledPostPending } from "@/lib/room-schedule";
 import { getDb } from "@/lib/supabase";
 import { isMeetupCategory } from "@/lib/room";
 import type { CrewPostRow } from "@/lib/types";
@@ -15,17 +17,18 @@ export async function POST(
   if (auth.error) return auth.error;
 
   const db = getDb();
-  const { data: postData } = await db
-    .from("crew_posts")
-    .select("id, crew_id, category, meetup_capacity")
-    .eq("id", id)
-    .maybeSingle();
-  const post = postData as Pick<CrewPostRow, "id" | "crew_id" | "category" | "meetup_capacity"> | null;
+  // select("*") — scheduled_at 컬럼(마이그레이션 072) 미적용이어도 안전하게 동작
+  const { data: postData } = await db.from("crew_posts").select("*").eq("id", id).maybeSingle();
+  const post = postData as CrewPostRow | null;
   if (!post) return jsonError("글을 찾을 수 없습니다.", 404);
   if (!isMeetupCategory(post.category)) return jsonError("정기런·번개 모임 글에서만 참석할 수 있습니다.");
   const member = scopedApprovedMember(auth.session, post.crew_id);
   if (!member) {
     return jsonError("이 크루의 크루원만 참석할 수 있습니다.", 403);
+  }
+  // ⏰ 예약 대기 글은 운영진만 참석할 수 있다
+  if (isScheduledPostPending(post.scheduled_at) && !isCrewManagerOrAdmin(member)) {
+    return jsonError("글을 찾을 수 없습니다.", 404);
   }
 
   const { data: existing } = await db

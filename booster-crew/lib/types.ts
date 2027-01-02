@@ -213,6 +213,8 @@ export type CrewPostRow = {
   meetup_pace: string | null;
   meetup_capacity: number | null;
   course_km: number | string | null;
+  /** 예약 발행 시각(UTC ISO · 마이그레이션 072) — NULL 이면 즉시 공개. 미래면 예약 대기 */
+  scheduled_at?: string | null;
   created_at: string;
   updated_at: string;
 };

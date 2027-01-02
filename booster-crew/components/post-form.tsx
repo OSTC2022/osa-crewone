@@ -7,7 +7,9 @@ import { useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { ImageUploader } from "@/components/image-uploader";
-import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, categoryBadgeClass, isMeetupCategory, isRoomCategory } from "@/lib/room";
+import { formatMessage } from "@/lib/i18n/messages";
+import { ROOM_CATEGORIES, ROOM_CATEGORIES_EN, categoryBadgeClass, isMeetupCategory, isRoomCategory, kstLocalInputToIso } from "@/lib/room";
+import { formatScheduledPostWhen, defaultScheduledAtInput, isFutureScheduledInput } from "@/lib/room-schedule";
 
 type Initial = {
   category?: string;
@@ -20,6 +22,8 @@ type Initial = {
   meetupPace?: string;
   meetupCapacity?: string;
   courseKm?: string;
+  /** 예약 발행 일시(datetime-local · KST) — 값이 있으면 예약 토글 ON 상태로 연다 */
+  scheduledAt?: string;
 };
 
 export function PostForm({
@@ -29,6 +33,7 @@ export function PostForm({
   crewColor,
   postId,
   canNotice,
+  canSchedule = false,
   initialCategory,
   initial,
 }: {
@@ -38,6 +43,8 @@ export function PostForm({
   crewColor: string;
   postId?: string;
   canNotice: boolean;
+  /** 크루장·운영진(및 총관리자)만 — 예약 발행 토글·날짜·시간 선택기 노출 */
+  canSchedule?: boolean;
   initialCategory?: string;
   initial?: Initial;
 }) {
@@ -61,13 +68,35 @@ export function PostForm({
   const [meetupPace, setMeetupPace] = useState(initial?.meetupPace ?? "");
   const [meetupCapacity, setMeetupCapacity] = useState(initial?.meetupCapacity ?? "");
   const [courseKm, setCourseKm] = useState(initial?.courseKm ?? "");
+  const [scheduledOn, setScheduledOn] = useState(Boolean(canSchedule && initial?.scheduledAt));
+  const [scheduledAt, setScheduledAt] = useState(initial?.scheduledAt ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scheduledIso = scheduledOn ? kstLocalInputToIso(scheduledAt) : null;
+  const scheduledPreview = scheduledIso ? formatScheduledPostWhen(scheduledIso, locale) : "";
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    // ⏰ 예약 발행 검증 — 미래 시각만 저장(서버에서도 같은 규칙으로 재검증)
+    let scheduledPayload: string | undefined;
+    if (canSchedule) {
+      if (scheduledOn) {
+        if (!scheduledAt) {
+          setError(pf.scheduleRequired);
+          return;
+        }
+        if (!scheduledIso || !isFutureScheduledInput(scheduledAt)) {
+          setError(pf.schedulePast);
+          return;
+        }
+        scheduledPayload = scheduledAt;
+      } else {
+        // 끄면 지금 바로 공개(기존 예약이 있으면 해제)
+        scheduledPayload = "";
+      }
+    }
+    setBusy(true);
     try {
       const payload = {
         crewId,
@@ -81,6 +110,7 @@ export function PostForm({
         meetupPace: isMeetup ? meetupPace : undefined,
         meetupCapacity: isMeetup ? meetupCapacity : undefined,
         courseKm: category === "course" ? courseKm : undefined,
+        scheduledAt: canSchedule ? scheduledPayload : undefined,
       };
       const res = await fetch(mode === "edit" ? `/api/room/posts/${postId}` : "/api/room/posts", {
         method: mode === "edit" ? "PATCH" : "POST",
@@ -278,8 +308,63 @@ export function PostForm({
           </label>
         )}
 
+        {canSchedule && (
+          <div
+            data-testid="post-schedule-box"
+            className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5"
+          >
+            <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-extrabold text-blue-800">
+              <input
+                type="checkbox"
+                data-testid="post-schedule-toggle"
+                className="h-4 w-4 accent-blue-600"
+                checked={scheduledOn}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setScheduledOn(next);
+                  if (next && !scheduledAt) {
+                    // 기본값: 지금부터 1시간 뒤(KST) — 운영진이 바로 조정할 수 있는 시작점
+                    setScheduledAt(defaultScheduledAtInput());
+                  }
+                }}
+              />
+              {pf.scheduleToggle}
+            </label>
+            {scheduledOn ? (
+              <div className="mt-2.5 space-y-1.5">
+                <label className="block text-[11px] font-bold text-slate-700" htmlFor="post-scheduled-at">
+                  {pf.scheduleAtLabel}
+                </label>
+                <input
+                  id="post-scheduled-at"
+                  data-testid="post-scheduled-at"
+                  type="datetime-local"
+                  className="field !w-full sm:!w-64"
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  required
+                />
+                <p className="text-[11px] leading-relaxed text-slate-600">{pf.scheduleHint}</p>
+                {scheduledPreview ? (
+                  <p data-testid="post-schedule-preview" className="text-[11.5px] font-extrabold text-blue-700">
+                    {formatMessage(pf.schedulePreview, { when: scheduledPreview })}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                {mode === "edit" && initial?.scheduledAt ? pf.scheduleOffHint : pf.scheduleHint}
+              </p>
+            )}
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600">
+          <div
+            role="alert"
+            data-testid="post-form-error"
+            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600"
+          >
             {error}
           </div>
         )}
@@ -288,8 +373,8 @@ export function PostForm({
           <Link href={mode === "edit" && postId ? `${base}/${postId}` : base} className="btn-ghost">
             {pf.cancel}
           </Link>
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? pf.saving : mode === "edit" ? pf.saveEdit : pf.submit}
+          <button type="submit" data-testid="post-form-submit" className="btn-primary" disabled={busy}>
+            {busy ? pf.saving : mode === "edit" ? (scheduledOn ? pf.scheduleSubmit : pf.saveEdit) : scheduledOn ? pf.scheduleSubmit : pf.submit}
           </button>
         </div>
       </form>

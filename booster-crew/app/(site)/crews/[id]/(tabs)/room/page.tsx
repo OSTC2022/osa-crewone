@@ -461,7 +461,8 @@ export default async function CrewRoomPage({
   /* ─────────────────────────────── 게시판 탭 ─────────────────────────────── */
   // 게시판 탭은 상단 큰 크루 카드를 그리지 않는다 — 카드용 데이터(히어로·뱃지·공지·디렉터리)는 불러오지 않는다.
   const [posts, pendingJoinCount] = await Promise.all([
-    getCrewRoomPosts({ crewId: crew.id, category, q, viewerId }),
+    // 크루장·운영진(및 총관리자)만 예약 대기 글까지 서버에서 받아 본다 — 일반 크루원에게는 서버가 이미 걸러낸다
+    getCrewRoomPosts({ crewId: crew.id, category, q, viewerId, includeScheduled: canManage }),
     canManage ? getPendingJoinRequestCount(crew.id) : Promise.resolve(0),
   ]);
   const boardHref = (params: { category?: string | null; q?: string | null }) => {

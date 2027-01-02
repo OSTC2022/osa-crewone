@@ -19,6 +19,31 @@ import {
   roomCategoryMeta,
   type RoomPostSummary,
 } from "@/lib/room";
+import { formatScheduledPostWhen } from "@/lib/room-schedule";
+
+/** ⏰ 예약 대기 글 번호 자리 — 번호/[공지] 대신 예약 아이콘 */
+function ScheduledMark() {
+  return (
+    <span className="inline-flex items-center justify-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold whitespace-nowrap text-blue-700">
+      ⏰
+    </span>
+  );
+}
+
+/** 운영진 화면 전용 — 예약 중인 글에 `⏰ 예약됨 · 1월 5일 (화) 09:00` 배지 */
+function ScheduledBadge({ post }: { post: RoomPostSummary }) {
+  const { locale, m } = useI18n();
+  if (!post.scheduledPending || !post.scheduled_at) return null;
+  const when = formatScheduledPostWhen(post.scheduled_at, locale);
+  return (
+    <span
+      data-testid={`room-post-scheduled-${post.id}`}
+      className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700"
+    >
+      {formatMessage(m.roomBoard.scheduledBadge, { when })}
+    </span>
+  );
+}
 
 function PostExtras({ post }: { post: RoomPostSummary }) {
   return (
@@ -130,9 +155,17 @@ export function RoomBoardList({
   const [hiddenAuthors, setHiddenAuthors] = useState<string[]>([]);
   const onBlocked = (authorId: string) =>
     setHiddenAuthors((cur) => (cur.includes(authorId) ? cur : [...cur, authorId]));
-  const visiblePosts = posts.filter((p) => !p.author_id || !hiddenAuthors.includes(p.author_id));
-  const pinnedPosts = visiblePosts.filter((p) => p.pinned);
-  const regularPosts = visiblePosts.filter((p) => !p.pinned);
+  // ⏰ 지금 발행 성공 — 서버 refresh 전에도 예약 배지를 즉시 걷어내고 공개 글로 보여 준다
+  const [publishedIds, setPublishedIds] = useState<string[]>([]);
+  const onPublished = (postId: string) =>
+    setPublishedIds((cur) => (cur.includes(postId) ? cur : [...cur, postId]));
+  const visiblePosts = posts
+    .filter((p) => !p.author_id || !hiddenAuthors.includes(p.author_id))
+    .map((p) => (publishedIds.includes(p.id) ? { ...p, scheduledPending: false, scheduled_at: null } : p));
+  // 예약 대기 글(운영진에게만 서버가 내려줌)은 고정·일반 글과 분리해 맨 위에 보여 준다
+  const scheduledPosts = visiblePosts.filter((p) => p.scheduledPending);
+  const pinnedPosts = visiblePosts.filter((p) => p.pinned && !p.scheduledPending);
+  const regularPosts = visiblePosts.filter((p) => !p.pinned && !p.scheduledPending);
   const pinnedIds = pinnedPosts.map((p) => p.id);
   const canReorderPins = canManage && pinnedPosts.length >= 2;
   // 네이버 카페식 번호: 최신 글이 가장 큰 번호
@@ -180,6 +213,62 @@ export function RoomBoardList({
                 </tr>
               </thead>
               <tbody>
+                {scheduledPosts.map((post) => {
+                  const meta = roomCategoryMeta(post.category, locale);
+                  return (
+                    <tr
+                      key={post.id}
+                      data-testid={`room-post-${post.id}`}
+                      data-scheduled="true"
+                      className="border-b border-blue-100 bg-blue-50/40"
+                    >
+                      <td className="px-2 py-2.5 text-center align-middle">
+                        <ScheduledMark />
+                      </td>
+                      <td className="px-2 py-2.5 text-center align-middle">
+                        <span className={`inline-block rounded-full border px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap ${categoryBadgeClass(post.category)}`}>
+                          {meta.icon} {meta.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Link
+                            href={`${base}/${post.id}`}
+                            className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                          >
+                            {post.title}
+                            <PostExtras post={post} />
+                          </Link>
+                          <ScheduledBadge post={post} />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <PostAuthor post={post} className="justify-end" />
+                      </td>
+                      <td className="px-2 py-2.5 text-center text-[11.5px] tabular-nums text-slate-500">
+                        {post.likeCount}
+                      </td>
+                      <td className="px-3 py-2.5 text-center text-[11px] tabular-nums text-slate-400">
+                        {formatKstShort(post.created_at)}
+                      </td>
+                      <td className="px-1 py-2.5 text-center align-middle">
+                        <RoomPostAdminActions
+                          postId={post.id}
+                          pinned={post.pinned}
+                          category={post.category}
+                          scheduledAt={post.scheduled_at ?? null}
+                          scheduledPending={Boolean(post.scheduledPending)}
+                          testIdPrefix="room-manage-d"
+                          canManage={canManage}
+                          postAuthorId={post.author_id}
+                          viewerId={viewerId}
+                          onBlocked={onBlocked}
+                          onPublished={onPublished}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
                 {pinnedPosts.map((post, pinIndex) => {
                   const meta = roomCategoryMeta(post.category, locale);
                   return (
@@ -302,6 +391,57 @@ export function RoomBoardList({
 
           {/* 모바일 목록 — 좌측 번호/[공지], 우측 상단 ⋯, 제목 아래 한 줄 메타([말머리] 날짜 · ♥ N) + 미니 아바타 작성자 */}
           <ul className="divide-y divide-sky-50 sm:hidden">
+            {scheduledPosts.map((post) => {
+              const meta = roomCategoryMeta(post.category, locale);
+              return (
+                <li
+                  key={post.id}
+                  data-testid={`room-post-${post.id}`}
+                  data-scheduled="true"
+                  className="bg-gradient-to-r from-blue-50/70 via-sky-50/30 to-white px-3.5 py-2.5"
+                >
+                  <div className="flex items-start gap-2">
+                    <span className="mt-0.5 flex w-10 shrink-0 justify-center">
+                      <ScheduledMark />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-1">
+                        <Link href={`${base}/${post.id}`} className="min-w-0 flex-1">
+                          <div className="text-[13.5px] leading-snug font-extrabold text-slate-900">
+                            {post.title}
+                            <PostExtras post={post} />
+                          </div>
+                        </Link>
+                        <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
+                          <RoomPostAdminActions
+                            postId={post.id}
+                            pinned={post.pinned}
+                            category={post.category}
+                            scheduledAt={post.scheduled_at ?? null}
+                            scheduledPending={Boolean(post.scheduledPending)}
+                            testIdPrefix="room-manage-m"
+                            canManage={canManage}
+                            postAuthorId={post.author_id}
+                            viewerId={viewerId}
+                            onBlocked={onBlocked}
+                            onPublished={onPublished}
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                          <span className={`inline-block shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${categoryBadgeClass(post.category)}`}>
+                            {meta.icon} {meta.label}
+                          </span>
+                          <ScheduledBadge post={post} />
+                        </div>
+                        <PostAuthor post={post} avatarSize={18} className="shrink-0 whitespace-nowrap" />
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
             {pinnedPosts.map((post, pinIndex) => {
               const meta = roomCategoryMeta(post.category, locale);
               return (
@@ -428,7 +568,11 @@ export function RoomBoardList({
               >
                 <div className="flex items-start gap-2">
                   <span className="mt-1 flex w-10 shrink-0 justify-center">
-                    <PostNumber pinned={post.pinned} number={numberOf(post)} />
+                    {post.scheduledPending ? (
+                      <ScheduledMark />
+                    ) : (
+                      <PostNumber pinned={post.pinned} number={numberOf(post)} />
+                    )}
                   </span>
                   <div className="min-w-0 flex-1">
                     <Link href={`${base}/${post.id}`} className="block">
@@ -436,6 +580,7 @@ export function RoomBoardList({
                         <span className={`rounded-full border px-2 py-0.5 whitespace-nowrap ${categoryBadgeClass(post.category)}`}>
                           {meta.icon} {meta.label}
                         </span>
+                        <ScheduledBadge post={post} />
                         {post.category === "notice" && (
                           <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
                             {rb.mustRead}
@@ -475,16 +620,19 @@ export function RoomBoardList({
                     </Link>
                   </div>
                   <div className="-mt-1 -mr-1 flex shrink-0 flex-col items-end gap-1.5">
-                    <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />
+                    {post.scheduledPending ? null : <PostShareButton url={boardShareUrl(post.id)} postId={post.id} />}
                     <RoomPostAdminActions
                       postId={post.id}
                       pinned={post.pinned}
                       category={post.category}
+                      scheduledAt={post.scheduled_at ?? null}
+                      scheduledPending={Boolean(post.scheduledPending)}
                       testIdPrefix="room-manage-c"
                       canManage={canManage}
                       postAuthorId={post.author_id}
                       viewerId={viewerId}
                       onBlocked={onBlocked}
+                      onPublished={onPublished}
                     />
                     {canReorder ? (
                       <PinOrderButtons

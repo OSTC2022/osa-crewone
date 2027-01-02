@@ -154,4 +154,6 @@ export type RoomPostSummary = CrewPostRow & {
   commentCount: number;
   likeCount: number;
   rsvpCount: number;
+  /** 서버가 계산한 예약 대기 여부 — 운영진 조회에만 true 로 올 수 있다(일반 크루원에게는 서버가 이미 숨김) */
+  scheduledPending?: boolean;
 };
