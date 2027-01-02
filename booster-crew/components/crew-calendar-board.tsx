@@ -1255,7 +1255,6 @@ export function CrewCalendarBoard({
                 >
                   <div
                     className={`min-h-0 grid grid-cols-7 gap-1 sm:gap-1.5 ${collapsed ? "pointer-events-none" : ""}`}
-                    style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
                   >
                     {week.map((cell) => {
                       const dayEvents = eventsByDate.get(cell.dateKey) ?? [];
@@ -1285,7 +1284,9 @@ export function CrewCalendarBoard({
                             if (suppressClickRef.current) return;
                             setSelectedDate(cell.dateKey);
                           }}
-                          className={`relative flex h-full min-h-0 flex-col items-center justify-start overflow-hidden rounded-xl border pt-1.5 pb-1 transition-colors sm:rounded-2xl sm:pt-2 ${
+                          // 고무줄 높이 — 래퍼(0fr↔1fr 접힘)의 그리드 아이템이 아니라 셀 버튼에 준다 (접힘이 0fr 로 실제로 접히도록)
+                          style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
+                          className={`relative flex flex-col items-center justify-start overflow-hidden rounded-xl border pt-1.5 pb-1 transition-colors sm:rounded-2xl sm:pt-2 ${
                             isSelected
                               ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                               : cell.inMonth

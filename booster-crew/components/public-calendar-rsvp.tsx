@@ -968,10 +968,7 @@ export function PublicCalendarRsvp({
                     transition: elasticCalendar.isDragging ? "none" : ELASTIC_ROW_COLLAPSE_CSS,
                   }}
                 >
-                  <div
-                    className={`min-h-0 grid grid-cols-7 gap-1 ${collapsed ? "pointer-events-none" : ""}`}
-                    style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
-                  >
+                  <div className={`min-h-0 grid grid-cols-7 gap-1 ${collapsed ? "pointer-events-none" : ""}`}>
                     {week.map((cell) => {
                       const dots = dotsByDate.get(cell.dateKey) ?? [];
                       const isSelected = cell.dateKey === selection.date;
@@ -992,7 +989,9 @@ export function PublicCalendarRsvp({
                               : formatMessage(cb.dayAria, { date: cell.dateKey })
                           }
                           onClick={() => selectDate(cell.dateKey)}
-                          className={`relative flex h-full min-h-0 flex-col items-center justify-start overflow-hidden rounded-xl border pt-1 transition-colors ${
+                          // 고무줄 높이 — 래퍼(0fr↔1fr 접힘)의 그리드 아이템이 아니라 셀 버튼에 준다 (접힘이 0fr 로 실제로 접히도록)
+                          style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
+                          className={`relative flex flex-col items-center justify-start overflow-hidden rounded-xl border pt-1 transition-colors ${
                             isSelected
                               ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                               : cell.inMonth
