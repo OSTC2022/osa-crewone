@@ -58,8 +58,8 @@ test("크루 캘린더 — 선택한 날짜가 속한 1주만 남기고 0fr 로 
   assert.match(BOARD, /data-testid=\{`calendar-week-row-\$\{weekIndex\}`\}/);
   assert.match(BOARD, /gridTemplateRows: collapsed \? "0fr" : "1fr"/);
   assert.match(BOARD, /transition-\[grid-template-rows\] duration-300 ease-out/);
-  // 월 전체 보기는 기존 셀 높이 그대로 (동적 높이 style 없음)
-  assert.match(BOARD, /h-\[54px\][\s\S]*sm:h-\[68px\]/);
+  // 월 전체 보기는 슬림 셀 높이 (동적 높이 style 없음) — 54/68px → 44/56px
+  assert.match(BOARD, /h-\[44px\][\s\S]*sm:h-\[56px\]/);
   assert.ok(!/style=\{\{ height:/.test(BOARD), "셀에 동적 height 스타일이 남아 있음");
 });
 

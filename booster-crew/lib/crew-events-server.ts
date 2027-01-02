@@ -34,6 +34,13 @@ import {
 } from "@/lib/crew-attendance-sync";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import {
+  parseCrewEventOptionsMap,
+  resolveEventPollId,
+  resolveEventRsvpEnabled,
+} from "@/lib/crew-event-options";
+import type { CrewVoteItem } from "@/lib/crew-votes";
+import { loadCrewVotes } from "@/lib/crew-votes-server";
+import {
   hasRecurringRegularRun,
   isRegularRunScheduledOn,
   nextRegularRunDateOnOrAfter,
@@ -301,6 +308,8 @@ export async function loadCrewCalendarMonth(
   const todayKey = opts?.todayKey && isDateKey(opts.todayKey) ? opts.todayKey : todayKstDateKey();
   const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonthKey ?? "") ? (rawMonthKey as string) : todayKey.slice(0, 7);
   const { start: from, end: to } = monthRangeOf(monthKey);
+  // 일정별 참여 옵션(참여 버튼 · 연결 투표 id) — crews.card_customization.calendarEventOptions (새 DB 컬럼 없음)
+  const eventOptionMap = parseCrewEventOptionsMap(crew.card_customization);
 
   const [members, eventsRes, regularRes, regularRunLoad] = await Promise.all([
     publicView ? Promise.resolve([] as MemberLite[]) : loadMemberLites(crew.id),
@@ -312,12 +321,13 @@ export async function loadCrewCalendarMonth(
       .lte("event_date", to)
       .order("event_date", { ascending: true })
       .order("created_at", { ascending: true }),
+    // 이 달의 모든 훈련표 행 — 정기런 카드(regularRuns)와, 참여 버튼을 켠 일반 일정의 참여·출석 상태(day_id)에 함께 쓴다
     db
       .from("crew_training_days")
-      .select("id, schedule_date, training_summary, training_time, location_label, target_distance, target_pace")
+      .select(
+        "id, schedule_date, training_summary, training_time, location_label, target_distance, target_pace, is_regular_run, is_hidden",
+      )
       .eq("crew_id", crew.id)
-      .eq("is_regular_run", true)
-      .eq("is_hidden", false)
       .gte("schedule_date", from)
       .lte("schedule_date", to)
       .order("schedule_date", { ascending: true }),
@@ -342,19 +352,72 @@ export async function loadCrewCalendarMonth(
     location_label: string | null;
     target_distance: string | null;
     target_pace: string | null;
+    is_regular_run?: boolean | null;
+    is_hidden?: boolean | null;
   };
-  const regularRows = (regularRes.data ?? []) as RegularRow[];
+  type EventRow = {
+    id: string;
+    title: string;
+    event_type: string;
+    event_date: string;
+    start_time: string | null;
+    location: string | null;
+    memo: string | null;
+    is_pinned_dday: boolean;
+    is_regular_run?: boolean | null;
+    recurrence?: string | null;
+    recurrence_until?: string | null;
+    created_by: string | null;
+  };
+  const allTrainingRows = (regularRes.data ?? []) as RegularRow[];
+  // 정기런 카드(regularRuns)는 기존과 같이 is_regular_run=true · 숨김 아님 행만
+  const regularRows = allTrainingRows.filter((row) => row.is_regular_run === true && row.is_hidden !== true);
   const regularDayIdByDate = new Map<string, string>();
   for (const row of regularRows) {
     const dateKey = String(row.schedule_date ?? "").slice(0, 10);
     if (dateKey) regularDayIdByDate.set(dateKey, row.id);
   }
+  // 참여 버튼을 켠 일반 일정(번개 등)은 그 날짜의 훈련표 행(숨김 아님)을 참여·출석 상태(day_id)로 쓴다
+  const anyDayIdByDate = new Map<string, string>();
+  for (const row of allTrainingRows) {
+    if (row.is_hidden === true) continue;
+    const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+    if (dateKey && !anyDayIdByDate.has(dateKey)) anyDayIdByDate.set(dateKey, row.id);
+  }
+
+  const rawEventRows = (eventsRes.data ?? []) as EventRow[];
+  // 이 달 회차가 있는 일정 중 참여 버튼이 켜진 일반 일정의 날짜 → 그 날짜 훈련표 행 id 도 함께 읽는다
+  const participationDayIds = new Set<string>(regularRows.map((row) => row.id));
+  // 일정에 연결된 투표 id — 크루원 캘린더에서만 불러온다
+  const eventPollIds = new Set<string>();
+  if (!publicView) {
+    const participationDates = new Set<string>();
+    for (const row of rawEventRows) {
+      const rsvpEnabled = resolveEventRsvpEnabled(eventOptionMap, row.id, row.event_type, row.is_regular_run === true);
+      const pollId = resolveEventPollId(eventOptionMap, row.id);
+      if (pollId) eventPollIds.add(pollId);
+      if (!rsvpEnabled || row.is_regular_run === true) continue;
+      const seriesDateKey = String(row.event_date ?? "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(seriesDateKey)) continue;
+      const recurrence: CrewEventRecurrence = isCrewEventRecurrence(row.recurrence) ? row.recurrence : "none";
+      const untilRaw = row.recurrence_until ? String(row.recurrence_until).slice(0, 10) : null;
+      const recurrenceUntil = recurrence !== "none" && untilRaw && /^\d{4}-\d{2}-\d{2}$/.test(untilRaw) ? untilRaw : null;
+      for (const dateKey of expandCrewEventRecurrence(seriesDateKey, recurrence, recurrenceUntil, from, to)) {
+        participationDates.add(dateKey);
+      }
+    }
+    for (const dateKey of participationDates) {
+      const dayId = anyDayIdByDate.get(dateKey);
+      if (dayId) participationDayIds.add(dayId);
+    }
+  }
   let signupRows: ParticipationSignupRow[] = [];
   let attendanceRows: ParticipationAttendanceRow[] = [];
   let calendarMembers: CrewCalendarMember[] = [];
+  let pollById = new Map<string, CrewVoteItem>();
   if (!publicView) {
-    const regularDayIds = regularRows.map((row) => row.id);
-    const [signupsRes, attendanceRes, approvedMembers] = await Promise.all([
+    const regularDayIds = Array.from(participationDayIds);
+    const [signupsRes, attendanceRes, approvedMembers, linkedVotes] = await Promise.all([
       regularDayIds.length > 0
         ? db
             .from("crew_training_signups")
@@ -371,7 +434,14 @@ export async function loadCrewCalendarMonth(
             .in("schedule_id", regularDayIds)
         : Promise.resolve({ data: [] as ParticipationAttendanceRow[], error: null }),
       viewerMemberId ? getCrewApprovedMembers(crew.id).catch(() => []) : Promise.resolve([]),
+      eventPollIds.size > 0
+        ? loadCrewVotes(crew.id, viewerMemberId ?? "", {
+            isCrewAdmin: opts?.canManage === true,
+            onlyIds: Array.from(eventPollIds),
+          }).catch(() => [] as CrewVoteItem[])
+        : Promise.resolve([] as CrewVoteItem[]),
     ]);
+    pollById = new Map(linkedVotes.map((vote) => [vote.id, vote]));
     if (signupsRes.error) console.error("[crew-events] month regular signups", signupsRes.error.message);
     if (attendanceRes.error) console.error("[crew-events] month regular attendance", attendanceRes.error.message);
     signupRows = (signupsRes.data ?? []) as ParticipationSignupRow[];
@@ -419,28 +489,18 @@ export async function loadCrewCalendarMonth(
     }
   }
 
-  type EventRow = {
-    id: string;
-    title: string;
-    event_type: string;
-    event_date: string;
-    start_time: string | null;
-    location: string | null;
-    memo: string | null;
-    is_pinned_dday: boolean;
-    is_regular_run?: boolean | null;
-    recurrence?: string | null;
-    recurrence_until?: string | null;
-    created_by: string | null;
-  };
   const events: CrewCalendarEventItem[] = [];
-  for (const row of ((eventsRes.data ?? []) as EventRow[])) {
+  for (const row of rawEventRows) {
     const seriesDateKey = String(row.event_date ?? "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(seriesDateKey)) continue;
     const recurrence: CrewEventRecurrence = isCrewEventRecurrence(row.recurrence) ? row.recurrence : "none";
     const untilRaw = row.recurrence_until ? String(row.recurrence_until).slice(0, 10) : null;
     const recurrenceUntil = recurrence !== "none" && untilRaw && /^\d{4}-\d{2}-\d{2}$/.test(untilRaw) ? untilRaw : null;
     const occurrenceDates = expandCrewEventRecurrence(seriesDateKey, recurrence, recurrenceUntil, from, to);
+    const isRegularRun = row.is_regular_run === true;
+    const rsvpEnabled = resolveEventRsvpEnabled(eventOptionMap, row.id, row.event_type, isRegularRun);
+    const pollId = publicView ? null : resolveEventPollId(eventOptionMap, row.id);
+    const poll = pollId ? pollById.get(pollId) ?? null : null;
     for (const dateKey of occurrenceDates) {
       events.push({
         id: row.id,
@@ -452,16 +512,24 @@ export async function loadCrewCalendarMonth(
         location: (row.location ?? "").trim() || null,
         memo: (row.memo ?? "").trim() || null,
         isPinnedDday: row.is_pinned_dday === true,
-        isRegularRun: row.is_regular_run === true,
+        isRegularRun,
         recurrence,
         recurrenceUntil,
         createdBy: publicView ? null : row.created_by ?? null,
         createdByName: publicView || !row.created_by ? null : memberNameById.get(row.created_by) ?? null,
         guestRsvps: publicView ? [] : guestRsvpsByKey.get(`event:${row.id}:${dateKey}`) ?? [],
-        // 정기런 체크된 일정은 그 날짜의 훈련표 정기런 행과 이어 참여·출석 상태를 그대로 보여 준다(행이 없으면 dayId null)
+        rsvpEnabled,
+        poll,
+        // 참여 버튼이 켜진 일정은 그 날짜의 훈련표 행과 이어 참여·출석 상태를 그대로 보여 준다(행이 없으면 dayId null)
+        //  · 정기런 일정은 기존처럼 정기런 행(is_regular_run=true)만 본다
+        //  · 일반 일정(번개 등)은 참여 신청 때 만들어진 그 날짜 훈련표 행(숨김 아님)을 본다
         participation:
-          !publicView && row.is_regular_run === true
-            ? participationForDay(regularDayIdByDate.get(dateKey) ?? null)
+          !publicView && rsvpEnabled
+            ? participationForDay(
+                isRegularRun
+                  ? regularDayIdByDate.get(dateKey) ?? null
+                  : anyDayIdByDate.get(dateKey) ?? null,
+              )
             : null,
       });
     }

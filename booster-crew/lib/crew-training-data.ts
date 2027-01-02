@@ -6,6 +6,7 @@ import {
   type AttendanceRecordLike,
 } from "@/lib/crew-attendance-sync";
 import { expandCrewEventRecurrence, isCrewEventRecurrence } from "@/lib/crew-events";
+import { parseCrewEventOptionsMap, resolveEventRsvpEnabled } from "@/lib/crew-event-options";
 import { getCrewApprovedMembers, isApprovedMemberOfCrew } from "@/lib/crew-memberships";
 import {
   decideRegularRunDay,
@@ -1691,7 +1692,7 @@ async function ensureRegularRunDayForEvent(
   if (!dateKey) return { ok: false, error: "참여할 날짜를 확인해 주세요." };
   const { data: eventData } = await db
     .from("crew_events")
-    .select("id, crew_id, title, event_date, start_time, location, recurrence, recurrence_until, is_regular_run")
+    .select("id, crew_id, title, event_type, event_date, start_time, location, recurrence, recurrence_until, is_regular_run")
     .eq("id", eventId)
     .eq("crew_id", crewId)
     .maybeSingle();
@@ -1700,6 +1701,7 @@ async function ensureRegularRunDayForEvent(
     id: string;
     crew_id: string;
     title: string;
+    event_type?: string | null;
     event_date: string;
     start_time: string | null;
     location: string | null;
@@ -1707,7 +1709,19 @@ async function ensureRegularRunDayForEvent(
     recurrence_until?: string | null;
     is_regular_run?: boolean | null;
   };
-  if (ev.is_regular_run !== true) return { ok: false, error: "정기런으로 표시된 일정에서만 참여할 수 있습니다." };
+  const isRegularRunEvent = ev.is_regular_run === true;
+  if (!isRegularRunEvent) {
+    // 정기런이 아닌 일정(번개 등)은 일정의 '참여 버튼' 옵션이 켜져 있을 때만 참여할 수 있다
+    const { data: crewRow } = await db
+      .from("crews")
+      .select("card_customization")
+      .eq("id", crewId)
+      .maybeSingle();
+    const optionMap = parseCrewEventOptionsMap((crewRow as { card_customization?: unknown } | null)?.card_customization);
+    if (!resolveEventRsvpEnabled(optionMap, ev.id, ev.event_type ?? null, false)) {
+      return { ok: false, error: "이 일정은 참여 받기를 꺼 두었어요." };
+    }
+  }
   const start = String(ev.event_date ?? "").slice(0, 10);
   const recurrence = isCrewEventRecurrence(ev.recurrence) ? ev.recurrence : "none";
   const until = ev.recurrence_until ? String(ev.recurrence_until).slice(0, 10) : null;
@@ -1723,18 +1737,38 @@ async function ensureRegularRunDayForEvent(
       .maybeSingle();
     return (data as CrewTrainingDayRow | null) ?? null;
   };
+  const title = (ev.title ?? "").trim() || (isRegularRunEvent ? "정기런" : "일정");
   const ensureUsable = (row: CrewTrainingDayRow | null): { ok: true; day: CrewTrainingDayRow } | { ok: false; error: string } => {
-    if (!row) return { ok: false, error: "정기런 일정을 준비하지 못했습니다." };
-    if (row.is_regular_run !== true || row.is_hidden === true) {
+    if (!row) return { ok: false, error: "일정 참여를 준비하지 못했습니다." };
+    if (row.is_hidden === true) {
+      return { ok: false, error: "이 날짜는 숨김 처리되어 참여할 수 없어요." };
+    }
+    if (isRegularRunEvent && row.is_regular_run !== true) {
       return { ok: false, error: "이 날짜 훈련표에는 정기런이 아니어서 참여할 수 없어요." };
+    }
+    if (!isTrainingDayVotable(row)) {
+      return { ok: false, error: "이 날짜에는 참여할 훈련이 없어요." };
     }
     return { ok: true, day: row };
   };
 
+  const fillEmptySummary = async (row: CrewTrainingDayRow) => {
+    const { error: fillErr } = await db
+      .from("crew_training_days")
+      .update({ training_summary: title.slice(0, 200), updated_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("crew_id", crewId);
+    return fillErr ? row : { ...row, training_summary: title.slice(0, 200) };
+  };
   const existingDay = await findDay();
-  if (existingDay) return ensureUsable(existingDay);
+  if (existingDay) {
+    // 일반 일정인데 그 날짜에 이미 요약이 빈 훈련표 행이 있으면 일정 제목을 넣어 참여 가능 상태로 만든다
+    if (!isRegularRunEvent && existingDay.is_hidden !== true && !isTrainingDayVotable(existingDay)) {
+      return ensureUsable(await fillEmptySummary(existingDay));
+    }
+    return ensureUsable(existingDay);
+  }
 
-  const title = (ev.title ?? "").trim() || "정기런";
   const { error: insertError } = await db.from("crew_training_days").insert({
     crew_id: crewId,
     schedule_date: dateKey,
@@ -1743,13 +1777,18 @@ async function ensureRegularRunDayForEvent(
     training_time: (ev.start_time ?? "").trim() || null,
     location_label: (ev.location ?? "").trim(),
     is_hidden: false,
-    is_regular_run: true,
+    // 정기런 일정만 정기런 행으로 만든다 — 일반 일정(번개 등)은 일반 훈련표 행으로 두어 정기런 카드·자동 출석에 섞이지 않는다
+    is_regular_run: isRegularRunEvent,
   });
   if (insertError && insertError.code !== "23505") {
-    console.error("[crew-training] ensure regular run day insert", insertError.message);
-    return { ok: false, error: "정기런 일정을 준비하지 못했습니다." };
+    console.error("[crew-training] ensure event participation day insert", insertError.message);
+    return { ok: false, error: "일정 참여를 준비하지 못했습니다." };
   }
-  return ensureUsable(await findDay());
+  const ensured = await findDay();
+  if (ensured && !isRegularRunEvent && ensured.is_hidden !== true && !isTrainingDayVotable(ensured)) {
+    return ensureUsable(await fillEmptySummary(ensured));
+  }
+  return ensureUsable(ensured);
 }
 
 /** 캘린더 정기런 일정에서 바로 참여/참여 취소 — 그 날짜 정기런 행으로 이어 자동 출석까지 처리 */

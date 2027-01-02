@@ -15,6 +15,7 @@
  */
 import { addDaysToDateKey, diffDateKeys, isDateKey } from "@/lib/kst";
 import type { CalendarParticipationState } from "@/lib/crew-attendance-sync";
+import type { CrewVoteItem } from "@/lib/crew-votes";
 
 export const CREW_EVENT_TYPES = [
   { id: "정모", label: "정모", dotClass: "bg-blue-600", chipClass: "border-blue-200 bg-blue-50 text-blue-700" },
@@ -310,6 +311,10 @@ export type CrewCalendarEventItem = {
   recurrenceUntil: string | null;
   createdByName: string | null;
   createdBy: string | null;
+  /** 일정 카드에 참여 스위치(참여 버튼)를 보여 줄지 — 일정별 참여 옵션(저장값 없으면 유형 기본값) */
+  rsvpEnabled: boolean;
+  /** 이 일정에 연결된 크루 투표(질문·메뉴·득표·내 선택) — 없으면 null · 공개 캘린더에서는 null */
+  poll: CrewVoteItem | null;
   /** 공개 캘린더(/cal/{token}) 비로그인 참여 체크 명단(닉네임만) — 크루원 캘린더에서만 채운다 */
   guestRsvps: CrewGuestRsvp[];
   /** 정기런 일정 참여·출석 상태 — 크루원 캘린더(로그인)에서만 채운다 */

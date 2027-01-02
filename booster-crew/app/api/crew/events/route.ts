@@ -5,6 +5,14 @@ import { jsonError, jsonOk, readJsonBody, requireSession, str } from "@/lib/api"
 import { isCrewAdmin, isPlatformAdmin, resolveManagedCrew } from "@/lib/auth";
 import { parseCrewCardCustomization } from "@/lib/crew-card-custom";
 import {
+  defaultEventRsvpEnabled,
+  parseCrewEventOptionsMap,
+  parseEventPollInput,
+  setEventOption,
+  withCrewEventOptions,
+} from "@/lib/crew-event-options";
+import { createCrewVoteRecord, deleteCrewVoteRecord, updateCrewVoteRecord } from "@/lib/crew-votes-server";
+import {
   CREW_EVENT_LOCATION_MAX,
   CREW_EVENT_MEMO_MAX,
   CREW_EVENT_TIME_REGEX,
@@ -28,7 +36,10 @@ export const dynamic = "force-dynamic";
  *  · GET    /api/crew/events?crewId=...&month=YYYY-MM
  *      → { month: { events, races, regularRuns, ... }, ddaySetting, dday }
  *  · POST   /api/crew/events  { crewId, id?, title, eventType, eventDate, startTime?, location?, memo?, pinnedDday?,
- *      recurrence?('none'|'weekly'|'biweekly'|'monthly'), recurrenceUntil?(YYYY-MM-DD), isRegularRun? }
+ *      recurrence?('none'|'weekly'|'biweekly'|'monthly'), recurrenceUntil?(YYYY-MM-DD), isRegularRun?,
+ *      rsvpEnabled?, poll?({ title?, options[] } | null) }
+ *      · 참여 옵션: rsvpEnabled(일정 카드 참여 스위치 ON/OFF) · poll(메뉴 투표 — 기존 crew_votes 재사용, null 이면 연결 투표 삭제)
+ *      · 일정↔투표 연결·참여 버튼 설정은 crews.card_customization.calendarEventOptions JSONB 에 저장(새 DB 컬럼 없음)
  *      → 등록/수정 (크루장·운영진·플랫폼 관리자) · pinnedDday=true 면 크루 카드 D-Day로 고정
  *      · 반복 일정은 원본 1행에 규칙을 저장하고 달력 조회 때 회차 날짜로 펼친다(수정·삭제는 반복 전체)
  *      · isRegularRun=true 면 캘린더에 '정기런' 배지 표시
@@ -140,6 +151,20 @@ export async function POST(request: Request) {
   const isRegularRun = body.isRegularRun === true;
   const id = str(body.id);
 
+  // 참여 옵션 — rsvpEnabled(참여 버튼) · poll(투표: null 이면 연결 투표 제거, 없으면 그대로 두기)
+  const hasRsvpInput = typeof body.rsvpEnabled === "boolean";
+  const rawPoll = body.poll;
+  let pollWasProvided = false;
+  let pollInput: { title: string; options: string[] } | null = null;
+  if (rawPoll === null) {
+    pollWasProvided = true;
+  } else if (rawPoll && typeof rawPoll === "object" && !Array.isArray(rawPoll)) {
+    pollWasProvided = true;
+    const parsedPoll = parseEventPollInput(rawPoll, title);
+    if (!parsedPoll.ok) return jsonError(parsedPoll.error, 400);
+    pollInput = parsedPoll.value;
+  }
+
   const db = getDb();
   const nowIso = new Date().toISOString();
   const currentSetting = parseCrewDdaySetting(parseCrewCardCustomization(crew.card_customization).ddaySetting);
@@ -227,6 +252,62 @@ export async function POST(request: Request) {
     createdNew = true;
   }
 
+  /* ── 참여 옵션 저장 — 참여 버튼(rsvp) · 연결 투표(crew_votes 재사용) ── */
+  const optionMap = parseCrewEventOptionsMap(crew.card_customization);
+  const existingOption = optionMap[saved.id];
+  const rsvpEnabled = hasRsvpInput
+    ? body.rsvpEnabled === true
+    : (existingOption?.rsvp ?? defaultEventRsvpEnabled(eventTypeRaw, isRegularRun));
+
+  let linkedPollId: string | null = existingOption?.pollId ?? null;
+  let pollWriteError: string | null = null;
+  if (pollInput) {
+    if (linkedPollId) {
+      // 기존 연결 투표가 있으면 제목·선택지를 수정한다(없으면 새 투표로 대체)
+      const updatedVote = await updateCrewVoteRecord(crew.id, linkedPollId, {
+        title: pollInput.title,
+        options: pollInput.options,
+      });
+      if (!updatedVote.ok) {
+        const { data: aliveVote } = await db
+          .from("crew_votes")
+          .select("id")
+          .eq("id", linkedPollId)
+          .eq("crew_id", crew.id)
+          .maybeSingle();
+        if (aliveVote) pollWriteError = updatedVote.error;
+        else linkedPollId = null;
+      }
+    }
+    if (!pollWriteError && !linkedPollId) {
+      const createdVote = await createCrewVoteRecord({
+        crewId: crew.id,
+        createdBy: member.id,
+        title: pollInput.title,
+        description: null,
+        allowMultiple: false,
+        closesAt: null,
+        options: pollInput.options,
+      });
+      if (createdVote.ok) linkedPollId = createdVote.voteId;
+      else pollWriteError = createdVote.error;
+    }
+  } else if (pollWasProvided && linkedPollId) {
+    // 투표 만들기 OFF 로 저장 — 연결된 투표와 응답을 함께 지운다
+    const deletedVote = await deleteCrewVoteRecord(crew.id, linkedPollId);
+    if (deletedVote.ok) linkedPollId = null;
+    else pollWriteError = deletedVote.error;
+  }
+  if (pollWriteError) {
+    // 새 일정을 만들다 투표 저장이 실패하면 빈 일정이 남지 않게 되돌린다
+    if (createdNew) await db.from("crew_events").delete().eq("id", saved.id).eq("crew_id", crew.id);
+    return jsonError(pollWriteError, 500);
+  }
+  const nextOptions = setEventOption(optionMap, saved.id, {
+    rsvp: rsvpEnabled,
+    ...(linkedPollId ? { pollId: linkedPollId } : {}),
+  });
+
   /* ── 크루 카드 D-Day 고정 연동 ── */
   let nextSetting: CrewDdaySetting = currentSetting;
   if (pinnedDday) {
@@ -261,9 +342,11 @@ export async function POST(request: Request) {
     }
   }
 
-  let nextCustomization = crew.card_customization;
+  let nextCustomization = withCrewEventOptions(crew.card_customization, nextOptions);
   if (JSON.stringify(nextSetting) !== JSON.stringify(currentSetting)) {
-    nextCustomization = withDdaySetting(crew.card_customization, nextSetting);
+    nextCustomization = withDdaySetting(nextCustomization, nextSetting);
+  }
+  if (JSON.stringify(nextCustomization) !== JSON.stringify(crew.card_customization)) {
     const { error: customErr } = await db
       .from("crews")
       .update({ card_customization: nextCustomization, updated_at: nowIso })
@@ -345,10 +428,19 @@ export async function DELETE(request: Request) {
 
   const nowIso = new Date().toISOString();
   const currentSetting = parseCrewDdaySetting(parseCrewCardCustomization(crew.card_customization).ddaySetting);
-  let nextCustomization = crew.card_customization;
+  // 연결된 투표·참여 옵션 정리 — 일정과 함께 투표(선택지·응답)도 지우고 옵션 맵에서 뺀다
+  const optionMap = parseCrewEventOptionsMap(crew.card_customization);
+  const deletedOption = optionMap[id];
+  if (deletedOption?.pollId) {
+    const deletedVote = await deleteCrewVoteRecord(crew.id, deletedOption.pollId);
+    if (!deletedVote.ok) console.error("[crew/events] delete linked vote", deletedVote.error);
+  }
+  let nextCustomization = withCrewEventOptions(crew.card_customization, setEventOption(optionMap, id, null));
   if (currentSetting.sourceType === "event" && currentSetting.eventId === id) {
     const nextSetting: CrewDdaySetting = { enabled: currentSetting.enabled, sourceType: "auto" };
-    nextCustomization = withDdaySetting(crew.card_customization, nextSetting);
+    nextCustomization = withDdaySetting(nextCustomization, nextSetting);
+  }
+  if (JSON.stringify(nextCustomization) !== JSON.stringify(crew.card_customization)) {
     const { error: customErr } = await db
       .from("crews")
       .update({ card_customization: nextCustomization, updated_at: nowIso })

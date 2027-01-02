@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember, str } from "@/lib/api";
 import { isCrewAdmin, isPlatformAdmin } from "@/lib/auth";
+import { detachPollFromOptions, parseCrewEventOptionsMap, withCrewEventOptions } from "@/lib/crew-event-options";
 import { loadCrewVotes } from "@/lib/crew-votes-server";
 import { getDb } from "@/lib/supabase";
 
@@ -108,6 +109,25 @@ export async function DELETE(request: Request, { params }: RouteContext) {
   if (delErr) {
     console.error("[crew/votes] delete", delErr.message);
     return jsonError("투표를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.", 500);
+  }
+
+  // 캘린더 일정에 연결된 투표였으면 일정↔투표 연결을 끊는다(일정의 참여 버튼 설정은 유지 · crews.card_customization)
+  const { data: crewRow } = await db
+    .from("crews")
+    .select("card_customization")
+    .eq("id", crewId)
+    .maybeSingle();
+  const crewCustomization = (crewRow as { card_customization?: unknown } | null)?.card_customization;
+  const eventOptions = parseCrewEventOptionsMap(crewCustomization);
+  if (Object.values(eventOptions).some((opt) => opt.pollId === id)) {
+    const { error: detachErr } = await db
+      .from("crews")
+      .update({
+        card_customization: withCrewEventOptions(crewCustomization, detachPollFromOptions(eventOptions, id)),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", crewId);
+    if (detachErr) console.error("[crew/votes] detach event poll", detachErr.message);
   }
 
   const votes = await loadCrewVotes(crewId, member.id, {
