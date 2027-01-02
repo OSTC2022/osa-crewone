@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { CompactRsvpToggle } from "@/components/compact-rsvp-toggle";
 import { CrewModal } from "@/components/crew-modal";
+import { ElasticCalendarHandle } from "@/components/elastic-calendar-handle";
+import { useElasticCalendar } from "@/components/use-elastic-calendar";
 import { useI18n } from "@/components/i18n/locale-provider";
 import {
   CALENDAR_WEEKDAY_LABELS,
@@ -33,11 +35,10 @@ import { formatShortDate, weekdayOfDateKey } from "@/lib/kst";
 import {
   isWeekRowCollapsed,
   rsvpCompactAction,
-  toggleCalendarViewMode,
-  viewModeAfterDrag,
   weekRowIndexForDate,
   type CalendarViewMode,
 } from "@/lib/compact-ui";
+import { ELASTIC_PUBLIC_CONFIG, ELASTIC_ROW_COLLAPSE_CSS } from "@/lib/elastic-calendar";
 import { resolveAccordionKey, sortDayEntries, toggleAccordionKey } from "@/lib/public-calendar-view";
 
 const EN_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -356,13 +357,11 @@ export function PublicCalendarRsvp({
   );
   /** 펼쳐진 일정 키 — null 이면 그날 첫 일정(정기런 맨 위), "__none__" 이면 전부 접힘 */
   const [openKey, setOpenKey] = useState<string | null>(null);
-  /** 달력 모드 — month: 월간 6주 전체 · week: 선택한 날짜가 속한 1주만 (고무줄 핸들로 접기/펼치기) */
-  const [calView, setCalView] = useState<CalendarViewMode>("month");
   /** 참여자 목록 모달을 연 일정 키 — 카드 안에 명단을 나열하지 않고 🙋 N명을 탭했을 때만 연다 */
   const [rosterEntryKey, setRosterEntryKey] = useState<string | null>(null);
-  /** 달력 핸들 터치 드래그 — 시작 Y 좌표와 드래그로 모드를 바꿨는지 */
-  const handleDragRef = useRef<{ startY: number } | null>(null);
-  const handleDragMovedRef = useRef(false);
+  /** 고무줄 달력 — 핸들 드래그로 한 주 높이를 늘리거나 선택 주 1주 뷰로 접는다 (localStorage 기억) */
+  const elasticCalendar = useElasticCalendar({ storageKey: "public", config: ELASTIC_PUBLIC_CONFIG });
+  const calView: CalendarViewMode = elasticCalendar.mode === "collapsed" ? "week" : "month";
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -819,31 +818,6 @@ export function PublicCalendarRsvp({
     requestAnimationFrame(() => window.setTimeout(() => nameInputRef.current?.focus(), 120));
   }
 
-  /* ── 달력 고무줄 핸들 — 탭 또는 터치 드래그(위로 접기 / 아래로 펼치기) ── */
-  function handleViewHandlePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-    handleDragRef.current = { startY: event.clientY };
-    handleDragMovedRef.current = false;
-  }
-
-  function handleViewHandlePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
-    const start = handleDragRef.current;
-    handleDragRef.current = null;
-    if (!start) return;
-    const next = viewModeAfterDrag(calView, event.clientY - start.startY);
-    if (next !== calView) {
-      handleDragMovedRef.current = true;
-      setCalView(next);
-    }
-  }
-
-  function handleViewHandleClick() {
-    if (handleDragMovedRef.current) {
-      handleDragMovedRef.current = false;
-      return;
-    }
-    setCalView((mode) => toggleCalendarViewMode(mode));
-  }
-
   function openNameFormFor(entry: PublicRsvpItem) {
     setGuestPromptKey(null);
     setNameInput(savedNickname ?? "");
@@ -865,10 +839,6 @@ export function PublicCalendarRsvp({
     start.searchParams.set("mode", "login");
     start.searchParams.set("next", nextPath);
     window.location.href = start.toString();
-  }
-
-  function handleViewHandleTouchCancel() {
-    handleDragRef.current = null;
   }
 
   /* ── 달력 셀 ── */
@@ -992,8 +962,11 @@ export function PublicCalendarRsvp({
                   data-testid={`public-calendar-week-row-${weekIndex}`}
                   data-collapsed={collapsed ? "true" : "false"}
                   aria-hidden={collapsed ? true : undefined}
-                  className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out ${weekIndex > 0 ? "mt-1" : ""}`}
-                  style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
+                  className={`grid overflow-hidden ${weekIndex > 0 ? "mt-1" : ""}`}
+                  style={{
+                    gridTemplateRows: collapsed ? "0fr" : "1fr",
+                    transition: elasticCalendar.isDragging ? "none" : ELASTIC_ROW_COLLAPSE_CSS,
+                  }}
                 >
                   <div className={`min-h-0 grid grid-cols-7 gap-1 ${collapsed ? "pointer-events-none" : ""}`}>
                     {week.map((cell) => {
@@ -1016,7 +989,9 @@ export function PublicCalendarRsvp({
                               : formatMessage(cb.dayAria, { date: cell.dateKey })
                           }
                           onClick={() => selectDate(cell.dateKey)}
-                          className={`relative flex h-[46px] flex-col items-center justify-start rounded-xl border pt-1 transition-colors sm:h-[56px] ${
+                          // 고무줄 높이 — 래퍼(0fr↔1fr 접힘)의 그리드 아이템이 아니라 셀 버튼에 준다 (접힘이 0fr 로 실제로 접히도록)
+                          style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
+                          className={`relative flex flex-col items-center justify-start overflow-hidden rounded-xl border pt-1 transition-colors ${
                             isSelected
                               ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                               : cell.inMonth
@@ -1053,36 +1028,21 @@ export function PublicCalendarRsvp({
             })}
           </div>
 
-          {/* 고무줄 핸들 — 탭(또는 위/아래 터치 드래그)으로 월간 전체 ↔ 이번 주만 접기/펼치기 */}
-          <button
-            type="button"
-            data-testid="public-calendar-view-toggle"
-            data-mode={calView}
-            aria-expanded={calView === "month"}
-            aria-label={pc.calendarHandleAria}
-            onClick={handleViewHandleClick}
-            onPointerDown={handleViewHandlePointerDown}
-            onPointerUp={handleViewHandlePointerUp}
-            onPointerCancel={handleViewHandleTouchCancel}
-            className="group mx-auto mt-1.5 flex w-full max-w-[240px] touch-pan-y flex-col items-center gap-0.5 rounded-2xl px-3 py-1 text-[11px] font-extrabold text-slate-500 transition select-none hover:bg-sky-50 hover:text-blue-700 active:scale-[0.98]"
-          >
-            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-sky-200 transition-colors group-hover:bg-blue-300" />
-            <span className="inline-flex items-center gap-1">
-              {calView === "month" ? pc.calendarCollapse : pc.calendarExpand}
-              <svg
-                viewBox="0 0 24 24"
-                className={`h-3.5 w-3.5 transition-transform duration-300 ${calView === "month" ? "rotate-180" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </span>
-          </button>
+          {/* 고무줄 핸들 — 아래로 끌면 한 주가 늘어나고, 위로 끌어 1주 뷰 로 접힘 · 경계 밖은 러버밴드 · 탭하면 접기/펼치기 */}
+          <ElasticCalendarHandle
+            testId="public-calendar-view-toggle"
+            mode={elasticCalendar.mode}
+            isDragging={elasticCalendar.isDragging}
+            drag={elasticCalendar.drag}
+            labels={{
+              collapse: pc.calendarCollapse,
+              expand: pc.calendarExpand,
+              collapseReady: cb.calendarCollapseReady,
+              expandReady: cb.calendarExpandReady,
+              aria: pc.calendarHandleAria,
+            }}
+            {...elasticCalendar.handleProps}
+          />
           {monthError ? (
             <p role="alert" data-testid="public-calendar-error" className="relative mt-2 text-[11.5px] font-bold text-rose-600">
               {monthError}

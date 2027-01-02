@@ -4,14 +4,21 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import { ElasticCalendarHandle } from "@/components/elastic-calendar-handle";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewModal } from "@/components/crew-modal";
 import { RegularRunSettingsModal } from "@/components/crew-regular-run-editor";
 import { MemberAvatar } from "@/components/member-avatar";
 import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { ShareLinkButton } from "@/components/share-link-button";
+import { useElasticCalendar } from "@/components/use-elastic-calendar";
 import { type CalendarParticipationState } from "@/lib/crew-attendance-sync";
-import { filterRowsByName } from "@/lib/compact-ui";
+import { filterRowsByName, isWeekRowCollapsed, weekRowIndexForDate } from "@/lib/compact-ui";
+import {
+  ELASTIC_BOARD_CONFIG,
+  ELASTIC_ROW_COLLAPSE_CSS,
+  elasticPreviewLineCount,
+} from "@/lib/elastic-calendar";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CREW_EVENT_LOCATION_MAX,
@@ -249,6 +256,8 @@ export function CrewCalendarBoard({
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; t: number } | null>(null);
   const suppressClickRef = useRef(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  /** 고무줄 달력 — 핸들 드래그로 주(행) 높이를 늘리거나 선택 주 1주 뷰로 접는다 (localStorage 기억) */
+  const elasticCalendar = useElasticCalendar({ storageKey: "board", config: ELASTIC_BOARD_CONFIG });
 
   useEffect(() => {
     return () => {
@@ -345,6 +354,16 @@ export function CrewCalendarBoard({
   }
 
   const cells = useMemo(() => buildCalendarCells(month.monthKey, month.todayKey), [month.monthKey, month.todayKey]);
+  /** 42칸을 일요일 시작 7칸씩 6주로 나눈 것 — 고무줄 접힘(1주 뷰)에서는 선택한 날짜가 속한 1주만 펼친다 */
+  const weeks = useMemo(() => {
+    const out: (typeof cells)[] = [];
+    for (let i = 0; i < cells.length; i += 7) out.push(cells.slice(i, i + 7));
+    return out;
+  }, [cells]);
+  const calendarView = elasticCalendar.mode === "collapsed" ? "week" : "month";
+  const activeWeekRow = weekRowIndexForDate(cells, selectedDate);
+  /** 늘어난 한 주 높이에서 보여 줄 일정 제목 줄 수 — 기본 높이면 0줄(점만) */
+  const previewLines = elasticPreviewLineCount(elasticCalendar.rowPx);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CrewCalendarEventItem[]>();
@@ -1218,93 +1237,155 @@ export function CrewCalendarBoard({
               </div>
             ))}
           </div>
-          <div className="mt-0.5 grid grid-cols-7 gap-1 sm:gap-1.5">
-            {cells.map((cell) => {
-              const dayEvents = eventsByDate.get(cell.dateKey) ?? [];
-              const dayRaces = racesByDate.get(cell.dateKey) ?? [];
-              const dayRegular = regularByDate.get(cell.dateKey) ?? [];
-              const hasAny = dayEvents.length + dayRaces.length + dayRegular.length > 0;
-              const isSelected = cell.dateKey === selectedDate;
-              const pinnedHere = dayEvents.some((ev) => ev.isPinnedDday);
+          {/* 고무줄 달력 — 42칸을 6주(행)로 나눠 각 주 높이를 늘리고, 접힘(1주 뷰)에서는 grid-template-rows 0fr 로 접는다 */}
+          <div className="mt-0.5">
+            {weeks.map((week, weekIndex) => {
+              const collapsed = isWeekRowCollapsed(calendarView, weekIndex, activeWeekRow);
               return (
-                <button
-                  key={cell.dateKey}
-                  type="button"
-                  data-testid={`calendar-cell-${cell.dateKey}`}
-                  data-selected={isSelected ? "true" : "false"}
-                  data-today={cell.isToday ? "true" : "false"}
-                  data-in-month={cell.inMonth ? "true" : "false"}
-                  data-has-item={hasAny ? "true" : "false"}
-                  aria-label={hasAny ? formatMessage(cb.dayAriaWithCount, { date: cell.dateKey, count: dayEvents.length + dayRaces.length + dayRegular.length }) : formatMessage(cb.dayAria, { date: cell.dateKey })}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    if (suppressClickRef.current) return;
-                    setSelectedDate(cell.dateKey);
+                <div
+                  key={`week-${weekIndex}`}
+                  data-testid={`calendar-week-row-${weekIndex}`}
+                  data-collapsed={collapsed ? "true" : "false"}
+                  aria-hidden={collapsed ? true : undefined}
+                  className={`grid overflow-hidden ${weekIndex > 0 ? "mt-1" : ""}`}
+                  style={{
+                    gridTemplateRows: collapsed ? "0fr" : "1fr",
+                    transition: elasticCalendar.isDragging ? "none" : ELASTIC_ROW_COLLAPSE_CSS,
                   }}
-                  className={`relative flex h-[54px] flex-col items-center justify-start rounded-xl border pt-1.5 pb-1 transition-colors sm:h-[68px] sm:rounded-2xl sm:pt-2 ${
-                    isSelected
-                      ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
-                      : cell.inMonth
-                        ? "border-sky-100 bg-white hover:border-sky-300"
-                        : "border-transparent bg-slate-50/60 opacity-55 hover:border-sky-100"
-                  }`}
                 >
-                  <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums sm:text-[12.5px] ${
-                      cell.isToday
-                        ? "bg-blue-600 text-white"
-                        : isSelected
-                          ? "text-blue-700"
-                          : cell.weekday === 0
-                            ? "text-rose-400"
-                            : cell.weekday === 6
-                              ? "text-blue-400"
-                              : "text-slate-700"
-                    }`}
+                  <div
+                    className={`min-h-0 grid grid-cols-7 gap-1 sm:gap-1.5 ${collapsed ? "pointer-events-none" : ""}`}
                   >
-                    {cell.day}
-                  </span>
-                  {hasAny ? (
-                    <span
-                      className="mt-1 flex flex-wrap items-center justify-center gap-[3px]"
-                      data-testid={`calendar-cell-dots-${cell.dateKey}`}
-                    >
-                      {dayEvents.slice(0, 2).map((ev) => (
-                        <span
-                          key={`e-${ev.id}-${ev.dateKey}`}
-                          data-dot-kind="event"
-                          className={`h-1.5 w-1.5 rounded-full ${ev.isRegularRun ? "bg-emerald-500" : crewEventTypeMeta(ev.eventType).dotClass}`}
-                          aria-hidden
-                        />
-                      ))}
-                      {dayRaces.slice(0, 2).map((rc) => (
-                        <span
-                          key={`r-${rc.id}`}
-                          data-dot-kind="race"
-                          className="h-1.5 w-1.5 rounded-full bg-amber-500"
-                          aria-hidden
-                        />
-                      ))}
-                      {dayRegular.slice(0, 1).map((run) => (
-                        <span
-                          key={`g-${run.id}`}
-                          data-dot-kind="regular"
-                          className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-                          aria-hidden
-                        />
-                      ))}
-                      {pinnedHere ? (
-                        <span data-testid={`calendar-cell-pinned-${cell.dateKey}`} className="text-[8px] leading-none" aria-hidden>
-                          📌
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : null}
-                </button>
+                    {week.map((cell) => {
+                      const dayEvents = eventsByDate.get(cell.dateKey) ?? [];
+                      const dayRaces = racesByDate.get(cell.dateKey) ?? [];
+                      const dayRegular = regularByDate.get(cell.dateKey) ?? [];
+                      const hasAny = dayEvents.length + dayRaces.length + dayRegular.length > 0;
+                      const isSelected = cell.dateKey === selectedDate;
+                      const pinnedHere = dayEvents.some((ev) => ev.isPinnedDday);
+                      const previewItems = [
+                        ...dayEvents.map((ev) => ({ key: `e-${ev.id}-${ev.dateKey}`, label: ev.title })),
+                        ...dayRaces.map((rc) => ({ key: `r-${rc.id}`, label: rc.title })),
+                        ...dayRegular.map((run) => ({ key: `g-${run.id}`, label: run.summary })),
+                      ];
+                      return (
+                        <button
+                          key={cell.dateKey}
+                          type="button"
+                          data-testid={`calendar-cell-${cell.dateKey}`}
+                          data-selected={isSelected ? "true" : "false"}
+                          data-today={cell.isToday ? "true" : "false"}
+                          data-in-month={cell.inMonth ? "true" : "false"}
+                          data-has-item={hasAny ? "true" : "false"}
+                          aria-label={hasAny ? formatMessage(cb.dayAriaWithCount, { date: cell.dateKey, count: dayEvents.length + dayRaces.length + dayRegular.length }) : formatMessage(cb.dayAria, { date: cell.dateKey })}
+                          aria-pressed={isSelected}
+                          tabIndex={collapsed ? -1 : undefined}
+                          onClick={() => {
+                            if (suppressClickRef.current) return;
+                            setSelectedDate(cell.dateKey);
+                          }}
+                          // 고무줄 높이 — 래퍼(0fr↔1fr 접힘)의 그리드 아이템이 아니라 셀 버튼에 준다 (접힘이 0fr 로 실제로 접히도록)
+                          style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
+                          className={`relative flex flex-col items-center justify-start overflow-hidden rounded-xl border pt-1.5 pb-1 transition-colors sm:rounded-2xl sm:pt-2 ${
+                            isSelected
+                              ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
+                              : cell.inMonth
+                                ? "border-sky-100 bg-white hover:border-sky-300"
+                                : "border-transparent bg-slate-50/60 opacity-55 hover:border-sky-100"
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums sm:text-[12.5px] ${
+                              cell.isToday
+                                ? "bg-blue-600 text-white"
+                                : isSelected
+                                  ? "text-blue-700"
+                                  : cell.weekday === 0
+                                    ? "text-rose-400"
+                                    : cell.weekday === 6
+                                      ? "text-blue-400"
+                                      : "text-slate-700"
+                            }`}
+                          >
+                            {cell.day}
+                          </span>
+                          {hasAny ? (
+                            <span
+                              className="mt-1 flex flex-wrap items-center justify-center gap-[3px]"
+                              data-testid={`calendar-cell-dots-${cell.dateKey}`}
+                            >
+                              {dayEvents.slice(0, 2).map((ev) => (
+                                <span
+                                  key={`e-${ev.id}-${ev.dateKey}`}
+                                  data-dot-kind="event"
+                                  className={`h-1.5 w-1.5 rounded-full ${ev.isRegularRun ? "bg-emerald-500" : crewEventTypeMeta(ev.eventType).dotClass}`}
+                                  aria-hidden
+                                />
+                              ))}
+                              {dayRaces.slice(0, 2).map((rc) => (
+                                <span
+                                  key={`r-${rc.id}`}
+                                  data-dot-kind="race"
+                                  className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                                  aria-hidden
+                                />
+                              ))}
+                              {dayRegular.slice(0, 1).map((run) => (
+                                <span
+                                  key={`g-${run.id}`}
+                                  data-dot-kind="regular"
+                                  className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                                  aria-hidden
+                                />
+                              ))}
+                              {pinnedHere ? (
+                                <span data-testid={`calendar-cell-pinned-${cell.dateKey}`} className="text-[8px] leading-none" aria-hidden>
+                                  📌
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          {/* 고무줄로 한 주를 늘리면 점 아래에 일정 제목을 한 줄씩 미리 보여 준다 */}
+                          {previewLines > 0 && previewItems.length > 0 ? (
+                            <span
+                              className="mt-0.5 flex w-full min-w-0 flex-col items-center gap-[1px] overflow-hidden px-0.5"
+                              data-testid={`calendar-cell-preview-${cell.dateKey}`}
+                              aria-hidden
+                            >
+                              {previewItems.slice(0, previewLines).map((item) => (
+                                <span
+                                  key={item.key}
+                                  className="block w-full truncate text-center text-[8.5px] leading-[13px] font-bold text-slate-600"
+                                >
+                                  {item.label}
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
         </div>
+
+        <ElasticCalendarHandle
+          testId="calendar-elastic-handle"
+          mode={elasticCalendar.mode}
+          isDragging={elasticCalendar.isDragging}
+          drag={elasticCalendar.drag}
+          labels={{
+            collapse: cb.calendarCollapse,
+            expand: cb.calendarExpand,
+            collapseReady: cb.calendarCollapseReady,
+            expandReady: cb.calendarExpandReady,
+            aria: cb.calendarHandleAria,
+          }}
+          {...elasticCalendar.handleProps}
+        />
 
         {error ? (
           <p role="alert" data-testid="calendar-error" className="relative mt-2 text-[11.5px] font-bold text-rose-600">
