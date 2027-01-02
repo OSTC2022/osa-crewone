@@ -8,6 +8,7 @@ import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { filterRowsByName } from "@/lib/compact-ui";
+import { buildUnifiedCalendarParticipantList, countUnifiedParticipants } from "@/lib/crew-events";
 import { formatMessage } from "@/lib/i18n/messages";
 import { localizeWeekday } from "@/lib/i18n/labels";
 import {
@@ -169,6 +170,9 @@ export function CrewTrainingBoard({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const [participantDayId, setParticipantDayId] = useState<string | null>(null);
+  /** 통합 명단 모달 — ✕로 제외할 크루원(인라인 예/아니요 확인 대기) · 모달 안 오류 문구 */
+  const [participantConfirmId, setParticipantConfirmId] = useState<string | null>(null);
+  const [participantError, setParticipantError] = useState<string | null>(null);
   /** 크루원 화면 — 요일 한눈에 보기 목록 중 상세가 펼쳐진 요일 */
   const [openDay, setOpenDay] = useState<TrainingWeekday | null>(null);
   /** 참여자 추가(대리 처리) — 실시간 크루원 이름 검색어 (부분 일치 · 한글 초성) */
@@ -229,6 +233,30 @@ export function CrewTrainingBoard({
   const currentWeekStart = getMondayKeyForDateKey(bundle.currentWeekStart);
   const participantDay = participantDayId ? bundle.days.find((d) => d.id === participantDayId) ?? null : null;
 
+  /* ── 통합 참여/출석 명단 — 참여 신청자 ∪ 출석 기록자 (캘린더와 같은 공용 헬퍼) ──
+        · 크루장·운영진: 상단 이름 검색(부분 일치 · 한글 초성) → [+ 추가] · 각 행 출석 취소/복구 · ✕ → 예/아니요 확인 후 제외
+        · 일반 크루원: 참여·출석한 이름 목록만 조회 (검색·추가·제외·토글 없음) ── */
+  const participantRoster = useMemo(
+    () =>
+      participantDay
+        ? buildUnifiedCalendarParticipantList({
+            signedUpMemberIds: participantDay.signups.map((s) => s.member_id),
+            attendedMemberIds: participantDay.attended_member_ids,
+            members: bundle.members,
+            unknownName: rb.participantUnknown,
+          })
+        : [],
+    [participantDay, bundle.members, rb.participantUnknown],
+  );
+  /** 통합 명단 인원 — 참여 신청 ∪ 출석(중복 제외) · 출석 인원은 출석 기록자 수 */
+  const participantCount = participantDay
+    ? countUnifiedParticipants(
+        participantDay.signups.map((s) => s.member_id),
+        participantDay.attended_member_ids,
+      )
+    : 0;
+  const participantAttendedCount = participantDay?.attended_member_ids.length ?? 0;
+
   const addableMembers = useMemo(() => {
     if (!participantDay) return bundle.members;
     const signed = new Set(participantDay.signups.map((s) => s.member_id));
@@ -239,6 +267,22 @@ export function CrewTrainingBoard({
   const staffSearchMatches = staffQueryTrimmed
     ? filterRowsByName(addableMembers, staffQueryTrimmed, (member) => member.name)
     : [];
+  /** 출석으로만 명단에 있는 크루원은 addableMembers 에 남아 있으므로 검색 결과에서 한 번 더 거른다 */
+  const staffAttendedIds = new Set(participantDay?.attended_member_ids ?? []);
+  const staffAddCandidates = staffSearchMatches.filter((member) => !staffAttendedIds.has(member.id));
+  /** 검색어가 크루원 전체와 하나도 맞지 않는지 — 「검색 결과 없음」과 「이미 모두 명단에 있음」 안내 구분 */
+  const staffSearchAllCount = staffQueryTrimmed
+    ? filterRowsByName(bundle.members, staffQueryTrimmed, (member) => member.name).length
+    : 0;
+
+  /** 명단 모달 열기 — 빈 검색어 · 확인 대기 없이 통합 명단(합집합)을 연다 ([🙋 N]·[✅ 출석 N명] 클릭 공용) */
+  function openParticipantModal(dayId: string | null) {
+    if (!dayId) return;
+    setStaffQuery("");
+    setParticipantConfirmId(null);
+    setParticipantError(null);
+    setParticipantDayId(dayId);
+  }
 
   function showMessage(type: Message) {
     setMessage(type);
@@ -397,6 +441,9 @@ export function CrewTrainingBoard({
       setDraft(draftFromBundle(data.bundle));
       setDirty(false);
       setParticipantDayId(null);
+      setParticipantConfirmId(null);
+      setParticipantError(null);
+      setStaffQuery("");
       setOpenDay(null);
     } catch {
       setMessage({ type: "err", text: rb.errLoadWeek });
@@ -754,7 +801,13 @@ export function CrewTrainingBoard({
     if (!day.id && !day.is_projected_regular_run) return;
     const busyKey = `signup-${day.id ?? day.schedule_date ?? day.weekday}`;
     setBusy(busyKey);
-    const result = await post<{ signedUp: boolean; signupCount: number; signups: TrainingSignup[]; dayId?: string }>({
+    const result = await post<{
+      signedUp: boolean;
+      signupCount: number;
+      signups: TrainingSignup[];
+      dayId?: string;
+      attendedMemberIds?: string[];
+    }>({
       action: "toggle-signup",
       ...(day.id ? { dayId: day.id } : { scheduleDate: day.schedule_date }),
     });
@@ -768,6 +821,8 @@ export function CrewTrainingBoard({
       signup_count: result.signupCount,
       signups: result.signups,
     };
+    // 정기런 참여 신청 → 자동 출석 인정 · 취소 → 자동 출석 정리된 목록을 그대로 반영
+    if (Array.isArray(result.attendedMemberIds)) patch.attended_member_ids = result.attendedMemberIds;
     if (result.dayId && !day.id) {
       // 가상 정기런 날을 누르면 서버가 그 날짜 행을 처음 만든다 — 이제 실제 행 id 로 이어서 쓴다
       patch.id = result.dayId;
@@ -786,35 +841,100 @@ export function CrewTrainingBoard({
   async function staffAddSignup(day: TrainingDayView, memberId: string) {
     if (!day.id || !memberId) return;
     setBusy(`staff-add-${day.id}`);
-    const result = await post<{ alreadySignedUp: boolean; signupCount: number; signups: TrainingSignup[] }>({
+    setParticipantError(null);
+    const result = await post<{
+      alreadySignedUp: boolean;
+      signupCount: number;
+      signups: TrainingSignup[];
+      attendedMemberIds?: string[];
+    }>({
       action: "staff-add-signup",
       dayId: day.id,
       memberId,
     });
     setBusy(null);
     if (!result.ok) {
+      setParticipantError(result.error);
       showMessage({ type: "err", text: result.error });
       return;
     }
-    patchDay(day.id, { signup_count: result.signupCount, signups: result.signups });
+    patchDay(day.id, {
+      signup_count: result.signupCount,
+      signups: result.signups,
+      // 정기런 대리 추가는 서버가 자동 출석까지 인정한다 — 명단의 출석 상태도 바로 맞춘다
+      ...(Array.isArray(result.attendedMemberIds) ? { attended_member_ids: result.attendedMemberIds } : {}),
+    });
     setStaffQuery("");
+    setParticipantConfirmId(null);
     showMessage({ type: "ok", text: result.alreadySignedUp ? rb.msgAlreadySignedUp : rb.msgParticipantAdded });
   }
 
   async function staffRemoveSignup(day: TrainingDayView, memberId: string) {
     if (!day.id) return;
     setBusy(`staff-remove-${day.id}-${memberId}`);
-    const result = await post<{ signupCount: number; signups: TrainingSignup[] }>({
+    const result = await post<{ signupCount: number; signups: TrainingSignup[]; attendedMemberIds?: string[] }>({
       action: "staff-remove-signup",
       dayId: day.id,
       memberId,
     });
     setBusy(null);
     if (!result.ok) {
+      setParticipantError(result.error);
       showMessage({ type: "err", text: result.error });
       return;
     }
-    patchDay(day.id, { signup_count: result.signupCount, signups: result.signups });
+    patchDay(day.id, {
+      signup_count: result.signupCount,
+      signups: result.signups,
+      ...(Array.isArray(result.attendedMemberIds) ? { attended_member_ids: result.attendedMemberIds } : {}),
+    });
+    showMessage({ type: "ok", text: rb.msgParticipantRemoved });
+  }
+
+  /** 운영진 — ✕ → [예] 를 누른 크루원만 통합 명단에서 제외 (출석 취소 + 참여 신청 삭제 · 기존 API 재사용) */
+  async function removeParticipant(
+    day: TrainingDayView,
+    row: { id: string; attended: boolean; signedUp: boolean },
+  ) {
+    if (!day.id) return;
+    setBusy(`participant-remove-${day.id}-${row.id}`);
+    setParticipantError(null);
+    let ok = true;
+    // 1) 출석 중이면 먼저 출석 취소 — 참여 신청 없이 출석으로만 명단에 있던 크루원도 함께 정리된다
+    if (row.attended) {
+      const result = await post<{ attended: boolean; attendedMemberIds: string[] }>({
+        action: "toggle-attendance",
+        dayId: day.id,
+        memberId: row.id,
+      });
+      if (!result.ok) {
+        setParticipantError(result.error);
+        ok = false;
+      } else {
+        patchDay(day.id, { attended_member_ids: result.attendedMemberIds });
+      }
+    }
+    // 2) 참여 신청이 있으면 참여 신청 삭제 (자동 출석도 함께 정리)
+    if (ok && row.signedUp) {
+      const result = await post<{ signupCount: number; signups: TrainingSignup[]; attendedMemberIds?: string[] }>({
+        action: "staff-remove-signup",
+        dayId: day.id,
+        memberId: row.id,
+      });
+      if (!result.ok) {
+        setParticipantError(result.error);
+        ok = false;
+      } else {
+        patchDay(day.id, {
+          signup_count: result.signupCount,
+          signups: result.signups,
+          ...(Array.isArray(result.attendedMemberIds) ? { attended_member_ids: result.attendedMemberIds } : {}),
+        });
+      }
+    }
+    setBusy(null);
+    if (!ok) return;
+    setParticipantConfirmId(null);
     showMessage({ type: "ok", text: rb.msgParticipantRemoved });
   }
 
@@ -829,6 +949,7 @@ export function CrewTrainingBoard({
     const key = `attendance-${day.id}-${memberId}`;
     setBusy(key);
     setMessage(null);
+    setParticipantError(null);
     const result = await post<{ attended: boolean; attendedMemberIds: string[] }>({
       action: "toggle-attendance",
       dayId: day.id,
@@ -837,6 +958,7 @@ export function CrewTrainingBoard({
     setBusy(null);
     if (!result.ok) {
       patchDay(day.id, { attended_member_ids: prev });
+      setParticipantError(result.error);
       showMessage({ type: "err", text: result.error });
       return;
     }
@@ -1635,7 +1757,7 @@ export function CrewTrainingBoard({
                             data-count={day.signup_count}
                             aria-haspopup="dialog"
                             aria-label={formatMessage(rb.viewCountAria, { day: dayLabel, n: day.signup_count })}
-                            onClick={() => setParticipantDayId(day.id)}
+                            onClick={() => openParticipantModal(day.id)}
                             className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-blue-100 bg-blue-50/70 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 tabular-nums transition hover:border-blue-300 hover:bg-blue-100 active:scale-95"
                           >
                             🙋 {day.signup_count}
@@ -1752,12 +1874,41 @@ export function CrewTrainingBoard({
                           ) : null}
                           {day.is_regular_run ? (
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold">
-                              <span
-                                data-testid={`view-day-attendance-${day.weekday}`}
-                                className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
-                              >
-                                {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
-                              </span>
+                              {day.id ? (
+                                <button
+                                  type="button"
+                                  data-testid={`view-day-attendance-${day.weekday}`}
+                                  aria-haspopup="dialog"
+                                  aria-label={formatMessage(rb.attendCountAria, { day: dayLabel, n: day.attended_member_ids.length })}
+                                  onClick={() => openParticipantModal(day.id)}
+                                  className={`inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap transition active:scale-95 ${
+                                    day.attended_member_ids.length > 0
+                                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100"
+                                      : "border-emerald-100 bg-white text-emerald-600/80 hover:border-emerald-200 hover:bg-emerald-50"
+                                  }`}
+                                >
+                                  {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    className="h-3 w-3 shrink-0"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={2.8}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M9 6l6 6-6 6" />
+                                  </svg>
+                                </button>
+                              ) : (
+                                <span
+                                  data-testid={`view-day-attendance-${day.weekday}`}
+                                  className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
+                                >
+                                  {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
+                                </span>
+                              )}
                             </div>
                           ) : null}
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -2285,6 +2436,8 @@ export function CrewTrainingBoard({
           if (!open) {
             setParticipantDayId(null);
             setStaffQuery("");
+            setParticipantConfirmId(null);
+            setParticipantError(null);
           }
         }}
         title={
@@ -2309,156 +2462,232 @@ export function CrewTrainingBoard({
         }
       >
         {participantDay ? (
-          <div className="space-y-3">
-            {participantDay.signups.length === 0 ? (
+          <div className="space-y-3" data-testid="training-participants-modal">
+            {/* 상단 요약 칩 — 참여 신청 ∪ 출석(중복 제외) 인원 · 출석 인원 */}
+            <div
+              className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold"
+              data-testid="training-participants-summary"
+            >
+              <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
+                {formatMessage(rb.participantsChip, { count: participantCount })}
+              </span>
+              <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                {formatMessage(rb.attendCount, { n: participantAttendedCount })}
+              </span>
+            </div>
+
+            {/* 운영진 전용 — 상단 이름 검색(부분 일치 · 한글 초성)으로 명단에 없는 크루원을 찾아 [+ 추가] */}
+            {canEdit ? (
+              <div className="space-y-2" data-testid="staff-add-panel">
+                <div className="relative">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.2-3.2" />
+                  </svg>
+                  <input
+                    type="text"
+                    inputMode="search"
+                    autoComplete="off"
+                    maxLength={30}
+                    data-testid="staff-add-member-search"
+                    aria-label={rb.staffSearchAria}
+                    placeholder={rb.staffSearchPh}
+                    value={staffQuery}
+                    onChange={(e) => {
+                      setStaffQuery(e.target.value);
+                      setParticipantConfirmId(null);
+                      setParticipantError(null);
+                    }}
+                    className="h-9 w-full rounded-xl border border-sky-200 bg-white pr-8 pl-8 text-[12.5px] font-bold text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                  />
+                  {staffQuery ? (
+                    <button
+                      type="button"
+                      data-testid="staff-add-member-search-clear"
+                      aria-label={rb.staffSearchClear}
+                      onClick={() => setStaffQuery("")}
+                      className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                </div>
+                {staffQueryTrimmed ? (
+                  <div
+                    data-testid="staff-add-member-results"
+                    className="rounded-xl border border-sky-100 bg-sky-50/60 p-2"
+                  >
+                    <p className="px-1 pb-1 text-[10.5px] font-extrabold text-blue-700">{rb.staffSearchTitle}</p>
+                    {staffAddCandidates.length === 0 ? (
+                      <p
+                        data-testid="staff-add-member-empty"
+                        className="px-1 py-1.5 text-[11.5px] font-bold text-slate-500"
+                      >
+                        {staffSearchAllCount === 0 ? rb.staffSearchEmpty : rb.participantSearchAllAdded}
+                      </p>
+                    ) : (
+                      <ul className="max-h-40 space-y-1 overflow-y-auto" data-testid="staff-add-member-list">
+                        {staffAddCandidates.slice(0, 8).map((member) => {
+                          const role = roleBadgeLabel(member.crew_role ?? "", rb);
+                          const rowBusy = busy === `staff-add-${participantDay.id}`;
+                          return (
+                            <li
+                              key={member.id}
+                              data-testid={`staff-add-member-row-${member.id}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-sky-100 bg-white px-2.5 py-1.5"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <MemberAvatar name={member.name} avatarUrl={null} size={20} ring={false} hideName />
+                                <span className="truncate text-[12px] font-extrabold text-slate-900">{member.name}</span>
+                                {role ? (
+                                  <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                                    {role}
+                                  </span>
+                                ) : null}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`staff-add-member-btn-${member.id}`}
+                                aria-label={formatMessage(rb.staffAddAria, { name: member.name })}
+                                disabled={busy !== null}
+                                onClick={() => void staffAddSignup(participantDay, member.id)}
+                                className="h-7 shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-extrabold whitespace-nowrap text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                {rowBusy ? rb.processing : rb.addBtn}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {participantRoster.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 py-5 text-center text-[12.5px] text-slate-500">
                 {rb.noSignups}
               </p>
             ) : (
               <ul className="max-h-56 space-y-1.5 overflow-y-auto" data-testid="participant-list">
-                {participantDay.signups.map((signup) => {
-                  const attended = participantDay.attended_member_ids.includes(signup.member_id);
-                  const attendanceKey = participantDay.id ? `attendance-${participantDay.id}-${signup.member_id}` : "";
+                {participantRoster.map((row) => {
+                  const role = roleBadgeLabel(row.crewRole ?? "", rb);
+                  const confirming = canEdit && participantConfirmId === row.id;
+                  const attendanceKey = participantDay.id ? `attendance-${participantDay.id}-${row.id}` : "";
+                  const removeKey = participantDay.id ? `participant-remove-${participantDay.id}-${row.id}` : "";
+                  const rowBusy = busy === removeKey;
                   return (
-                  <li
-                    key={signup.member_id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-sky-100 bg-white px-3 py-2 text-[12.5px]"
-                  >
-                    <span className="font-bold text-slate-800">{signup.member_name}</span>
-                    <span className="flex items-center gap-2">
-                      {canEdit && participantDay.is_regular_run ? (
-                        <button
-                          type="button"
-                          data-testid={`attendance-toggle-${signup.member_id}`}
-                          aria-pressed={attended}
-                          disabled={busy === attendanceKey}
-                          onClick={() => void toggleAttendance(participantDay, signup.member_id)}
-                          className={`rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors disabled:opacity-50 ${
-                            attended
-                              ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                              : "border-sky-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
-                          }`}
+                    <li
+                      key={row.id}
+                      data-testid={`participant-row-${row.id}`}
+                      data-attended={row.attended ? "true" : "false"}
+                      data-signed-up={row.signedUp ? "true" : "false"}
+                      className={`rounded-xl border px-3 py-2 ${
+                        row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <MemberAvatar name={row.name} avatarUrl={null} size={22} ring={false} hideName />
+                          <span className="truncate text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
+                          {role ? (
+                            <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                              {role}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            data-testid={`participant-attendance-status-${row.id}`}
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap ${
+                              row.attended
+                                ? "border-emerald-200 bg-white text-emerald-700"
+                                : "border-slate-200 bg-white text-slate-400"
+                            }`}
+                          >
+                            {row.attended ? rb.participantAttendedBadge : rb.participantAbsentBadge}
+                          </span>
+                          {canEdit && participantDay.is_regular_run ? (
+                            <button
+                              type="button"
+                              data-testid={`attendance-toggle-${row.id}`}
+                              aria-pressed={row.attended}
+                              disabled={busy === attendanceKey}
+                              onClick={() => void toggleAttendance(participantDay, row.id)}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors disabled:opacity-50 ${
+                                row.attended
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                  : "border-sky-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
+                              }`}
+                            >
+                              {row.attended ? rb.attendanceUndo : rb.attendanceRedo}
+                            </button>
+                          ) : null}
+                          {canEdit ? (
+                            <button
+                              type="button"
+                              data-testid={`participant-remove-${row.id}`}
+                              aria-label={formatMessage(rb.participantRemoveAria, { name: row.name })}
+                              disabled={busy !== null}
+                              onClick={() => {
+                                setParticipantError(null);
+                                setParticipantConfirmId(row.id);
+                              }}
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-rose-200 bg-white text-[12px] font-extrabold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              ✕
+                            </button>
+                          ) : null}
+                        </span>
+                      </div>
+                      {confirming ? (
+                        <div
+                          data-testid={`participant-remove-confirm-${row.id}`}
+                          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2"
                         >
-                          {attended ? rb.attendanceUndo : rb.attendanceRedo}
-                        </button>
+                          <span className="text-[11.5px] font-extrabold text-rose-700">{rb.participantRemoveConfirm}</span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`participant-remove-yes-${row.id}`}
+                              disabled={busy !== null}
+                              onClick={() => void removeParticipant(participantDay, row)}
+                              className="h-7 rounded-lg border border-rose-600 bg-rose-600 px-3 text-[11.5px] font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                            >
+                              {rowBusy ? rb.processing : rb.participantRemoveYes}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`participant-remove-no-${row.id}`}
+                              disabled={busy !== null}
+                              onClick={() => setParticipantConfirmId(null)}
+                              className="h-7 rounded-lg border border-slate-200 bg-white px-3 text-[11.5px] font-extrabold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {rb.participantRemoveNo}
+                            </button>
+                          </span>
+                        </div>
                       ) : null}
-                      <span className="text-[11px] text-slate-400">{formatKstDateTime(signup.signed_at)}</span>
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          aria-label={formatMessage(rb.removeSignupAria, { name: signup.member_name })}
-                          disabled={busy === `staff-remove-${participantDay.id}-${signup.member_id}`}
-                          className="rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-400 hover:bg-red-50 hover:text-red-500"
-                          onClick={() => staffRemoveSignup(participantDay, signup.member_id)}
-                        >
-                          {rb.deleteBtn}
-                        </button>
-                      ) : null}
-                    </span>
-                  </li>
+                    </li>
                   );
                 })}
               </ul>
             )}
 
-            {canEdit ? (
-              <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3" data-testid="staff-add-panel">
-                <p className="text-[11.5px] font-extrabold text-slate-600">{rb.staffAddTitle}</p>
-                {addableMembers.length === 0 ? (
-                  <p className="mt-1.5 text-[12px] text-slate-400">{rb.staffNoMembers}</p>
-                ) : (
-                  <div className="mt-2 space-y-2" data-testid="staff-add-search-wrap">
-                    <div className="relative">
-                      <svg
-                        viewBox="0 0 24 24"
-                        className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={2.4}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <circle cx="11" cy="11" r="7" />
-                        <path d="M20 20l-3.2-3.2" />
-                      </svg>
-                      <input
-                        type="text"
-                        inputMode="search"
-                        autoComplete="off"
-                        maxLength={30}
-                        data-testid="staff-add-member-search"
-                        aria-label={rb.staffSearchAria}
-                        placeholder={rb.staffSearchPh}
-                        value={staffQuery}
-                        onChange={(e) => setStaffQuery(e.target.value)}
-                        className="h-9 w-full rounded-xl border border-sky-200 bg-white pr-8 pl-8 text-[12.5px] font-bold text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                      />
-                      {staffQuery ? (
-                        <button
-                          type="button"
-                          data-testid="staff-add-member-search-clear"
-                          aria-label={rb.staffSearchClear}
-                          onClick={() => setStaffQuery("")}
-                          className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          ✕
-                        </button>
-                      ) : null}
-                    </div>
-                    {staffQueryTrimmed ? (
-                      <div
-                        data-testid="staff-add-member-results"
-                        className="rounded-xl border border-sky-100 bg-white p-2"
-                      >
-                        <p className="px-1 pb-1 text-[10.5px] font-extrabold text-blue-700">{rb.staffSearchTitle}</p>
-                        {staffSearchMatches.length === 0 ? (
-                          <p
-                            data-testid="staff-add-member-empty"
-                            className="px-1 py-1.5 text-[11.5px] font-bold text-slate-500"
-                          >
-                            {rb.staffSearchEmpty}
-                          </p>
-                        ) : (
-                          <ul className="max-h-40 space-y-1 overflow-y-auto" data-testid="staff-add-member-list">
-                            {staffSearchMatches.slice(0, 8).map((member) => {
-                              const role = roleBadgeLabel(member.crew_role ?? "", rb);
-                              const rowBusy = busy === `staff-add-${participantDay.id}`;
-                              return (
-                                <li
-                                  key={member.id}
-                                  data-testid={`staff-add-member-row-${member.id}`}
-                                  className="flex items-center justify-between gap-2 rounded-lg border border-sky-100 bg-white px-2.5 py-1.5"
-                                >
-                                  <span className="flex min-w-0 items-center gap-1.5">
-                                    <MemberAvatar name={member.name} avatarUrl={null} size={20} ring={false} hideName />
-                                    <span className="truncate text-[12px] font-extrabold text-slate-900">{member.name}</span>
-                                    {role ? (
-                                      <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
-                                        {role}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    data-testid={`staff-add-member-btn-${member.id}`}
-                                    aria-label={formatMessage(rb.staffAddAria, { name: member.name })}
-                                    disabled={busy !== null}
-                                    onClick={() => void staffAddSignup(participantDay, member.id)}
-                                    className="h-7 shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-extrabold whitespace-nowrap text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-100 disabled:opacity-50"
-                                  >
-                                    {rowBusy ? rb.processing : rb.addBtn}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </div>
+            {participantError ? (
+              <p role="alert" data-testid="training-participant-error" className="text-[11.5px] font-bold text-rose-600">
+                {participantError}
+              </p>
             ) : null}
 
             <div className="flex items-center justify-between gap-2 pt-1">

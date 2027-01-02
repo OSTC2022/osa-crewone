@@ -207,6 +207,7 @@ export async function POST(request: Request) {
         alreadySignedUp: result.alreadySignedUp,
         signupCount: result.signupCount,
         signups: result.signups,
+        attendedMemberIds: result.attendedMemberIds,
       });
     }
     case "staff-remove-signup": {
@@ -215,7 +216,11 @@ export async function POST(request: Request) {
       if (!dayId || !targetMemberId) return jsonError("삭제할 크루원을 선택해 주세요.");
       const result = await staffRemoveTrainingSignup(crewId, member, dayId, targetMemberId);
       if (!result.ok) return jsonError(result.error);
-      return jsonOk({ signupCount: result.signupCount, signups: result.signups });
+      return jsonOk({
+        signupCount: result.signupCount,
+        signups: result.signups,
+        attendedMemberIds: result.attendedMemberIds,
+      });
     }
     case "toggle-attendance": {
       const dayId = str(body.dayId);
