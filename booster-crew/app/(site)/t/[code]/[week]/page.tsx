@@ -120,22 +120,12 @@ export default async function SharedTrainingPage({
     const bundle = await loadTrainingWeekBundle(crew, scoped.member, weekStart);
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <Link
-            href={`/crews/${crew.id}/room`}
-            data-testid="shared-training-room-link"
-            className="inline-flex h-9 shrink-0 aspect-square items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.55)] transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
-            aria-label={`${crew.name} 크루방으로 돌아가기`}
-            title={`${crew.name} 크루방으로`}
-          >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M19 12H5" />
-              <path d="M11 18l-6-6 6-6" />
-            </svg>
-          </Link>
-          <span className="text-[12px] font-bold text-slate-500">{crew.name} 주간 훈련표 공유 링크</span>
-        </div>
-        <CrewTrainingBoard initialBundle={bundle} weekHrefBase={weekHrefBase} focusDate={focusDate} />
+        <CrewTrainingBoard
+          initialBundle={bundle}
+          weekHrefBase={weekHrefBase}
+          focusDate={focusDate}
+          backHref={`/crews/${crew.id}/room`}
+        />
       </div>
     );
   }

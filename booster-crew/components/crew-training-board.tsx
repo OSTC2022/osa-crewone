@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CompactRsvpToggle } from "@/components/compact-rsvp-toggle";
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
+import { filterRowsByName } from "@/lib/compact-ui";
 import { formatMessage } from "@/lib/i18n/messages";
 import { localizeWeekday } from "@/lib/i18n/labels";
 import {
@@ -101,67 +103,13 @@ function restLabel(day: TrainingDayView, labels: { restDay: string; noSchedule: 
   return labels.noSchedule;
 }
 
-function ParticipationToggle({
-  active,
-  pending,
-  disabled,
-  onToggle,
-  testId,
-}: {
-  active: boolean;
-  pending: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-  testId?: string;
-}) {
-  const { m } = useI18n();
-  const rb = m.trainingBoard;
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={active}
-      aria-label={active ? rb.toggleAriaActive : rb.toggleAriaInactive}
-      data-testid={testId}
-      disabled={disabled || pending}
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
-      className={`relative h-8 w-[5.1rem] shrink-0 rounded-full border p-0.5 transition-all duration-300 ${
-        active
-          ? "border-blue-400 bg-blue-50 shadow-[0_6px_16px_-8px_rgba(37,99,235,0.7)]"
-          : "border-sky-200 bg-slate-50"
-      } ${disabled || pending ? "opacity-60" : ""}`}
-    >
-      <span
-        className={`pointer-events-none absolute bottom-0.5 top-0.5 w-[calc(50%-2px)] rounded-full transition-all duration-300 ease-out ${
-          active ? "left-0.5 bg-gradient-to-r from-blue-600 to-sky-500" : "left-[calc(50%)] bg-white shadow-sm"
-        }`}
-      />
-      <span className="relative z-10 grid h-full grid-cols-2 text-[10.5px] font-extrabold leading-none">
-        <span className={`flex items-center justify-center transition-colors ${active ? "text-white" : "text-slate-400"}`}>
-          {rb.toggleJoin}
-        </span>
-        <span className={`flex items-center justify-center transition-colors ${active ? "text-slate-400" : "text-blue-700"}`}>
-          {rb.toggleCancel}
-        </span>
-      </span>
-      {pending ? (
-        <span className="absolute inset-0 flex items-center justify-center rounded-full bg-white/60 text-[10px] font-bold text-blue-700">
-          {rb.processing}
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
 export function CrewTrainingBoard({
   initialBundle,
   guestLoginHref,
   weekHrefBase,
   initialEditDate,
   focusDate = null,
+  backHref = null,
 }: {
   initialBundle: TrainingWeekBundle;
   /** 비로그인 공개 미리보기 — 참여 토글 대신 로그인 후 참여 링크를 보여 준다 */
@@ -172,6 +120,8 @@ export function CrewTrainingBoard({
   initialEditDate?: string | null;
   /** 딥링크 — ?date=YYYY-MM-DD 그 날 카드로 바로 스크롤·강조 */
   focusDate?: string | null;
+  /** 공유 링크(/t/{code}/{week})에서만 — 제목 줄 안에 합친 ← 뒤로가기 링크 대상(크루방) */
+  backHref?: string | null;
 }) {
   const { locale, m } = useI18n();
   const rb = m.trainingBoard;
@@ -196,6 +146,10 @@ export function CrewTrainingBoard({
   const [message, setMessage] = useState<Message>(null);
   const [participantDayId, setParticipantDayId] = useState<string | null>(null);
   const [attendanceDayId, setAttendanceDayId] = useState<string | null>(null);
+  /** 출석 관리 모달 — 크루원 이름 검색어 (초성·부분 일치) */
+  const [attendanceQuery, setAttendanceQuery] = useState("");
+  /** 크루원 화면 — 요일 한눈에 보기 목록 중 상세가 펼쳐진 요일 */
+  const [openDay, setOpenDay] = useState<TrainingWeekday | null>(null);
   const [staffMemberId, setStaffMemberId] = useState("");
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -412,6 +366,7 @@ export function CrewTrainingBoard({
       setDraft(draftFromBundle(data.bundle));
       setDirty(false);
       setParticipantDayId(null);
+      setOpenDay(null);
     } catch {
       setMessage({ type: "err", text: rb.errLoadWeek });
     } finally {
@@ -752,6 +707,8 @@ export function CrewTrainingBoard({
   }, [focusDate, bundle.days]);
   useEffect(() => {
     if (focusWeekday === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpenDay(focusWeekday);
     const timer = window.setTimeout(() => {
       const el = document.querySelector(`[data-testid="view-day-${focusWeekday}"]`);
       if (el && "scrollIntoView" in el) {
@@ -770,6 +727,8 @@ export function CrewTrainingBoard({
         attendedMemberIds: attendanceDay.attended_member_ids,
       })
     : [];
+  /** 이름 검색(부분 일치 + 한글 초성)으로 걸러 낸 출석 체크리스트 — 원래 순서 유지 */
+  const attendanceFiltered = filterRowsByName(attendanceChecklist, attendanceQuery, (row) => row.name);
   // 저장된 장소 [장소만 넣기] 대상 요일 — 직접 고른 요일이 없으면 현재 펼쳐진 요일(없으면 월요일)
   const libraryTargetDay: TrainingWeekday = placeTargetDay ?? openEditorDay ?? 0;
 
@@ -778,134 +737,152 @@ export function CrewTrainingBoard({
 
   return (
     <div className="space-y-4">
-      {/* 헤더 — 제목 · 크루명 · 주차 이동 · 공유 링크(모두) · 편집 전환(운영진) */}
-      <section className="panel p-3.5 sm:p-4" data-testid="training-board">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-[19px] font-extrabold tracking-tight text-slate-900 sm:text-[21px]">{rb.title}</h1>
-            <span
-              data-testid="training-crew-name"
-              className="inline-flex max-w-full items-center truncate rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-[11.5px] font-extrabold text-blue-700"
+      {/* 상단 1개의 컴팩트 컨트롤 박스 — ← 뒤로가기 · 제목/크루명 · 주차 이동 · 편집 · 링크 복사 · 매주 정기런(카톡 공유·수정) */}
+      <section className="panel p-3 sm:p-3.5" data-testid="training-board">
+        <div className="flex items-center gap-1.5">
+          {backHref ? (
+            <Link
+              href={backHref}
+              data-testid="shared-training-room-link"
+              aria-label={`${bundle.crewName} 크루방으로 돌아가기`}
+              title={`${bundle.crewName} 크루방으로`}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
             >
-              {bundle.crewName}
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5" />
+                <path d="M11 18l-6-6 6-6" />
+              </svg>
+            </Link>
+          ) : null}
+          <h1 className="shrink-0 text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]" data-testid="training-title">
+            {rb.title}
+          </h1>
+          <span
+            data-testid="training-crew-name"
+            className="min-w-0 truncate rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700"
+          >
+            {bundle.crewName}
+          </span>
+          {bundle.isCurrentWeek ? (
+            <span className="ml-auto shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+              {rb.thisWeekBadge}
             </span>
-            <span
-              data-testid="week-label"
-              className="inline-flex items-center rounded-lg border border-sky-100 bg-sky-50 px-2.5 py-1 text-[12px] font-extrabold tabular-nums text-slate-800"
-            >
-              📅 {bundle.weekLabel}
-            </span>
-            {bundle.isCurrentWeek ? (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">{rb.thisWeekBadge}</span>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1" role="group" aria-label={rb.weekNavAria}>
-              {weekHrefBase ? (
-                <>
-                  <Link
-                    data-testid="week-prev"
-                    className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
-                    href={weekHrefFor(addDays(bundle.weekStart, -7))}
-                    scroll={false}
-                  >
-                    {rb.prevWeek}
-                  </Link>
-                  <Link
-                    data-testid="week-today"
-                    aria-current={bundle.isCurrentWeek ? "date" : undefined}
-                    className={`inline-flex h-8 items-center whitespace-nowrap rounded-xl border px-2.5 text-[11.5px] font-extrabold transition-colors ${
-                      bundle.isCurrentWeek
-                        ? "border-blue-500 bg-blue-600 text-white shadow-sm"
-                        : "border-sky-100 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50"
-                    }`}
-                    href={weekHrefFor(currentWeekStart)}
-                    scroll={false}
-                  >
-                    {rb.thisWeek}
-                  </Link>
-                  <Link
-                    data-testid="week-next"
-                    className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
-                    href={weekHrefFor(addDays(bundle.weekStart, 7))}
-                    scroll={false}
-                  >
-                    {rb.nextWeek}
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    data-testid="week-prev"
-                    className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
-                    disabled={loadingWeek}
-                    onClick={() => goWeek(addDays(bundle.weekStart, -7))}
-                  >
-                    {rb.prevWeek}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="week-today"
-                    aria-current={bundle.isCurrentWeek ? "date" : undefined}
-                    className={`h-8 whitespace-nowrap rounded-xl border px-2.5 text-[11.5px] font-extrabold transition-colors ${
-                      bundle.isCurrentWeek
-                        ? "border-blue-500 bg-blue-600 text-white shadow-sm"
-                        : "border-sky-100 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50"
-                    }`}
-                    disabled={loadingWeek}
-                    onClick={() => goWeek(currentWeekStart)}
-                  >
-                    {rb.thisWeek}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="week-next"
-                    className="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
-                    disabled={loadingWeek}
-                    onClick={() => goWeek(addDays(bundle.weekStart, 7))}
-                  >
-                    {rb.nextWeek}
-                  </button>
-                </>
-              )}
-            </div>
-            {canEdit ? (
-              <button
-                type="button"
-                data-testid="training-view-flip-button"
-                data-view={view}
-                aria-label={view === "front" ? rb.flipAriaToBack : rb.flipAriaToFront}
-                title={view === "front" ? rb.flipTitleToBack : rb.flipTitleToFront}
-                aria-pressed={view === "back"}
-                onClick={() => setView((v) => (v === "front" ? "back" : "front"))}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-extrabold transition active:scale-95 ${
-                  view === "back"
-                    ? "border-blue-500 bg-blue-600 text-white shadow-sm"
-                    : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
-                }`}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-3.5 w-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.4}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                  <path d="M21 3v6h-6" />
-                </svg>
-                {view === "front" ? rb.flipLabelEdit : rb.flipLabelMember}
-              </button>
-            ) : null}
-          </div>
+          ) : null}
         </div>
 
-        {/* 공유 링크 — 이 크루·이 주차 직행 링크 복사(모두) · 모바일 공유 시트(지원 기기) — 공용 ShareLinkButton */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-sky-50 pt-2.5">
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <span
+            data-testid="week-label"
+            className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-sky-100 bg-sky-50 px-2 py-1 text-[11.5px] font-extrabold tabular-nums text-slate-800"
+          >
+            <span className="truncate">📅 {bundle.weekLabel}</span>
+          </span>
+          {canEdit ? (
+            <button
+              type="button"
+              data-testid="training-view-flip-button"
+              data-view={view}
+              aria-label={view === "front" ? rb.flipAriaToBack : rb.flipAriaToFront}
+              title={view === "front" ? rb.flipTitleToBack : rb.flipTitleToFront}
+              aria-pressed={view === "back"}
+              onClick={() => setView((v) => (v === "front" ? "back" : "front"))}
+              className={`ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
+                view === "back"
+                  ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+                  : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+              {view === "front" ? rb.flipLabelEdit : rb.flipLabelMember}
+            </button>
+          ) : null}
+        </div>
+
+        <div className="mt-2 flex items-center gap-1" role="group" aria-label={rb.weekNavAria}>
+          {weekHrefBase ? (
+            <>
+              <Link
+                data-testid="week-prev"
+                className="inline-flex h-7 items-center whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2 text-[11px] font-extrabold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50"
+                href={weekHrefFor(addDays(bundle.weekStart, -7))}
+                scroll={false}
+              >
+                {rb.prevWeek}
+              </Link>
+              <Link
+                data-testid="week-today"
+                aria-current={bundle.isCurrentWeek ? "date" : undefined}
+                className={`inline-flex h-7 items-center whitespace-nowrap rounded-lg border px-2 text-[11px] font-extrabold transition-colors ${
+                  bundle.isCurrentWeek
+                    ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+                    : "border-sky-100 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50"
+                }`}
+                href={weekHrefFor(currentWeekStart)}
+                scroll={false}
+              >
+                {rb.thisWeek}
+              </Link>
+              <Link
+                data-testid="week-next"
+                className="inline-flex h-7 items-center whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2 text-[11px] font-extrabold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50"
+                href={weekHrefFor(addDays(bundle.weekStart, 7))}
+                scroll={false}
+              >
+                {rb.nextWeek}
+              </Link>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-testid="week-prev"
+                className="inline-flex h-7 items-center whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2 text-[11px] font-extrabold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"
+                disabled={loadingWeek}
+                onClick={() => goWeek(addDays(bundle.weekStart, -7))}
+              >
+                {rb.prevWeek}
+              </button>
+              <button
+                type="button"
+                data-testid="week-today"
+                aria-current={bundle.isCurrentWeek ? "date" : undefined}
+                className={`inline-flex h-7 items-center whitespace-nowrap rounded-lg border px-2 text-[11px] font-extrabold transition-colors ${
+                  bundle.isCurrentWeek
+                    ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+                    : "border-sky-100 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50"
+                }`}
+                disabled={loadingWeek}
+                onClick={() => goWeek(currentWeekStart)}
+              >
+                {rb.thisWeek}
+              </button>
+              <button
+                type="button"
+                data-testid="week-next"
+                className="inline-flex h-7 items-center whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2 text-[11px] font-extrabold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"
+                disabled={loadingWeek}
+                onClick={() => goWeek(addDays(bundle.weekStart, 7))}
+              >
+                {rb.nextWeek}
+              </button>
+            </>
+          )}
+          <span className="ml-auto text-right text-[10px] font-bold leading-tight text-slate-400" aria-live="polite">
+            {loadingWeek ? (
+              <span data-testid="training-week-loading" className="text-blue-700">
+                {rb.loading}
+              </span>
+            ) : (
+              formatMessage(rb.daysEntered, { days: contentDayCount, signups: totalSignups })
+            )}
+          </span>
+        </div>
+
+        {/* 공유 링크(모두) + 매주 정기런(카톡 공유·수정) — 같은 박스 안 한 줄에 정리 */}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-sky-50 pt-2">
           <ShareLinkButton
             testId="training-share-button"
             url={trainingShareUrl()}
@@ -916,20 +893,17 @@ export function CrewTrainingBoard({
             nativeLabel={rb.shareNative}
             shareTitle={formatMessage(rb.shareTitle, { crew: bundle.crewName, week: bundle.weekLabel })}
             shareText={rb.shareText}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-            nativeClassName="btn-ghost !h-8 !px-2.5 !py-0 !text-[11.5px]"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+            nativeClassName="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
           />
-          <span className="ml-auto text-[10.5px] font-bold text-slate-400" aria-live="polite">
-            {loadingWeek ? (
-              <span data-testid="training-week-loading" className="text-blue-700">
-                {rb.loading}
-              </span>
-            ) : (
-              <>
-                {formatMessage(rb.daysEntered, { days: contentDayCount, signups: totalSignups })}
-              </>
-            )}
-          </span>
+          <RegularRunCard
+            variant="inline"
+            schedule={bundle.regularRun}
+            canEdit={canEdit}
+            onOpen={() => setRegularRunModal({ mode: "schedule" })}
+            crewId={bundle.crewId}
+            crewName={bundle.crewName}
+          />
         </div>
 
         {message ? (
@@ -944,15 +918,6 @@ export function CrewTrainingBoard({
           </div>
         ) : null}
       </section>
-
-      {/* 매주 정기런 카드 — 고정 요일·시간·장소·매주 같은 훈련 반복 설정 (운영진: 설정/수정 · 크루원: 읽기 전용) */}
-      <RegularRunCard
-        schedule={bundle.regularRun}
-        canEdit={canEdit}
-        onOpen={() => setRegularRunModal({ mode: "schedule" })}
-        crewId={bundle.crewId}
-        crewName={bundle.crewName}
-      />
 
       {/* 카드 뒷면(크루장·운영진·총관리자 전용) — 요일별 편집기 · 장소 저장/불러오기 · 저장된 훈련 · 훈련표 저장 */}
       {canEdit && view === "back" ? (
@@ -1326,252 +1291,301 @@ export function CrewTrainingBoard({
               <p className="mt-0.5 text-[12px] text-slate-500">{rb.emptyWeekDesc}</p>
             </div>
           ) : (
-            bundle.days.map((day) => {
-              if (!isTrainingDayVotable(day)) {
-                const skippedRegular = Boolean(day.regular_run_skipped);
-                return (
-                  <div
-                    key={`rest-${day.weekday}`}
-                    data-testid={`view-day-${day.weekday}`}
-                    data-skipped-regular={skippedRegular ? "true" : "false"}
-                    className={`flex items-center gap-2 rounded-xl border border-dashed px-2.5 py-1.5 ${
-                      skippedRegular ? "border-emerald-200 bg-emerald-50/40" : "border-sky-100 bg-white/60"
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-extrabold ${
-                        skippedRegular ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-400"
-                      }`}
-                    >
-                      {day.weekday_label}
-                    </span>
-                    <span className="w-9 text-[10.5px] font-semibold tabular-nums text-slate-400">
-                      {day.schedule_date ? day.schedule_date.slice(5).replace("-", ".") : ""}
-                    </span>
-                    {skippedRegular ? (
-                      <span
-                        data-testid={`view-day-skipped-${day.weekday}`}
-                        className="min-w-0 flex-1 truncate text-[11.5px] font-extrabold text-emerald-700"
+            <div className="panel overflow-hidden !p-0" data-testid="training-week-list">
+              <ul className="divide-y divide-sky-50">
+                {bundle.days.map((day) => {
+                  if (!isTrainingDayVotable(day)) {
+                    const skippedRegular = Boolean(day.regular_run_skipped);
+                    return (
+                      <li
+                        key={`rest-${day.weekday}`}
+                        data-testid={`view-day-${day.weekday}`}
+                        data-skipped-regular={skippedRegular ? "true" : "false"}
+                        className={`flex items-center gap-2 px-2.5 py-2 ${skippedRegular ? "bg-emerald-50/40" : ""}`}
                       >
-                        {rb.skippedRegularRow}
-                      </span>
-                    ) : (
-                      <span className="text-[11.5px] text-slate-400">{restLabel(day, rb)}</span>
-                    )}
-                    {canEdit && skippedRegular ? (
-                      <button
-                        type="button"
-                        data-testid={`view-day-edit-${day.weekday}`}
-                        onClick={() =>
-                          setRegularRunModal({ mode: "week", dateKey: day.schedule_date ?? undefined })
-                        }
-                        className="ml-auto shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
-                      >
-                        {rb.editBtn}
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              }
-              const pending = busy === `signup-${day.id ?? day.schedule_date ?? day.weekday}`;
-              const timesLabel = formatTrainingTimesLabel(day.training_time);
-              const firstLine = day.training_summary.trim().split("\n")[0] ?? "";
-              return (
-                <div
-                  key={`day-${day.weekday}`}
-                  data-testid={`view-day-${day.weekday}`}
-                  data-focused={focusWeekday === day.weekday ? "true" : undefined}
-                  className={`panel overflow-hidden !p-0 ${focusWeekday === day.weekday ? "ring-2 ring-blue-400 " : ""}${
-                    day.is_regular_run ? "border-emerald-200" : ""
-                  }`}
-                >
-                  <div className="flex items-center gap-2 px-2.5 py-2">
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                      onClick={() => {
-                        if (!isGuest && day.id) setParticipantDayId(day.id);
-                      }}
-                      aria-label={
-                        isGuest
-                          ? formatMessage(rb.ariaGuestSchedule, { day: localizeWeekday(day.weekday_label, locale) })
-                          : formatMessage(rb.ariaParticipants, { day: localizeWeekday(day.weekday_label, locale) })
-                      }
-                    >
-                      <span className="flex w-8 shrink-0 flex-col items-center">
                         <span
-                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg text-[12px] font-extrabold text-white ${
-                            day.is_regular_run ? "bg-emerald-600" : "bg-blue-600"
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-extrabold ${
+                            skippedRegular ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-400"
                           }`}
                         >
                           {day.weekday_label}
                         </span>
-                        <span className="mt-0.5 text-[9.5px] font-bold tabular-nums text-slate-400">
+                        <span className="w-9 shrink-0 text-[10.5px] font-semibold tabular-nums text-slate-400">
                           {day.schedule_date ? day.schedule_date.slice(5).replace("-", ".") : ""}
                         </span>
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        {day.is_regular_run ? (
-                          <span className="flex flex-wrap items-center gap-1">
+                        {skippedRegular ? (
+                          <span
+                            data-testid={`view-day-skipped-${day.weekday}`}
+                            className="min-w-0 flex-1 truncate text-[11.5px] font-extrabold text-emerald-700"
+                          >
+                            {rb.skippedRegularRow}
+                          </span>
+                        ) : (
+                          <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-slate-400">{restLabel(day, rb)}</span>
+                        )}
+                        {canEdit && skippedRegular ? (
+                          <button
+                            type="button"
+                            data-testid={`view-day-edit-${day.weekday}`}
+                            onClick={() => setRegularRunModal({ mode: "week", dateKey: day.schedule_date ?? undefined })}
+                            className="ml-auto shrink-0 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-[11px] font-extrabold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                          >
+                            {rb.editBtn}
+                          </button>
+                        ) : null}
+                      </li>
+                    );
+                  }
+                  const pending = busy === `signup-${day.id ?? day.schedule_date ?? day.weekday}`;
+                  const timesLabel = formatTrainingTimesLabel(day.training_time);
+                  const firstLine = day.training_summary.trim().split("\n")[0] ?? "";
+                  const isOpen = openDay === day.weekday;
+                  const dayLabel = localizeWeekday(day.weekday_label, locale);
+                  // 정기런 줄은 "🏃 정기런" 배지로 이미 보이므로 제목이 같은 말이면 겹쳐 쓰지 않는다
+                  const summaryTitle = day.is_regular_run
+                    ? firstLine && !/^(🏃\s*)?정기런$/.test(firstLine.trim())
+                      ? firstLine
+                      : ""
+                    : firstLine || rb.rowTrainingFallback;
+                  return (
+                    <li
+                      key={`day-${day.weekday}`}
+                      data-testid={`view-day-${day.weekday}`}
+                      data-open={isOpen ? "true" : "false"}
+                      data-focused={focusWeekday === day.weekday ? "true" : undefined}
+                      className={`${focusWeekday === day.weekday ? "bg-blue-50/40 ring-1 ring-inset ring-blue-300 " : ""}${isOpen ? "bg-sky-50/40" : ""}`}
+                    >
+                      {/* 1줄 요약 — 요일 · 날짜 · 정기런/훈련명 · 🙋N명(참여자 목록) · [참여] ↔ [✓ 참여] 1탭 토글 */}
+                      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                        <button
+                          type="button"
+                          data-testid={`view-day-toggle-${day.weekday}`}
+                          aria-expanded={isOpen}
+                          aria-label={formatMessage(rb.viewDayToggleAria, { day: dayLabel })}
+                          onClick={() => setOpenDay(isOpen ? null : day.weekday)}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-extrabold text-white ${
+                              day.is_regular_run ? "bg-emerald-600" : "bg-blue-600"
+                            }`}
+                          >
+                            {day.weekday_label}
+                          </span>
+                          <span className="w-8 shrink-0 text-[10.5px] font-bold tabular-nums text-slate-400">
+                            {day.schedule_date ? day.schedule_date.slice(5).replace("-", ".") : ""}
+                          </span>
+                          {day.is_regular_run ? (
                             <span
                               data-testid={`view-day-regular-${day.weekday}`}
                               className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700"
                             >
                               {rb.chipRegular}
                             </span>
-                            {day.is_projected_regular_run ? (
-                              <span
-                                data-testid={`view-day-recurring-${day.weekday}`}
-                                className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
-                              >
-                                {rb.chipWeekly}
-                              </span>
-                            ) : null}
-                            {day.regular_run_customized ? (
-                              <span
-                                data-testid={`view-day-customized-${day.weekday}`}
-                                className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
-                              >
-                                {rb.chipCustomized}
-                              </span>
-                            ) : null}
-                            {day.regular_run_skipped ? (
-                              <span
-                                data-testid={`view-day-skipped-${day.weekday}`}
-                                className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
-                              >
-                                {rb.chipRegularSkipped}
-                              </span>
-                            ) : null}
+                          ) : null}
+                          {summaryTitle ? (
+                            <span
+                              className="min-w-0 flex-1 truncate text-[12.5px] font-extrabold text-slate-900"
+                              title={day.training_summary}
+                            >
+                              {summaryTitle}
+                            </span>
+                          ) : (
+                            <span className="min-w-0 flex-1" />
+                          )}
+                          {timesLabel ? (
+                            <span className="hidden shrink-0 text-[10.5px] font-bold tabular-nums text-blue-700 sm:inline">
+                              🕒 {timesLabel}
+                            </span>
+                          ) : null}
+                          <svg
+                            viewBox="0 0 24 24"
+                            className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.6}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </button>
+                        {day.id ? (
+                          <button
+                            type="button"
+                            data-testid={`view-day-count-${day.weekday}`}
+                            data-count={day.signup_count}
+                            aria-haspopup="dialog"
+                            aria-label={formatMessage(rb.viewCountAria, { day: dayLabel, n: day.signup_count })}
+                            onClick={() => setParticipantDayId(day.id)}
+                            className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-blue-100 bg-blue-50/70 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 tabular-nums transition hover:border-blue-300 hover:bg-blue-100 active:scale-95"
+                          >
+                            🙋 {day.signup_count}
+                          </button>
+                        ) : (
+                          <span className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-blue-100 bg-blue-50/50 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700/70 tabular-nums">
+                            🙋 {day.signup_count}
                           </span>
-                        ) : null}
-                        <span
-                          className={`block text-[13.5px] font-extrabold leading-snug text-slate-900 ${
-                            day.is_regular_run ? "mt-1 line-clamp-3 whitespace-pre-line" : "truncate"
-                          }`}
-                          title={day.training_summary}
-                        >
-                          {day.is_regular_run ? day.training_summary.trim() : firstLine}
-                        </span>
-                        {timesLabel || day.target_distance || day.target_pace || day.location_label ? (
-                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-slate-500">
-                            {timesLabel ? <span className="tabular-nums text-blue-700">🕒 {timesLabel}</span> : null}
-                            {day.target_distance ? <span>🎯 {day.target_distance}</span> : null}
-                            {day.target_pace ? <span>⚡ {day.target_pace}</span> : null}
-                            {day.location_label ? (
-                              <span className="inline-flex min-w-0 items-center gap-1">
-                                <span className="truncate">📍 {day.location_label}</span>
-                                {day.map_href ? (
-                                  <a
-                                    href={day.map_href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="shrink-0 text-[10.5px] font-bold text-blue-600 hover:underline"
-                                  >
-                                    {rb.mapLink}
-                                  </a>
-                                ) : null}
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : null}
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold">
-                          <span className={day.signup_count > 0 ? "text-blue-700" : "text-slate-400"}>
-                            {formatMessage(rb.signupCount, { n: day.signup_count })}
-                          </span>
-                          {day.signups.length > 0 ? (
-                            <span className="min-w-0 max-w-full truncate font-semibold text-slate-500">
-                              {day.signups.map((s) => s.member_name).join(", ")}
+                        )}
+                        {isGuest && guestLoginHref ? (
+                          <Link
+                            href={guestLoginHref}
+                            data-testid={`signup-login-${day.weekday}`}
+                            aria-label={formatMessage(rb.ariaLoginToJoin, { day: dayLabel })}
+                            className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-blue-300 bg-white px-2.5 text-[11px] font-extrabold text-blue-700 transition hover:bg-blue-50"
+                          >
+                            {rb.join}
+                          </Link>
+                        ) : (
+                          <CompactRsvpToggle
+                            testId={`signup-toggle-${day.weekday}`}
+                            active={day.is_signed_up}
+                            pending={pending}
+                            disabled={!day.id && !day.is_projected_regular_run}
+                            joinLabel={rb.toggleJoin}
+                            joinedLabel={rb.toggleJoined}
+                            pendingLabel={rb.processing}
+                            ariaLabelJoin={rb.toggleAriaInactive}
+                            ariaLabelCancel={rb.toggleAriaActive}
+                            onToggle={() => toggleSignup(day)}
+                          />
+                        )}
+                      </div>
+
+                      {/* 요일을 탭하면 펼쳐지는 상세 — 훈련 내용 · 시간/거리/페이스/장소 · 출석 현황 · 링크/출석 관리/수정 */}
+                      {isOpen ? (
+                        <div className="border-t border-sky-100 bg-sky-50/30 px-2.5 pt-2 pb-2.5" data-testid={`view-day-detail-${day.weekday}`}>
+                          {day.is_projected_regular_run || day.regular_run_customized || day.regular_run_skipped ? (
+                            <div className="mb-1 flex flex-wrap items-center gap-1">
+                              {day.is_projected_regular_run ? (
+                                <span
+                                  data-testid={`view-day-recurring-${day.weekday}`}
+                                  className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                                >
+                                  {rb.chipWeekly}
+                                </span>
+                              ) : null}
+                              {day.regular_run_customized ? (
+                                <span
+                                  data-testid={`view-day-customized-${day.weekday}`}
+                                  className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700"
+                                >
+                                  {rb.chipCustomized}
+                                </span>
+                              ) : null}
+                              {day.regular_run_skipped ? (
+                                <span
+                                  data-testid={`view-day-skipped-${day.weekday}`}
+                                  className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700"
+                                >
+                                  {rb.chipRegularSkipped}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {day.training_summary.trim() ? (
+                            <p
+                              className={`text-[12.5px] font-bold leading-relaxed text-slate-800 ${
+                                day.is_regular_run ? "whitespace-pre-line" : ""
+                              }`}
+                            >
+                              {day.training_summary.trim()}
+                            </p>
+                          ) : null}
+                          {timesLabel || day.target_distance || day.target_pace || day.location_label ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] font-bold text-slate-600">
+                              {timesLabel ? <span className="tabular-nums text-blue-700">🕒 {timesLabel}</span> : null}
+                              {day.target_distance ? <span>🎯 {day.target_distance}</span> : null}
+                              {day.target_pace ? <span>⚡ {day.target_pace}</span> : null}
+                              {day.location_label ? (
+                                <span className="inline-flex min-w-0 items-center gap-1">
+                                  <span className="truncate">📍 {day.location_label}</span>
+                                  {day.map_href ? (
+                                    <a
+                                      href={day.map_href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="shrink-0 text-[10.5px] font-bold text-blue-600 hover:underline"
+                                    >
+                                      {rb.mapLink}
+                                    </a>
+                                  ) : null}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {day.regular_run_alongside ? (
+                            <span
+                              data-testid={`view-day-alongside-${day.weekday}`}
+                              className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-extrabold text-emerald-700"
+                            >
+                              <span className="rounded-full bg-emerald-50 px-1.5 py-0.5">{rb.chipRegular}</span>
+                              {day.regular_run_alongside.time ? (
+                                <span className="tabular-nums">🕒 {day.regular_run_alongside.time}</span>
+                              ) : null}
+                              {day.regular_run_alongside.location ? <span>📍 {day.regular_run_alongside.location}</span> : null}
                             </span>
                           ) : null}
                           {day.is_regular_run ? (
-                            <span
-                              data-testid={`view-day-attendance-${day.weekday}`}
-                              className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
-                            >
-                              {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
-                            </span>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold">
+                              <span
+                                data-testid={`view-day-attendance-${day.weekday}`}
+                                className={day.attended_member_ids.length > 0 ? "text-emerald-700" : "text-emerald-600/80"}
+                              >
+                                {formatMessage(rb.attendCount, { n: day.attended_member_ids.length })}
+                              </span>
+                            </div>
                           ) : null}
-                        </span>
-                        {day.regular_run_alongside ? (
-                          <span
-                            data-testid={`view-day-alongside-${day.weekday}`}
-                            className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-extrabold text-emerald-700"
-                          >
-                            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5">{rb.chipRegular}</span>
-                            {day.regular_run_alongside.time ? (
-                              <span className="tabular-nums">🕒 {day.regular_run_alongside.time}</span>
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <ShareLinkButton
+                              testId={`day-share-${day.weekday}`}
+                              url={trainingShareUrl(day.schedule_date)}
+                              label="🔗"
+                              title={formatMessage(rb.dayShareTitle, { day: dayLabel, date: day.schedule_date ?? "" })}
+                              shareTitle={formatMessage(rb.dayShareTitleText, { crew: bundle.crewName, label: day.schedule_date_label ?? bundle.weekLabel })}
+                              shareText={rb.shareText}
+                              className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-[12px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+                            />
+                            {canEdit && day.is_regular_run && day.id ? (
+                              <button
+                                type="button"
+                                data-testid={`attendance-manage-open-${day.weekday}`}
+                                onClick={() => {
+                                  setAttendanceQuery("");
+                                  setAttendanceDayId(day.id);
+                                }}
+                                className="inline-flex h-7 shrink-0 items-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+                              >
+                                {rb.attendanceManage}
+                              </button>
                             ) : null}
-                            {day.regular_run_alongside.location ? (
-                              <span>📍 {day.regular_run_alongside.location}</span>
+                            {canEdit ? (
+                              <button
+                                type="button"
+                                data-testid={`view-day-edit-${day.weekday}`}
+                                aria-label={formatMessage(rb.ariaEditSchedule, { day: dayLabel })}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  editScheduleDay(day);
+                                }}
+                                className="inline-flex h-7 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
+                              >
+                                {rb.editBtn}
+                              </button>
                             ) : null}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <ShareLinkButton
-                        testId={`day-share-${day.weekday}`}
-                        url={trainingShareUrl(day.schedule_date)}
-                        label="🔗"
-                        title={formatMessage(rb.dayShareTitle, { day: localizeWeekday(day.weekday_label, locale), date: day.schedule_date ?? "" })}
-                        shareTitle={formatMessage(rb.dayShareTitleText, { crew: bundle.crewName, label: day.schedule_date_label ?? bundle.weekLabel })}
-                        shareText={rb.shareText}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white text-[13px] leading-none text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-                      />
-                      {isGuest && guestLoginHref ? (
-                        <Link
-                          href={guestLoginHref}
-                          data-testid={`signup-login-${day.weekday}`}
-                          aria-label={formatMessage(rb.ariaLoginToJoin, { day: localizeWeekday(day.weekday_label, locale) })}
-                          className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-blue-400 bg-blue-50 px-3 text-[11px] font-extrabold text-blue-700 transition hover:bg-blue-100"
-                        >
-                          {rb.join}
-                        </Link>
-                      ) : (
-                        <ParticipationToggle
-                          testId={`signup-toggle-${day.weekday}`}
-                          active={day.is_signed_up}
-                          pending={pending}
-                          disabled={!day.id && !day.is_projected_regular_run}
-                          onToggle={() => toggleSignup(day)}
-                        />
-                      )}
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          data-testid={`view-day-edit-${day.weekday}`}
-                          aria-label={formatMessage(rb.ariaEditSchedule, { day: localizeWeekday(day.weekday_label, locale) })}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            editScheduleDay(day);
-                          }}
-                          className="inline-flex h-6 w-[5.1rem] items-center justify-center rounded-lg border border-sky-200 bg-white text-[10.5px] font-extrabold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
-                        >
-                          {rb.editBtn}
-                        </button>
+                          </div>
+                          {canEdit && day.is_regular_run && day.id ? (
+                            <p className="mt-1.5 text-[10.5px] leading-snug font-bold text-emerald-700">{rb.attendanceNote}</p>
+                          ) : null}
+                        </div>
                       ) : null}
-                    </div>
-                  </div>
-                  {canEdit && day.is_regular_run && day.id ? (
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-emerald-100/70 bg-emerald-50/30 px-2.5 py-1.5">
-                      <span className="text-[10.5px] font-bold text-emerald-700">
-                        {rb.attendanceNote}
-                      </span>
-                      <button
-                        type="button"
-                        data-testid={`attendance-manage-open-${day.weekday}`}
-                        onClick={() => setAttendanceDayId(day.id)}
-                        className="inline-flex h-7 shrink-0 items-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-                      >
-                        {rb.attendanceManage}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
           {mySignedCount > 0 ? (
             <p className="text-center text-[11.5px] font-semibold text-blue-700">
@@ -1957,7 +1971,10 @@ export function CrewTrainingBoard({
       <CrewModal
         open={attendanceDay != null}
         onOpenChange={(open) => {
-          if (!open) setAttendanceDayId(null);
+          if (!open) {
+            setAttendanceDayId(null);
+            setAttendanceQuery("");
+          }
         }}
         title={
           attendanceDay
@@ -1984,13 +2001,61 @@ export function CrewTrainingBoard({
                 {formatMessage(rb.attendanceMembers, { n: bundle.members.length })}
               </span>
             </div>
+            {/* 크루원 이름 검색 — 부분 일치 + 한글 초성(예: ㄱㅊ → 김철수) · 입력칸 오른쪽 × 로 지우기 */}
+            <div data-testid="training-attendance-search-wrap">
+              <div className="relative">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.2-3.2" />
+                </svg>
+                <input
+                  type="text"
+                  data-testid="training-attendance-search"
+                  aria-label={rb.attendanceSearchAria}
+                  className="field !h-9 !py-0 !pr-8 !pl-8 !text-[12.5px]"
+                  placeholder={rb.attendanceSearchPh}
+                  value={attendanceQuery}
+                  maxLength={30}
+                  autoComplete="off"
+                  inputMode="text"
+                  onChange={(e) => setAttendanceQuery(e.target.value)}
+                />
+                {attendanceQuery ? (
+                  <button
+                    type="button"
+                    data-testid="training-attendance-search-clear"
+                    aria-label={rb.attendanceSearchClear}
+                    onClick={() => setAttendanceQuery("")}
+                    className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    ✕
+                  </button>
+                ) : null}
+              </div>
+            </div>
             {attendanceChecklist.length === 0 ? (
               <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500">
                 {rb.noAttendanceMembers}
               </p>
+            ) : attendanceFiltered.length === 0 ? (
+              <p
+                data-testid="training-attendance-empty"
+                className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] font-semibold text-slate-500"
+              >
+                {rb.attendanceNoMatch}
+              </p>
             ) : (
-              <ul className="max-h-[340px] space-y-1.5 overflow-y-auto" data-testid="training-attendance-list">
-                {attendanceChecklist.map((row) => {
+              <ul className="max-h-[300px] space-y-1.5 overflow-y-auto" data-testid="training-attendance-list">
+                {attendanceFiltered.map((row) => {
                   const role = roleBadgeLabel(row.crewRole, rb);
                   const busyRow = busy === `attendance-${attendanceDay.id}-${row.memberId}`;
                   return (
@@ -2182,13 +2247,20 @@ export function CrewTrainingBoard({
               >
                 {m.common.close}
               </button>
-              <ParticipationToggle
-                testId="modal-signup-toggle"
-                active={participantDay.is_signed_up}
-                pending={busy === `signup-${participantDay.id ?? participantDay.schedule_date ?? participantDay.weekday}`}
-                disabled={!participantDay.id && !participantDay.is_projected_regular_run}
-                onToggle={() => toggleSignup(participantDay)}
-              />
+              {isGuest ? null : (
+                <CompactRsvpToggle
+                  testId="modal-signup-toggle"
+                  active={participantDay.is_signed_up}
+                  pending={busy === `signup-${participantDay.id ?? participantDay.schedule_date ?? participantDay.weekday}`}
+                  disabled={!participantDay.id && !participantDay.is_projected_regular_run}
+                  joinLabel={rb.toggleJoin}
+                  joinedLabel={rb.toggleJoined}
+                  pendingLabel={rb.processing}
+                  ariaLabelJoin={rb.toggleAriaInactive}
+                  ariaLabelCancel={rb.toggleAriaActive}
+                  onToggle={() => toggleSignup(participantDay)}
+                />
+              )}
             </div>
           </div>
         ) : null}
