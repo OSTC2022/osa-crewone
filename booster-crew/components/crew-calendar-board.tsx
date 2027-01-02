@@ -181,8 +181,6 @@ export function CrewCalendarBoard({
   initialDdaySetting,
   initialDday,
   initialShareToken = null,
-  initialShareRsvpEnabled = true,
-  canManageShare,
   publicToken,
   initialSelectedDate = null,
   initialFocusEventId = null,
@@ -192,10 +190,6 @@ export function CrewCalendarBoard({
   initialDday: CrewDday | null;
   /** 이미 만들어진 캘린더 공유 토큰(있으면 재사용 — 링크를 다시 만들지 않는다) */
   initialShareToken?: string | null;
-  /** 공개 캘린더 비로그인 참여 체크 받기 상태(기본 true) */
-  initialShareRsvpEnabled?: boolean;
-  /** 공유 끄기 버튼 표시 여부(크루장·운영진·플랫폼 관리자) */
-  canManageShare?: boolean;
   /** 공개 공유 링크(/cal/{token}) 모드 */
   publicToken?: string;
   /** 딥링크 — ?date=YYYY-MM-DD 로 바로 선택할 날짜 */
@@ -207,7 +201,6 @@ export function CrewCalendarBoard({
   const crewId = initialMonth.crewId;
   const canManage = initialMonth.canManage;
   const isPublicView = Boolean(publicToken);
-  const canDisableShare = canManageShare ?? canManage;
   // 🌍 화면 문구 — 국가 쿠키 기준 ko/en (KR 은 기존 한국어 그대로)
   const { locale: uiLocale, m } = useI18n();
   const cb = m.calBoard;
@@ -216,9 +209,6 @@ export function CrewCalendarBoard({
   const [ddaySetting, setDdaySetting] = useState<CrewDdaySetting>(initialDdaySetting);
   const [dday, setDday] = useState<CrewDday | null>(initialDday);
   const [shareToken, setShareToken] = useState<string | null>(initialShareToken);
-  const [shareRsvpEnabled, setShareRsvpEnabled] = useState(initialShareRsvpEnabled);
-  const [shareBusy, setShareBusy] = useState(false);
-  const [rsvpToggleBusy, setRsvpToggleBusy] = useState(false);
   const [rsvpDeleting, setRsvpDeleting] = useState<string | null>(null);
   const [joinBusy, setJoinBusy] = useState<string | null>(null);
   const [attendanceTarget, setAttendanceTarget] = useState<AttendanceManageTarget | null>(null);
@@ -799,72 +789,6 @@ export function CrewCalendarBoard({
     }
   }
 
-  async function disableShare() {
-    if (shareBusy || isPublicView) return;
-    setShareBusy(true);
-    try {
-      const res = await fetch("/api/crew/calendar-share", {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ crewId }),
-      });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (!res.ok || !data || data.ok !== true) {
-        throw new Error((uiLocale === "en" ? null : data?.error) || cb.shareOffError);
-      }
-      setShareToken(null);
-      showToast(cb.shareOffToast);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : cb.shareOffError);
-    } finally {
-      setShareBusy(false);
-    }
-  }
-
-  /* ── 캘린더 공유 다시 켜기 (크루장·운영진) — 끈 뒤에 [공유 켜기] 칩으로 되돌린다 ── */
-  async function enableShare() {
-    if (shareBusy || isPublicView) return;
-    setShareBusy(true);
-    try {
-      const token = await ensureShareToken();
-      if (!token) throw new Error(cb.shareOnError);
-      setShareRsvpEnabled(true);
-      showToast(cb.shareOnToast);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : cb.shareOnError);
-    } finally {
-      setShareBusy(false);
-    }
-  }
-
-  /* ── 공개 캘린더 비로그인 참여 체크 받기 켜기/끄기 (크루장·운영진) ── */
-  async function toggleShareRsvp() {
-    if (rsvpToggleBusy || isPublicView || !shareToken) return;
-    const next = !shareRsvpEnabled;
-    setRsvpToggleBusy(true);
-    try {
-      const res = await fetch("/api/crew/calendar-share", {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ crewId, rsvpEnabled: next }),
-      });
-      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (!res.ok || !data || data.ok !== true) {
-        throw new Error((uiLocale === "en" ? null : data?.error) || cb.rsvpSettingError);
-      }
-      setShareRsvpEnabled(next);
-      showToast(
-        next ? cb.rsvpOnToast : cb.rsvpOffToast,
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : cb.rsvpSettingError);
-    } finally {
-      setRsvpToggleBusy(false);
-    }
-  }
-
   /* ── 공개 캘린더 참여 체크 삭제 (크루장·운영진) ── */
   async function deleteGuestRsvp(rsvpId: string) {
     if (rsvpDeleting) return;
@@ -1072,7 +996,7 @@ export function CrewCalendarBoard({
         className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-emerald-100/70 pt-2.5"
         data-testid={`${testIdBase}-participation-${id}`}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <button
             type="button"
             data-testid={`${testIdBase}-signup-count-${id}`}
@@ -1080,7 +1004,7 @@ export function CrewCalendarBoard({
             aria-haspopup="dialog"
             aria-label={formatMessage(cb.participantsAria, { count: p.signupCount })}
             onClick={() => setParticipantTarget({ kind, id, dateKey, title })}
-            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 ${
+            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 ${
               p.signupCount > 0
                 ? "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100"
                 : "border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:text-blue-700"
@@ -1088,15 +1012,8 @@ export function CrewCalendarBoard({
           >
             {uiLocale === "ko" ? <>👥 참여 {p.signupCount}명</> : formatMessage(cb.participants, { count: p.signupCount })}
           </button>
-          {p.attendedCount > 0 ? (
-            <span
-              data-testid={`${testIdBase}-attended-count-${id}`}
-              className="inline-flex shrink-0 items-center text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
-            >
-              {uiLocale === "ko" ? <>✅ 출석 {p.attendedCount}명</> : formatMessage(cb.attended, { count: p.attendedCount })}
-            </span>
-          ) : null}
           {canManage ? (
+            // 운영진 — 출석 수는 [출석 관리] 버튼 안에 작게 통합(✅ N), 한 줄에 쏙 들어간다
             <button
               type="button"
               data-testid={`${testIdBase}-attendance-manage-${id}`}
@@ -1104,10 +1021,26 @@ export function CrewCalendarBoard({
                 setAttendanceError(null);
                 setAttendanceTarget({ kind, id, dateKey, title });
               }}
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-white px-2.5 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
             >
-              {cb.attendanceManage}
+              {uiLocale === "ko" ? "👥 출석 관리" : cb.attendanceManage}
+              {p.attendedCount > 0 ? (
+                <span
+                  data-testid={`${testIdBase}-attended-count-${id}`}
+                  className="inline-flex items-center rounded-full bg-emerald-50 px-1.5 text-[10px] leading-4 font-extrabold text-emerald-700 tabular-nums"
+                >
+                  ✅ {p.attendedCount}
+                </span>
+              ) : null}
             </button>
+          ) : p.attendedCount > 0 ? (
+            // 일반 크루원 — 운영진이 인정한 출석 수를 작은 글씨로만 보여 준다
+            <span
+              data-testid={`${testIdBase}-attended-count-${id}`}
+              className="inline-flex shrink-0 items-center text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
+            >
+              {uiLocale === "ko" ? <>✅ 출석 {p.attendedCount}명</> : formatMessage(cb.attended, { count: p.attendedCount })}
+            </span>
           ) : null}
         </div>
         <RsvpSwitchToggle
@@ -1138,10 +1071,10 @@ export function CrewCalendarBoard({
 
   return (
     <div className="space-y-4" data-testid="crew-calendar-page" data-month={month.monthKey}>
-      {/* 캘린더 헤더 — 초깔끔 미니멀 (주간 훈련표 헤더와 같은 결)
+      {/* 캘린더 헤더 — 초깔끔 미니멀 **딱 2줄** (주간 훈련표 헤더와 같은 결)
           1줄: [크루 캘린더] ................ [공유 시트 아이콘][링크 복사 아이콘] (글자 없음 · 32×32 원형)
           2줄: [◀][2027년 1월][▶][오늘] .... [＋ 일정 추가]
-          3줄(운영진 전용): [참여 체크 받는 중][공유 끄기/켜기] 슬림 토글 칩 2개만 (카톡 공유 버튼은 우상단 공유 시트 아이콘으로 통합) */}
+          → 바로 아래 범례 · 달력. 공개 캘린더는 모든 크루에 기본 항상 ON 이라 [참여 체크 받는 중][공유 끄기] 3줄 토글 칩은 없다. */}
       <section className="panel relative overflow-hidden p-3.5 sm:p-4">
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
         {/* 1줄 — 제목(아이콘·설명 문구 없음) + 우상단 아이콘 2개: 공유 시트(왼쪽) → 링크 복사(오른쪽) */}
@@ -1231,53 +1164,7 @@ export function CrewCalendarBoard({
           ) : null}
         </div>
 
-        {/* 3줄 (운영진 전용) — 공개 캘린더 참여 체크 · 공유 끄기/켜기 슬림 토글 칩 2개만 간결히 */}
-        {!isPublicView && canDisableShare ? (
-          <div className="relative mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="calendar-share-controls">
-            {shareToken ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="calendar-rsvp-toggle"
-                  aria-pressed={shareRsvpEnabled}
-                  disabled={rsvpToggleBusy}
-                  onClick={() => void toggleShareRsvp()}
-                  title={cb.rsvpToggleTitle}
-                  className={`inline-flex h-7 shrink-0 items-center justify-center rounded-full border px-2.5 text-[10.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
-                    shareRsvpEnabled
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
-                      : "border-slate-200 bg-white text-slate-500 hover:border-sky-300 hover:text-blue-700"
-                  }`}
-                >
-                  🙋 {uiLocale === "ko" ? "참여 체크" : "RSVP"} {shareRsvpEnabled ? cb.rsvpOn : cb.rsvpOff}
-                </button>
-                <button
-                  type="button"
-                  data-testid="calendar-share-disable"
-                  disabled={shareBusy}
-                  onClick={() => void disableShare()}
-                  title={cb.shareOffTitle}
-                  className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white px-2.5 text-[10.5px] font-extrabold whitespace-nowrap text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                >
-                  {cb.shareOff}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                data-testid="calendar-share-enable"
-                disabled={shareBusy}
-                onClick={() => void enableShare()}
-                title={cb.shareOnTitle}
-                className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white px-2.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-              >
-                {cb.shareOn}
-              </button>
-            )}
-          </div>
-        ) : null}
-
-        {/* 범례 — 크루 일정 · 대회 참가 · 정기런 (우측 안내 문구 없음) */}
+        {/* 범례 — 크루 일정 · 대회 참가 · 정기런 (우측 안내 문구 없음 · 운영진 3줄 토글 칩 없음 — 공개 캘린더는 기본 항상 ON) */}
         <div className="relative mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-bold text-slate-500" data-testid="calendar-legend">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden />

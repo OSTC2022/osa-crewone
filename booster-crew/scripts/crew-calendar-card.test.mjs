@@ -39,6 +39,7 @@ registerHooks({
 
 const { buildCalendarParticipantList } = await import("../lib/crew-events.ts");
 const { KO, EN } = await import("../lib/i18n/messages.ts");
+const { normalizeCrewCalendarShareSetting } = await import("../lib/crew-calendar-share.ts");
 
 const BOARD = fs.readFileSync(path.join(ROOT, "components/crew-calendar-board.tsx"), "utf8");
 const SWITCH = fs.readFileSync(path.join(ROOT, "components/rsvp-switch-toggle.tsx"), "utf8");
@@ -161,20 +162,54 @@ test("헤더 — 제목 앞 📅 아이콘·설명 문구 제거 · 우상단 �
   assert.match(BOARD, /const HEADER_ICON_BUTTON_CLASS =\s*"inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full/);
 });
 
-test("헤더 — 카톡 공유 버튼 제거 · 운영진 3줄은 참여 체크·공유 끄기(켜기) 슬림 칩 2개 · 범례 안내 문구 제거", () => {
+test("헤더 — 카톡 공유·3줄 토글 칩 제거로 딱 2줄 · 범례 안내 문구 제거", () => {
   assert.ok(!BOARD.includes("KakaoShareCopyButton"), "카톡 공유 버튼이 남아 있음");
   assert.ok(!BOARD.includes("pickCaptainNoticeRun"));
   assert.ok(!BOARD.includes("calendar-kakao-share"));
-  // 3줄 — 참여 체크 받는 중 / 공유 끄기 · 공유 켜기
-  assert.match(BOARD, /data-testid="calendar-rsvp-toggle"[\s\S]*참여 체크/);
-  assert.match(BOARD, /data-testid="calendar-share-disable"[\s\S]*\{cb\.shareOff\}/);
-  assert.match(BOARD, /data-testid="calendar-share-enable"[\s\S]*\{cb\.shareOn\}/);
-  // 슬림 토글 칩 — h-7 rounded-full
-  assert.equal((BOARD.match(/inline-flex h-7 shrink-0 items-center justify-center rounded-full/g) || []).length, 3);
+  // 공개 캘린더 기본 항상 ON — '참여 체크 받는 중' / '공유 끄기(켜기)' 3줄 칩 줄 자체가 없다
+  assert.ok(!BOARD.includes("calendar-rsvp-toggle"), "참여 체크 토글 칩이 남아 있음");
+  assert.ok(!BOARD.includes("calendar-share-disable"), "공유 끄기 칩이 남아 있음");
+  assert.ok(!BOARD.includes("calendar-share-enable"), "공유 켜기 칩이 남아 있음");
+  assert.ok(!BOARD.includes("calendar-share-controls"), "3줄 공유 컨트롤 줄이 남아 있음");
+  assert.ok(!BOARD.includes("toggleShareRsvp") && !BOARD.includes("disableShare") && !BOARD.includes("enableShare"));
   // 범례 줄 우측 안내 문구 제거
   assert.ok(!BOARD.includes("cb.swipeHint"), "좌우로 밀어 달 이동 안내 문구가 남아 있음");
   // 2줄 — 오늘 · ＋ 일정 추가는 한 줄 compact(h-8)
   assert.match(BOARD, /data-testid="calendar-add-open"[\s\S]*btn-primary ml-auto !h-8/);
+});
+
+/* ── ⑤-b. 공개 캘린더 기본 항상 ON — 명시 OFF 만 예외 ── */
+
+test("공개 캘린더 공유 설정 — 저장된 게 없거나 이상하면 기본 ON · { enabled:false } 만 OFF", () => {
+  // normalizeCrewCalendarShareSetting 은 DB 없이 순수하게 동작한다
+  assert.deepEqual(normalizeCrewCalendarShareSetting(null), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting(undefined), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting({}), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting("not-json"), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting({ enabled: true }), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting({ enabled: "false" }), { enabled: true });
+  assert.deepEqual(normalizeCrewCalendarShareSetting({ enabled: false }), { enabled: false });
+  assert.deepEqual(normalizeCrewCalendarShareSetting(JSON.stringify({ enabled: false })), { enabled: false });
+});
+
+test("공개 캘린더 기본 ON — 캘린더 화면은 토큰을 자동 확보(발급/조회)하고, 공개 조회는 명시 OFF 를 막는다", () => {
+  const SHARE_LIB = fs.readFileSync(path.join(ROOT, "lib/crew-calendar-share.ts"), "utf8");
+  const PAGE = fs.readFileSync(path.join(ROOT, "app/(site)/crews/[id]/(tabs)/calendar/page.tsx"), "utf8");
+  // 크루 캘린더 페이지 — 크루원이 달력만 열어도 공유 토큰이 확보된다(별도 '공유 켜기' 단계 없음)
+  assert.match(PAGE, /getOrEnsureCrewCalendarShare\(crew\.id, viewer\.id\)/);
+  assert.ok(!PAGE.includes("initialShareRsvpEnabled"));
+  // 기본 ON — 명시 OFF 가 아니면 토큰 행을 확보, 명시 OFF 면 null
+  assert.match(SHARE_LIB, /export async function getOrEnsureCrewCalendarShare[\s\S]*?if \(await isCrewCalendarShareExplicitlyOff\(crewId\)\) return null;[\s\S]*?return ensureShareRow\(crewId, createdBy\);/);
+  // 링크·공유 아이콘(POST ensure) — OFF 였다면 다시 켜고 토큰을 확보해 바로 공유
+  assert.match(SHARE_LIB, /export async function ensureCrewCalendarShare[\s\S]*?await writeCrewCalendarShareSetting\(crewId, true\);[\s\S]*?return ensureShareRow\(crewId, createdBy\);/);
+  // 공개 토큰 조회 — 명시 OFF 크루면 null(공개 페이지·API·OG 모두 닫힘)
+  assert.match(SHARE_LIB, /if \(await isCrewCalendarShareExplicitlyOff\(crew\.id\)\) return null;\n\s*return \{ crew, share: toShareInfo\(row\) \};/);
+  // 공유 끄기 = 명시 OFF 저장(crew_site_settings · 새 테이블/컬럼 없음)
+  assert.match(SHARE_LIB, /export async function revokeCrewCalendarShare[\s\S]*?return writeCrewCalendarShareSetting\(crewId, false\);/);
+  assert.match(SHARE_LIB, /CREW_CALENDAR_SHARE_SETTING_PREFIX = "crew_calendar_share_setting:"/);
+  // 링크 복사·공유 아이콘은 beforeUrl 로 토큰을 먼저 확보(POST /api/crew/calendar-share) → 바로 복사·공유
+  assert.match(BOARD, /beforeUrl=\{\(\) => deepUrlWithToken\(\{\}\)\}/);
+  assert.match(BOARD, /async function ensureShareToken\(\)[\s\S]*?fetch\("\/api\/crew\/calendar-share"/);
 });
 
 /* ── ⑥ 새 문구 KO/EN 키·자리표시자 일치 ── */
