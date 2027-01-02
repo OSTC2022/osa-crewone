@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
@@ -392,6 +392,7 @@ export function SharedMarathonBoard({
   const [distancePicker, setDistancePicker] = useState<{ eventId: string; mode: "join" | "edit" } | null>(null);
   const [pickerScope, setPickerScope] = useState<string>(SHARED_SCOPE_SQUARE_VALUE);
   const [cancelEventId, setCancelEventId] = useState<string | null>(null);
+  const countryStripRef = useRef<HTMLDivElement>(null);
 
   const crewId = bundle.crewId;
   const canPinCrew = bundle.canPinCrew;
@@ -445,6 +446,21 @@ export function SharedMarathonBoard({
   function pickCountry(next: SharedMarathonCountryFilter) {
     setCountryPick({ base: globeCountry, value: next });
   }
+  // 국가 칩 가로 스크롤 — 선택된 국가 칩(예: SG·MY)이 화면 밖이면 가운데로 보이게 맞춘다
+  useEffect(() => {
+    const el = countryStripRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!active) return;
+    const elRect = el.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const left = activeRect.left - elRect.left + el.scrollLeft;
+    const right = left + activeRect.width;
+    if (left >= el.scrollLeft + 8 && right <= el.scrollLeft + el.clientWidth - 8) return;
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const target = Math.max(0, Math.min(max, Math.round(left - (el.clientWidth - activeRect.width) / 2)));
+    el.scrollTo({ left: target, behavior: "auto" });
+  }, [countryFilter]);
   const showRegionFilter = shouldShowSharedMarathonRegionFilter(countryFilter);
   const regionFilter = showRegionFilter && regionPick && regionPick.base === countryFilter ? regionPick.value : "전체";
   /** 대회 일정 카톡용 직링크 — 크루방 /crews/{id}/marathon?event= · 광장 /lounge?tab=marathon&event= */
@@ -678,19 +694,22 @@ export function SharedMarathonBoard({
         })();
 
   function countryChipClass(active: boolean): string {
-    return `inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-[12px] font-extrabold transition-colors ${
+    return `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-extrabold transition-colors ${
       active
         ? "border-blue-500 bg-blue-600 text-white shadow-sm"
         : "border-sky-100 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50"
     }`;
   }
 
+  function distanceChipClass(active: boolean): string {
+    return `inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-3 py-1 text-[11.5px] font-bold transition-colors ${
+      active
+        ? "border-blue-500 bg-blue-50 text-blue-700"
+        : "border-sky-100 bg-white text-slate-500 hover:border-sky-300 hover:text-slate-800"
+    }`;
+  }
+
   const myCount = events.filter((e) => e.is_signed_up).length;
-  // 헤더 "다가오는 대회" 는 지금 보는 국가 기준 — 전체(ALL)면 전체
-  const upcomingCount = events.filter(
-    (e) => !e.is_past && (countryFilter === "ALL" || normalizeSharedMarathonCountry(e.country) === countryFilter),
-  ).length;
-  const crewPinnedCount = events.filter((e) => e.is_crew_pinned).length;
 
   const pickerState: ScopePickerState = {
     fixedCrew: isCrewMode ? roomCrew : null,
@@ -701,55 +720,36 @@ export function SharedMarathonBoard({
     currentScopeName: distanceEvent ? distanceEvent.my_signup_scope_crew_name ?? ms.openScope : null,
   };
 
+  const countBadgeClass = (active: boolean) =>
+    `rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${active ? "bg-white/20 text-white" : "bg-sky-50 text-slate-500"}`;
+
   return (
-    <div className="space-y-5" data-testid="shared-marathon-board">
-      <section className="panel p-5 sm:p-6" data-testid="shared-marathon-header">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+    <div className="space-y-4" data-testid="shared-marathon-board">
+      <section className="panel p-4 sm:p-6" data-testid="shared-marathon-header">
+        {/* 제목 + 한 줄 안내 + 보조 링크(링크 복사 · 라이브 트래킹) */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-[21px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl">
+              {isCrewMode ? ms.headingCrew : ms.headingNational}
+            </h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] font-medium leading-snug text-slate-500">
               {isCrewMode && bundle.crewName ? (
-                <span className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-700">{bundle.crewName}</span>
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700">{bundle.crewName}</span>
               ) : null}
-              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-slate-600">{ms.badgeNational}</span>
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">{ms.badgeAuto}</span>
               {!isCrewMode && canViewSignups ? (
                 <span
                   data-testid="shared-marathon-viewer-scope"
-                  className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700"
+                  className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-extrabold text-indigo-700"
                 >
                   {viewerCrews.length > 0
                     ? formatMessage(ms.statusCrew, { names: viewerCrews.map((c) => c.name).join(" · ") })
                     : ms.statusOpen}
                 </span>
               ) : null}
+              <span>{isCrewMode ? ms.introCrew : canViewSignups ? ms.introSignedIn : ms.introGuest}</span>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              {isCrewMode ? ms.headingCrew : ms.headingNational}
-            </h1>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500">
-              {isCrewMode ? ms.introCrew : canViewSignups ? ms.introSignedIn : ms.introGuest}
-            </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11.5px] font-bold text-slate-500">
-            <span className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-1.5">
-              {ms.statUpcoming.split("{count}")[0]}
-              <b className="text-slate-800">{upcomingCount}</b>
-              {ms.statUpcoming.split("{count}")[1]}
-            </span>
-            {bundle.isLoggedIn ? (
-              <span className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-1.5">
-                {ms.statMine.split("{count}")[0]}
-                <b className="text-blue-700">{myCount}</b>
-                {ms.statMine.split("{count}")[1]}
-              </span>
-            ) : null}
-            {isCrewMode && canPinCrew ? (
-              <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5">
-                {ms.statPinned.split("{count}")[0]}
-                <b className="text-amber-700">{crewPinnedCount}</b>
-                {ms.statPinned.split("{count}")[1]}
-              </span>
-            ) : null}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
             <ShareLinkButton
               testId="marathon-share-copy"
               url={marathonShareUrl(focusEventId)}
@@ -757,14 +757,14 @@ export function SharedMarathonBoard({
               title={ms.copyTitle}
               shareTitle={isCrewMode ? formatMessage(ms.shareCrew, { crew: bundle.crewName ?? ms.crewFallback }) : ms.shareNational}
               shareText={ms.shareText}
-              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
             />
             <Link
               href="/live"
               data-testid="shared-marathon-live-link"
-              className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-blue-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-slate-600 transition hover:border-sky-300 hover:bg-sky-50"
             >
-              {ms.liveLink} <span className="text-blue-400">→</span>
+              {ms.liveLink} <span className="text-slate-300">→</span>
             </Link>
           </div>
         </div>
@@ -782,143 +782,141 @@ export function SharedMarathonBoard({
           </div>
         ) : null}
 
-        {/* 🌏 국가(지역) 칩 — 지구본에서 고른 국가가 기본 선택, 건수는 다가오는 대회 기준 */}
-        <div
-          className="mt-4 flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label={ms.countryAria}
-          data-testid="shared-marathon-country-chips"
-        >
-          <button
-            type="button"
-            data-testid="shared-marathon-country-ALL"
-            aria-pressed={countryFilter === "ALL"}
-            onClick={() => pickCountry("ALL")}
-            className={countryChipClass(countryFilter === "ALL")}
-          >
-            {ms.allCountries}
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
-                countryFilter === "ALL" ? "bg-white/20 text-white" : "bg-sky-50 text-slate-500"
-              }`}
-            >
-              {countryCounts.ALL}
-            </span>
-          </button>
-          {SHARED_MARATHON_COUNTRY_CODES.map((code) => {
-            const cfg = getCountry(code);
-            const active = countryFilter === code;
-            return (
-              <button
-                key={code}
-                type="button"
-                data-testid={`shared-marathon-country-${code}`}
-                aria-pressed={active}
-                onClick={() => pickCountry(code)}
-                className={countryChipClass(active)}
+        {/* 검색 + 카테고리별 필터: 국가 · 종목 · 보기 */}
+        <div className="mt-4 space-y-2.5 border-t border-sky-100 pt-3.5">
+          <div className="flex items-center gap-2">
+            <input
+              data-testid="shared-marathon-search"
+              className="field min-w-0 flex-1 !py-2 !text-[13px]"
+              placeholder={ms.searchPh}
+              aria-label={ms.searchAria}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {/* 시/도 지역 필터는 한국(KR)을 볼 때만 — 해외 국가는 도시·주 이름을 검색어로 찾는다 */}
+            {showRegionFilter ? (
+              <select
+                data-testid="shared-marathon-region"
+                aria-label={ms.regionAria}
+                className="field !w-[6.75rem] shrink-0 !px-2 !py-2 !text-[12px] sm:!w-32 sm:!text-[12.5px]"
+                value={regionFilter}
+                onChange={(e) => setRegionPick({ base: countryFilter, value: e.target.value })}
               >
-                {cfg.flag} {locale === "ko" ? cfg.nameKo : cfg.name}
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
-                    active ? "bg-white/20 text-white" : "bg-sky-50 text-slate-500"
-                  }`}
-                >
-                  {countryCounts[code]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                {SHARED_MARATHON_REGIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r === "전체" ? ms.allRegions : localizeRegionFilter(r, locale)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
 
-        <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            data-testid="shared-marathon-search"
-            className="field !py-2 !text-[13px]"
-            placeholder={ms.searchPh}
-            aria-label={ms.searchAria}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {/* 시/도 지역 필터는 한국(KR)을 볼 때만 — 해외 국가는 도시·주 이름을 검색어로 찾는다 */}
-          {showRegionFilter ? (
-            <select
-              data-testid="shared-marathon-region"
-              aria-label={ms.regionAria}
-              className="field !w-full !py-2 !text-[12.5px] sm:!w-32"
-              value={regionFilter}
-              onChange={(e) => setRegionPick({ base: countryFilter, value: e.target.value })}
+          {/* 🌏 국가(지역) — 지구본에서 고른 국가가 기본 선택, 건수는 다가오는 대회 기준. 390px에서도 한 줄 가로 스크롤 */}
+          <div className="min-w-0">
+            <p className="mb-1 text-[10.5px] font-extrabold tracking-wide text-slate-400">{ms.filterCountry}</p>
+            <div
+              ref={countryStripRef}
+              className="no-scrollbar -mx-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
+              role="group"
+              aria-label={ms.countryAria}
+              data-testid="shared-marathon-country-chips"
             >
-              {SHARED_MARATHON_REGIONS.map((r) => (
-                <option key={r} value={r}>
-                  {r === "전체" ? ms.allRegions : localizeRegionFilter(r, locale)}
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            data-testid="shared-marathon-filter-all"
-            aria-pressed={distanceFilter === "all"}
-            onClick={() => setDistanceFilter("all")}
-            className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-bold transition-colors ${
-              distanceFilter === "all"
-                ? "border-blue-500 bg-blue-50 text-blue-700"
-                : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
-            }`}
-          >
-            {ms.all}
-          </button>
-          {SHARED_DISTANCE_FILTERS.map((f) => {
-            const active = distanceFilter === f.id;
-            return (
               <button
-                key={f.id}
                 type="button"
-                data-testid={`shared-marathon-filter-${f.id}`}
-                aria-pressed={active}
-                onClick={() => setDistanceFilter(active ? "all" : f.id)}
-                className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-bold transition-colors ${
-                  active
-                    ? "border-blue-500 bg-blue-50 text-blue-700"
-                    : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
+                data-testid="shared-marathon-country-ALL"
+                aria-pressed={countryFilter === "ALL"}
+                onClick={() => pickCountry("ALL")}
+                className={countryChipClass(countryFilter === "ALL")}
+              >
+                {ms.allCountries}
+                <span className={countBadgeClass(countryFilter === "ALL")}>{countryCounts.ALL}</span>
+              </button>
+              {SHARED_MARATHON_COUNTRY_CODES.map((code) => {
+                const cfg = getCountry(code);
+                const active = countryFilter === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    data-testid={`shared-marathon-country-${code}`}
+                    aria-pressed={active}
+                    onClick={() => pickCountry(code)}
+                    className={countryChipClass(active)}
+                  >
+                    {cfg.flag} {locale === "ko" ? cfg.nameKo : cfg.name}
+                    <span className={countBadgeClass(active)}>{countryCounts[code]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 종목(거리) — 한 줄 가로 스크롤 */}
+          <div className="min-w-0">
+            <p className="mb-1 text-[10.5px] font-extrabold tracking-wide text-slate-400">{ms.filterDistance}</p>
+            <div className="no-scrollbar -mx-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5">
+              <button
+                type="button"
+                data-testid="shared-marathon-filter-all"
+                aria-pressed={distanceFilter === "all"}
+                onClick={() => setDistanceFilter("all")}
+                className={distanceChipClass(distanceFilter === "all")}
+              >
+                {ms.all}
+              </button>
+              {SHARED_DISTANCE_FILTERS.map((f) => {
+                const active = distanceFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    data-testid={`shared-marathon-filter-${f.id}`}
+                    aria-pressed={active}
+                    onClick={() => setDistanceFilter(active ? "all" : f.id)}
+                    className={distanceChipClass(active)}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 보기 토글 — 내 참여 대회(로그인) · 지난 대회 포함 */}
+          <div className="min-w-0">
+            <p className="mb-1 text-[10.5px] font-extrabold tracking-wide text-slate-400">{ms.filterView}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+            {bundle.isLoggedIn ? (
+              <button
+                type="button"
+                data-testid="shared-marathon-filter-mine"
+                aria-pressed={myOnly}
+                onClick={() => setMyOnly((v) => !v)}
+                className={`rounded-full border px-3 py-1 text-[11.5px] font-extrabold transition-colors ${
+                  myOnly
+                    ? "border-blue-500 bg-blue-600 text-white"
+                    : "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300"
                 }`}
               >
-                {f.label}
+                {ms.myRaces}
+                {myCount > 0 ? ` ${myCount}` : ""}
               </button>
-            );
-          })}
-          {bundle.isLoggedIn ? (
+            ) : null}
             <button
               type="button"
-              data-testid="shared-marathon-filter-mine"
-              aria-pressed={myOnly}
-              onClick={() => setMyOnly((v) => !v)}
-              className={`rounded-lg border px-3 py-1 text-[11.5px] font-extrabold transition-colors ${
-                myOnly
-                  ? "border-blue-500 bg-blue-600 text-white"
-                  : "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300"
+              data-testid="shared-marathon-filter-past"
+              aria-pressed={includePast}
+              onClick={() => setIncludePast((v) => !v)}
+              className={`rounded-full border px-3 py-1 text-[11.5px] font-bold transition-colors ${
+                includePast
+                  ? "border-blue-500 bg-blue-50 text-blue-700"
+                  : "border-sky-100 bg-white text-slate-500 hover:border-sky-300 hover:text-slate-800"
               }`}
             >
-              {ms.myRaces}
-              {myCount > 0 ? ` ${myCount}` : ""}
+              {ms.includePast}
             </button>
-          ) : null}
-          <button
-            type="button"
-            data-testid="shared-marathon-filter-past"
-            aria-pressed={includePast}
-            onClick={() => setIncludePast((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-bold transition-colors ${
-              includePast
-                ? "border-blue-500 bg-blue-50 text-blue-700"
-                : "border-sky-100 bg-white text-slate-500 hover:border-sky-300"
-            }`}
-          >
-            {ms.includePast}
-          </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -957,26 +955,50 @@ export function SharedMarathonBoard({
             const pending = busy === `signup-${event.id}`;
             const pinPending = busy === `pin-${event.id}`;
             return (
-              <div
+              <article
                 key={event.id}
                 data-testid={`shared-marathon-event-${event.id}`}
                 data-focus={focusEventId === event.id ? "true" : undefined}
-                className={`panel p-4 ${focusEventId === event.id ? "ring-2 ring-blue-400 " : ""}${
+                className={`panel p-3.5 sm:p-4 ${focusEventId === event.id ? "ring-2 ring-blue-400 " : ""}${
                   event.is_crew_pinned ? "border-amber-300 bg-amber-50/30" : ""
                 }`}
               >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <div className="mt-0.5 flex shrink-0 flex-col items-center gap-0.5">
-                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-[13px] font-extrabold text-white">
-                        {localizeWeekday(event.weekday_label, locale)}
+                <div className="flex items-start gap-3">
+                  {/* 날짜 배지 — 요일 + MM.DD */}
+                  <div className="flex w-10 shrink-0 flex-col items-center gap-1">
+                    <span className="inline-flex h-9 w-10 items-center justify-center rounded-xl bg-blue-600 text-[12.5px] font-extrabold text-white">
+                      {localizeWeekday(event.weekday_label, locale)}
+                    </span>
+                    <span className="text-[10.5px] font-bold tabular-nums text-slate-400">
+                      {event.event_date_label}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    {/* 대회명 + D-day + 접수 상태 */}
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <h2 className="text-[14.5px] font-extrabold leading-snug text-slate-900">{event.title}</h2>
+                      <span
+                        className={`rounded-full border px-1.5 py-0.5 text-[10.5px] font-extrabold tabular-nums ${
+                          event.days_until === 0
+                            ? "border-blue-400 bg-blue-600 text-white"
+                            : event.days_until > 0
+                              ? "border-sky-300 bg-sky-50 text-blue-700"
+                              : "border-slate-200 bg-slate-100 text-slate-400"
+                        }`}
+                      >
+                        {event.day_label}
                       </span>
-                      <span className="text-[10.5px] font-bold tabular-nums text-slate-400">
-                        {event.event_date_label}
+                      <span
+                        className={`rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${sharedMarathonStatusClass(event.status)}`}
+                      >
+                        {sharedMarathonStatusLabel(event.status, locale)}
                       </span>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+
+                    {/* 공식 일정 · 우리 크루 고정 · 장소 */}
+                    {event.is_crew_pinned || event.is_seed || event.location_label || event.region ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] font-semibold text-slate-600">
                         {event.is_crew_pinned ? (
                           <span
                             data-testid={`shared-marathon-pinned-badge-${event.id}`}
@@ -985,23 +1007,6 @@ export function SharedMarathonBoard({
                             {ms.pinnedBadge}
                           </span>
                         ) : null}
-                        <span className="text-[14.5px] font-extrabold leading-snug text-slate-900">{event.title}</span>
-                        <span
-                          className={`rounded-full border px-1.5 py-0.5 text-[10.5px] font-extrabold tabular-nums ${
-                            event.days_until === 0
-                              ? "border-blue-400 bg-blue-600 text-white"
-                              : event.days_until > 0
-                                ? "border-sky-300 bg-sky-50 text-blue-700"
-                                : "border-slate-200 bg-slate-100 text-slate-400"
-                          }`}
-                        >
-                          {event.day_label}
-                        </span>
-                        <span
-                          className={`rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${sharedMarathonStatusClass(event.status)}`}
-                        >
-                          {sharedMarathonStatusLabel(event.status, locale)}
-                        </span>
                         {event.is_seed ? (
                           <span
                             data-testid={`shared-marathon-seed-${event.id}`}
@@ -1010,128 +1015,110 @@ export function SharedMarathonBoard({
                             {ms.seedBadge}
                           </span>
                         ) : null}
-                      </div>
-                      {event.location_label || event.region ? (
-                        <p className="mt-1 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-slate-600">
-                          📍 {[event.region ? localizeProvince(event.region, locale) : "", event.location_label].filter(Boolean).join(" · ")}
-                        </p>
-                      ) : null}
-                      {event.organizer ? (
-                        <p className="mt-0.5 text-[11px] text-slate-400">{formatMessage(ms.organizer, { name: event.organizer })}</p>
-                      ) : null}
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <DistanceBadges distances={event.distances} highlight={event.my_distances} />
-                        {event.registration_end_date ? (
-                          <span className="text-[10.5px] font-semibold text-slate-400">
-                            {formatMessage(ms.regEnd, { date: event.registration_end_date.slice(5).replace("-", ".") })}
-                          </span>
-                        ) : null}
-                        {event.registration_period ? (
-                          <span className="text-[10.5px] text-slate-400">· {event.registration_period}</span>
-                        ) : null}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {event.registration_href ? (
-                          <a
-                            href={event.registration_href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center rounded-full border border-blue-200 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 hover:bg-blue-50"
-                          >
-                            {ms.officialApply}
-                          </a>
-                        ) : null}
-                        {event.registration_href && event.source_platform ? (
-                          <span
-                            data-testid={`shared-marathon-platform-${event.id}`}
-                            className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700"
-                          >
-                            {formatMessage(ms.viaPlatform, { platform: event.source_platform })}
-                          </span>
-                        ) : null}
-                        {event.registration_info_href ? (
-                          <a
-                            href={event.registration_info_href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center rounded-full border border-sky-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600 hover:bg-sky-50"
-                          >
-                            {ms.raceInfo}
-                          </a>
-                        ) : null}
-                        {event.is_signed_up && event.my_distances.length > 0 ? (
-                          <span
-                            data-testid={`shared-marathon-my-scope-${event.id}`}
-                            className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
-                          >
-                            {formatMessage(ms.myDistances, { dist: formatSharedDistancesLabel(event.my_distances) })}
-                            {!isCrewMode && event.my_signup_scope_crew_name
-                              ? ` · ${event.my_signup_scope_crew_name}`
-                              : ""}
+                        {event.location_label || event.region ? (
+                          <span className="min-w-0">
+                            📍 {[event.region ? localizeProvince(event.region, locale) : "", event.location_label].filter(Boolean).join(" · ")}
                           </span>
                         ) : null}
                       </div>
+                    ) : null}
 
-                      {/* 참여자 명단 — 지금 보는 범위(크루방 / 광장 내 크루)의 참여자만. 비로그인은 비노출. 시드(공식 일정) 카드는 DB 대회가 아니라 명단 없음 */}
-                      {event.is_seed ? null : canViewSignups ? (
-                        <div
-                          data-testid={`shared-marathon-participants-${event.id}`}
-                          className="mt-2.5 rounded-xl border border-sky-100 bg-sky-50/50 px-3 py-2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setParticipantEventId(event.id)}
-                            className="inline-flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-600 hover:text-blue-700"
-                          >
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
-                                event.signup_count > 0
-                                  ? "border-blue-300 bg-blue-50 text-blue-700"
-                                  : "border-sky-100 bg-white text-slate-400"
-                              }`}
-                            >
-                              {formatMessage(ms.joinedCount, { count: event.signup_count })}
-                            </span>
-                            {event.signup_count > 0 ? <span className="text-[10.5px]">{ms.rosterLink}</span> : null}
-                          </button>
-                          {event.signups.length > 0 ? (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {event.signups.map((signup) => (
-                                <span
-                                  key={signup.member_id}
-                                  data-testid={`shared-marathon-participant-chip-${event.id}-${signup.member_id}`}
-                                  className="inline-flex flex-wrap items-center gap-1 rounded-full border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-700"
-                                >
-                                  <span>{signup.member_name}</span>
-                                  {!isCrewMode ? <CrewBadge signup={signup} /> : null}
-                                  {signup.distances.length > 0 ? (
-                                    <span className="text-blue-700">{formatSharedDistancesLabel(signup.distances)}</span>
-                                  ) : null}
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <div
-                          data-testid={`shared-marathon-participants-locked-${event.id}`}
-                          className="mt-2.5 rounded-xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-1.5"
-                        >
-                          <Link
-                            href={`/login?next=${encodeURIComponent("/lounge?tab=marathon")}`}
-                            className="text-[11px] font-bold text-slate-500 hover:text-blue-700"
-                          >
-                            {ms.loginRoster}
-                          </Link>
-                        </div>
-                      )}
+                    {/* 종목(거리) + 접수 마감 */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <DistanceBadges distances={event.distances} highlight={event.my_distances} />
+                      {event.registration_end_date ? (
+                        <span className="text-[10.5px] font-semibold text-slate-400">
+                          {formatMessage(ms.regEnd, { date: event.registration_end_date.slice(5).replace("-", ".") })}
+                        </span>
+                      ) : null}
                     </div>
-                  </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
-                    {/* 시드(공식 일정) 카드는 참여 신청·알림·고정 대상이 아니다 — 카드의 공식 신청 아웃링크만 제공 */}
-                    {event.is_seed ? null : (
-                      <>
+                    {/* 공식 신청 · 접수 플랫폼 · 대회 정보 · 내 종목 */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {event.registration_href ? (
+                        <a
+                          href={event.registration_href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white transition-colors hover:bg-blue-700"
+                        >
+                          {ms.officialApply}
+                        </a>
+                      ) : null}
+                      {event.registration_href && event.source_platform ? (
+                        <span
+                          data-testid={`shared-marathon-platform-${event.id}`}
+                          className="inline-flex items-center rounded-lg border border-blue-100 bg-blue-50 px-2 py-1 text-[10px] font-extrabold text-blue-700"
+                        >
+                          {formatMessage(ms.viaPlatform, { platform: event.source_platform })}
+                        </span>
+                      ) : null}
+                      {event.registration_info_href ? (
+                        <a
+                          href={event.registration_info_href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-sky-50"
+                        >
+                          {ms.raceInfo}
+                        </a>
+                      ) : null}
+                      {event.is_signed_up && event.my_distances.length > 0 ? (
+                        <span
+                          data-testid={`shared-marathon-my-scope-${event.id}`}
+                          className="inline-flex items-center rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white"
+                        >
+                          {formatMessage(ms.myDistances, { dist: formatSharedDistancesLabel(event.my_distances) })}
+                          {!isCrewMode && event.my_signup_scope_crew_name
+                            ? ` · ${event.my_signup_scope_crew_name}`
+                            : ""}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* 참여자 명단 — 로그인한 크루원에게만. 시드(공식 일정) 카드는 명단 없음 */}
+                    {event.is_seed ? null : canViewSignups ? (
+                      <div
+                        data-testid={`shared-marathon-participants-${event.id}`}
+                        className="mt-2 flex flex-wrap items-center gap-1.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setParticipantEventId(event.id)}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                            event.signup_count > 0
+                              ? "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300"
+                              : "border-sky-100 bg-sky-50/60 text-slate-400"
+                          }`}
+                        >
+                          {formatMessage(ms.joinedCount, { count: event.signup_count })}
+                          {event.signup_count > 0 ? <span className="text-[10.5px] font-bold">{ms.rosterLink}</span> : null}
+                        </button>
+                        {event.signups.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {event.signups.map((signup) => (
+                              <span
+                                key={signup.member_id}
+                                data-testid={`shared-marathon-participant-chip-${event.id}-${signup.member_id}`}
+                                className="inline-flex flex-wrap items-center gap-1 rounded-full border border-sky-100 bg-sky-50/60 px-2 py-0.5 text-[10.5px] font-bold text-slate-600"
+                              >
+                                <span>{signup.member_name}</span>
+                                {!isCrewMode ? <CrewBadge signup={signup} /> : null}
+                                {signup.distances.length > 0 ? (
+                                  <span className="text-blue-700">{formatSharedDistancesLabel(signup.distances)}</span>
+                                ) : null}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* 카드 하단 액션 — 시드(공식 일정) 카드는 공식 신청 아웃링크만 */}
+                {event.is_seed ? null : (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
                     <ShareLinkButton
                       testId={`shared-marathon-share-${event.id}`}
                       url={marathonShareUrl(event.id)}
@@ -1185,15 +1172,6 @@ export function SharedMarathonBoard({
                       <>
                         <button
                           type="button"
-                          data-testid={`shared-marathon-toggle-${event.id}`}
-                          disabled={pending}
-                          onClick={() => setCancelEventId(event.id)}
-                          className="btn-danger !px-3 !py-1.5 !text-[11.5px]"
-                        >
-                          {pending ? ms.processing : ms.cancelJoin}
-                        </button>
-                        <button
-                          type="button"
                           data-testid={`shared-marathon-change-${event.id}`}
                           disabled={pending}
                           onClick={() => {
@@ -1202,9 +1180,18 @@ export function SharedMarathonBoard({
                             );
                             setDistancePicker({ eventId: event.id, mode: "edit" });
                           }}
-                          className="text-[10.5px] font-bold text-blue-600 hover:underline"
+                          className="rounded-lg px-1.5 py-1.5 text-[11px] font-bold text-blue-600 hover:underline"
                         >
                           {ms.titleEdit}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`shared-marathon-toggle-${event.id}`}
+                          disabled={pending}
+                          onClick={() => setCancelEventId(event.id)}
+                          className="btn-danger !px-3 !py-1.5 !text-[11.5px]"
+                        >
+                          {pending ? ms.processing : ms.cancelJoin}
                         </button>
                       </>
                     ) : (
@@ -1218,11 +1205,9 @@ export function SharedMarathonBoard({
                         {pending ? ms.processing : ms.joinCta}
                       </button>
                     )}
-                      </>
-                    )}
                   </div>
-                </div>
-              </div>
+                )}
+              </article>
             );
           })
         )}
