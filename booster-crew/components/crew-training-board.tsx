@@ -15,6 +15,7 @@ import {
   type RegularRunModalRequest,
 } from "@/components/crew-regular-run-editor";
 import { ShareLinkButton } from "@/components/share-link-button";
+import { MapLinkInput, SmartTimeInput } from "@/components/training-inputs";
 import { buildAttendanceChecklist } from "@/lib/crew-attendance-sync";
 import {
   hasRecurringRegularRun,
@@ -23,6 +24,13 @@ import {
 } from "@/lib/crew-regular-run";
 import { formatKstDateTime } from "@/lib/kst";
 import { buildTrainingShareUrl, clientShareOrigin } from "@/lib/share-links";
+import {
+  presetDayPatch,
+  presetFieldsFromDay,
+  presetFieldsFromRegularSchedule,
+  sanitizeTrainingDayInputs,
+  type TrainingPresetView,
+} from "@/lib/training-input";
 import {
   addDays,
   formatDateWithWeekdayLabel,
@@ -52,7 +60,21 @@ function roleBadgeLabel(role: string, labels: { roleOwner: string; roleManager: 
 
 type DeleteTarget =
   | { kind: "snapshot"; id: string; name: string; isTemplate: boolean }
-  | { kind: "place"; id: string; name: string };
+  | { kind: "place"; id: string; name: string }
+  | { kind: "preset"; id: string; name: string };
+
+/** 프리셋 목록 한 줄 요약 — "17:30 · 장소 · 10km · 5'30\"/km" */
+function presetSummaryLine(preset: TrainingPresetView): string {
+  return [
+    preset.training_time ? `🕒 ${preset.training_time.replace(/,/g, " · ")}` : "",
+    preset.location_label ? `📍 ${preset.location_label}` : "",
+    preset.target_distance ? `🎯 ${preset.target_distance}` : "",
+    preset.target_pace ? `⚡ ${preset.target_pace}` : "",
+    preset.title ? preset.title : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 function draftFromBundle(bundle: TrainingWeekBundle): TrainingDayInput[] {
   return mergeDaysIntoWeek(bundle.days, bundle.weekStart);
@@ -160,8 +182,11 @@ export function CrewTrainingBoard({
   // 앞면(크루원 화면 · 참여) ↔ 뒷면(운영진 편집) 카드 전환 — 운영진만 ↻ 편집 버튼으로 뒤집는다
   const [view, setView] = useState<"front" | "back">("front");
   const [libraryOpen, setLibraryOpen] = useState(false);
-  // 저장된 훈련 아코디언 내부 탭 — 장소 · 훈련 세트 · 지난 주간
-  const [libraryTab, setLibraryTab] = useState<"places" | "templates" | "weeks">("places");
+  // 저장된 훈련 아코디언 내부 탭 — 장소 · 훈련 세트 · 프리셋 · 지난 주간
+  const [libraryTab, setLibraryTab] = useState<"places" | "templates" | "presets" | "weeks">("places");
+  // 훈련 프리셋 저장 모달 — 지금 펼친 요일 내용을 이름 붙여 저장
+  const [presetModalDay, setPresetModalDay] = useState<TrainingWeekday | null>(null);
+  const [presetName, setPresetName] = useState("");
   // 저장된 장소 탭 — 추가/수정 입력과 [장소만 넣기] 대상 요일
   const [newPlaceLabel, setNewPlaceLabel] = useState("");
   const [newPlaceMap, setNewPlaceMap] = useState("");
@@ -322,6 +347,7 @@ export function CrewTrainingBoard({
         weekdays: nextWeekdays,
         time: firstTime ? timeFromDay : (schedule.time ?? ""),
         location: firstTime ? day.location_label : schedule.location,
+        mapUrl: firstTime ? day.map_url : (schedule.mapUrl ?? ""),
         title: schedule.title,
         memo: schedule.memo,
         repeatTraining: firstTime ? Boolean(day.training_summary.trim()) : schedule.repeatTraining,
@@ -529,12 +555,127 @@ export function CrewTrainingBoard({
     });
   }
 
+  /** 프리셋 → 그 요일 초안 채우기 (다른 요일·정기런/숨김 플래그는 그대로) */
+  function applyPresetToDay(weekday: TrainingWeekday, preset: TrainingPresetView, options?: { fromLibrary?: boolean }) {
+    updateDay(weekday, presetDayPatch(preset));
+    if (options?.fromLibrary) {
+      setOpenEditorDay(weekday);
+      window.setTimeout(() => {
+        document
+          .querySelector(`[data-testid="editor-day-body-${weekday}"]`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    }
+    showToast(formatMessage(rb.toastPresetLoaded, { name: preset.name }));
+  }
+
+  function openPresetSave(weekday: TrainingWeekday) {
+    setPresetName("");
+    setPresetModalDay(weekday);
+  }
+
+  async function savePresetFromDay() {
+    const weekday = presetModalDay;
+    if (weekday == null) return;
+    const name = presetName.trim();
+    if (!name) {
+      showMessage({ type: "err", text: rb.errPresetName });
+      return;
+    }
+    const day = draft.find((d) => d.weekday === weekday);
+    if (!day) return;
+    setBusy("save-preset");
+    const result = await post<{ bundle: TrainingWeekBundle; overwritten: boolean }>({
+      action: "save-preset",
+      weekStart: bundle.weekStart,
+      name,
+      kind: "day",
+      ...presetFieldsFromDay(day),
+    });
+    setBusy(null);
+    if (!result.ok) {
+      showMessage({ type: "err", text: result.error });
+      return;
+    }
+    applyLibraryBundle(result.bundle);
+    setPresetModalDay(null);
+    setPresetName("");
+    showToast(formatMessage(result.overwritten ? rb.toastPresetOverwritten : rb.toastPresetSaved, { name }));
+  }
+
+  async function overwritePresetFromDay(preset: TrainingPresetView) {
+    const day = draft.find((d) => d.weekday === libraryTargetDay);
+    if (!day) return;
+    setBusy(`preset-overwrite-${preset.id}`);
+    const result = await post<{ bundle: TrainingWeekBundle }>({
+      action: "save-preset",
+      presetId: preset.id,
+      weekStart: bundle.weekStart,
+      name: preset.name,
+      kind: preset.kind,
+      ...presetFieldsFromDay(day),
+    });
+    setBusy(null);
+    if (!result.ok) {
+      showToast(result.error, "err");
+      return;
+    }
+    applyLibraryBundle(result.bundle);
+    showToast(formatMessage(rb.toastPresetOverwritten, { name: preset.name }));
+  }
+
+  async function overwriteRegularPreset(preset: TrainingPresetView) {
+    setBusy(`preset-overwrite-${preset.id}`);
+    const result = await post<{ bundle: TrainingWeekBundle }>({
+      action: "save-preset",
+      presetId: preset.id,
+      weekStart: bundle.weekStart,
+      name: preset.name,
+      kind: "regular",
+      ...presetFieldsFromRegularSchedule(bundle.regularRun),
+    });
+    setBusy(null);
+    if (!result.ok) {
+      showToast(result.error, "err");
+      return;
+    }
+    applyLibraryBundle(result.bundle);
+    showToast(formatMessage(rb.toastPresetOverwritten, { name: preset.name }));
+  }
+
+  /** 저장 전 초안 검사 — 시간 스마트 포맷("1730"→"17:30")·지도 링크 검증, 실패 시 해당 요일을 펼치고 안내 */
+  function checkDraftForSave(): TrainingDayInput[] | null {
+    const checked = sanitizeTrainingDayInputs(draft);
+    if (!checked.ok) {
+      const { weekday, field, code } = checked.error;
+      const text =
+        field === "time"
+          ? code === "range"
+            ? rb.errTimeRange
+            : rb.errTimeFormat
+          : code === "protocol"
+            ? rb.errMapLinkProtocol
+            : rb.errMapLinkFormat;
+      const day = weekday >= 0 && weekday <= 6 ? (weekday as TrainingWeekday) : null;
+      if (day != null) setOpenEditorDay(day);
+      showMessage({
+        type: "err",
+        text: day != null ? `${wdLabel(day)} · ${text}` : text,
+      });
+      return null;
+    }
+    setDraft(checked.days);
+    return checked.days;
+  }
+
   async function saveWeek() {
+    const days = checkDraftForSave();
+    if (!days) return;
     setBusy("save-week");
     const result = await post<{ bundle: TrainingWeekBundle }>({
       action: "save-week",
       weekStart: bundle.weekStart,
-      days: draft,
+      days,
     });
     setBusy(null);
     if (!result.ok) {
@@ -553,11 +694,13 @@ export function CrewTrainingBoard({
       showMessage({ type: "err", text: rb.errTemplateName });
       return;
     }
+    const days = checkDraftForSave();
+    if (!days) return;
     setBusy("save-template");
     const result = await post<{ bundle: TrainingWeekBundle }>({
       action: "save-template",
       name,
-      days: draft,
+      days,
       weekStart: bundle.weekStart,
     });
     setBusy(null);
@@ -576,7 +719,7 @@ export function CrewTrainingBoard({
     if (!target) return;
     setBusy("delete");
     const result =
-      target.kind === "snapshot"
+      target.kind === "snapshot" || target.kind === "preset"
         ? await post<{ bundle: TrainingWeekBundle }>({ action: "delete-snapshot", snapshotId: target.id })
         : await post<{ bundle: TrainingWeekBundle }>({ action: "delete-place", placeId: target.id });
     setBusy(null);
@@ -590,6 +733,8 @@ export function CrewTrainingBoard({
     if (target.kind === "place") {
       if (editingPlaceId === target.id) cancelEditPlace();
       showToast(formatMessage(rb.toastPlaceDeleted, { name: target.name }));
+    } else if (target.kind === "preset") {
+      showToast(formatMessage(rb.toastPresetDeleted, { name: target.name }));
     } else {
       showMessage({ type: "ok", text: rb.msgSnapshotDeleted });
     }
@@ -968,6 +1113,7 @@ export function CrewTrainingBoard({
             const savedDay = bundle.days.find((d) => d.weekday === day.weekday);
             const signups = savedDay?.signups ?? [];
             const places = bundle.library.places;
+            const presets = bundle.library.presets;
             const savePlaceBusy = busy === `place-${day.weekday}`;
             const isOpen = openEditorDay === day.weekday;
             const hasContent = trainingDayHasContent(day);
@@ -1130,6 +1276,32 @@ export function CrewTrainingBoard({
                     ) : null}
 
                     <div className="space-y-2">
+                      {/* ⚡ 훈련 프리셋 — 1탭으로 제목·시간·장소·지도 링크·거리·페이스·내용 채우기 */}
+                      <div className="flex min-w-0 items-center gap-1.5" data-testid={`day-preset-strip-${day.weekday}`}>
+                        <span className="shrink-0 text-[10.5px] font-extrabold text-slate-400">{rb.presetHeading}</span>
+                        <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5">
+                          {presets.map((preset, index) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              data-testid={`day-preset-chip-${day.weekday}-${index}`}
+                              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-indigo-200 bg-white px-2.5 text-[11px] font-extrabold text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-50 active:scale-95"
+                              title={rb.presetChipTitle}
+                              onClick={() => applyPresetToDay(day.weekday, preset)}
+                            >
+                              {preset.kind === "regular" ? "🏃" : "⚡"} {preset.name}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`day-preset-save-${day.weekday}`}
+                          className="shrink-0 whitespace-nowrap rounded-full border border-sky-200 bg-white px-2 py-1 text-[10.5px] font-extrabold text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
+                          onClick={() => openPresetSave(day.weekday)}
+                        >
+                          {rb.presetSaveBtn}
+                        </button>
+                      </div>
                       <textarea
                         data-testid={`day-summary-${day.weekday}`}
                         aria-label={formatMessage(rb.ariaDaySummary, { day: wdLabel(day.weekday) })}
@@ -1140,13 +1312,14 @@ export function CrewTrainingBoard({
                         onChange={(e) => updateDay(day.weekday, { training_summary: e.target.value })}
                       />
                       <div className="grid gap-2 sm:grid-cols-3">
-                        <input
-                          data-testid={`day-time-${day.weekday}`}
-                          aria-label={formatMessage(rb.ariaDayTime, { day: wdLabel(day.weekday) })}
+                        <SmartTimeInput
+                          testId={`day-time-${day.weekday}`}
+                          ariaLabel={formatMessage(rb.ariaDayTime, { day: wdLabel(day.weekday) })}
                           className="field text-[13px]"
                           placeholder={rb.phTime}
-                          value={day.training_time ?? ""}
-                          onChange={(e) => updateDay(day.weekday, { training_time: e.target.value || null })}
+                          value={day.training_time}
+                          onChange={(next) => updateDay(day.weekday, { training_time: next })}
+                          messages={{ format: rb.errTimeFormat, range: rb.errTimeRange }}
                         />
                         <input
                           data-testid={`day-distance-${day.weekday}`}
@@ -1187,13 +1360,14 @@ export function CrewTrainingBoard({
                               {savePlaceBusy ? m.common.saving : rb.savePlace}
                             </button>
                           </div>
-                          <input
-                            data-testid={`day-map-${day.weekday}`}
-                            aria-label={formatMessage(rb.ariaDayMap, { day: wdLabel(day.weekday) })}
+                          <MapLinkInput
+                            testId={`day-map-${day.weekday}`}
+                            ariaLabel={formatMessage(rb.ariaDayMap, { day: wdLabel(day.weekday) })}
                             className="field text-[13px]"
                             placeholder={rb.phMap}
                             value={day.map_url}
-                            onChange={(e) => updateDay(day.weekday, { map_url: e.target.value })}
+                            onChange={(next) => updateDay(day.weekday, { map_url: next })}
+                            messages={{ protocol: rb.errMapLinkProtocol, format: rb.errMapLinkFormat }}
                           />
                         </div>
 
@@ -1500,18 +1674,21 @@ export function CrewTrainingBoard({
                               {day.target_pace ? <span>⚡ {day.target_pace}</span> : null}
                               {day.location_label ? (
                                 <span className="inline-flex min-w-0 items-center gap-1">
-                                  <span className="truncate">📍 {day.location_label}</span>
                                   {day.map_href ? (
                                     <a
                                       href={day.map_href}
                                       target="_blank"
                                       rel="noopener noreferrer"
+                                      data-testid={`view-day-map-${day.weekday}`}
+                                      title={rb.mapOpenTitle}
                                       onClick={(e) => e.stopPropagation()}
-                                      className="shrink-0 text-[10.5px] font-bold text-blue-600 hover:underline"
+                                      className="min-w-0 truncate rounded text-[11.5px] font-bold text-blue-700 underline decoration-blue-200 underline-offset-2 hover:text-blue-900"
                                     >
-                                      {rb.mapLink}
+                                      📍 {day.location_label} ↗
                                     </a>
-                                  ) : null}
+                                  ) : (
+                                    <span className="truncate">📍 {day.location_label}</span>
+                                  )}
                                 </span>
                               ) : null}
                             </div>
@@ -1649,6 +1826,7 @@ export function CrewTrainingBoard({
                   [
                     { key: "places", label: formatMessage(rb.tabPlaces, { n: bundle.library.places.length }) },
                     { key: "templates", label: formatMessage(rb.tabTemplates, { n: bundle.library.templates.length }) },
+                    { key: "presets", label: formatMessage(rb.tabPresets, { n: bundle.library.presets.length }) },
                     { key: "weeks", label: formatMessage(rb.tabWeeks, { n: bundle.library.weekSnapshots.length }) },
                   ] as const
                 ).map((tab) => {
@@ -1904,6 +2082,113 @@ export function CrewTrainingBoard({
                           </li>
                         ))}
                       </ul>
+                    )}
+                  </div>
+                ) : libraryTab === "presets" ? (
+                  <div data-testid="library-presets-panel" className="space-y-2">
+                    <p className="text-[11.5px] font-extrabold text-slate-600">{rb.presetsHeading}</p>
+                    {bundle.library.presets.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-4 text-center text-[11.5px] text-slate-500">
+                        {rb.noPresets}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <label htmlFor="library-preset-target-day" className="text-[11px] font-extrabold text-slate-600">
+                            {rb.targetDayLabel}
+                          </label>
+                          <select
+                            id="library-preset-target-day"
+                            data-testid="library-preset-target-day"
+                            className="field !w-auto !py-1 !text-[12px] !font-bold"
+                            value={libraryTargetDay}
+                            onChange={(e) => setPlaceTargetDay(Number(e.target.value) as TrainingWeekday)}
+                          >
+                            {Array.from({ length: 7 }, (_, i) => i as TrainingWeekday).map((i) => (
+                              <option key={i} value={i}>
+                                {formatMessage(rb.dayOption, { day: wdLabel(i) })}
+                                {i === openEditorDay ? rb.openSuffix : ""}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-[10.5px] font-semibold text-slate-400">{rb.presetApplyHint}</span>
+                        </div>
+                        <ul className="space-y-1.5" data-testid="library-preset-list">
+                          {bundle.library.presets.map((preset, index) => (
+                            <li
+                              key={preset.id}
+                              data-testid={`library-preset-item-${index}`}
+                              className="rounded-xl border border-sky-100 bg-white px-2.5 py-1.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-extrabold text-slate-900">
+                                  <span
+                                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] leading-none ${
+                                      preset.kind === "regular"
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-indigo-50 text-indigo-700"
+                                    }`}
+                                  >
+                                    {preset.kind === "regular" ? rb.presetKindRegular : rb.presetKindDay}
+                                  </span>
+                                  <span className="truncate">
+                                    {preset.kind === "regular" ? "🏃" : "⚡"} {preset.name}
+                                  </span>
+                                </p>
+                                <p className="mt-0.5 truncate text-[10.5px] font-semibold text-slate-500">
+                                  {presetSummaryLine(preset) || formatKstDateTime(preset.saved_at)}
+                                </p>
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1">
+                                {preset.kind === "day" ? (
+                                  <button
+                                    type="button"
+                                    data-testid={`preset-apply-${index}`}
+                                    className="btn-primary !h-7 !px-3 !py-0 !text-[11px]"
+                                    title={rb.presetChipTitle}
+                                    onClick={() => applyPresetToDay(libraryTargetDay, preset, { fromLibrary: true })}
+                                  >
+                                    {formatMessage(rb.presetApplyBtn, { day: wdLabel(libraryTargetDay) })}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    data-testid={`preset-open-regular-${index}`}
+                                    className="btn-primary !h-7 !px-3 !py-0 !text-[11px]"
+                                    title={rb.presetOpenRegular}
+                                    onClick={() => setRegularRunModal({ mode: "schedule", preset })}
+                                  >
+                                    {rb.presetOpenRegular}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  data-testid={`preset-overwrite-${index}`}
+                                  className="btn-ghost !h-7 !px-2.5 !py-0 !text-[11px]"
+                                  disabled={busy === `preset-overwrite-${preset.id}`}
+                                  title={rb.presetOverwriteTitle}
+                                  onClick={() =>
+                                    preset.kind === "day"
+                                      ? void overwritePresetFromDay(preset)
+                                      : void overwriteRegularPreset(preset)
+                                  }
+                                >
+                                  {busy === `preset-overwrite-${preset.id}` ? m.common.saving : rb.presetOverwriteBtn}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`preset-delete-${index}`}
+                                  aria-label={formatMessage(rb.deleteAria, { name: preset.name })}
+                                  className="btn-danger !h-7 !px-2.5 !py-0 !text-[11px]"
+                                  onClick={() => setDeleteTarget({ kind: "preset", id: preset.id, name: preset.name })}
+                                >
+                                  {rb.deleteBtn}
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
                     )}
                   </div>
                 ) : (
@@ -2372,6 +2657,66 @@ export function CrewTrainingBoard({
         />
       </CrewModal>
 
+      {/* ⚡ 훈련 프리셋 저장 모달 — 펼친 요일의 내용을 이름 붙여 저장 */}
+      <CrewModal
+        open={presetModalDay != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPresetModalDay(null);
+            setPresetName("");
+          }
+        }}
+        title={rb.presetModalTitle}
+        description={
+          presetModalDay != null
+            ? formatMessage(rb.presetModalDesc, { day: wdLabel(presetModalDay) })
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-ghost !px-3.5 !py-2 !text-[12px]"
+              disabled={busy === "save-preset"}
+              onClick={() => {
+                setPresetModalDay(null);
+                setPresetName("");
+              }}
+            >
+              {m.common.cancel}
+            </button>
+            <button
+              type="button"
+              data-testid="preset-save-confirm"
+              className="btn-primary !px-3.5 !py-2 !text-[12px]"
+              disabled={busy === "save-preset" || !presetName.trim()}
+              onClick={() => void savePresetFromDay()}
+            >
+              {busy === "save-preset" ? m.common.saving : rb.presetSaveConfirm}
+            </button>
+          </>
+        }
+      >
+        <label className="mb-1 block text-[12px] font-bold text-slate-700" htmlFor="training-preset-name">
+          {rb.presetNameLabel}
+        </label>
+        <input
+          id="training-preset-name"
+          data-testid="preset-name-input"
+          className="field"
+          placeholder={rb.phPresetName}
+          value={presetName}
+          maxLength={40}
+          onChange={(e) => setPresetName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void savePresetFromDay();
+            }
+          }}
+        />
+      </CrewModal>
+
       {/* 삭제 확인 모달 */}
       <CrewModal
         open={deleteTarget != null}
@@ -2383,10 +2728,12 @@ export function CrewTrainingBoard({
           deleteTarget
             ? deleteTarget.kind === "place"
               ? formatMessage(rb.deletePlaceDesc, { name: deleteTarget.name })
-              : formatMessage(rb.deleteKindDesc, {
-                  kind: deleteTarget.isTemplate ? rb.kindTemplate : rb.kindWeek,
-                  name: deleteTarget.name,
-                })
+              : deleteTarget.kind === "preset"
+                ? formatMessage(rb.deleteKindDesc, { kind: rb.kindPreset, name: deleteTarget.name })
+                : formatMessage(rb.deleteKindDesc, {
+                    kind: deleteTarget.isTemplate ? rb.kindTemplate : rb.kindWeek,
+                    name: deleteTarget.name,
+                  })
             : undefined
         }
         footer={
@@ -2428,6 +2775,9 @@ export function CrewTrainingBoard({
         onClose={() => setRegularRunModal(null)}
         onApplied={applyRegularRunBundle}
         onToast={(text, tone = "ok") => showToast(text, tone)}
+        places={bundle.library.places}
+        presets={bundle.library.presets}
+        onBundle={applyRegularRunBundle}
       />
 
       {/* 장소 저장·불러오기·수정·삭제 — 상단 고정 플로팅 토스트(2.4초 후 사라짐, 레이아웃 밀림 없음) */}

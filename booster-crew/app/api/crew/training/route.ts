@@ -10,6 +10,7 @@ import {
   saveRegularRunSchedule,
   saveRegularRunWeekOverride,
   saveTrainingPlace,
+  saveTrainingPreset,
   saveTrainingTemplate,
   saveTrainingWeek,
   skipRegularRunWeek,
@@ -149,6 +150,7 @@ export async function POST(request: Request) {
         target_distance: str(body.target_distance),
         target_pace: str(body.target_pace),
         location_label: str(body.location_label),
+        ...(Object.prototype.hasOwnProperty.call(body, "map_url") ? { map_url: str(body.map_url) } : {}),
       });
       if (!result.ok) return jsonError(result.error);
       const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
@@ -261,6 +263,26 @@ export async function POST(request: Request) {
       if (!result.ok) return jsonError(result.error);
       const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
       return jsonOk({ snapshot: result.snapshot, bundle });
+    }
+    case "save-preset": {
+      // 훈련 프리셋(내용·스케줄) 저장 · 덮어쓰기 — 주간 훈련 하루(day) · 정기런(regular)
+      const result = await saveTrainingPreset(crewId, member, {
+        presetId: str(body.presetId) || undefined,
+        name: str(body.name),
+        kind: str(body.kind) === "regular" ? "regular" : "day",
+        title: str(body.title),
+        training_summary: str(body.training_summary),
+        training_time: str(body.training_time) || null,
+        target_distance: str(body.target_distance),
+        target_pace: str(body.target_pace),
+        location_label: str(body.location_label),
+        map_url: str(body.map_url),
+        memo: str(body.memo),
+        repeat_training: body.repeat_training === true,
+      });
+      if (!result.ok) return jsonError(result.error);
+      const bundle = await loadTrainingWeekBundle(crew, member, weekParam);
+      return jsonOk({ preset: result.preset, overwritten: result.overwritten, bundle });
     }
     case "delete-snapshot": {
       const snapshotId = str(body.snapshotId);

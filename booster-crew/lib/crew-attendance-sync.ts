@@ -35,6 +35,7 @@ export const TRAINING_MANAGER_ACTIONS = [
   "update-place",
   "delete-place",
   "save-template",
+  "save-preset",
   "delete-snapshot",
   "save-regular-run",
   "save-regular-run-week",
