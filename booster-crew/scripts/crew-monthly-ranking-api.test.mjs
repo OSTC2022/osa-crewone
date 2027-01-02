@@ -928,8 +928,9 @@ test("UI — room/page.tsx 는 SSR 첫 화면을 initial 로 넘기고, 무거�
   for (const removed of ["RankingCarousel", "RankingPrizeRow", "MileageRankingCard", "AttendanceRankingCard", "ranking-month-prev", "ranking-month-next", "?tab=ranking&month="]) {
     assert.ok(!roomPageSource.includes(removed), `${removed} 는 room/page.tsx 에 남아 있지 않는다`);
   }
-  // 기존 상단 헤더·공지 CTA 는 그대로
-  assert.ok(roomPageSource.includes("{renderCaptainNotice(captainNotice)}"));
+  // 상단 큰 크루 카드는 그대로, 카드 바로 아래 공개 캘린더 공지 바(renderCaptainNotice)는 2027-01-02 제거됐다
+  assert.ok(roomPageSource.includes("<RoomUnifiedHeader"));
+  assert.ok(!roomPageSource.includes("renderCaptainNotice"));
 });
 
 test("i18n — 랭킹 전환 오류 문구 KO/EN 이 모두 있다", () => {

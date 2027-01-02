@@ -116,7 +116,7 @@ export function RegularRunCard({
       <div
         data-testid="regular-run-card"
         data-variant="inline"
-        className="flex w-full min-w-0 items-center gap-1.5"
+        className="flex min-w-0 flex-1 items-center gap-1.5"
       >
         <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-500">{rr.cardTitle}</span>
         <button
@@ -146,16 +146,18 @@ export function RegularRunCard({
   };
 
   if (variant === "inline") {
+    // 상단 통합 박스용 슬림 바 — 초록 박스 하나 안에 제목·요일·반복 아이콘과 연필(수정) 아이콘만.
+    //  · 카톡 공유·바깥 수정 버튼은 없앴다(공유는 우상단 아이콘, 편집은 박스 오른쪽 [↻ 편집] 로 이동).
     return (
       <div
         data-testid="regular-run-card"
         data-variant="inline"
         data-enabled={active ? "true" : "false"}
-        className="flex w-full min-w-0 items-center gap-1.5"
+        className="flex min-w-0 flex-1 items-center"
       >
         <span
           title={summary || undefined}
-          className={`inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
+          className={`inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border py-1 pr-1 pl-2.5 ${
             active ? "border-emerald-200 bg-emerald-50/70" : "border-slate-200 bg-slate-50 opacity-80"
           }`}
         >
@@ -175,29 +177,22 @@ export function RegularRunCard({
               🔁
             </span>
           ) : null}
+          {canEdit ? (
+            <button
+              type="button"
+              data-testid="regular-run-card-edit"
+              onClick={onOpen}
+              aria-label={rr.editButton}
+              title={rr.editButton}
+              className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-emerald-700 transition hover:bg-emerald-100 active:scale-95"
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+          ) : null}
         </span>
-        {canEdit && crewId && active ? (
-          <KakaoShareCopyButton
-            testId="regular-run-card-kakao-share"
-            crewName={crewName}
-            run={shareRun}
-            url={buildCalendarShareUrl(clientShareOrigin(), { crewId, date: nextRunDate })}
-            beforeUrl={() => resolvePublicCalendarShareUrl(crewId, { date: nextRunDate })}
-            locale={locale}
-            crewRegularInfo={summary || null}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-          />
-        ) : null}
-        {canEdit ? (
-          <button
-            type="button"
-            data-testid="regular-run-card-edit"
-            onClick={onOpen}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
-          >
-            {rr.editButton}
-          </button>
-        ) : null}
       </div>
     );
   }

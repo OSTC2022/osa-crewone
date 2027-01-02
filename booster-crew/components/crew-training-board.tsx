@@ -882,7 +882,7 @@ export function CrewTrainingBoard({
 
   return (
     <div className="space-y-4">
-      {/* 상단 1개의 컴팩트 컨트롤 박스 — ← 뒤로가기 · 제목/크루명 · 주차 이동 · 편집 · 링크 복사 · 매주 정기런(카톡 공유·수정) */}
+      {/* 상단 1개의 컴팩트 컨트롤 박스 — ← 뒤로가기(공유 링크만) · 제목 · 우상단 공유/링크 아이콘 · 주차 이동 · 매주 정기런 + 편집 */}
       <section className="panel p-3 sm:p-3.5" data-testid="training-board">
         <div className="flex items-center gap-1.5">
           {backHref ? (
@@ -899,20 +899,40 @@ export function CrewTrainingBoard({
               </svg>
             </Link>
           ) : null}
-          <h1 className="shrink-0 text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]" data-testid="training-title">
+          <h1 className="min-w-0 truncate text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]" data-testid="training-title">
             {rb.title}
           </h1>
-          <span
-            data-testid="training-crew-name"
-            className="min-w-0 truncate rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700"
-          >
-            {bundle.crewName}
-          </span>
-          {bundle.isCurrentWeek ? (
-            <span className="ml-auto shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
-              {rb.thisWeekBadge}
-            </span>
-          ) : null}
+          {/* 우상단 아이콘 버튼 2개 (글자 없음) — 공유 시트(왼쪽) · 링크 복사(오른쪽) */}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <ShareLinkButton
+              testId="training-share-button"
+              url={trainingShareUrl()}
+              label={
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+              }
+              ariaLabel={rb.shareCopyAria}
+              busyLabel={<span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />}
+              title={rb.shareCopyTitle}
+              nativeShare
+              nativeFirst
+              nativeTestId="training-share-native-button"
+              nativeLabel={
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+                  <path d="M16 6l-4-4-4 4" />
+                  <path d="M12 2v13" />
+                </svg>
+              }
+              nativeAriaLabel={rb.shareNativeAria}
+              shareTitle={formatMessage(rb.shareTitle, { crew: bundle.crewName, week: bundle.weekLabel })}
+              shareText={rb.shareText}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 disabled:opacity-50"
+              nativeClassName="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 disabled:opacity-50"
+            />
+          </div>
         </div>
 
         <div className="mt-1.5 flex items-center gap-1.5">
@@ -922,28 +942,6 @@ export function CrewTrainingBoard({
           >
             <span className="truncate">📅 {bundle.weekLabel}</span>
           </span>
-          {canEdit ? (
-            <button
-              type="button"
-              data-testid="training-view-flip-button"
-              data-view={view}
-              aria-label={view === "front" ? rb.flipAriaToBack : rb.flipAriaToFront}
-              title={view === "front" ? rb.flipTitleToBack : rb.flipTitleToFront}
-              aria-pressed={view === "back"}
-              onClick={() => setView((v) => (v === "front" ? "back" : "front"))}
-              className={`ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
-                view === "back"
-                  ? "border-blue-500 bg-blue-600 text-white shadow-sm"
-                  : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
-              }`}
-            >
-              <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <path d="M21 3v6h-6" />
-              </svg>
-              {view === "front" ? rb.flipLabelEdit : rb.flipLabelMember}
-            </button>
-          ) : null}
         </div>
 
         <div className="mt-2 flex items-center gap-1" role="group" aria-label={rb.weekNavAria}>
@@ -1026,30 +1024,39 @@ export function CrewTrainingBoard({
           </span>
         </div>
 
-        {/* 공유 링크(모두) + 매주 정기런(카톡 공유·수정) — 같은 박스 안 한 줄에 정리 */}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-sky-50 pt-2">
-          <ShareLinkButton
-            testId="training-share-button"
-            url={trainingShareUrl()}
-            label={rb.shareCopy}
-            title={rb.shareCopyTitle}
-            nativeShare
-            nativeTestId="training-share-native-button"
-            nativeLabel={rb.shareNative}
-            shareTitle={formatMessage(rb.shareTitle, { crew: bundle.crewName, week: bundle.weekLabel })}
-            shareText={rb.shareText}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-            nativeClassName="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-          />
-          <RegularRunCard
-            variant="inline"
-            schedule={bundle.regularRun}
-            canEdit={canEdit}
-            onOpen={() => setRegularRunModal({ mode: "schedule" })}
-            crewId={bundle.crewId}
-            crewName={bundle.crewName}
-          />
-        </div>
+        {/* 구분선 아래 마지막 줄 — 매주 정기런 초록 박스(연필 아이콘 포함) + 오른쪽 [↻ 편집] */}
+        {canEdit || bundle.regularRun.weekdays.length > 0 ? (
+          <div className="mt-2 flex items-center gap-1.5 border-t border-sky-50 pt-2">
+            <RegularRunCard
+              variant="inline"
+              schedule={bundle.regularRun}
+              canEdit={canEdit}
+              onOpen={() => setRegularRunModal({ mode: "schedule" })}
+            />
+            {canEdit ? (
+              <button
+                type="button"
+                data-testid="training-view-flip-button"
+                data-view={view}
+                aria-label={view === "front" ? rb.flipAriaToBack : rb.flipAriaToFront}
+                title={view === "front" ? rb.flipTitleToBack : rb.flipTitleToFront}
+                aria-pressed={view === "back"}
+                onClick={() => setView((v) => (v === "front" ? "back" : "front"))}
+                className={`ml-auto inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition active:scale-95 ${
+                  view === "back"
+                    ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+                    : "border-sky-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700"
+                }`}
+              >
+                <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                {view === "front" ? rb.flipLabelEdit : rb.flipLabelMember}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {message ? (
           <div
