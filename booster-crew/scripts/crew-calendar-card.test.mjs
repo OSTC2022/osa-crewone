@@ -159,7 +159,7 @@ test("카드 — [👥 참여 N명] 버튼이 통합 명단 모달을 열고, �
 
 test("통합 참여/출석 명단 모달 — 운영진 이름 검색 추가(부분 일치 · 초성) · ✕ → 예/아니요 확인 후 제외", () => {
   // 검색은 lib/compact-ui.ts 의 공용 검색 함수 재사용 (부분 일치 + 한글 초성)
-  // 고무줄 달력(PR #132)과 같은 줄에서 import 할 수 있다 — 이름 있는 import 묶음 안에 filterRowsByName 이 있으면 통과
+  // 달력 접기/펼치기 헬퍼와 같은 이름 있는 import 묶음으로 가져올 수 있다
   assert.match(BOARD, /import \{[^}]*\bfilterRowsByName\b[^}]*\} from "@\/lib\/compact-ui"/);
   assert.match(BOARD, /filterRowsByName\(month\.members \?\? \[\], participantQueryTrimmed, \(member\) => member\.name\)/);
   // 검색은 추가 후보만 추린다 — 명단 자체는 검색 중에도 그대로 보인다
