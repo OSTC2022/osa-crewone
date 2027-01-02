@@ -86,6 +86,7 @@ export function RegularRunCard({
   onOpen,
   crewId = "",
   crewName = "",
+  variant = "card",
 }: {
   schedule: CrewRegularRunSchedule;
   canEdit: boolean;
@@ -93,6 +94,8 @@ export function RegularRunCard({
   /** 카톡 공유 버튼용 — 공개 캘린더 토큰 발급에 쓴다 */
   crewId?: string;
   crewName?: string;
+  /** "card" = 별도 카드 박스 · "inline" = 상단 통합 컨트롤 박스 안 1줄 슬림 바 */
+  variant?: "card" | "inline";
 }) {
   const { locale, m } = useI18n();
   const rr = m.regularRunEditor;
@@ -100,6 +103,97 @@ export function RegularRunCard({
   const active = hasRecurringRegularRun(schedule);
   // 아직 설정 전 — 운영진에게만 설정 진입 카드를 조용히 보여 준다 (일반 회원은 숨김)
   if (!configured && !canEdit) return null;
+
+  if (variant === "inline" && !configured) {
+    return (
+      <div
+        data-testid="regular-run-card"
+        data-variant="inline"
+        className="flex w-full min-w-0 items-center gap-1.5"
+      >
+        <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-500">{rr.cardTitle}</span>
+        <button
+          type="button"
+          data-testid="regular-run-card-open"
+          onClick={onOpen}
+          className="btn-primary shrink-0 !h-8 !px-2.5 !py-0 !text-[11px]"
+        >
+          {rr.cardOpen}
+        </button>
+      </div>
+    );
+  }
+
+  const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays, locale);
+  const summary = describeRegularRunSchedule(schedule, locale);
+  // 카톡 공유 문구 — 저장·수정된 정기런 설정으로 '다음 정기런' 1건을 만든다
+  const nextRunDate = nextRegularRunDateOnOrAfter(schedule, todayKstDateKey());
+  const shareRun: EntryRunInfo = {
+    title: regularRunDisplayTitle(schedule, locale),
+    dateKey: nextRunDate,
+    startTime: schedule.time,
+    location: schedule.location,
+    distance: schedule.targetDistance,
+    pace: schedule.targetPace,
+    isRegularRun: true,
+  };
+
+  if (variant === "inline") {
+    return (
+      <div
+        data-testid="regular-run-card"
+        data-variant="inline"
+        data-enabled={active ? "true" : "false"}
+        className="flex w-full min-w-0 items-center gap-1.5"
+      >
+        <span
+          title={summary || undefined}
+          className={`inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${
+            active ? "border-emerald-200 bg-emerald-50/70" : "border-slate-200 bg-slate-50 opacity-80"
+          }`}
+        >
+          <span data-testid="regular-run-card-title" className="shrink-0 text-[11px] font-extrabold text-emerald-800">
+            {rr.cardTitle}
+          </span>
+          <span data-testid="regular-run-card-days" className="truncate text-[11px] font-extrabold text-emerald-700">
+            {formatMessage(rr.everyWeek, { days: daysLabel })}
+          </span>
+          {schedule.repeatTraining ? (
+            <span
+              data-testid="regular-run-card-repeat"
+              aria-label={rr.repeatChip}
+              title={rr.repeatChip}
+              className="shrink-0 text-[10px] leading-none"
+            >
+              🔁
+            </span>
+          ) : null}
+        </span>
+        {canEdit && crewId && active ? (
+          <KakaoShareCopyButton
+            testId="regular-run-card-kakao-share"
+            crewName={crewName}
+            run={shareRun}
+            url={buildCalendarShareUrl(clientShareOrigin(), { crewId, date: nextRunDate })}
+            beforeUrl={() => resolvePublicCalendarShareUrl(crewId, { date: nextRunDate })}
+            locale={locale}
+            crewRegularInfo={summary || null}
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2 text-[11px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+          />
+        ) : null}
+        {canEdit ? (
+          <button
+            type="button"
+            data-testid="regular-run-card-edit"
+            onClick={onOpen}
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11px] font-extrabold whitespace-nowrap text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
+          >
+            {rr.editButton}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
 
   if (!configured) {
     return (
@@ -122,19 +216,6 @@ export function RegularRunCard({
     );
   }
 
-  const daysLabel = formatRegularRunWeekdaysLabel(schedule.weekdays, locale);
-  const summary = describeRegularRunSchedule(schedule, locale);
-  // 카톡 공유 문구 — 저장·수정된 정기런 설정으로 '다음 정기런' 1건을 만든다
-  const nextRunDate = nextRegularRunDateOnOrAfter(schedule, todayKstDateKey());
-  const shareRun: EntryRunInfo = {
-    title: regularRunDisplayTitle(schedule, locale),
-    dateKey: nextRunDate,
-    startTime: schedule.time,
-    location: schedule.location,
-    distance: schedule.targetDistance,
-    pace: schedule.targetPace,
-    isRegularRun: true,
-  };
   return (
     <section
       className={`panel !px-3 !py-2.5 ${active ? "border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "opacity-80"}`}

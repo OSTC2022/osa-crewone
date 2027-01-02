@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { CompactRsvpToggle } from "@/components/compact-rsvp-toggle";
+import { CrewModal } from "@/components/crew-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import {
   CALENDAR_WEEKDAY_LABELS,
@@ -29,12 +31,14 @@ import { entryDateHeading, entryDateLabel, entryRelativeDay, formatEntryAttendee
 import { formatMessage } from "@/lib/i18n/messages";
 import { formatShortDate, weekdayOfDateKey } from "@/lib/kst";
 import {
-  resolveAccordionKey,
-  rsvpToggleActive,
-  rsvpToggleTap,
-  sortDayEntries,
-  toggleAccordionKey,
-} from "@/lib/public-calendar-view";
+  isWeekRowCollapsed,
+  rsvpCompactAction,
+  toggleCalendarViewMode,
+  viewModeAfterDrag,
+  weekRowIndexForDate,
+  type CalendarViewMode,
+} from "@/lib/compact-ui";
+import { resolveAccordionKey, sortDayEntries, toggleAccordionKey } from "@/lib/public-calendar-view";
 
 const EN_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -280,16 +284,15 @@ function buildKakaoReturnPath(selfHref: string, entry: PublicRsvpItem): string |
 /**
  * 공개 캘린더(/cal/{token}) — 카톡방 링크로 1탭 진입한 첫 화면 (원스텝 캘린더 스타일)
  *
- *  1) 맨 위: 크루명 + 월간 달력(< 2027년 1월 > 오늘) — 날짜 셀을 탭하면 즉시 선택 강조
+ *  1) 맨 위: 크루명 + 달력(< 2027년 1월 > 오늘) — 날짜 셀을 탭하면 즉시 선택 강조
  *      · 일정이 있는 날은 종류별 점(파랑=크루 일정 · 초록=정기런), 기본 선택은 ?date= → 오늘 → 가장 가까운 일정 날짜
+ *      · 달력 아래 슬림 핸들(탭 또는 위/아래 터치 드래그)로 월간(6주 전체) ↔ 주간(선택 날짜가 속한 1주만) 고무줄 접기/펼치기
  *  2) 달력 바로 아래: 선택한 날짜의 일정 목록 — **정기런이 항상 맨 위**, 기본으로 펼쳐진 아코디언(하나만 펼침)
- *      · 맨 윗줄은 1줄 요약 바(시간 · 제목 · 인원수 · 내 상태 배지 ✓ 참여/미참여) — 다른 일정을 누르면 그 일정이 펼쳐지고
- *        앞서 열려 있던 일정은 요약 바로 접힌다
- *      · 펼친 일정 본문: 종류·D-day 배지 · 장소/거리/페이스 · 지금 N명 참석 중 · 참석자 칩(내 것 `나 · ✕`, 운영진 `✕` 삭제)
- *        + 원스텝 형식 2단 알약 토글 [ 참여 | 취소 ]
- *          → 참여 중이면 왼쪽 `참여` 에 크루원 블루 불, 미참여면 오른쪽 `취소` 가 회색 알약으로 활성
- *          → 로그인(또는 닉네임 기억) 상태면 [참여] 한 탭으로 즉시 참여 / [취소] 한 탭으로 취소
- *          → 비로그인 게스트(이름 미저장)는 [참여] 탭 시 [💬 카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널이 열림
+ *      · 1줄 요약 바 왼쪽(시간 · 제목 · 꺾쇠)을 누르면 그 일정이 펼쳐지고, 다른 일정을 누르면 앞서 열려 있던 일정은 접힌다
+ *      · 오른쪽: 🙋 N명(누르면 참여자 목록 모달: 내 것은 `나 · ✕`, 운영진은 `✕` 삭제) + 작은 1탭 토글 [참여] ↔ [✓ 참여]
+ *        → 참여 중이면 한 번 더 누르면 취소, 로그인(또는 닉네임 기억) 상태면 1탭 즉시 참여
+ *        → 비로그인 게스트(이름 미저장)는 [참여] 탭 시 카드가 펼쳐지며 [💬 카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널
+ *      · 펼친 일정 본문: 종류·D-day 배지 · 장소/거리/페이스 (명단은 모달로 분리)
  *      · 비크루원 로그인 회원: 펼친 박스 아래 [크루 가입 신청 →]
  *      · 일정이 없는 날: 안내 + [다음 정기런 보기 · 1/4(월)] 바로 점프
  *      · 이번 주(오늘~7일) 밖 일정은 현황만 보여 주고 참여 체크는 이번 주 일정에서 받는다
@@ -353,6 +356,13 @@ export function PublicCalendarRsvp({
   );
   /** 펼쳐진 일정 키 — null 이면 그날 첫 일정(정기런 맨 위), "__none__" 이면 전부 접힘 */
   const [openKey, setOpenKey] = useState<string | null>(null);
+  /** 달력 모드 — month: 월간 6주 전체 · week: 선택한 날짜가 속한 1주만 (고무줄 핸들로 접기/펼치기) */
+  const [calView, setCalView] = useState<CalendarViewMode>("month");
+  /** 참여자 목록 모달을 연 일정 키 — 카드 안에 명단을 나열하지 않고 🙋 N명을 탭했을 때만 연다 */
+  const [rosterEntryKey, setRosterEntryKey] = useState<string | null>(null);
+  /** 달력 핸들 터치 드래그 — 시작 Y 좌표와 드래그로 모드를 바꿨는지 */
+  const handleDragRef = useRef<{ startY: number } | null>(null);
+  const handleDragMovedRef = useRef(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -550,6 +560,9 @@ export function PublicCalendarRsvp({
   );
   const kakaoReady = viewer.kakaoOAuthReady !== false;
   const showSticky = Boolean(expandedEntry) && canRsvp && !boxInView;
+  /** 참여자 목록 모달에 보여 줄 일정 — 🙋 N명을 탭했을 때만 열린다 */
+  const rosterEntry = rosterEntryKey ? dayEntries.find((entry) => entry.key === rosterEntryKey) ?? null : null;
+  const rosterBusy = rosterEntry ? busyKey === rosterEntry.key : false;
 
   function clearError(key: string) {
     setErrors((prev) => {
@@ -697,6 +710,7 @@ export function PublicCalendarRsvp({
         setOpenKey(null);
         setAskNameKey(null);
         setGuestPromptKey(null);
+        setRosterEntryKey(null);
       } catch (err) {
         setMonthError(err instanceof Error ? err.message : cb.loadError);
       } finally {
@@ -722,6 +736,7 @@ export function PublicCalendarRsvp({
     setOpenKey(null);
     setAskNameKey(null);
     setGuestPromptKey(null);
+    setRosterEntryKey(null);
   }
 
   /** 달력에서 날짜를 누르면 그 날짜의 첫 일정(정기런 맨 위)이 펼쳐진다 — 박스가 화면 밖이면 부드럽게 끌어올린다 */
@@ -730,6 +745,7 @@ export function PublicCalendarRsvp({
     setOpenKey(null);
     setAskNameKey(null);
     setGuestPromptKey(null);
+    setRosterEntryKey(null);
     requestAnimationFrame(() => {
       const el = daySectionRef.current;
       if (!el) return;
@@ -765,18 +781,11 @@ export function PublicCalendarRsvp({
     });
   }
 
-  /* ── [ 참여 | 취소 ] 알약 토글 동작 ── */
-  function handleToggleTap(entry: PublicRsvpItem, owned: PublicRsvpEntry | null, tapped: "join" | "cancel") {
+  /* ── 우측 작은 1탭 토글 [참여] ↔ [✓ 참여] 동작 ── */
+  function handleRowToggle(entry: PublicRsvpItem, owned: PublicRsvpEntry | null) {
     if (busyKey) return;
-    const action = rsvpToggleTap(Boolean(owned), tapped);
-    if (action === "noop") return; // 이미 활성인 쪽 — 상태 표시만
-    if (action === "close") {
-      // 미참여 상태에서 [취소] — 열려 있던 이름/카카오 패널만 닫는다
-      setGuestPromptKey(null);
-      setAskNameKey(null);
-      return;
-    }
-    if (action === "cancel") {
+    if (rsvpCompactAction(Boolean(owned)) === "cancel") {
+      // 참여 중에 한 번 더 누르면 취소
       if (owned) {
         setAskNameKey(null);
         setGuestPromptKey(null);
@@ -784,21 +793,21 @@ export function PublicCalendarRsvp({
       }
       return;
     }
-    // action === "join"
     clearError(entry.key);
     if (nicknameLoaded && savedNickname) {
       // 로그인(회원 이름) 또는 기억된 닉네임 → 1탭 즉시 참여
       void join(entry, savedNickname);
       return;
     }
+    // 이름이 없으면 카드가 펼쳐진 상태로 게스트 미니 패널 / 이름 입력 폼을 보여 준다
+    setOpenKey(entry.key);
+    setSelection((prev) => (prev.date === entry.occurrenceDate ? prev : { date: entry.occurrenceDate, targetId: entry.targetId }));
     if (viewer.mode === "guest") {
-      // 게스트 · 기억된 이름 없음 → [카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널
       setGuestPromptKey(entry.key);
       setAskNameKey(null);
-      // 열린 패널의 카카오 버튼이 화면 밖이면 최소한으로 끌어올린다
       requestAnimationFrame(() =>
         window.setTimeout(() => {
-          const el = document.querySelector('[data-testid="public-entry-kakao-join"]');
+          const el = boxRef.current;
           if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }, 60),
       );
@@ -807,7 +816,32 @@ export function PublicCalendarRsvp({
     // 로그인했지만 참여 체크에 쓸 수 있는 이름이 없음 → 이름 입력 폼
     setNameInput("");
     setAskNameKey(entry.key);
-    requestAnimationFrame(() => window.setTimeout(() => nameInputRef.current?.focus(), 80));
+    requestAnimationFrame(() => window.setTimeout(() => nameInputRef.current?.focus(), 120));
+  }
+
+  /* ── 달력 고무줄 핸들 — 탭 또는 터치 드래그(위로 접기 / 아래로 펼치기) ── */
+  function handleViewHandlePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    handleDragRef.current = { startY: event.clientY };
+    handleDragMovedRef.current = false;
+  }
+
+  function handleViewHandlePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    const start = handleDragRef.current;
+    handleDragRef.current = null;
+    if (!start) return;
+    const next = viewModeAfterDrag(calView, event.clientY - start.startY);
+    if (next !== calView) {
+      handleDragMovedRef.current = true;
+      setCalView(next);
+    }
+  }
+
+  function handleViewHandleClick() {
+    if (handleDragMovedRef.current) {
+      handleDragMovedRef.current = false;
+      return;
+    }
+    setCalView((mode) => toggleCalendarViewMode(mode));
   }
 
   function openNameFormFor(entry: PublicRsvpItem) {
@@ -833,13 +867,19 @@ export function PublicCalendarRsvp({
     window.location.href = start.toString();
   }
 
-  function handleStickyJoin() {
-    if (!expandedEntry || entryBusy) return;
-    handleToggleTap(expandedEntry, entryOwned, "join");
+  function handleViewHandleTouchCancel() {
+    handleDragRef.current = null;
   }
 
   /* ── 달력 셀 ── */
   const cells = useMemo(() => buildCalendarCells(month.monthKey, todayKey), [month.monthKey, todayKey]);
+  /** 42칸을 일요일 시작 7칸씩 6줄(주)로 나눈 것 — 주간 모드에서는 선택한 날짜가 속한 1줄만 펼친다 */
+  const weeks = useMemo(() => {
+    const out: (typeof cells)[] = [];
+    for (let i = 0; i < cells.length; i += 7) out.push(cells.slice(i, i + 7));
+    return out;
+  }, [cells]);
+  const activeWeekRow = weekRowIndexForDate(cells, selection.date);
   const monthTitleText =
     locale === "en"
       ? `${cb.months[Number(month.monthKey.slice(5, 7)) - 1]} ${month.monthKey.slice(0, 4)}`
@@ -941,59 +981,108 @@ export function PublicCalendarRsvp({
           </div>
           <div
             data-testid="public-calendar-grid"
-            className={`relative grid grid-cols-7 gap-1 transition-opacity ${monthLoading ? "opacity-60" : "opacity-100"}`}
+            data-view={calView}
+            className={`relative transition-opacity ${monthLoading ? "opacity-60" : "opacity-100"}`}
           >
-            {cells.map((cell) => {
-              const dots = dotsByDate.get(cell.dateKey) ?? [];
-              const isSelected = cell.dateKey === selection.date;
-              const hasAny = dots.length > 0;
+            {weeks.map((week, weekIndex) => {
+              const collapsed = isWeekRowCollapsed(calView, weekIndex, activeWeekRow);
               return (
-                <button
-                  key={cell.dateKey}
-                  type="button"
-                  data-testid={`public-calendar-cell-${cell.dateKey}`}
-                  data-selected={isSelected ? "true" : "false"}
-                  data-today={cell.isToday ? "true" : "false"}
-                  data-has-item={hasAny ? "true" : "false"}
-                  aria-pressed={isSelected}
-                  aria-label={
-                    hasAny
-                      ? formatMessage(cb.dayAriaWithCount, { date: cell.dateKey, count: dots.length })
-                      : formatMessage(cb.dayAria, { date: cell.dateKey })
-                  }
-                  onClick={() => selectDate(cell.dateKey)}
-                  className={`relative flex h-[46px] flex-col items-center justify-start rounded-xl border pt-1 transition-colors sm:h-[56px] ${
-                    isSelected
-                      ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
-                      : cell.inMonth
-                        ? "border-sky-100 bg-white hover:border-sky-300"
-                        : "border-transparent bg-slate-50/60 opacity-55 hover:border-sky-100"
-                  }`}
+                <div
+                  key={`week-${weekIndex}`}
+                  data-testid={`public-calendar-week-row-${weekIndex}`}
+                  data-collapsed={collapsed ? "true" : "false"}
+                  aria-hidden={collapsed ? true : undefined}
+                  className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out ${weekIndex > 0 ? "mt-1" : ""}`}
+                  style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
                 >
-                  <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums ${
-                      cell.isToday
-                        ? "bg-blue-600 text-white"
-                        : isSelected
-                          ? "text-blue-700"
-                          : cell.weekday === 0
-                            ? "text-rose-400"
-                            : cell.weekday === 6
-                              ? "text-blue-400"
-                              : "text-slate-700"
-                    }`}
-                  >
-                    {cell.day}
-                  </span>
-                  <span className="mt-0.5 flex h-1.5 items-center justify-center gap-[3px]" aria-hidden>
-                    {dots.map((cls, i) => (
-                      <span key={i} className={`h-1.5 w-1.5 rounded-full ${cls}`} />
-                    ))}
-                  </span>
-                </button>
+                  <div className={`min-h-0 grid grid-cols-7 gap-1 ${collapsed ? "pointer-events-none" : ""}`}>
+                    {week.map((cell) => {
+                      const dots = dotsByDate.get(cell.dateKey) ?? [];
+                      const isSelected = cell.dateKey === selection.date;
+                      const hasAny = dots.length > 0;
+                      return (
+                        <button
+                          key={cell.dateKey}
+                          type="button"
+                          data-testid={`public-calendar-cell-${cell.dateKey}`}
+                          data-selected={isSelected ? "true" : "false"}
+                          data-today={cell.isToday ? "true" : "false"}
+                          data-has-item={hasAny ? "true" : "false"}
+                          aria-pressed={isSelected}
+                          tabIndex={collapsed ? -1 : undefined}
+                          aria-label={
+                            hasAny
+                              ? formatMessage(cb.dayAriaWithCount, { date: cell.dateKey, count: dots.length })
+                              : formatMessage(cb.dayAria, { date: cell.dateKey })
+                          }
+                          onClick={() => selectDate(cell.dateKey)}
+                          className={`relative flex h-[46px] flex-col items-center justify-start rounded-xl border pt-1 transition-colors sm:h-[56px] ${
+                            isSelected
+                              ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
+                              : cell.inMonth
+                                ? "border-sky-100 bg-white hover:border-sky-300"
+                                : "border-transparent bg-slate-50/60 opacity-55 hover:border-sky-100"
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums ${
+                              cell.isToday
+                                ? "bg-blue-600 text-white"
+                                : isSelected
+                                  ? "text-blue-700"
+                                  : cell.weekday === 0
+                                    ? "text-rose-400"
+                                    : cell.weekday === 6
+                                      ? "text-blue-400"
+                                      : "text-slate-700"
+                            }`}
+                          >
+                            {cell.day}
+                          </span>
+                          <span className="mt-0.5 flex h-1.5 items-center justify-center gap-[3px]" aria-hidden>
+                            {dots.map((cls, i) => (
+                              <span key={i} className={`h-1.5 w-1.5 rounded-full ${cls}`} />
+                            ))}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
+
+          {/* 고무줄 핸들 — 탭(또는 위/아래 터치 드래그)으로 월간 전체 ↔ 이번 주만 접기/펼치기 */}
+          <button
+            type="button"
+            data-testid="public-calendar-view-toggle"
+            data-mode={calView}
+            aria-expanded={calView === "month"}
+            aria-label={pc.calendarHandleAria}
+            onClick={handleViewHandleClick}
+            onPointerDown={handleViewHandlePointerDown}
+            onPointerUp={handleViewHandlePointerUp}
+            onPointerCancel={handleViewHandleTouchCancel}
+            className="group mx-auto mt-1.5 flex w-full max-w-[240px] touch-pan-y flex-col items-center gap-0.5 rounded-2xl px-3 py-1 text-[11px] font-extrabold text-slate-500 transition select-none hover:bg-sky-50 hover:text-blue-700 active:scale-[0.98]"
+          >
+            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-sky-200 transition-colors group-hover:bg-blue-300" />
+            <span className="inline-flex items-center gap-1">
+              {calView === "month" ? pc.calendarCollapse : pc.calendarExpand}
+              <svg
+                viewBox="0 0 24 24"
+                className={`h-3.5 w-3.5 transition-transform duration-300 ${calView === "month" ? "rotate-180" : ""}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </span>
+          </button>
           {monthError ? (
             <p role="alert" data-testid="public-calendar-error" className="relative mt-2 text-[11.5px] font-bold text-rose-600">
               {monthError}
@@ -1058,12 +1147,11 @@ export function PublicCalendarRsvp({
               const err = errors[entry.key];
               const rel = entryRelativeDay(entry.occurrenceDate, todayKey, locale);
               const target = [entry.distance, entry.pace].filter(Boolean).join(" · ");
-              const countText = formatEntryAttendees(entry.count, locale);
               const dotClass = entry.isRegularRun ? "bg-emerald-500" : meta?.dotClass ?? "bg-slate-400";
               const timeLabel = entry.startTime ?? (entry.isRegularRun ? cb.regularRun : meta?.label ?? cb.regularRun);
               const nameForm = isOpen && formOpen;
               const prompt = isOpen && promptOpen;
-              const toggle = rsvpToggleActive(Boolean(owned));
+              const countLabel = locale === "ko" ? <>🙋 {entry.count}명</> : <>🙋 {entry.count}</>;
               return (
                 <li
                   key={entry.key}
@@ -1076,64 +1164,73 @@ export function PublicCalendarRsvp({
                       : "border-sky-100 bg-white"
                   }`}
                 >
-                  {/* 1줄 요약 바 — 누르면 그 일정이 펼쳐지고 앞서 열려 있던 일정은 이 줄로 접힌다 */}
-                  <button
-                    type="button"
-                    onClick={() => toggleEntry(entry)}
-                    data-testid={`public-day-item-${entry.key}`}
-                    data-selected={isOpen ? "true" : "false"}
-                    aria-expanded={isOpen}
-                    className={`flex w-full items-center gap-2 px-3 py-2.5 text-left transition ${isOpen ? "" : "hover:bg-sky-50/60"}`}
-                  >
-                    <span
-                      data-testid="public-entry-when"
-                      className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded-lg border px-1.5 py-1 text-[11.5px] font-extrabold whitespace-nowrap tabular-nums ${
-                        isOpen ? "border-blue-200 bg-white text-blue-700" : "border-sky-100 bg-sky-50 text-slate-700"
-                      }`}
+                  {/* 1줄 요약 바 — 왼쪽(시간·제목)은 아코디언, 오른쪽 🙋 N명은 참여자 목록, [참여]/[✓ 참여]는 1탭 토글 */}
+                  <div className="flex items-center gap-1.5 pr-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleEntry(entry)}
+                      data-testid={`public-day-item-${entry.key}`}
+                      data-selected={isOpen ? "true" : "false"}
+                      aria-expanded={isOpen}
+                      className={`flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-3 text-left transition ${isOpen ? "" : "hover:bg-sky-50/60"}`}
                     >
-                      {timeLabel}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
+                      <span
+                        data-testid="public-entry-when"
+                        className={`inline-flex min-w-[44px] shrink-0 items-center justify-center rounded-lg border px-1.5 py-1 text-[11.5px] font-extrabold whitespace-nowrap tabular-nums ${
+                          isOpen ? "border-blue-200 bg-white text-blue-700" : "border-sky-100 bg-sky-50 text-slate-700"
+                        }`}
+                      >
+                        {timeLabel}
+                      </span>
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
                         <span data-testid="public-entry-title" className="truncate text-[13px] font-extrabold text-slate-900">
                           {entry.title}
                         </span>
                       </span>
-                    </span>
-                    {fromWeek ? (
-                      <span data-testid="public-entry-row-count" className="shrink-0 text-[11px] font-extrabold whitespace-nowrap text-emerald-700">
-                        {locale === "ko" ? <>🙋 {entry.count}명</> : <>🙋 {entry.count}</>}
-                      </span>
-                    ) : null}
-                    {fromWeek ? (
-                      <span
-                        data-testid="public-entry-row-status"
-                        data-joined={owned ? "true" : "false"}
-                        className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold whitespace-nowrap ${
-                          owned
-                            ? "border-blue-300 bg-blue-600 text-white"
-                            : "border-slate-200 bg-white text-slate-400"
-                        }`}
+                      <svg
+                        viewBox="0 0 24 24"
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2.6}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
                       >
-                        {owned ? et.badgeJoined : et.badgeNotJoined}
-                      </span>
-                    ) : null}
-                    <svg
-                      viewBox="0 0 24 24"
-                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2.6}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
-                    >
-                      <path d="M6 9l6 6 6-6" />
-                    </svg>
-                  </button>
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
 
-                  {/* 펼친 일정 본문 — 정보 · 현황 · [ 참여 | 취소 ] 알약 토글 */}
+                    {fromWeek ? (
+                      <button
+                        type="button"
+                        data-testid="public-entry-row-count"
+                        data-count={entry.count}
+                        aria-haspopup="dialog"
+                        aria-label={formatMessage(et.rosterOpenAria, { title: entry.title, count: entry.count })}
+                        onClick={() => setRosterEntryKey(entry.key)}
+                        className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-extrabold whitespace-nowrap text-emerald-700 tabular-nums transition hover:border-emerald-300 hover:bg-emerald-100 active:scale-95"
+                      >
+                        {countLabel}
+                      </button>
+                    ) : null}
+
+                    {canRsvp ? (
+                      <CompactRsvpToggle
+                        testId="public-entry-row-toggle"
+                        active={Boolean(owned)}
+                        pending={busy}
+                        joinLabel={et.toggleJoin}
+                        joinedLabel={et.toggleJoined}
+                        ariaLabelJoin={et.toggleAriaJoin}
+                        ariaLabelCancel={et.toggleAriaCancel}
+                        onToggle={() => handleRowToggle(entry, owned)}
+                      />
+                    ) : null}
+                  </div>
+
+                  {/* 펼친 일정 본문 — 종류·D-day·장소/거리/페이스 + (이름이 없을 때) 카카오·이름 입력 패널 */}
                   {isOpen ? (
                     <div
                       ref={boxRef}
@@ -1175,59 +1272,6 @@ export function PublicCalendarRsvp({
                         </p>
                       ) : null}
 
-                      {/* 참석 현황·명단 — 이번 주 참여 체크 목록에서 온 항목만 실제 데이터가 있다 */}
-                      {fromWeek ? (
-                        <div className="mt-2.5" data-testid="public-entry-attendees">
-                          <span
-                            data-testid="public-entry-count"
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-extrabold text-emerald-700"
-                          >
-                            {countText || et.attendeesNone}
-                          </span>
-                          {/* 참석자 닉네임 칩 — 내 것이면 [나]·✕ 취소, 운영진은 아무나 ✕ 삭제 */}
-                          <div className="mt-1.5" data-testid="public-entry-roster">
-                            {entry.rsvps.length === 0 ? (
-                              <p className="text-[11px] font-semibold text-slate-400">{t.noRsvps}</p>
-                            ) : (
-                              <div className="flex flex-wrap gap-1">
-                                {entry.rsvps.map((rv) => (
-                                  <span
-                                    key={rv.id}
-                                    data-testid={`public-rsvp-entry-${rv.id}`}
-                                    data-owned={rv.owned ? "true" : "false"}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
-                                      rv.owned
-                                        ? "border-blue-300 bg-blue-50 text-blue-700"
-                                        : "border-sky-100 bg-slate-50 text-slate-700"
-                                    }`}
-                                  >
-                                    {rv.nickname}
-                                    {rv.owned ? <span className="text-[9.5px] font-extrabold text-blue-500">{t.me}</span> : null}
-                                    {rv.owned || canManage ? (
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() => void removeEntry(entry, rv)}
-                                        aria-label={
-                                          rv.owned
-                                            ? formatMessage(t.cancelAria, { name: rv.nickname })
-                                            : formatMessage(t.adminDeleteAria, { name: rv.nickname })
-                                        }
-                                        data-testid={rv.owned ? "public-entry-rsvp-cancel" : "public-rsvp-admin-delete"}
-                                        className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                                      >
-                                        ✕
-                                      </button>
-                                    ) : null}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {/* 원스텝 형식 2단 알약 토글 [ 참여 | 취소 ] — 참여 중이면 왼쪽 참여에 블루 불, 미참여면 오른쪽 취소가 회색 알약 */}
                       {!canRsvp ? (
                         <p
                           data-testid={enabled ? "public-rsvp-outside-week" : "public-rsvp-disabled"}
@@ -1237,45 +1281,6 @@ export function PublicCalendarRsvp({
                         </p>
                       ) : (
                         <>
-                          <div
-                            role="group"
-                            aria-label={et.toggleGroupAria}
-                            data-testid="public-entry-toggle"
-                            data-joined={owned ? "true" : "false"}
-                            className="mt-3 flex w-full items-center rounded-full border border-sky-200 bg-sky-50/70 p-1"
-                          >
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-pressed={toggle.join}
-                              data-testid="public-entry-toggle-join"
-                              data-active={toggle.join ? "true" : "false"}
-                              onClick={() => handleToggleTap(entry, owned, "join")}
-                              className={`h-10 flex-1 rounded-full text-[13.5px] font-extrabold transition disabled:opacity-60 ${
-                                toggle.join
-                                  ? "bg-blue-600 text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.95)]"
-                                  : "text-slate-500 hover:text-blue-700"
-                              }`}
-                            >
-                              {busy ? t.submitBusy : et.toggleJoin}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-pressed={toggle.cancel}
-                              data-testid="public-entry-toggle-cancel"
-                              data-active={toggle.cancel ? "true" : "false"}
-                              onClick={() => handleToggleTap(entry, owned, "cancel")}
-                              className={`h-10 flex-1 rounded-full text-[13.5px] font-extrabold transition disabled:opacity-60 ${
-                                toggle.cancel
-                                  ? "bg-slate-200 text-slate-700 shadow-sm"
-                                  : "text-slate-400 hover:text-slate-600"
-                              }`}
-                            >
-                              {et.cancel}
-                            </button>
-                          </div>
-
                           {/* 미참여일 때만 — 게스트 미니 패널([카카오로 1초 참여] + [이름만 입력하고 참석]) 또는 이름 입력 폼 */}
                           {!owned && prompt ? (
                             <div className="mt-2 space-y-1.5" data-testid="public-entry-guest-prompt">
@@ -1441,7 +1446,7 @@ export function PublicCalendarRsvp({
 
       {children}
 
-      {/* 하단 고정 바 — 펼친 일정 박스가 화면 밖으로 밀렸을 때도 참여를 한 탭으로 */}
+      {/* 하단 고정 바 — 행이 화면 밖으로 밀렸을 때도 같은 1탭 토글을 쓴다 */}
       {showSticky && expandedEntry ? (
         <div className="sticky bottom-3 z-40 mx-auto w-full max-w-md" data-testid="public-entry-sticky">
           <div className="flex items-center gap-2 rounded-2xl border border-blue-100 bg-white/95 p-2 pl-3.5 shadow-[0_14px_34px_-14px_rgba(37,99,235,0.55)] backdrop-blur">
@@ -1452,27 +1457,99 @@ export function PublicCalendarRsvp({
               </p>
               <p className="truncate text-[10.5px] font-bold text-blue-600">{entryCountText || crewName}</p>
             </div>
-            {entryOwned ? (
-              <span
-                data-testid="public-entry-sticky-joined"
-                className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[12px] font-extrabold whitespace-nowrap text-emerald-700"
-              >
-                {et.stickyJoined}
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={entryBusy}
-                onClick={handleStickyJoin}
-                data-testid="public-entry-sticky-join"
-                className="btn-primary !h-10 shrink-0 !px-3.5 !py-0 !text-[12.5px] whitespace-nowrap disabled:opacity-55"
-              >
-                {entryBusy ? t.submitBusy : et.stickyJoin}
-              </button>
-            )}
+            <CompactRsvpToggle
+              testId="public-entry-sticky-toggle"
+              active={Boolean(entryOwned)}
+              pending={entryBusy}
+              joinLabel={et.toggleJoin}
+              joinedLabel={et.toggleJoined}
+              ariaLabelJoin={et.toggleAriaJoin}
+              ariaLabelCancel={et.toggleAriaCancel}
+              onToggle={() => handleRowToggle(expandedEntry, entryOwned)}
+            />
           </div>
         </div>
       ) : null}
+
+      {/* 참여자 목록 모달 — 카드 안에 나열하지 않고 🙋 N명을 탭했을 때만 연다 (내 것은 나 · ✕, 운영진은 ✕ 삭제) */}
+      <CrewModal
+        open={rosterEntry != null}
+        onOpenChange={(open) => {
+          if (!open) setRosterEntryKey(null);
+        }}
+        title={rosterEntry ? formatMessage(et.rosterTitle, { count: rosterEntry.count }) : ""}
+        description={
+          rosterEntry
+            ? [entryDateLabel(rosterEntry.occurrenceDate, locale), rosterEntry.startTime, rosterEntry.title]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {rosterEntry ? (
+          <div className="space-y-3" data-testid="public-roster-modal">
+            {rosterEntry.rsvps.length === 0 ? (
+              <p
+                data-testid="public-roster-empty"
+                className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] font-semibold text-slate-500"
+              >
+                {t.noRsvps}
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5" data-testid="public-roster-list">
+                {rosterEntry.rsvps.map((rv) => (
+                  <span
+                    key={rv.id}
+                    data-testid={`public-rsvp-entry-${rv.id}`}
+                    data-owned={rv.owned ? "true" : "false"}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-bold ${
+                      rv.owned
+                        ? "border-blue-300 bg-blue-50 text-blue-700"
+                        : "border-sky-100 bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    {rv.nickname}
+                    {rv.owned ? <span className="text-[10px] font-extrabold text-blue-500">{t.me}</span> : null}
+                    {rv.owned || canManage ? (
+                      <button
+                        type="button"
+                        disabled={rosterBusy}
+                        onClick={() => void removeEntry(rosterEntry, rv)}
+                        aria-label={
+                          rv.owned
+                            ? formatMessage(t.cancelAria, { name: rv.nickname })
+                            : formatMessage(t.adminDeleteAria, { name: rv.nickname })
+                        }
+                        data-testid={rv.owned ? "public-entry-rsvp-cancel" : "public-rsvp-admin-delete"}
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                      >
+                        ✕
+                      </button>
+                    ) : null}
+                  </span>
+                ))}
+              </div>
+            )}
+            {errors[rosterEntry.key] ? (
+              <p role="alert" data-testid="public-roster-error" className="text-[11.5px] font-bold text-rose-600">
+                {errors[rosterEntry.key]}
+              </p>
+            ) : null}
+            <p className="text-[10.5px] leading-relaxed font-semibold text-slate-400">{et.privacyNote}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                data-testid="public-roster-close"
+                onClick={() => setRosterEntryKey(null)}
+                className="btn-ghost !px-3.5 !py-1.5 !text-[12px]"
+              >
+                {m.common.close}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </CrewModal>
 
       {toast ? (
         <div
