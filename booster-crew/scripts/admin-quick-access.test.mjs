@@ -12,6 +12,8 @@ import {
   QUICK_COUNTRY_CODES,
   QUICK_DELETE_ADMIN_ERROR,
   QUICK_DELETE_SELF_ERROR,
+  QUICK_GARMIN_COLOR,
+  QUICK_GARMIN_LABEL,
   QUICK_MEMBER_MAX_LIMIT,
   QUICK_MEMBER_PAGE_SIZE,
   QUICK_MEMBER_SORT_LABEL,
@@ -25,17 +27,21 @@ import {
   calcQuickAge,
   compareAdminMembers,
   compareQuickMembers,
+  countQuickGarminConnected,
   countQuickMembersByCountry,
   filterQuickMembersByCountry,
+  filterQuickMembersByGarmin,
   formatQuickBirth,
   formatQuickLastActive,
   formatQuickPendingIdentity,
   formatQuickPhone,
   formatQuickSignupMethods,
   isOAuthPlaceholderPhone,
+  isQuickMemberGarminConnected,
   normalizeQuickCountryCounts,
   normalizeQuickMemberCountry,
   normalizeQuickMemberCountryFilter,
+  normalizeQuickGarminFilter,
   normalizeQuickMemberPaging,
   normalizeQuickMemberSort,
   normalizeQuickPhone,
@@ -48,6 +54,7 @@ import {
   quickCountryFilterLabel,
   quickCrewRoleLabel,
   quickGenderLabel,
+  quickGarminChipLabel,
   quickJoinStatusLabel,
   quickSortDefaultDir,
   quickSortSummaryLabel,
@@ -679,5 +686,105 @@ test("총회원 요약 문구 — 전체/국가 필터 · 검색어 · 정렬을
       sortSummary: quickSortSummaryLabel({ sort: "name", dir: "asc" }),
     }),
     "'tan' 🇸🇬 SG 검색 결과 1명 / 전체 83명 · ㄱㄴㄷ순",
+  );
+});
+
+test("가민 연동 — 필터 쿼리 정제·연동 여부·라벨", () => {
+  // 쿼리 정제 — 켜짐 값만 true
+  assert.equal(normalizeQuickGarminFilter("1"), true);
+  assert.equal(normalizeQuickGarminFilter("true"), true);
+  assert.equal(normalizeQuickGarminFilter(" TRUE "), true);
+  assert.equal(normalizeQuickGarminFilter("on"), true);
+  assert.equal(normalizeQuickGarminFilter("garmin"), true);
+  assert.equal(normalizeQuickGarminFilter(null), false);
+  assert.equal(normalizeQuickGarminFilter(undefined), false);
+  assert.equal(normalizeQuickGarminFilter(""), false);
+  assert.equal(normalizeQuickGarminFilter("0"), false);
+  assert.equal(normalizeQuickGarminFilter("false"), false);
+
+  // 회원 1명의 연동 여부 — 값이 없거나 null 이면 미연동
+  assert.equal(isQuickMemberGarminConnected({ garminConnected: true }), true);
+  assert.equal(isQuickMemberGarminConnected({ garminConnected: false }), false);
+  assert.equal(isQuickMemberGarminConnected({}), false);
+  assert.equal(isQuickMemberGarminConnected(null), false);
+
+  // 라벨·색
+  assert.equal(QUICK_GARMIN_LABEL, "가민");
+  assert.equal(QUICK_GARMIN_COLOR, "#007CC3");
+  assert.equal(quickGarminChipLabel(3), "가민 3");
+  assert.equal(quickGarminChipLabel(0), "가민 0");
+  assert.equal(quickGarminChipLabel(null), "가민 …");
+  assert.equal(quickGarminChipLabel(undefined), "가민 …");
+  assert.equal(quickGarminChipLabel(-5), "가민 0");
+  assert.equal(quickGarminChipLabel("2"), "가민 2");
+});
+
+test("가민 연동 필터 — 연동자만 모으기, 국가·검색·정렬과 함께 조합", () => {
+  const members = [
+    { id: "a", name: "박하늘", createdAt: "2026-12-20T00:00:00Z", lastActiveAt: "2026-12-24T00:00:00Z", country: null, garminConnected: true },
+    { id: "b", name: "김가람", createdAt: "2026-12-22T00:00:00Z", lastActiveAt: null, country: "KR" },
+    { id: "c", name: "Tan Wei", createdAt: "2026-12-21T00:00:00Z", lastActiveAt: "2026-12-26T00:00:00Z", country: "SG", garminConnected: true },
+    { id: "d", name: "Aisyah", createdAt: "2026-12-23T00:00:00Z", lastActiveAt: "2026-12-21T00:00:00Z", country: "SG", garminConnected: false },
+    { id: "e", name: "Maria", createdAt: "2026-12-19T00:00:00Z", lastActiveAt: "2026-12-25T00:00:00Z", country: "PH", garminConnected: true },
+  ];
+  // 필터 꺼짐 — 목록 그대로
+  assert.equal(filterQuickMembersByGarmin(members, false), members);
+  // 필터 켜짐 — garminConnected === true 인 회원만(값 없음·false 제외)
+  assert.deepEqual(filterQuickMembersByGarmin(members, true).map((m) => m.id), ["a", "c", "e"]);
+  assert.equal(countQuickGarminConnected(members), 3);
+  assert.equal(countQuickGarminConnected([]), 0);
+  assert.equal(countQuickGarminConnected([{ id: "x" }, { id: "y", garminConnected: false }]), 0);
+
+  // 국가 필터 + 가민 필터 + 검색 + 정렬 조합
+  const sgGarmin = filterQuickMembersByGarmin(filterQuickMembersByCountry(members, "SG"), true);
+  assert.deepEqual(sgGarmin.map((m) => m.id), ["c"]);
+  const krGarmin = filterQuickMembersByGarmin(filterQuickMembersByCountry(members, "KR"), true);
+  assert.deepEqual(krGarmin.map((m) => m.id), ["a"]);
+  const searched = filterQuickMembersByGarmin(members.filter((m) => /mar|tan/i.test(m.name)), true);
+  assert.deepEqual(searched.map((m) => m.id), ["c", "e"]);
+  assert.deepEqual(
+    [...searched].sort((x, y) => compareQuickMembers(x, y, "joined", "desc")).map((m) => m.id),
+    ["c", "e"],
+  );
+  assert.deepEqual(
+    [...searched].sort((x, y) => compareQuickMembers(x, y, "name", "asc")).map((m) => m.id),
+    ["e", "c"],
+  );
+});
+
+test("총회원 요약 문구 — 가민 연동 필터가 켜지면 가민 문구를 앞에 붙인다", () => {
+  const sortSummary = quickSortSummaryLabel({ sort: "joined", dir: "desc" });
+  // 가민만 · 전체 국가
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "", matchedTotal: 3, totalMembers: 91, country: "all", sortSummary, garminOnly: true }),
+    "가민 연동 3명 (최신 가입순) · 이름·아이디·이메일·전화번호·크루명으로 검색",
+  );
+  // 가민만 · 국가 필터
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "", matchedTotal: 1, totalMembers: 91, country: "SG", sortSummary, garminOnly: true }),
+    "🇸🇬 SG 가민 연동 1명 (최신 가입순) · 이름·아이디·이메일·전화번호·크루명으로 검색",
+  );
+  // 검색 + 가민만
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "김", resultQuery: "김", matchedTotal: 1, totalMembers: 91, country: "all", sortSummary, garminOnly: true }),
+    "'김' 가민 검색 결과 1명 / 전체 91명 · 최신 가입순",
+  );
+  // 검색 + 국가 + 가민만
+  assert.equal(
+    buildQuickMemberSummaryText({
+      query: "tan",
+      resultQuery: "tan",
+      matchedTotal: 1,
+      totalMembers: 91,
+      country: "SG",
+      sortSummary: quickSortSummaryLabel({ sort: "name", dir: "asc" }),
+      garminOnly: true,
+    }),
+    "'tan' 🇸🇬 SG 가민 검색 결과 1명 / 전체 91명 · ㄱㄴㄷ순",
+  );
+  // 가민 필터 꺼짐 — 기존 문구 그대로
+  assert.equal(
+    buildQuickMemberSummaryText({ query: "", matchedTotal: 91, totalMembers: 91, country: "all", sortSummary, garminOnly: false }),
+    "전체 91명 (최신 가입순) · 이름·아이디·이메일·전화번호·크루명으로 검색",
   );
 });

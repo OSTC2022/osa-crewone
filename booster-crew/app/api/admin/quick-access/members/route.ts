@@ -6,7 +6,7 @@ import { getDb } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-/** 회원 조회·수정 탭 — 이름·아이디·이메일·전화번호·크루명 검색 (빈 검색어면 전체 회원, 기본 200명까지 · offset 으로 더 보기 · sort=joined|active|name · dir=asc|desc · country=all|KR|SG|MY|PH) */
+/** 회원 조회·수정 탭 — 이름·아이디·이메일·전화번호·크루명 검색 (빈 검색어면 전체 회원, 기본 200명까지 · offset 으로 더 보기 · sort=joined|active|name · dir=asc|desc · country=all|KR|SG|MY|PH · garmin=1 가민 연동자만) */
 export async function GET(request: Request) {
   const auth = await requireSession();
   if (auth.error) return auth.error;
@@ -22,6 +22,7 @@ export async function GET(request: Request) {
       sort: url.searchParams.get("sort"),
       dir: url.searchParams.get("dir"),
       country: url.searchParams.get("country"),
+      garmin: url.searchParams.get("garmin"),
     });
     return jsonOk({ query, ...payload });
   } catch (error) {
