@@ -46,6 +46,8 @@ export async function loadCrewMonthlyRanking(
           .from("crew_mileage_logs")
           .select("member_id, distance_km, activity_date")
           .in("member_id", memberIds)
+          // 무소속 시절 개인 기록(crew_id NULL)은 크루 월간 랭킹에 집계하지 않는다
+          .not("crew_id", "is", null)
           .gte("activity_date", monthStart)
           .lte("activity_date", monthEnd)
       : Promise.resolve({ data: [] as CrewMonthlyRankingMileageLog[], error: null }),

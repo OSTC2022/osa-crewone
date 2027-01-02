@@ -1041,7 +1041,7 @@ export function MeView({
           <section className="panel p-5" data-testid="garmin-section">
             <h2 className="text-[15px] font-extrabold text-slate-900">⌚ 가민 자동 연동</h2>
             <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
-              가민 커넥트 시계에 저장한 러닝이 <b className="text-slate-800">크루원 룰</b>에 맞춰 자동으로
+              가민 커넥트 시계에 저장한 러닝이 {crewless ? "" : <><b className="text-slate-800">크루원 룰</b>에 맞춰 </>}자동으로
               인증됩니다. <b className="text-slate-800">가민 러닝(야외·트레드밀·트레일·트랙)은 모두 월간 마일리지에</b>{" "}
               반영되고, <b className="text-slate-800">훈련 추천(VDOT)은 최근 90일 가민 러닝 기록</b>을 분석합니다.
             </p>
@@ -1538,12 +1538,19 @@ export function MeView({
               {member.name}
             </h1>
             <p className="mt-1 text-[12px] text-slate-500" data-testid="me-summary-scope">
-              {season
-                ? season.name
-                : monthScope
-                  ? `진행 중인 시즌 없음 · ${monthLabelKo(monthScope.monthKey)} 기록 기준`
-                  : "진행 중인 시즌 없음"}
+              {crewless
+                ? `무소속 · 개인 기록 기준${monthScope ? ` · ${monthLabelKo(monthScope.monthKey)}` : ""}`
+                : season
+                  ? season.name
+                  : monthScope
+                    ? `진행 중인 시즌 없음 · ${monthLabelKo(monthScope.monthKey)} 기록 기준`
+                    : "진행 중인 시즌 없음"}
             </p>
+            {crewless ? (
+              <p className="mt-1 text-[11px] leading-snug text-slate-400" data-testid="me-crewless-rank-hint">
+                크루에 가입하면 크루 랭킹에 참여할 수 있어요. 지금 기록은 내 개인 기록에 그대로 쌓입니다.
+              </p>
+            ) : null}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Link href="/account" className="inline-flex text-[11.5px] font-bold text-blue-600 hover:underline">
                 ⚙️ 프로필 · 기본정보 · PB 수정 →
@@ -1587,19 +1594,27 @@ export function MeView({
               </div>
               <div className="text-[10px] text-slate-500">회</div>
             </div>
-            <div className="panel-soft px-3 py-3 text-center">
-              <div className="text-[10px] font-semibold text-slate-500">{monthScope ? "크루 월간 순위" : "크루 내 순위"}</div>
-              <div className="mt-0.5 text-xl font-extrabold text-slate-900">
-                {monthScope
-                  ? monthScope.rank
-                    ? `${monthScope.rank}위`
-                    : "-"
-                  : summary.rank
-                    ? `${summary.rank}위`
-                    : "-"}
+            {crewless ? (
+              <div className="panel-soft px-3 py-3 text-center" data-testid="me-summary-total">
+                <div className="text-[10px] font-semibold text-slate-500">누적 거리</div>
+                <div className="mt-0.5 text-xl font-extrabold text-slate-900">{formatKm(summary.totalKm)}</div>
+                <div className="text-[10px] text-slate-500">km · {summary.runCount}회</div>
               </div>
-              <div className="text-[10px] text-slate-500">/{monthScope ? monthScope.memberCount : summary.memberCount}명</div>
-            </div>
+            ) : (
+              <div className="panel-soft px-3 py-3 text-center">
+                <div className="text-[10px] font-semibold text-slate-500">{monthScope ? "크루 월간 순위" : "크루 내 순위"}</div>
+                <div className="mt-0.5 text-xl font-extrabold text-slate-900">
+                  {monthScope
+                    ? monthScope.rank
+                      ? `${monthScope.rank}위`
+                      : "-"
+                    : summary.rank
+                      ? `${summary.rank}위`
+                      : "-"}
+                </div>
+                <div className="text-[10px] text-slate-500">/{monthScope ? monthScope.memberCount : summary.memberCount}명</div>
+              </div>
+            )}
           </div>
         </div>
 

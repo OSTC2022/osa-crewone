@@ -90,9 +90,16 @@ test("planMeSections — 모든 조합(무소속 × focus × tab × 기록 수 �
             } else {
               assert.equal(plan.focusSection, null, `focusSection null ${label}`);
             }
-            // 4) 무소속 + 러닝 기록 진입(일반 · 포커스 모두) → 러닝 기록 카드가 반드시 보인다
-            if (crewless && (initialTab === "records" || !focusMode)) {
-              assert.equal(plan.showRecords, true, `무소속 러닝 기록 카드 ${label}`);
+            // 4) 무소속도 크루원과 같은 개인 기록 화면 — 일반 화면은 2장 슬라이더(VDOT ↔ 러닝 기록),
+            //    포커스 러닝 기록은 러닝 기록 카드 단독으로 반드시 보인다.
+            if (crewless && !focusMode) {
+              assert.equal(plan.showCardSlider, true, `무소속 일반 화면 슬라이더 ${label}`);
+              assert.equal(plan.showWatchSections, true, `무소속 가민 연동 섹션 ${label}`);
+              assert.equal(plan.showSummary, true, `무소속 개인 요약 ${label}`);
+              assert.equal(plan.showRecords, false, `무소속 일반 화면 기록은 슬라이더 안 ${label}`);
+            }
+            if (crewless && focusMode && initialTab === "records") {
+              assert.equal(plan.showRecords, true, `무소속 포커스 러닝 기록 카드 ${label}`);
             }
             // 5) 기록 0건이면 ⌚ 시계 연동하기 빈 상태 카드 (러닝 기록 카드가 단독으로 보이든 슬라이더 안에 있든)
             assert.equal(
@@ -114,18 +121,19 @@ test("빈 화면 회귀 시나리오 — 무소속 + 시계 미연동 + 기록 0
       for (const recordsCount of [0, 5]) {
         const plan = planMeSections({ crewless: true, focusMode, initialTab, recordsCount, badgesCount: 0 });
         // 회귀 당시: crewless + focusSection="records" → 모든 카드가 !crewless 안이라 아무것도 안 그려졌다
-        assert.equal(plan.showRecords, initialTab === "records" || !focusMode, "무소속 러닝 기록 카드");
+        assert.equal(plan.showRecords, initialTab === "records" && focusMode, "무소속 포커스 러닝 기록 카드");
+        assert.equal(plan.showCardSlider, !focusMode, "무소속 일반 화면 2장 슬라이더(VDOT ↔ 러닝 기록)");
         if (recordsCount === 0) {
-          assert.equal(plan.showWatchEmptyCard, plan.showRecords, "기록 0건 → 시계 연동하기 빈 상태 카드");
+          assert.equal(plan.showWatchEmptyCard, plan.showRecords || plan.showCardSlider, "기록 0건 → 시계 연동하기 빈 상태 카드");
         } else {
           assert.equal(plan.showWatchEmptyCard, false, "기록 있으면 빈 상태 카드 없음");
         }
-        // 무소속 일반 화면은 기록 카드 단독(요약·시계 섹션·슬라이더·직접 입력은 크루원 전용 그대로)
+        // 무소속 일반 화면도 개인 기록 화면 전체(요약·시계 섹션·슬라이더·직접 입력)를 본다
         if (!focusMode) {
-          assert.equal(plan.showSummary, false);
-          assert.equal(plan.showWatchSections, false);
-          assert.equal(plan.showCardSlider, false);
-          assert.equal(plan.showManualInput, false);
+          assert.equal(plan.showSummary, true);
+          assert.equal(plan.showWatchSections, true);
+          assert.equal(plan.showCardSlider, true);
+          assert.equal(plan.showManualInput, true);
         }
       }
     }
@@ -240,15 +248,24 @@ test("activity-file-upload.tsx — cta 변형: .FIT/.GPX multiple 파일 선택�
   assert.match(cta, /\{summaryNode\}/, "업로드 결과 요약 유지");
 });
 
-test("/me page — 무소속 분기에서도 focusMode · initialTab 전달 (마일리지 → /me?tab=logs&focus=1)", () => {
+test("/me page — 무소속도 하드코딩 없이 실제 가민 연동·러닝 기록을 읽어 focusMode · initialTab 을 그대로 전달", () => {
   const src = read("app/(site)/me/page.tsx");
   assert.match(src, /const focusMode = sp\.focus === "1";/);
   assert.match(src, /sp\.tab === "logs" \|\| sp\.tab === "records" \? "records"/);
-  const crewlessStart = src.indexOf("if (!crew || !isApprovedMember(member)) {");
-  assert.ok(crewlessStart > 0, "무소속 분기 없음");
-  const crewless = src.slice(crewlessStart, src.indexOf("const garminBackfillEnabled", crewlessStart));
-  assert.match(crewless, /crewless/);
-  assert.match(crewless, /initialTab=\{initialTab\}/, "무소속 분기 — initialTab 전달");
-  assert.match(crewless, /focusMode=\{focusMode\}/, "무소속 분기 — focusMode 전달");
-  assert.match(crewless, /returnTo=\{returnTo\}/);
+  // 무소속 판별 — 별도 빈 화면 분기 없이 같은 로더를 쓰고, 크루 전용 조회만 건너뛴다
+  assert.match(src, /const crewless = !crew \|\| !isApprovedMember\(member\);/);
+  assert.match(src, /const activeCrew = crewless \? null : crew;/);
+  assert.doesNotMatch(src, /if \(!crew \|\| !isApprovedMember\(member\)\) \{/, "무소속 별도 빈 화면 분기 제거");
+  // 하드코딩 제거 — 실제 DB 연동 상태·기록을 그대로 넘긴다
+  assert.doesNotMatch(src, /garmin=\{\{ connected: false, connectedAt: null, garminUserId: null \}\}/, "가민 상태 하드코딩 제거");
+  assert.doesNotMatch(src, /records=\{\[\]\}/, "기록 빈 배열 하드코딩 제거");
+  assert.match(src, /const myRecords: MyRecord\[\] = buildMyRecordRows\(/);
+  assert.match(src, /records=\{myRecords\}/);
+  assert.match(src, /connected: true,\s*connectedAt: conn\.connected_at/, "실제 가민 연결 상태 전달");
+  assert.match(src, /crewless=\{crewless\}/);
+  assert.match(src, /initialTab=\{initialTab\}/);
+  assert.match(src, /focusMode=\{focusMode\}/);
+  assert.match(src, /returnTo=\{returnTo\}/);
+  // 무소속도 가민 연동 직후 원스텝 기록 자동 가져오기 대상
+  assert.match(src, /if \(sp\.garmin === "connected"\) \{\s*try \{\s*const imported = await importOneStepGarminForCrewMember\(db, member\.id\);/);
 });

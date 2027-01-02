@@ -78,6 +78,8 @@ export async function loadCrewBadges(
       db
         .from("crew_mileage_logs")
         .select("activity_date, distance_km")
+        // 무소속 시절 개인 기록(crew_id NULL)은 크루 뱃지의 월간·누적 마일리지에 넣지 않는다
+        .not("crew_id", "is", null)
         .or(simpleMileageCrewFilter(crew.id, memberIds)),
       memberIds.length > 0
         ? db

@@ -85,7 +85,7 @@ test("서버 /me: 시즌이 없을 때만 crew_mileage_logs 이번 달 조회로
   assert.ok(src.includes("monthlyRankOf"));
   assert.ok(src.includes(".from(\"crew_mileage_logs\")"));
   assert.ok(src.includes("`${monthKey}-01`"));
-  assert.ok(/const monthlySummary = season\s*\? null\s*: \(\(\) => \{/.test(src), "season 이 있을 때는 monthlySummary=null");
+  assert.ok(/const monthlySummary = season && activeCrew\s*\? null\s*: crewless\s*\? \(\(\) => \{[\s\S]{0,400}\}\)\(\)\s*: \(\(\) => \{/.test(src), "season 이 있을 때는 monthlySummary=null · 무소속은 개인 기록으로 계산");
   assert.ok(src.includes("monthlySummary={monthlySummary}"));
 });
 

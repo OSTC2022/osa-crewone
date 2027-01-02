@@ -39,11 +39,11 @@ export async function POST(request: Request) {
   // (예전에는 진행 중 시즌이 없으면 등록 자체가 막혔고, 최신 시즌 룰로 상한·배수가 적용됐다.)
   const season = await findActiveSeasonForDate(dateKey);
   // 대항전·챌린지 실적은 회원당 '대항전 대표 크루' 1곳에만 적재된다 (이중 집계 방지)
+  //  · 무소속 회원(대표 크루 없음)도 개인 기록으로 저장한다 — crew_id·season_id·team_id 는 NULL
   const competition = await getCompetitionMembership(member.id);
-  if (!competition) return jsonError("기록을 받을 크루가 없습니다. 먼저 크루에 가입해 주세요.");
-  const compCrewId = competition.crew_id;
-  const compTeamId = competition.team_id ?? null;
-  const entry = season ? await getSeasonEntry(season.id, compCrewId) : null;
+  const compCrewId = competition?.crew_id ?? null;
+  const compTeamId = competition?.team_id ?? null;
+  const entry = season && compCrewId ? await getSeasonEntry(season.id, compCrewId) : null;
   const distanceRounded = Math.round(distanceKm * 100) / 100;
   const db = getDb();
 
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   // 그 시즌/크루가 설정한 룰로 계산한다. 참전하지 않았거나 룰이 없으면 아무 제한도 하지 않는다.
   let seasonCountedKm: number | null = null;
   let seasonId: string | null = null;
-  if (season && entry) {
+  if (season && entry && compCrewId) {
     const rules = resolveRules(season, entry);
     const { data: todaySeasonLogs } = await db
       .from("crew_mileage_logs")
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       activity_date: dateKey,
       distance_km: distanceRounded,
       credited_km: distanceRounded,
-      season_counted_km: season && entry ? seasonCountedKm : null,
+      season_counted_km: season && entry && compCrewId ? seasonCountedKm : null,
       duration_seconds:
         durationMinutes !== null && durationMinutes > 0 ? Math.round(durationMinutes * 60) : null,
       activity_type: category,

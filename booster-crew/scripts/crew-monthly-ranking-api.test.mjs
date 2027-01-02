@@ -121,6 +121,7 @@ function createFakeDb() {
         if (op === "in") return val.includes(row[col]);
         if (op === "gte") return String(row[col]) >= String(val);
         if (op === "lte") return String(row[col]) <= String(val);
+        if (op === "not_is") return val === null ? row[col] != null : row[col] !== val;
         return true;
       });
     const out = rows.filter(match).map((row) => structuredClone(row));
@@ -148,6 +149,10 @@ function createFakeDb() {
       },
       lte(col, val) {
         q.filters.push({ col, op: "lte", val });
+        return b;
+      },
+      not(col, op, val) {
+        q.filters.push({ col, op: `${op === "is" ? "not_is" : `not_${op}`}`, val });
         return b;
       },
       maybeSingle() {
@@ -206,13 +211,15 @@ function resetState() {
       ],
       crew_mileage_logs: [
         // 2026년 12월 — 박희원 100.9 + 20 = 120.9 (2회) · 김유나 50.04 → 50 (1회)
-        { member_id: PARK.id, distance_km: 100.9, activity_date: "2026-12-03" },
-        { member_id: PARK.id, distance_km: 20, activity_date: "2026-12-20" },
-        { member_id: KIM.id, distance_km: 50.04, activity_date: "2026-12-12" },
+        { crew_id: CREW_A, member_id: PARK.id, distance_km: 100.9, activity_date: "2026-12-03" },
+        { crew_id: CREW_A, member_id: PARK.id, distance_km: 20, activity_date: "2026-12-20" },
+        { crew_id: CREW_A, member_id: KIM.id, distance_km: 50.04, activity_date: "2026-12-12" },
         // 2026년 11월 — 박희원 30km (12월 랭킹에는 빠져야 한다)
-        { member_id: PARK.id, distance_km: 30, activity_date: "2026-11-15" },
+        { crew_id: CREW_A, member_id: PARK.id, distance_km: 30, activity_date: "2026-11-15" },
         // 타 크루원 기록 — 이 크루 랭킹에 섞이면 안 된다
-        { member_id: OUTSIDER.id, distance_km: 999, activity_date: "2026-12-10" },
+        { crew_id: CREW_B, member_id: OUTSIDER.id, distance_km: 999, activity_date: "2026-12-10" },
+        // 무소속 시절 개인 기록(crew_id NULL) — 같은 크루원이어도 크루 랭킹에 집계되면 안 된다
+        { crew_id: null, member_id: PARK.id, distance_km: 77, activity_date: "2026-12-15" },
       ],
       crew_attendance_records: [
         { crew_id: CREW_A, member_id: PARK.id, status: "attended", attended_date: "2026-12-03" },
