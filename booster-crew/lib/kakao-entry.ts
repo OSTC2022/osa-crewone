@@ -60,6 +60,8 @@ export type EntryRsvpLike = {
 
 const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"] as const;
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WEEKDAY_FULL_KO = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"] as const;
+const WEEKDAY_FULL_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 function clean(value: unknown): string {
@@ -78,6 +80,16 @@ export function entryDateLabel(dateKey: string | null | undefined, locale: Entry
   const wd = weekdayOfDateKey(key);
   if (normalizeLocale(locale) === "en") return `${MONTH_EN[m - 1]} ${d} (${WEEKDAY_EN[wd]})`;
   return `${m}월 ${d}일 (${WEEKDAY_KO[wd]})`;
+}
+
+/** YYYY-MM-DD → "1월 4일 월요일" / "Monday, Jan 4" — 선택한 날짜 헤더(요일까지) · 잘못된 값이면 "" */
+export function entryDateHeading(dateKey: string | null | undefined, locale: EntryLocale | string | null = "ko"): string {
+  if (!isDateKey(dateKey ?? "")) return "";
+  const key = dateKey as string;
+  const [, m, d] = key.split("-").map(Number);
+  const wd = weekdayOfDateKey(key);
+  if (normalizeLocale(locale) === "en") return `${WEEKDAY_FULL_EN[wd]}, ${MONTH_EN[m - 1]} ${d}`;
+  return `${m}월 ${d}일 ${WEEKDAY_FULL_KO[wd]}`;
 }
 
 /** 오늘·내일·D-n 배지 문구 — 오늘 이전이거나 일주일 넘게 남았으면 null */

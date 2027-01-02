@@ -53,6 +53,95 @@ export function isRsvpTargetType(value: unknown): value is RsvpTargetType {
   return value === "event" || value === "regular";
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 카카오 로그인 1탭 참여 — OAuth next 로 실어 보내는 autoRsvp · 복귀 경로 검증
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** OAuth 복귀 시 "이 일정에 참석 체크를 자동으로 남겨 달라"는 쿼리 파라미터 이름 */
+export const AUTO_RSVP_PARAM = "autoRsvp";
+/** 카카오 로그인을 거쳐 돌아왔다는 표시 값 (from=kakao) */
+export const AUTO_RSVP_FROM = "kakao";
+/** 공개 캘린더 공유 토큰(/cal/{token}) 형식 — crew_calendar_shares.token 과 같다 */
+export const CAL_SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{16,80}$/;
+/** autoRsvp 값 — rsvpItemKey 와 같은 모양(`${targetType}:${uuid}:${YYYY-MM-DD}`)만 허용 */
+export const AUTO_RSVP_KEY_RE =
+  /^(event|regular):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:\d{4}-\d{2}-\d{2}$/i;
+
+/** autoRsvp 쿼리 값 검증 — 형식이 맞지 않으면 null (일정 목록과 대조는 화면이 한 번 더 한다) */
+export function parseAutoRsvpKey(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value || value.length > 80) return null;
+  if (!AUTO_RSVP_KEY_RE.test(value)) return null;
+  return value;
+}
+
+const AUTO_RSVP_ALLOWED_PARAMS = new Set([AUTO_RSVP_PARAM, "from", "month", "date", "event"]);
+
+/**
+ * 카카오 OAuth `next` 로 허용하는 복귀 경로 — 같은 사이트의 `/cal/{token}` 하나만 통과시킨다.
+ *  · 외부 URL · 프로토콜 상대경로(//) · 백슬래시/제어문자 · /login 등 다른 경로 · 모르는 쿼리 · 300자 초과 → null
+ *  · 통과하면 검증된 값만으로 경로를 다시 조립해 돌려준다(인코딩 정규화 · 오픈 리다이렉트 방지)
+ */
+export function sanitizeAutoRsvpNext(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value || value.length > 300) return null;
+  if (value.includes("://") || value.startsWith("//")) return null;
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) return null;
+  const match = /^\/cal\/([^/?#]+)(?:\?([^#]*))?$/.exec(value);
+  if (!match) return null;
+  const token = match[1];
+  if (!CAL_SHARE_TOKEN_RE.test(token)) return null;
+  const out = new URLSearchParams();
+  for (const [key, val] of new URLSearchParams(match[2] ?? "").entries()) {
+    if (!AUTO_RSVP_ALLOWED_PARAMS.has(key)) return null;
+    if (key === AUTO_RSVP_PARAM) {
+      const itemKey = parseAutoRsvpKey(val);
+      if (!itemKey) return null;
+      out.set(key, itemKey);
+    } else if (key === "from") {
+      if (val !== AUTO_RSVP_FROM) return null;
+      out.set(key, val);
+    } else if (key === "month") {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(val)) return null;
+      out.set(key, val);
+    } else if (key === "date") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return null;
+      out.set(key, val);
+    } else if (key === "event") {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(val)) return null;
+      out.set(key, val);
+    }
+  }
+  const qs = out.toString();
+  return `/cal/${token}${qs ? `?${qs}` : ""}`;
+}
+
+/**
+ * 같은 사이트의 `/cal/{token}` 경로에 `autoRsvp`(참석 대상) · `from=kakao` 를 붙인 복귀 경로.
+ *  · 공개 캘린더 경로가 아니거나 대상 키가 이상하면 null — 카카오 OAuth next 로 넘기지 않는다
+ *  · 보던 달·날짜·일정 딥링크(month · date · event)는 그대로 보존한다
+ */
+export function withAutoRsvp(calPath: string, itemKey: string): string | null {
+  const base = sanitizeAutoRsvpNext(calPath);
+  const key = parseAutoRsvpKey(itemKey);
+  if (!base || !key) return null;
+  const [pathname, existing] = base.split("?");
+  const params = new URLSearchParams(existing ?? "");
+  params.set(AUTO_RSVP_PARAM, key);
+  params.set("from", AUTO_RSVP_FROM);
+  return sanitizeAutoRsvpNext(`${pathname}?${params.toString()}`);
+}
+
+/** 자동 참여 처리 뒤 주소창 정리 — autoRsvp 와 from=kakao 만 빼고 나머지 쿼리는 그대로 둔다 */
+export function stripAutoRsvpQuery(search: string): string {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  params.delete(AUTO_RSVP_PARAM);
+  if (params.get("from") === AUTO_RSVP_FROM) params.delete("from");
+  return params.toString();
+}
+
 /** guestKey 형식 — 16~80자 URL-safe 난수 문자열 */
 export function isGuestKeyFormat(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{16,80}$/.test(value);
