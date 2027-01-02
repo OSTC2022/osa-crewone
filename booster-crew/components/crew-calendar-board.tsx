@@ -10,10 +10,8 @@ import { RegularRunSettingsModal } from "@/components/crew-regular-run-editor";
 import { MemberAvatar } from "@/components/member-avatar";
 import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { ShareLinkButton } from "@/components/share-link-button";
-import {
-  buildAttendanceChecklist,
-  type CalendarParticipationState,
-} from "@/lib/crew-attendance-sync";
+import { type CalendarParticipationState } from "@/lib/crew-attendance-sync";
+import { filterRowsByName } from "@/lib/compact-ui";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CREW_EVENT_LOCATION_MAX,
@@ -23,7 +21,8 @@ import {
   CREW_EVENT_TITLE_MAX,
   CREW_EVENT_TYPES,
   buildCalendarCells,
-  buildCalendarParticipantList,
+  buildUnifiedCalendarParticipantList,
+  countUnifiedParticipants,
   crewEventTypeMeta,
   raceParticipantsSummary,
   raceSummaryLine,
@@ -120,16 +119,14 @@ function roleBadgeLabel(role: string, cb?: Messages["calBoard"]): string | null 
   return null;
 }
 
-type AttendanceManageTarget = {
+/** [👥 참여 N명] 버튼 → 통합 참여/출석 명단 모달 대상 */
+type ParticipantTarget = {
   kind: "regular" | "event";
-  /** regular = 훈련표 정기런 행 id, event = 크루 일정(crew_events) id */
+  /** regular = 훈련표 정기런 행 id(매주 정기런 가상 전개 날은 recurring:…), event = 크루 일정(crew_events) id */
   id: string;
   dateKey: string;
   title: string;
 };
-
-/** [👥 참여 N명] 버튼 → 참여자 명단 모달 대상 (운영진 출석 관리와 같은 구분) */
-type ParticipantTarget = AttendanceManageTarget;
 
 /** 제목 줄 우측 끝 아이콘 버튼(🔗 링크 · ✏️ 수정) 공통 모양 — 글자 없이 32×32 */
 const CARD_ICON_BUTTON_CLASS =
@@ -211,9 +208,6 @@ export function CrewCalendarBoard({
   const [shareToken, setShareToken] = useState<string | null>(initialShareToken);
   const [rsvpDeleting, setRsvpDeleting] = useState<string | null>(null);
   const [joinBusy, setJoinBusy] = useState<string | null>(null);
-  const [attendanceTarget, setAttendanceTarget] = useState<AttendanceManageTarget | null>(null);
-  const [attendanceBusy, setAttendanceBusy] = useState<string | null>(null);
-  const [attendanceError, setAttendanceError] = useState<string | null>(null);
   const [focusEventId] = useState<string | null>(initialFocusEventId);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const { todayKey, monthKey, events, races, regularRuns } = initialMonth;
@@ -236,8 +230,15 @@ export function CrewCalendarBoard({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState<string | null>(null);
-  /** 카드의 [👥 참여 N명]을 누르면 바로 열리는 참여자 명단 모달 */
+  /** 카드의 [👥 참여 N명]을 누르면 바로 열리는 통합 참여/출석 명단 모달 */
   const [participantTarget, setParticipantTarget] = useState<ParticipantTarget | null>(null);
+  /** 운영진 — 명단 상단 이름 검색어 (부분 일치 · 한글 초성) */
+  const [participantQuery, setParticipantQuery] = useState("");
+  /** 운영진 — 명단 추가/제외 처리 중인 크루원 id */
+  const [participantBusy, setParticipantBusy] = useState<string | null>(null);
+  const [participantError, setParticipantError] = useState<string | null>(null);
+  /** 운영진 — ✕ 를 누른 행의 예/아니요 확인 대상 */
+  const [participantConfirmId, setParticipantConfirmId] = useState<string | null>(null);
   /** 정기런 카드 ✏️ — 주간 훈련표로 이동하지 않고 이 자리에서 여는 편집 창 */
   const [regularEditRun, setRegularEditRun] = useState<CrewCalendarRegularItem | null>(null);
   const [regularBundle, setRegularBundle] = useState<TrainingWeekBundle | null>(null);
@@ -699,23 +700,9 @@ export function CrewCalendarBoard({
     }
   }
 
-  /* ── 출석 관리 체크리스트 (크루장·운영진) — 못 누르고 온 크루원 출석 추가 · 안 온 크루원 출석 제외 ── */
-  const attendanceParticipation =
-    attendanceTarget == null
-      ? null
-      : attendanceTarget.kind === "regular"
-        ? month.regularRuns.find((r) => r.id === attendanceTarget.id)?.participation ?? null
-        : month.events.find((e) => e.id === attendanceTarget.id && e.dateKey === attendanceTarget.dateKey)?.participation ?? null;
-  const attendanceChecklist = attendanceTarget
-    ? buildAttendanceChecklist({
-        members: month.members ?? [],
-        signedUpMemberIds: attendanceParticipation?.signedUpMemberIds ?? [],
-        attendedMemberIds: attendanceParticipation?.attendedMemberIds ?? [],
-      })
-    : [];
-  const attendanceMemberCount = (month.members ?? []).length;
-
-  /* ── 참여자 명단 모달 — 지금 달력 상태에서 바로 계산해 참여/취소 직후에도 최신 명단을 보여 준다 ── */
+  /* ── 통합 참여/출석 명단 모달 — 지금 달력 상태에서 바로 계산해 추가/제외 직후에도 최신 명단을 보여 준다 ──
+        · 크루장·운영진: 상단 이름 검색(부분 일치 · 한글 초성) → 참여 안 누른 크루원 [+ 추가] · 각 행 ✕ → 예/아니요 확인 후 제외
+        · 일반 크루원: 명단만 조회 (검색·추가·✕ 없음) ── */
   const participantRun =
     participantTarget && participantTarget.kind === "regular"
       ? (month.regularRuns.find((r) => r.id === participantTarget.id) ??
@@ -727,65 +714,124 @@ export function CrewCalendarBoard({
       ? (month.events.find((e) => e.id === participantTarget.id && e.dateKey === participantTarget.dateKey) ?? null)
       : null;
   const participantParticipation = participantRun?.participation ?? participantEvent?.participation ?? null;
-  const participantRows = participantParticipation
-    ? buildCalendarParticipantList({
+  const participantRoster = participantParticipation
+    ? buildUnifiedCalendarParticipantList({
         signedUpMemberIds: participantParticipation.signedUpMemberIds,
         attendedMemberIds: participantParticipation.attendedMemberIds,
         members: month.members ?? [],
         unknownName: cb.participantUnknown,
       })
     : [];
+  const participantCount = countUnifiedParticipants(
+    participantParticipation?.signedUpMemberIds,
+    participantParticipation?.attendedMemberIds,
+  );
+  const participantAttendedCount =
+    participantParticipation?.attendedCount ?? participantParticipation?.attendedMemberIds.length ?? 0;
+  const participantQueryTrimmed = participantQuery.trim();
+  const participantSearchMatches = participantQueryTrimmed
+    ? filterRowsByName(month.members ?? [], participantQueryTrimmed, (member) => member.name)
+    : [];
+  const participantRosterIds = new Set(participantRoster.map((row) => row.id));
+  const participantAddCandidates =
+    canManage && participantQueryTrimmed
+      ? participantSearchMatches.filter((member) => !participantRosterIds.has(member.id))
+      : [];
 
-  async function toggleCalendarAttendance(memberId: string) {
-    const target = attendanceTarget;
-    if (!target || attendanceBusy) return;
-    setAttendanceBusy(memberId);
-    setAttendanceError(null);
+  /** 카드의 [👥 참여 N명] → 통합 명단 모달을 빈 검색어·확인 대기 없이 연다 */
+  function openParticipantModal(target: ParticipantTarget) {
+    setParticipantQuery("");
+    setParticipantConfirmId(null);
+    setParticipantError(null);
+    setParticipantTarget(target);
+  }
+
+  /** 기존 /api/crew/training 액션 호출 공통 — 실패하면 서버 안내 문구(영문 화면은 기본 문구)로 throw */
+  async function postTrainingAction(payload: Record<string, unknown>): Promise<{ dayId?: string | null }> {
+    const res = await fetch("/api/crew/training", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; dayId?: string | null } | null;
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((uiLocale === "en" ? null : data?.error) || cb.participantUpdateError);
+    }
+    return data;
+  }
+
+  /** 운영진 — 이름 검색으로 찾은 크루원을 명단에 추가 (참여 신청 + 정기런 자동 출석 · 기존 API 재사용) */
+  async function addCalendarParticipant(memberId: string) {
+    const target = participantTarget;
+    if (!target || participantBusy) return;
+    setParticipantBusy(memberId);
+    setParticipantError(null);
     try {
-      // 매주 정기런 가상 전개 날(projected)은 훈련표 행이 없다 — 날짜(date)로 출석 관리하면 서버가 그 날짜 정기런 행을 만든다
-      const projectedRegular =
-        target.kind === "regular" &&
-        (target.id.startsWith("recurring:") ||
-          month.regularRuns.find((r) => r.id === target.id)?.projected === true);
-      const payload = projectedRegular
-        ? { crewId, action: "toggle-date-attendance", date: target.dateKey, memberId }
-        : target.kind === "regular"
-          ? { crewId, action: "toggle-attendance", dayId: target.id, memberId }
-          : { crewId, action: "toggle-event-attendance", eventId: target.id, occurrenceDate: target.dateKey, memberId };
-      const res = await fetch("/api/crew/training", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        error?: string;
-        attended?: boolean;
-        attendedMemberIds?: string[];
-        dayId?: string;
-      } | null;
-      if (!res.ok || !data || data.ok !== true) throw new Error((uiLocale === "en" ? null : data?.error) || cb.attendanceError);
-      if (projectedRegular) {
-        // 새로 만들어진 실제 정기런 행으로 대상 id 를 바꾸고 달력을 다시 불러온다
-        if (data.dayId) {
-          const newDayId = data.dayId;
-          setAttendanceTarget((prev) => (prev ? { ...prev, id: newDayId } : prev));
-        }
-        await loadMonth(month.monthKey, { keepSelection: true });
-      } else {
-        applyParticipationState({
-          dayId: data.dayId ?? (target.kind === "regular" ? target.id : null),
-          dateKey: target.dateKey,
-          eventId: target.kind === "event" ? target.id : null,
-          attendedMemberIds: data.attendedMemberIds ?? [],
-        });
+      let dayId = participantParticipation?.dayId ?? null;
+      // 1) 그 날짜 정기런 행이 아직 없으면(매주 정기런 가상 전개 날 · 첫 참여 정기런 일정) 날짜 행부터 만든다
+      if (!dayId) {
+        const ensured =
+          target.kind === "event"
+            ? await postTrainingAction({
+                crewId,
+                action: "toggle-event-attendance",
+                eventId: target.id,
+                occurrenceDate: target.dateKey,
+                memberId,
+              })
+            : await postTrainingAction({ crewId, action: "toggle-date-attendance", date: target.dateKey, memberId });
+        dayId = ensured.dayId ?? null;
       }
-      showToast(data.attended ? cb.attendanceAdded : cb.attendanceRemoved);
+      // 2) 참여 신청 등록 — 정기런이면 자동 출석까지 한 번에 붙는다
+      if (dayId) await postTrainingAction({ crewId, action: "staff-add-signup", dayId, memberId });
+      setParticipantQuery("");
+      setParticipantConfirmId(null);
+      await loadMonth(month.monthKey, { keepSelection: true });
+      showToast(cb.participantAddedToast);
     } catch (err) {
-      setAttendanceError(err instanceof Error ? err.message : cb.attendanceError);
+      setParticipantError(err instanceof Error ? err.message : cb.participantUpdateError);
     } finally {
-      setAttendanceBusy(null);
+      setParticipantBusy(null);
+    }
+  }
+
+  /** 운영진 — ✕ → [예] 를 누른 크루원만 명단에서 제외 (출석 제외 + 참여 신청 삭제 · 기존 API 재사용) */
+  async function removeCalendarParticipant(memberId: string) {
+    const target = participantTarget;
+    if (!target || participantBusy) return;
+    setParticipantBusy(memberId);
+    setParticipantError(null);
+    try {
+      const p = participantParticipation;
+      const dayId = p?.dayId ?? null;
+      const signedUp = p?.signedUpMemberIds.includes(memberId) ?? false;
+      const attended = p?.attendedMemberIds.includes(memberId) ?? false;
+      // 1) 출석 중이면 먼저 출석 제외(absent) — 참여 신청만 지우면 운영진 수동 출석이 남아 명단에 남을 수 있다
+      if (attended) {
+        if (target.kind === "event") {
+          await postTrainingAction({
+            crewId,
+            action: "toggle-event-attendance",
+            eventId: target.id,
+            occurrenceDate: target.dateKey,
+            memberId,
+          });
+        } else if (dayId) {
+          await postTrainingAction({ crewId, action: "toggle-attendance", dayId, memberId });
+        }
+      }
+      // 2) 참여 신청이 있으면 참여 신청 삭제 (자동 출석도 함께 정리)
+      if (signedUp && dayId) {
+        await postTrainingAction({ crewId, action: "staff-remove-signup", dayId, memberId });
+      }
+      setParticipantConfirmId(null);
+      await loadMonth(month.monthKey, { keepSelection: true });
+      showToast(cb.participantRemovedToast);
+    } catch (err) {
+      setParticipantError(err instanceof Error ? err.message : cb.participantUpdateError);
+    } finally {
+      setParticipantBusy(null);
     }
   }
 
@@ -970,9 +1016,9 @@ export function CrewCalendarBoard({
 
   /**
    * 일정 카드 하단 액션 줄 — 크루원 캘린더 전용(공개 미리보기에서는 숨김)
-   *   왼쪽: [👥 참여 N명] (누르면 바로 참여자 명단 모달) · ✅ 출석 N명(작게) · (운영진) [👥 출석 관리]
-   *   오른쪽 끝: [참여 / ✓ 참여중] 1탭 참여 스위치 — 한 번 누르면 참여, 한 번 더 누르면 취소
-   *   · 링크(🔗)는 제목 줄 우측 끝 아이콘으로 이동했고, 기존 [🏃 정기런 참여] 버튼은 이 스위치로 통합했다
+   *   왼쪽: [👥 참여 N명] (누르면 통합 참여/출석 명단 모달) · 오른쪽 끝: [✓ 참여중 / 참여] 1탭 참여 스위치
+   *   · 카드 하단은 이 두 가지뿐 — 별도 [👥 출석 관리] 버튼과 출석 수 표시는 통합 명단 모달 안으로 옮겼다
+   *   · 링크(🔗)·수정(✏️)은 제목 줄 우측 끝 아이콘, 참여 스위치는 왼쪽 = 켜짐(ON) · 오른쪽 = 꺼짐(OFF)
    */
   function renderParticipationActions({
     kind,
@@ -991,6 +1037,8 @@ export function CrewCalendarBoard({
     const signedUp = p.isSignedUp;
     const busyKey = kind === "regular" ? `regular:${id}` : `event:${id}:${dateKey}`;
     const testIdBase = kind === "regular" ? "calendar-regular" : "calendar-event-regular";
+    // 참여 신청자 ∪ 운영진이 추가한 출석자 — 통합 명단 모달의 인원과 같은 숫자
+    const participantCount = countUnifiedParticipants(p.signedUpMemberIds, p.attendedMemberIds);
     return (
       <div
         className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-emerald-100/70 pt-2.5"
@@ -1000,48 +1048,18 @@ export function CrewCalendarBoard({
           <button
             type="button"
             data-testid={`${testIdBase}-signup-count-${id}`}
-            data-count={p.signupCount}
+            data-count={participantCount}
             aria-haspopup="dialog"
-            aria-label={formatMessage(cb.participantsAria, { count: p.signupCount })}
-            onClick={() => setParticipantTarget({ kind, id, dateKey, title })}
+            aria-label={formatMessage(cb.participantsAria, { count: participantCount })}
+            onClick={() => openParticipantModal({ kind, id, dateKey, title })}
             className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 ${
-              p.signupCount > 0
+              participantCount > 0
                 ? "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100"
                 : "border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:text-blue-700"
             }`}
           >
-            {uiLocale === "ko" ? <>👥 참여 {p.signupCount}명</> : formatMessage(cb.participants, { count: p.signupCount })}
+            {uiLocale === "ko" ? <>👥 참여 {participantCount}명</> : formatMessage(cb.participants, { count: participantCount })}
           </button>
-          {canManage ? (
-            // 운영진 — 출석 수는 [출석 관리] 버튼 안에 작게 통합(✅ N), 한 줄에 쏙 들어간다
-            <button
-              type="button"
-              data-testid={`${testIdBase}-attendance-manage-${id}`}
-              onClick={() => {
-                setAttendanceError(null);
-                setAttendanceTarget({ kind, id, dateKey, title });
-              }}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50"
-            >
-              {uiLocale === "ko" ? "👥 출석 관리" : cb.attendanceManage}
-              {p.attendedCount > 0 ? (
-                <span
-                  data-testid={`${testIdBase}-attended-count-${id}`}
-                  className="inline-flex items-center rounded-full bg-emerald-50 px-1.5 text-[10px] leading-4 font-extrabold text-emerald-700 tabular-nums"
-                >
-                  ✅ {p.attendedCount}
-                </span>
-              ) : null}
-            </button>
-          ) : p.attendedCount > 0 ? (
-            // 일반 크루원 — 운영진이 인정한 출석 수를 작은 글씨로만 보여 준다
-            <span
-              data-testid={`${testIdBase}-attended-count-${id}`}
-              className="inline-flex shrink-0 items-center text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
-            >
-              {uiLocale === "ko" ? <>✅ 출석 {p.attendedCount}명</> : formatMessage(cb.attended, { count: p.attendedCount })}
-            </span>
-          ) : null}
         </div>
         <RsvpSwitchToggle
           testId={`${testIdBase}-join-${id}`}
@@ -1893,111 +1911,19 @@ export function CrewCalendarBoard({
         onConfirm={() => void confirmDelete()}
       />
 
-      {/* 출석 관리 체크리스트 모달 — 크루장·운영진: 못 누르고 온 크루원 출석 추가 / 안 온 크루원 출석 제외 */}
-      <CrewModal
-        open={attendanceTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setAttendanceTarget(null);
-            setAttendanceError(null);
-          }
-        }}
-        title={attendanceTarget ? formatMessage(cb.attendanceModalTitleTarget, { title: attendanceTarget.title }) : cb.attendanceModalTitle}
-        description={
-          attendanceTarget
-            ? formatMessage(cb.attendanceModalDesc, { heading: dateHeading(attendanceTarget.dateKey, uiLocale, cb) })
-            : undefined
-        }
-        maxWidthClass="max-w-lg"
-      >
-        {attendanceTarget ? (
-          <div className="space-y-3" data-testid="calendar-attendance-modal">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="calendar-attendance-summary">
-              <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
-                {uiLocale === "ko" ? <>👥 참여 신청 {attendanceParticipation?.signupCount ?? 0}명</> : formatMessage(cb.attendanceSignups, { count: attendanceParticipation?.signupCount ?? 0 })}
-              </span>
-              <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                {uiLocale === "ko" ? <>✅ 출석 {attendanceParticipation?.attendedCount ?? 0}명</> : formatMessage(cb.attendanceAttended, { count: attendanceParticipation?.attendedCount ?? 0 })}
-              </span>
-              <span className="rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-slate-600">
-                {formatMessage(cb.attendanceMembers, { count: attendanceMemberCount })}
-              </span>
-            </div>
-            {attendanceChecklist.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500">
-                {cb.attendanceLoadError}
-              </p>
-            ) : (
-              <ul className="max-h-[340px] space-y-1.5 overflow-y-auto" data-testid="calendar-attendance-list">
-                {attendanceChecklist.map((row) => {
-                  const role = roleBadgeLabel(row.crewRole, cb);
-                  const busy = attendanceBusy === row.memberId;
-                  return (
-                    <li
-                      key={row.memberId}
-                      data-testid={`calendar-attendance-row-${row.memberId}`}
-                      data-attended={row.attended ? "true" : "false"}
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
-                        row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className="text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
-                          {role ? (
-                            <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
-                              {role}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="mt-0.5 text-[10.5px] font-bold text-slate-500">{row.label}</p>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid={`calendar-attendance-toggle-${row.memberId}`}
-                        data-next-action={row.nextAction}
-                        disabled={attendanceBusy !== null}
-                        aria-label={row.attended ? formatMessage(cb.attendanceExcludeAria, { name: row.name }) : formatMessage(cb.attendanceIncludeAria, { name: row.name })}
-                        onClick={() => void toggleCalendarAttendance(row.memberId)}
-                        className={`h-8 shrink-0 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
-                          row.attended
-                            ? "border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
-                            : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
-                        }`}
-                      >
-                        {busy ? m.common.processing : row.attended ? cb.attendanceExclude : cb.attendanceInclude}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {attendanceError ? (
-              <p role="alert" data-testid="calendar-attendance-error" className="text-[11.5px] font-bold text-rose-600">
-                {attendanceError}
-              </p>
-            ) : null}
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAttendanceTarget(null);
-                  setAttendanceError(null);
-                }}
-                className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
-              >
-                {cb.close}
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </CrewModal>
-
-      {/* 참여자 명단 모달 — 카드의 [👥 참여 N명]을 누르면 바로 열린다 (참여 순서 · 출석 표시) */}
+      {/* 통합 참여/출석 명단 모달 — 카드의 [👥 참여 N명]을 누르면 바로 열린다
+           · 크루장·운영진: 상단 이름 검색(부분 일치 · 한글 초성) → 참여 안 누른 크루원 [+ 추가]
+                          · 각 행 ✕ → 예/아니요 확인을 한 번 묻고 [예] 일 때만 명단에서 제외
+           · 일반 크루원: 참여자 명단만 깔끔하게 조회 (검색·추가·✕ 없음) */}
       <CrewModal
         open={participantTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setParticipantTarget(null);
+          if (!open) {
+            setParticipantTarget(null);
+            setParticipantQuery("");
+            setParticipantConfirmId(null);
+            setParticipantError(null);
+          }
         }}
         title={
           participantTarget
@@ -2012,20 +1938,90 @@ export function CrewCalendarBoard({
             <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="calendar-participants-summary">
               <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
                 {uiLocale === "ko" ? (
-                  <>👥 참여 {participantParticipation?.signupCount ?? 0}명</>
+                  <>👥 참여 {participantCount}명</>
                 ) : (
-                  formatMessage(cb.participants, { count: participantParticipation?.signupCount ?? 0 })
+                  formatMessage(cb.participants, { count: participantCount })
                 )}
               </span>
               <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
                 {uiLocale === "ko" ? (
-                  <>✅ 출석 {participantParticipation?.attendedCount ?? 0}명</>
+                  <>✅ 출석 {participantAttendedCount}명</>
                 ) : (
-                  formatMessage(cb.attended, { count: participantParticipation?.attendedCount ?? 0 })
+                  formatMessage(cb.attended, { count: participantAttendedCount })
                 )}
               </span>
             </div>
-            {participantRows.length === 0 ? (
+
+            {/* 운영진 전용 — 이름 검색으로 참여 안 누르고 온 크루원을 찾아 [+ 추가] */}
+            {canManage ? (
+              <div className="space-y-2" data-testid="calendar-participant-search">
+                <input
+                  type="search"
+                  value={participantQuery}
+                  onChange={(e) => {
+                    setParticipantQuery(e.target.value);
+                    setParticipantConfirmId(null);
+                    setParticipantError(null);
+                  }}
+                  placeholder={cb.participantSearchPlaceholder}
+                  aria-label={cb.participantSearchPlaceholder}
+                  data-testid="calendar-participant-search-input"
+                  className="h-9 w-full rounded-xl border border-sky-200 bg-white px-3 text-[12.5px] font-bold text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                />
+                {participantQueryTrimmed ? (
+                  <div
+                    data-testid="calendar-participant-search-results"
+                    className="rounded-xl border border-sky-100 bg-sky-50/60 p-2"
+                  >
+                    <p className="px-1 pb-1 text-[10.5px] font-extrabold text-blue-700">{cb.participantAddTitle}</p>
+                    {participantAddCandidates.length === 0 ? (
+                      <p
+                        data-testid="calendar-participant-search-empty"
+                        className="px-1 py-1.5 text-[11.5px] font-bold text-slate-500"
+                      >
+                        {participantSearchMatches.length === 0 ? cb.participantSearchEmpty : cb.participantSearchAllAdded}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1" data-testid="calendar-participant-search-list">
+                        {participantAddCandidates.slice(0, 8).map((member) => {
+                          const role = roleBadgeLabel(member.crew_role ?? "", cb);
+                          const busy = participantBusy === member.id;
+                          return (
+                            <li
+                              key={member.id}
+                              data-testid={`calendar-participant-candidate-${member.id}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-sky-100 bg-white px-2.5 py-1.5"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <MemberAvatar name={member.name} avatarUrl={null} size={20} ring={false} hideName />
+                                <span className="truncate text-[12px] font-extrabold text-slate-900">{member.name}</span>
+                                {role ? (
+                                  <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                                    {role}
+                                  </span>
+                                ) : null}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`calendar-participant-add-${member.id}`}
+                                aria-label={formatMessage(cb.participantAddAria, { name: member.name })}
+                                disabled={participantBusy !== null}
+                                onClick={() => void addCalendarParticipant(member.id)}
+                                className="h-7 shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-extrabold whitespace-nowrap text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                {busy ? m.common.processing : cb.participantAdd}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {participantRoster.length === 0 ? (
               <p
                 data-testid="calendar-participants-empty"
                 className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500"
@@ -2034,39 +2030,94 @@ export function CrewCalendarBoard({
               </p>
             ) : (
               <ul className="max-h-[320px] space-y-1.5 overflow-y-auto" data-testid="calendar-participants-list">
-                {participantRows.map((row) => {
+                {participantRoster.map((row) => {
                   const role = roleBadgeLabel(row.crewRole ?? "", cb);
+                  const confirming = canManage && participantConfirmId === row.id;
+                  const busy = participantBusy === row.id;
                   return (
                     <li
                       key={row.id}
                       data-testid={`calendar-participant-row-${row.id}`}
                       data-attended={row.attended ? "true" : "false"}
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                      data-signed-up={row.signedUp ? "true" : "false"}
+                      className={`rounded-xl border px-3 py-2 ${
                         row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <MemberAvatar name={row.name} avatarUrl={null} size={22} ring={false} hideName />
-                        <span className="truncate text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
-                        {role ? (
-                          <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
-                            {role}
-                          </span>
-                        ) : null}
-                      </span>
-                      {row.attended ? (
-                        <span
-                          data-testid={`calendar-participant-attended-${row.id}`}
-                          className="shrink-0 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
-                        >
-                          {cb.participantAttendedBadge}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <MemberAvatar name={row.name} avatarUrl={null} size={22} ring={false} hideName />
+                          <span className="truncate text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
+                          {role ? (
+                            <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                              {role}
+                            </span>
+                          ) : null}
                         </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {row.attended ? (
+                            <span
+                              data-testid={`calendar-participant-attended-${row.id}`}
+                              className="shrink-0 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
+                            >
+                              {cb.participantAttendedBadge}
+                            </span>
+                          ) : null}
+                          {canManage ? (
+                            <button
+                              type="button"
+                              data-testid={`calendar-participant-remove-${row.id}`}
+                              aria-label={formatMessage(cb.participantRemoveAria, { name: row.name })}
+                              disabled={participantBusy !== null}
+                              onClick={() => {
+                                setParticipantError(null);
+                                setParticipantConfirmId(row.id);
+                              }}
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-rose-200 bg-white text-[12px] font-extrabold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              ✕
+                            </button>
+                          ) : null}
+                        </span>
+                      </div>
+                      {confirming ? (
+                        <div
+                          data-testid={`calendar-participant-remove-confirm-${row.id}`}
+                          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2"
+                        >
+                          <span className="text-[11.5px] font-extrabold text-rose-700">{cb.participantRemoveConfirm}</span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`calendar-participant-remove-yes-${row.id}`}
+                              disabled={participantBusy !== null}
+                              onClick={() => void removeCalendarParticipant(row.id)}
+                              className="h-7 rounded-lg border border-rose-600 bg-rose-600 px-3 text-[11.5px] font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                            >
+                              {busy ? m.common.processing : cb.participantRemoveYes}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`calendar-participant-remove-no-${row.id}`}
+                              disabled={participantBusy !== null}
+                              onClick={() => setParticipantConfirmId(null)}
+                              className="h-7 rounded-lg border border-slate-200 bg-white px-3 text-[11.5px] font-extrabold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {cb.participantRemoveNo}
+                            </button>
+                          </span>
+                        </div>
                       ) : null}
                     </li>
                   );
                 })}
               </ul>
             )}
+            {participantError ? (
+              <p role="alert" data-testid="calendar-participant-error" className="text-[11.5px] font-bold text-rose-600">
+                {participantError}
+              </p>
+            ) : null}
             <div className="flex justify-end pt-1">
               <button
                 type="button"

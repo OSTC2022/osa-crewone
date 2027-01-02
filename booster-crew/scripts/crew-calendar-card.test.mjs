@@ -1,11 +1,12 @@
 /**
- * 크루 캘린더 일정 카드 개편 · 상단 헤더 초깔끔 정리 — 단위 테스트
+ * 크루 캘린더 일정 카드 · 통합 참여/출석 명단 모달 · 참여 스위치 방향 반전 — 단위 테스트
  *   실행: npm run test:unit (또는 node --test scripts/crew-calendar-card.test.mjs)
  *
- *  · lib/crew-events.ts — buildCalendarParticipantList (참여자 명단 모달 행 목록)
- *  · components/rsvp-switch-toggle.tsx — 1탭 참여 스위치 (role="switch" · aria-checked)
- *  · components/crew-calendar-board.tsx — 링크·수정 아이콘, 인플레이스 정기런 편집, 참여자 명단 모달,
- *                                        헤더 3줄 초깔끔 구조 (카톡 공유 버튼·안내 문구 제거)
+ *  · lib/crew-events.ts — buildCalendarParticipantList · buildUnifiedCalendarParticipantList · countUnifiedParticipants
+ *  · components/rsvp-switch-toggle.tsx — 왼쪽 = 켜짐(ON · 파랑) · 오른쪽 = 꺼짐(OFF · 회색) 1탭 참여 스위치
+ *  · components/crew-calendar-board.tsx — 별도 [👥 출석 관리] 제거(카드 하단 [👥 참여 N명] + 스위치 딱 2개),
+ *     통합 명단 모달(운영진 이름 검색 추가 · ✕ → 예/아니요 확인 후 제외), 링크·수정 아이콘, 인플레이스 정기런 편집,
+ *     헤더 3줄 초깔끔 구조 (카톡 공유 버튼·안내 문구 제거)
  *  · lib/i18n/messages.ts — calBoard 새 문구 KO/EN 키·자리표시자 일치
  */
 import test from "node:test";
@@ -37,7 +38,9 @@ registerHooks({
   },
 });
 
-const { buildCalendarParticipantList } = await import("../lib/crew-events.ts");
+const { buildCalendarParticipantList, buildUnifiedCalendarParticipantList, countUnifiedParticipants } = await import(
+  "../lib/crew-events.ts"
+);
 const { KO, EN } = await import("../lib/i18n/messages.ts");
 const { normalizeCrewCalendarShareSetting } = await import("../lib/crew-calendar-share.ts");
 
@@ -83,16 +86,40 @@ test("참여자 명단 — 빈 신청 · 중복 id 제거 · 크루원 목록에
   assert.equal(buildCalendarParticipantList({ signedUpMemberIds: ["m1"], attendedMemberIds: null, members: MEMBERS })[0].attended, false);
 });
 
+test("통합 명단 — 참여 신청자(신청 순서) 뒤에 운영진이 추가한 출석자(출석 순서) · signedUp 구분", () => {
+  const rows = buildUnifiedCalendarParticipantList({
+    signedUpMemberIds: ["m3", "m1"],
+    attendedMemberIds: ["m1", "m2", "ghost"],
+    members: MEMBERS,
+    unknownName: "크루원",
+  });
+  assert.deepEqual(rows, [
+    { id: "m3", name: "최석진", crewRole: "manager", attended: false, signedUp: true },
+    { id: "m1", name: "홍길동", crewRole: "owner", attended: true, signedUp: true },
+    { id: "m2", name: "김철수", crewRole: "member", attended: true, signedUp: false },
+    { id: "ghost", name: "크루원", crewRole: null, attended: true, signedUp: false },
+  ]);
+  // 참여 신청 ∪ 출석 인원 (중복·빈 값 제외)
+  assert.equal(countUnifiedParticipants(["m3", "m1"], ["m1", "m2", " ", "m2"]), 3);
+  assert.equal(countUnifiedParticipants([], []), 0);
+  assert.equal(countUnifiedParticipants(null, ["m2"]), 1);
+});
+
 /* ── ② 1탭 참여 스위치 ── */
 
-test("참여 스위치 — role=switch · aria-checked · 한 번 누르면 참여/다시 누르면 취소 라벨", () => {
+test("참여 스위치 — 왼쪽 = 켜짐(ON · 파랑) · 오른쪽 = 꺼짐(OFF · 회색) 방향 반전", () => {
   assert.match(SWITCH, /role="switch"/);
   assert.match(SWITCH, /aria-checked=\{active\}/);
   assert.match(SWITCH, /data-signed-up=\{active \? "true" : "false"\}/);
+  assert.match(SWITCH, /data-knob-side=\{active \? "left" : "right"\}/);
   // 켜짐이면 참여 취소 안내, 꺼짐이면 참여하기 안내
   assert.match(SWITCH, /aria-label=\{active \? ariaLabelCancel \?\? joinedLabel : ariaLabelJoin \?\? joinLabel\}/);
-  // 스위치 트랙·노브 — 켜지면 노브가 오른쪽으로 이동
-  assert.match(SWITCH, /translate-x-\[14px\]/);
+  // 노브 — 켜짐(active)이면 왼쪽(translate-x-0), 꺼짐이면 오른쪽(translate-x-[14px])
+  assert.match(SWITCH, /active \? "translate-x-0 shadow-sm" : "translate-x-\[14px\] shadow-sm"/);
+  // 색 — 켜짐은 크루원 블루 트랙, 꺼짐은 회색 트랙 · 회색 글자
+  assert.match(SWITCH, /active \? "bg-white\/35" : "bg-slate-300"/);
+  assert.match(SWITCH, /"border-blue-600 bg-blue-600 text-white/);
+  assert.match(SWITCH, /"border-slate-300 bg-white text-slate-600/);
   assert.match(SWITCH, /role="switch"[\s\S]*onToggle\(\)/);
 });
 
@@ -113,18 +140,58 @@ test("카드 — 링크는 글자 없이 아이콘(제목 줄 우측 끝) · 기
   assert.match(BOARD, /data-testid=\{`calendar-regular-edit-\$\{run\.id\}`\}[\s\S]*aria-label=\{cb\.edit\}[\s\S]*✏️/);
 });
 
-test("카드 — [👥 참여 N명] 버튼을 누르면 참여자 명단 모달이 바로 열린다", () => {
+test("카드 — [👥 참여 N명] 버튼이 통합 명단 모달을 열고, 별도 [👥 출석 관리] 버튼·출석 수 표시는 없다", () => {
   assert.match(
     BOARD,
-    /data-testid=\{`\$\{testIdBase\}-signup-count-\$\{id\}`\}[\s\S]*?aria-haspopup="dialog"[\s\S]*?onClick=\{\(\) => setParticipantTarget\(\{ kind, id, dateKey, title \}\)\}/,
+    /data-testid=\{`\$\{testIdBase\}-signup-count-\$\{id\}`\}[\s\S]*?data-count=\{participantCount\}[\s\S]*?aria-haspopup="dialog"[\s\S]*?onClick=\{\(\) => openParticipantModal\(\{ kind, id, dateKey, title \}\)\}/,
   );
+  // 카드 인원 = 참여 신청 ∪ 출석 (통합 명단 인원)
+  assert.match(BOARD, /const participantCount = countUnifiedParticipants\(p\.signedUpMemberIds, p\.attendedMemberIds\)/);
+  assert.match(BOARD, /👥 참여 \{participantCount\}명/);
+  // 별도 출석 관리 버튼·출석 수 표시 제거 — 카드 하단은 [👥 참여 N명] · [스위치] 딱 2개
+  assert.ok(!BOARD.includes("attendance-manage"), "출석 관리 버튼이 남아 있음");
+  assert.ok(!BOARD.includes("cb.attendanceManage"), "출석 관리 라벨이 남아 있음");
+  assert.ok(!BOARD.includes("attended-count"), "카드 출석 수 표시가 남아 있음");
+  assert.ok(!BOARD.includes("attendanceTarget") && !BOARD.includes("calendar-attendance-modal"));
   assert.match(BOARD, /data-testid="calendar-participants-modal"/);
   assert.match(BOARD, /data-testid="calendar-participants-list"/);
-  assert.match(BOARD, /buildCalendarParticipantList\(\{/);
-  // 출석 수는 작게 — 출석이 있을 때만 액션 줄에 표시
-  assert.match(BOARD, /p\.attendedCount > 0 \? \(/);
-  // 출석 관리 버튼은 운영진만
-  assert.match(BOARD, /\{canManage \? \(\s*<button[\s\S]*?data-testid=\{`\$\{testIdBase\}-attendance-manage-\$\{id\}`\}/);
+});
+
+test("통합 참여/출석 명단 모달 — 운영진 이름 검색 추가(부분 일치 · 초성) · ✕ → 예/아니요 확인 후 제외", () => {
+  // 검색은 lib/compact-ui.ts 의 공용 검색 함수 재사용 (부분 일치 + 한글 초성)
+  assert.match(BOARD, /import \{ filterRowsByName \} from "@\/lib\/compact-ui"/);
+  assert.match(BOARD, /filterRowsByName\(month\.members \?\? \[\], participantQueryTrimmed, \(member\) => member\.name\)/);
+  // 검색은 추가 후보만 추린다 — 명단 자체는 검색 중에도 그대로 보인다
+  assert.ok(!BOARD.includes("participantVisibleRows"), "명단을 검색어로 걸러 숨기지 않는다");
+  // 상단 검색 입력칸 — 운영진·크루장 전용
+  assert.match(
+    BOARD,
+    /\{canManage \? \([\s\S]*?placeholder=\{cb\.participantSearchPlaceholder\}[\s\S]*?data-testid="calendar-participant-search-input"/,
+  );
+  assert.equal(KO.calBoard.participantSearchPlaceholder, "크루원 이름 검색…");
+  // [+ 추가] → 기존 API 재사용: 날짜 행이 없으면 toggle-date/event-attendance 로 만들고 staff-add-signup 으로 참여 등록
+  assert.match(BOARD, /action: "staff-add-signup"/);
+  assert.match(BOARD, /action: "toggle-date-attendance"/);
+  assert.match(BOARD, /action: "toggle-event-attendance"/);
+  assert.match(BOARD, /data-testid=\{`calendar-participant-add-\$\{member\.id\}`\}/);
+  // ✕ → 인라인 예/아니요 확인 — [예] 를 눌러야만 제외 API 호출
+  assert.match(BOARD, /data-testid=\{`calendar-participant-remove-\$\{row\.id\}`\}[\s\S]*?setParticipantConfirmId\(row\.id\)/);
+  assert.match(BOARD, /data-testid=\{`calendar-participant-remove-confirm-\$\{row\.id\}`\}/);
+  assert.match(
+    BOARD,
+    /data-testid=\{`calendar-participant-remove-yes-\$\{row\.id\}`\}[\s\S]*?onClick=\{\(\) => void removeCalendarParticipant\(row\.id\)\}/,
+  );
+  assert.match(BOARD, /data-testid=\{`calendar-participant-remove-no-\$\{row\.id\}`\}[\s\S]*?setParticipantConfirmId\(null\)/);
+  // 제외 = 출석 제외 + 참여 신청 삭제 (기존 API 재사용 · 새 DB 없음)
+  assert.match(BOARD, /action: "staff-remove-signup"/);
+  assert.match(BOARD, /action: "toggle-attendance"/);
+  // ✕ 는 운영진·크루장에게만 — 일반 크루원은 명단만 조회
+  assert.match(
+    BOARD,
+    /\{canManage \? \(\s*<button\s*type="button"\s*data-testid=\{`calendar-participant-remove-\$\{row\.id\}`\}/,
+  );
+  // 예/아니요 확인 전에는 삭제를 실행하지 않는다
+  assert.match(BOARD, /const confirming = canManage && participantConfirmId === row\.id;/);
 });
 
 /* ── ④ 정기런 수정 — 주간 훈련표로 이동하지 않고 그 자리에서 편집·저장 ── */
@@ -227,6 +294,19 @@ test("calBoard 새 문구 — KO/EN 키·자리표시자 일치 · EN 에 한글
     "participantsEmpty",
     "participantAttendedBadge",
     "participantUnknown",
+    "participantSearchPlaceholder",
+    "participantAddTitle",
+    "participantAdd",
+    "participantAddAria",
+    "participantSearchEmpty",
+    "participantSearchAllAdded",
+    "participantRemoveAria",
+    "participantRemoveConfirm",
+    "participantRemoveYes",
+    "participantRemoveNo",
+    "participantAddedToast",
+    "participantRemovedToast",
+    "participantUpdateError",
     "regularEditTitle",
     "regularEditLoading",
     "regularEditLoadError",
@@ -252,4 +332,7 @@ test("calBoard 새 문구 — KO/EN 키·자리표시자 일치 · EN 에 한글
   // 참여 스위치 라벨 — 꺼짐 "참여" · 켜짐 "✓ 참여중"
   assert.equal(KO.calBoard.joinSwitchOff, "참여");
   assert.equal(KO.calBoard.joinSwitchOn, "✓ 참여중");
+  // 통합 명단 예/아니요 확인 문구
+  assert.equal(KO.calBoard.participantRemoveYes, "예");
+  assert.equal(KO.calBoard.participantRemoveNo, "아니요");
 });
