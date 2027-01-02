@@ -17,6 +17,7 @@ import {
   shouldShowSharedMarathonRegionFilter,
   type SharedMarathonCountryFilter,
 } from "@/lib/shared-marathon-country";
+import { IconCheck, IconLink } from "@/components/crewone-icons";
 import { ShareLinkButton } from "@/components/share-link-button";
 import { buildMarathonShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
@@ -36,6 +37,41 @@ import {
 import { SHARED_SCOPE_SQUARE_VALUE, type SharedViewerCrew } from "@/lib/shared-marathon-scope";
 
 type Message = { type: "ok" | "err"; text: string } | null;
+
+/** 헤더 우상단 아이콘 전용 버튼(링크 복사 · 라이브 트래킹) 공통 모양 — 글자 없이 36×36 */
+const HEADER_ICON_BUTTON_CLASS =
+  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border p-0 leading-none transition active:scale-95 disabled:opacity-50";
+
+/** 카드 하단 링크 복사 아이콘 버튼 공통 모양 — 글자 없이 36×36 */
+const CARD_LINK_ICON_BUTTON_CLASS =
+  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-100 bg-white p-0 text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50 active:scale-95 disabled:opacity-50";
+
+/** 복사 준비 중 — 아이콘 자리에 도는 스피너 */
+function CopyBusySpinner() {
+  return <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />;
+}
+
+/** 라이브 트래킹 아이콘 — 안테나 전파 */
+function LiveTrackingIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[18px] w-[18px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+      <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
+      <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+      <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
+    </svg>
+  );
+}
 
 /** "부스터 러닝크루로 참여" / "원스텝으로 참여" / "광장(무소속)으로" — 마지막 한글 글자의 받침에 맞는 조사 */
 function withRoParticle(name: string): string {
@@ -726,8 +762,8 @@ export function SharedMarathonBoard({
   return (
     <div className="space-y-4" data-testid="shared-marathon-board">
       <section className="panel p-4 sm:p-6" data-testid="shared-marathon-header">
-        {/* 제목 + 한 줄 안내 + 보조 링크(링크 복사 · 라이브 트래킹) */}
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+        {/* 제목 + 한 줄 안내 + 우측 상단 아이콘 전용(링크 복사 · 라이브 트래킹) */}
+        <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-[21px] font-extrabold leading-tight tracking-tight text-slate-900 sm:text-2xl">
               {isCrewMode ? ms.headingCrew : ms.headingNational}
@@ -749,22 +785,27 @@ export function SharedMarathonBoard({
               <span>{isCrewMode ? ms.introCrew : canViewSignups ? ms.introSignedIn : ms.introGuest}</span>
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
+          <div className="flex shrink-0 items-center gap-1.5" data-testid="shared-marathon-header-actions">
             <ShareLinkButton
               testId="marathon-share-copy"
               url={marathonShareUrl(focusEventId)}
-              label={ms.copyLink}
+              label={<IconLink className="h-[18px] w-[18px]" />}
+              copiedLabel={<IconCheck className="h-[18px] w-[18px]" />}
+              busyLabel={<CopyBusySpinner />}
+              ariaLabel={ms.copyLinkAria}
               title={ms.copyTitle}
               shareTitle={isCrewMode ? formatMessage(ms.shareCrew, { crew: bundle.crewName ?? ms.crewFallback }) : ms.shareNational}
               shareText={ms.shareText}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
+              className={`${HEADER_ICON_BUTTON_CLASS} border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100`}
             />
             <Link
               href="/live"
               data-testid="shared-marathon-live-link"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-slate-600 transition hover:border-sky-300 hover:bg-sky-50"
+              aria-label={ms.liveLinkAria}
+              title={ms.liveLinkAria}
+              className={`${HEADER_ICON_BUTTON_CLASS} border-sky-100 bg-white text-slate-600 hover:border-sky-300 hover:bg-sky-50`}
             >
-              {ms.liveLink} <span className="text-slate-300">→</span>
+              <LiveTrackingIcon />
             </Link>
           </div>
         </div>
@@ -782,8 +823,51 @@ export function SharedMarathonBoard({
           </div>
         ) : null}
 
-        {/* 검색 + 카테고리별 필터: 국가 · 종목 · 보기 */}
-        <div className="mt-4 space-y-2.5 border-t border-sky-100 pt-3.5">
+        {/* 🌏 국가(지역) — 종목·보기 필터와 분리한 상단 독립 스트립. 지구본에서 고른 국가가 기본 선택, 건수는 다가오는 대회 기준. 390px에서도 한 줄 가로 스크롤 */}
+        <div
+          className="mt-3.5 rounded-2xl border border-sky-100 bg-sky-50/60 px-2.5 py-2"
+          data-testid="shared-marathon-country-strip"
+        >
+          <p className="mb-1 text-[10.5px] font-extrabold tracking-wide text-slate-500">{ms.filterCountry}</p>
+          <div
+            ref={countryStripRef}
+            className="no-scrollbar -mx-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
+            role="group"
+            aria-label={ms.countryAria}
+            data-testid="shared-marathon-country-chips"
+          >
+            <button
+              type="button"
+              data-testid="shared-marathon-country-ALL"
+              aria-pressed={countryFilter === "ALL"}
+              onClick={() => pickCountry("ALL")}
+              className={countryChipClass(countryFilter === "ALL")}
+            >
+              {ms.allCountries}
+              <span className={countBadgeClass(countryFilter === "ALL")}>{countryCounts.ALL}</span>
+            </button>
+            {SHARED_MARATHON_COUNTRY_CODES.map((code) => {
+              const cfg = getCountry(code);
+              const active = countryFilter === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  data-testid={`shared-marathon-country-${code}`}
+                  aria-pressed={active}
+                  onClick={() => pickCountry(code)}
+                  className={countryChipClass(active)}
+                >
+                  {cfg.flag} {locale === "ko" ? cfg.nameKo : cfg.name}
+                  <span className={countBadgeClass(active)}>{countryCounts[code]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 검색 + 종목 · 보기 필터 */}
+        <div className="mt-3 space-y-2.5 border-t border-sky-100 pt-3">
           <div className="flex items-center gap-2">
             <input
               data-testid="shared-marathon-search"
@@ -809,46 +893,6 @@ export function SharedMarathonBoard({
                 ))}
               </select>
             ) : null}
-          </div>
-
-          {/* 🌏 국가(지역) — 지구본에서 고른 국가가 기본 선택, 건수는 다가오는 대회 기준. 390px에서도 한 줄 가로 스크롤 */}
-          <div className="min-w-0">
-            <p className="mb-1 text-[10.5px] font-extrabold tracking-wide text-slate-400">{ms.filterCountry}</p>
-            <div
-              ref={countryStripRef}
-              className="no-scrollbar -mx-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
-              role="group"
-              aria-label={ms.countryAria}
-              data-testid="shared-marathon-country-chips"
-            >
-              <button
-                type="button"
-                data-testid="shared-marathon-country-ALL"
-                aria-pressed={countryFilter === "ALL"}
-                onClick={() => pickCountry("ALL")}
-                className={countryChipClass(countryFilter === "ALL")}
-              >
-                {ms.allCountries}
-                <span className={countBadgeClass(countryFilter === "ALL")}>{countryCounts.ALL}</span>
-              </button>
-              {SHARED_MARATHON_COUNTRY_CODES.map((code) => {
-                const cfg = getCountry(code);
-                const active = countryFilter === code;
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    data-testid={`shared-marathon-country-${code}`}
-                    aria-pressed={active}
-                    onClick={() => pickCountry(code)}
-                    className={countryChipClass(active)}
-                  >
-                    {cfg.flag} {locale === "ko" ? cfg.nameKo : cfg.name}
-                    <span className={countBadgeClass(active)}>{countryCounts[code]}</span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* 종목(거리) — 한 줄 가로 스크롤 */}
@@ -1119,14 +1163,6 @@ export function SharedMarathonBoard({
                 {/* 카드 하단 액션 — 시드(공식 일정) 카드는 공식 신청 아웃링크만 */}
                 {event.is_seed ? null : (
                   <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
-                    <ShareLinkButton
-                      testId={`shared-marathon-share-${event.id}`}
-                      url={marathonShareUrl(event.id)}
-                      label={ms.linkLabel}
-                      title={ms.linkTitle}
-                      shareTitle={event.title}
-                      className="rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-                    />
                     {bundle.isLoggedIn ? (
                       <button
                         type="button"
@@ -1205,6 +1241,18 @@ export function SharedMarathonBoard({
                         {pending ? ms.processing : ms.joinCta}
                       </button>
                     )}
+                    {/* 링크 복사 — 글자 없이 아이콘만, 액션 바 맨 오른쪽 한쪽으로 정렬 */}
+                    <ShareLinkButton
+                      testId={`shared-marathon-share-${event.id}`}
+                      url={marathonShareUrl(event.id)}
+                      label={<IconLink className="h-4 w-4" />}
+                      copiedLabel={<IconCheck className="h-4 w-4" />}
+                      busyLabel={<CopyBusySpinner />}
+                      ariaLabel={ms.linkLabelAria}
+                      title={ms.linkTitle}
+                      shareTitle={event.title}
+                      className={CARD_LINK_ICON_BUTTON_CLASS}
+                    />
                   </div>
                 )}
               </article>

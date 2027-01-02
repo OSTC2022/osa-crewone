@@ -56,6 +56,7 @@ export function ShareLinkButton({
   beforeUrl,
   label = "🔗 링크 복사",
   ariaLabel,
+  copiedLabel,
   busyLabel = "준비 중…",
   testId,
   title = "카톡 공지용 링크 복사 — 붙여넣기만 하면 바로 열려요",
@@ -78,6 +79,8 @@ export function ShareLinkButton({
   label?: ReactNode;
   /** 아이콘 전용 링크 버튼의 스크린리더 이름(aria-label) */
   ariaLabel?: string;
+  /** 복사 성공 뒤 1.6초 동안 보여 줄 내용(예: 체크 아이콘) — 없으면 label 그대로 */
+  copiedLabel?: ReactNode;
   /** 복사 준비 중일 때 버튼 안에 보여 줄 내용 */
   busyLabel?: ReactNode;
   testId?: string;
@@ -99,14 +102,28 @@ export function ShareLinkButton({
 }) {
   const canNativeShare = useSyncExternalStore(subscribeNoop, getCanNativeShare, getCanNativeShareServer);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
+
+  /** 복사 성공 — copiedLabel 이 있으면 잠깐 체크 아이콘으로 바꿔 보여 준다 */
+  function markCopied() {
+    if (!copiedLabel) return;
+    setCopied(true);
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 1600);
+  }
 
   function showToast(text: string, tone: "ok" | "err" = "ok") {
     setToast({ tone, text });
@@ -149,8 +166,9 @@ export function ShareLinkButton({
         showToast("링크를 만들지 못했어요. 잠시 후 다시 시도해 주세요.", "err");
         return;
       }
-      const copied = await copyTextToClipboard(target);
-      if (copied) {
+      const copiedOk = await copyTextToClipboard(target);
+      if (copiedOk) {
+        markCopied();
         showToast(toastText);
         return;
       }
@@ -190,13 +208,14 @@ export function ShareLinkButton({
       type="button"
       data-testid={testId}
       data-share-url={url}
+      data-copied={copied ? "true" : undefined}
       disabled={disabled || busy}
       aria-label={ariaLabel}
       title={title}
       onClick={() => void handleCopy()}
       className={className}
     >
-      {busy ? busyLabel : label}
+      {busy ? busyLabel : copied && copiedLabel ? copiedLabel : label}
     </button>
   );
   const nativeButton = nativeShare && canNativeShare ? (
