@@ -14,6 +14,9 @@
  */
 import { randomBytes } from "crypto";
 
+import { withCrewAvatarProxyOne } from "@/lib/avatar-proxy-server";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 
@@ -86,17 +89,13 @@ function isMissingTableError(error: DbErrorLike): boolean {
 async function readCrewCalendarShareSetting(crewId: string): Promise<CrewCalendarShareSetting> {
   if (!crewId || !isDbConfigured()) return { enabled: true };
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", crewCalendarShareSettingKey(crewId))
-      .maybeSingle();
-    if (error) {
-      if (!isMissingTableError(error)) console.error("[calendar-share] setting load", error.message);
+    // 공유 캘린더는 180초 폴링마다 이 설정을 읽으므로 60초 TTL 서버 캐시를 쓴다
+    const res = await readCrewSiteSetting(crewCalendarShareSettingKey(crewId));
+    if (!res.ok) {
+      if (res.error && !isMissingTableError(res.error)) console.error("[calendar-share] setting load", res.error.message);
       return { enabled: true };
     }
-    return normalizeCrewCalendarShareSetting((data as { value?: unknown } | null)?.value);
+    return normalizeCrewCalendarShareSetting(res.value);
   } catch (error) {
     console.error("[calendar-share] setting load", error instanceof Error ? error.message : error);
     return { enabled: true };
@@ -125,6 +124,7 @@ async function writeCrewCalendarShareSetting(crewId: string, enabled: boolean): 
       console.error("[calendar-share] setting save", error.message);
       return false;
     }
+    invalidateCrewSiteSetting(crewCalendarShareSettingKey(crewId));
     return true;
   } catch (error) {
     console.error("[calendar-share] setting save", error instanceof Error ? error.message : error);
@@ -248,7 +248,7 @@ export async function resolveCrewCalendarShareByToken(
     const db = getDb();
     const { data, error } = await db
       .from("crew_calendar_shares")
-      .select(`${SHARE_COLUMNS}, crew:crews(*)`)
+      .select(`${SHARE_COLUMNS}, crew:crews(${CREW_PUBLIC_COLUMNS})`)
       .eq("token", token)
       .maybeSingle();
     if (error) {
@@ -257,7 +257,8 @@ export async function resolveCrewCalendarShareByToken(
     }
     if (!data) return null;
     const row = data as unknown as ShareRow & { crew: CrewRow | CrewRow[] | null };
-    const crew = Array.isArray(row.crew) ? row.crew[0] ?? null : row.crew;
+    const rawCrew = Array.isArray(row.crew) ? row.crew[0] ?? null : row.crew;
+    const crew = await withCrewAvatarProxyOne(rawCrew);
     if (!crew) return null;
     // 명시적으로 OFF 저장한 크루는 공개 링크를 닫는다(기본 ON)
     if (await isCrewCalendarShareExplicitlyOff(crew.id)) return null;

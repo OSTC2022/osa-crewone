@@ -7,6 +7,7 @@ import { isPlanAvailable } from "@/lib/plans";
 import { notifyCrewApproved } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import type { CrewApprovalStatus, CrewMemberRow, CrewRow, CrewSubscriptionStatus } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   if (!crewId) return jsonError("크루를 선택해 주세요.");
 
   const db = getDb();
-  const { data } = await db.from("crews").select("*").eq("id", crewId).maybeSingle();
+  const { data } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("id", crewId).maybeSingle();
   const crew = data as CrewRow | null;
   if (!crew) return jsonError("크루를 찾을 수 없습니다.", 404);
 

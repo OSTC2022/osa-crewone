@@ -12,6 +12,7 @@ import { buildCrewStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow, CrewSeasonRow } from "@/lib/types";
 import { getRequestMessages } from "@/lib/i18n/server";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,7 +34,7 @@ export default async function HallPage() {
   const [seasons, directory, crewsRes, membersRes] = await Promise.all([
     getEndedSeasons(),
     getCrewDirectory(),
-    db.from("crews").select("*").order("created_at", { ascending: true }),
+    db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
     db.from("crew_members").select("id, crew_id, name, team_id").eq("join_status", "approved"),
   ]);
   const entryMap = Object.fromEntries(directory.entries.map((e) => [e.id, e]));

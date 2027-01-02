@@ -31,6 +31,7 @@ import { CREW_PLANS } from "@/lib/plans";
 import { buildCrewStats, type CrewSeasonStats } from "@/lib/stats";
 import { getDb } from "@/lib/supabase";
 import type { CrewMemberRow, CrewRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +78,7 @@ async function loadLiveSummary(): Promise<LiveSummary> {
     if (!season) return empty;
 
     const [{ data: crewsData }, { data: membersData }] = await Promise.all([
-      db.from("crews").select("*").order("created_at", { ascending: true }),
+      db.from("crews").select(CREW_PUBLIC_COLUMNS).order("created_at", { ascending: true }),
       db
         .from("crew_members")
         .select("id, crew_id, name, team_id")

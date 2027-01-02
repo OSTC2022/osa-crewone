@@ -176,7 +176,10 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
     const [logsRes, garminRes, officialRes, loungeRes, followerRes] = await Promise.all([
       db
         .from("crew_mileage_logs")
-        .select("member_id, activity_date, distance_km, credited_km, mileage_counted, raw_payload")
+        // raw_payload 전체 대신 뱃지 시작 시각 판정에 필요한 JSON 필드만 골라 읽는다
+        .select(
+          "member_id, activity_date, distance_km, credited_km, mileage_counted, start_local:raw_payload->startTimeLocal, start_gmt:raw_payload->startTimeGMT, start_local_snake:raw_payload->start_time_local, start_gmt_snake:raw_payload->start_time_gmt, start_utc:raw_payload->startTimeUtc, start_utc_snake:raw_payload->start_time_utc",
+        )
         .in("member_id", memberIds)
         // 무소속 시절 개인 기록(crew_id NULL)은 크루방 뱃지·통계에 넣지 않는다
         .not("crew_id", "is", null),
@@ -195,9 +198,36 @@ export async function loadRoomHeroExtras(crew: CrewRow): Promise<RoomHeroExtras>
     if (loungeRes.error) console.error("[room-hero] lounge", loungeRes.error.message);
     if (followerRes.error) console.error("[room-hero] followers", followerRes.error.message);
 
-    mileageLogs = ((logsRes.data ?? []) as (BadgeLogLike & { member_id: string })[]).filter(
-      (l) => typeof l.member_id === "string",
-    );
+    type CompactRoomLogRow = {
+      member_id?: string | null;
+      activity_date?: string | null;
+      distance_km?: number | string | null;
+      credited_km?: number | string | null;
+      mileage_counted?: boolean | null;
+      start_local?: unknown;
+      start_gmt?: unknown;
+      start_local_snake?: unknown;
+      start_gmt_snake?: unknown;
+      start_utc?: unknown;
+      start_utc_snake?: unknown;
+    };
+    mileageLogs = ((logsRes.data ?? []) as CompactRoomLogRow[])
+      .filter((l): l is CompactRoomLogRow & { member_id: string } => typeof l.member_id === "string")
+      .map((l) => ({
+        member_id: l.member_id,
+        activity_date: l.activity_date,
+        distance_km: l.distance_km,
+        credited_km: l.credited_km,
+        mileage_counted: l.mileage_counted,
+        raw_payload: {
+          startTimeLocal: l.start_local,
+          startTimeGMT: l.start_gmt,
+          start_time_local: l.start_local_snake,
+          start_time_gmt: l.start_gmt_snake,
+          startTimeUtc: l.start_utc,
+          start_time_utc: l.start_utc_snake,
+        },
+      }));
     garminResData = (garminRes.data ?? []) as { member_id: string }[];
     officialResData = (officialRes.data ?? []) as (OfficialRecordLite & { member_id: string })[];
     loungeResData = (loungeRes.data ?? []) as { author_id: string | null }[];

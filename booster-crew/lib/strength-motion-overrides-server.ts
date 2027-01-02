@@ -7,6 +7,7 @@ import {
   type StrengthMotionOverrides,
 } from "@/lib/strength-motion-overrides";
 import type { MotionClip } from "@/lib/strength-motion-types";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 
 /**
@@ -40,20 +41,15 @@ function isMissingTableError(error: DbErrorLike): boolean {
 export async function loadStrengthMotionOverrides(): Promise<StrengthMotionOverridesLoad> {
   if (!isDbConfigured()) return { overrides: {}, storage: "unavailable" };
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", STRENGTH_MOTION_OVERRIDES_SETTING_KEY)
-      .maybeSingle();
-    if (error) {
-      if (!isMissingTableError(error)) {
-        console.error("[strength-motion-overrides] load failed", error.code, error.message);
+    const res = await readCrewSiteSetting(STRENGTH_MOTION_OVERRIDES_SETTING_KEY);
+    if (!res.ok) {
+      if (res.error && !isMissingTableError(res.error)) {
+        console.error("[strength-motion-overrides] load failed", res.error.code, res.error.message);
       }
       return { overrides: {}, storage: "unavailable" };
     }
     return {
-      overrides: normalizeStrengthMotionOverridesSetting((data as { value?: unknown } | null)?.value),
+      overrides: normalizeStrengthMotionOverridesSetting(res.value),
       storage: "db",
     };
   } catch (error) {
@@ -74,6 +70,7 @@ async function writeStrengthMotionOverrides(db: SupabaseClient, overrides: Stren
     { onConflict: "key" },
   );
   if (error) return { ok: false, code: error.code ?? null, message: error.message };
+  invalidateCrewSiteSetting(STRENGTH_MOTION_OVERRIDES_SETTING_KEY);
   return { ok: true };
 }
 

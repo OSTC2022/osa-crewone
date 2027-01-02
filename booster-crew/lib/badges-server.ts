@@ -41,7 +41,10 @@ export async function loadMemberBadges(
       db.from("crew_garmin_connections").select("member_id").eq("member_id", member.id).maybeSingle(),
       db
         .from("crew_mileage_logs")
-        .select("activity_date, distance_km, credited_km, mileage_counted, raw_payload")
+        // raw_payload 전체(평균 1.8KB) 대신 뱃지 시작 시각 판정에 쓰는 JSON 필드만 골라 읽는다
+        .select(
+          "activity_date, distance_km, credited_km, mileage_counted, start_local:raw_payload->startTimeLocal, start_gmt:raw_payload->startTimeGMT, start_local_snake:raw_payload->start_time_local, start_gmt_snake:raw_payload->start_time_gmt, start_utc:raw_payload->startTimeUtc, start_utc_snake:raw_payload->start_time_utc",
+        )
         .eq("member_id", member.id),
       db
         .from("crew_official_records")
@@ -65,7 +68,32 @@ export async function loadMemberBadges(
     ]);
 
   const garminConnected = Boolean((connRes as { data?: { member_id?: string } | null }).data?.member_id);
-  const logs = ((logsRes as { data?: BadgeLogLike[] | null }).data ?? []) as BadgeLogLike[];
+  type CompactStartRow = {
+    activity_date?: string | null;
+    distance_km?: number | string | null;
+    credited_km?: number | string | null;
+    mileage_counted?: boolean | null;
+    start_local?: unknown;
+    start_gmt?: unknown;
+    start_local_snake?: unknown;
+    start_gmt_snake?: unknown;
+    start_utc?: unknown;
+    start_utc_snake?: unknown;
+  };
+  const logs: BadgeLogLike[] = ((logsRes as { data?: CompactStartRow[] | null }).data ?? []).map((r) => ({
+    activity_date: r.activity_date,
+    distance_km: r.distance_km,
+    credited_km: r.credited_km,
+    mileage_counted: r.mileage_counted,
+    raw_payload: {
+      startTimeLocal: r.start_local,
+      startTimeGMT: r.start_gmt,
+      start_time_local: r.start_local_snake,
+      start_time_gmt: r.start_gmt_snake,
+      startTimeUtc: r.start_utc,
+      start_time_utc: r.start_utc_snake,
+    },
+  }));
   const officialRecords = ((officialRes as { data?: OfficialRecordLite[] | null }).data ?? []) as OfficialRecordLite[];
 
   type ChallengeLite = { id: string; mode: string | null; created_by: string | null };

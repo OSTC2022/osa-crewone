@@ -90,6 +90,7 @@ registerHooks({
 const lib = await import("../lib/crew-monthly-ranking.ts");
 const cardCustom = await import("../lib/card-custom.ts");
 const route = await import("../app/api/crews/[id]/monthly-ranking/route.ts");
+const crewSiteSettings = await import("../lib/crew-site-settings.ts");
 
 /** room/page.tsx 의 로더와 같은 기준 — parseCardCustomization(m.card_customization).avatarFrame ?? null */
 const frameOf = (raw) => cardCustom.parseCardCustomization(raw).avatarFrame ?? null;
@@ -190,6 +191,8 @@ const PRIZE_KEY_A = `crew_ranking_prizes:${CREW_A}`;
 const ROULETTE_KEY_A = `crew_roulette_config:${CREW_A}`;
 
 function resetState() {
+  // crew_site_settings 60초 TTL 캐시가 테스트 간 상태를 물려주지 않게 초기화
+  crewSiteSettings.clearCrewSiteSettingCacheForTest();
   globalThis.__monthlyRankingState = {
     session: null,
     tables: {

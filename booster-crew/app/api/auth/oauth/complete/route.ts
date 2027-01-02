@@ -18,6 +18,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { notifyCrewApproved, notifyCrewJoinRequest } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow, CrewTeamRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +112,7 @@ export async function POST(request: Request) {
   let joinStatus: "approved" | "pending" = "approved";
   let crewIsPending = false;
   if (crewCode) {
-    const { data: crewData } = await db.from("crews").select("*").eq("invite_code", crewCode).maybeSingle();
+    const { data: crewData } = await db.from("crews").select(CREW_PUBLIC_COLUMNS).eq("invite_code", crewCode).maybeSingle();
     if (!crewData) return jsonError("크루 코드가 맞지 않습니다.", 404);
     crew = crewData as CrewRow;
     if (crew.is_recruiting === false) {

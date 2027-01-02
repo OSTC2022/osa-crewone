@@ -36,6 +36,7 @@ import { isValidProvince, isValidProvinceCity } from "@/lib/regions";
 import { notifyCrewApprovalRequest, notifyCrewApproved, notifyCrewJoinRequest } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow, CrewTeamRow } from "@/lib/types";
+import { CREW_PUBLIC_COLUMNS } from "@/lib/query-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -304,7 +305,7 @@ export async function POST(request: Request) {
 
     const { data: crewData } = await db
       .from("crews")
-      .select("*")
+      .select(CREW_PUBLIC_COLUMNS)
       .eq("invite_code", inviteCode)
       .maybeSingle();
     if (!crewData) return jsonError(isIntl ? "That crew code doesn't match any crew." : "크루 코드가 맞지 않습니다.", 404);

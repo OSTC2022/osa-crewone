@@ -1,3 +1,4 @@
+import { resolveMemberAvatarUrls } from "@/lib/avatar-proxy-server";
 import { getDb } from "@/lib/supabase";
 
 /**
@@ -51,10 +52,14 @@ export async function getBlockedMembers(viewerId: string): Promise<BlockedMember
   const ids = rows.map((r) => r.blocked_member_id);
   const { data: membersData } = await db
     .from("crew_members")
-    .select("id, name, avatar_url")
+    .select("id, name")
     .in("id", ids);
+  const avatarUrls = await resolveMemberAvatarUrls(ids);
   const byId = new Map(
-    ((membersData as { id: string; name: string; avatar_url: string | null }[] | null) ?? []).map((m) => [m.id, m]),
+    ((membersData as { id: string; name: string }[] | null) ?? []).map((m) => [
+      m.id,
+      { id: m.id, name: m.name, avatar_url: avatarUrls.get(m.id) ?? null },
+    ]),
   );
   return rows
     .map((r) => {

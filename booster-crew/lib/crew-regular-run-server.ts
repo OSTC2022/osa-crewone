@@ -7,6 +7,8 @@ import {
   normalizeCrewRegularRunSetting,
   type CrewRegularRunSchedule,
 } from "@/lib/crew-regular-run";
+import { invalidateCrewSiteSetting, readCrewSiteSetting } from "@/lib/crew-site-settings";
+import { invalidateTtlCache, withTtlCache } from "@/lib/server-cache";
 import { getDb, isDbConfigured } from "@/lib/supabase";
 
 /**
@@ -41,20 +43,16 @@ export async function loadCrewRegularRunSchedule(crewId: string): Promise<CrewRe
     return { schedule: normalizeCrewRegularRunSetting(null), storage: "unavailable" };
   }
   try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("value")
-      .eq("key", crewRegularRunSettingKey(crewId))
-      .maybeSingle();
-    if (error) {
-      if (!isMissingTableError(error)) {
-        console.error("[crew-regular-run] load failed", error.code, error.message);
+    // 거의 바뀌지 않는 설정 — 60초 TTL 서버 캐시 (저장 시 즉시 무효화)
+    const res = await readCrewSiteSetting(crewRegularRunSettingKey(crewId));
+    if (!res.ok) {
+      if (res.error && !isMissingTableError(res.error)) {
+        console.error("[crew-regular-run] load failed", res.error.code, res.error.message);
       }
       return { schedule: normalizeCrewRegularRunSetting(null), storage: "unavailable" };
     }
     return {
-      schedule: normalizeCrewRegularRunSetting((data as { value?: unknown } | null)?.value),
+      schedule: normalizeCrewRegularRunSetting(res.value),
       storage: "db",
     };
   } catch (error) {
@@ -65,31 +63,34 @@ export async function loadCrewRegularRunSchedule(crewId: string): Promise<CrewRe
 
 /** 모든 크루의 매주 정기런 설정을 한 번에 (크루 카드 D-Day 일괄 계산용) — key 접두사로만 읽는다 */
 export async function loadAllCrewRegularRunSchedules(): Promise<Map<string, CrewRegularRunSchedule>> {
-  const out = new Map<string, CrewRegularRunSchedule>();
-  if (!isDbConfigured()) return out;
-  try {
-    const db = getDb();
-    const { data, error } = await db
-      .from("crew_site_settings")
-      .select("key, value")
-      .like("key", `${CREW_REGULAR_RUN_SETTING_PREFIX}%`);
-    if (error) {
-      if (!isMissingTableError(error)) {
-        console.error("[crew-regular-run] load all failed", error.code, error.message);
+  if (!isDbConfigured()) return new Map();
+  // 크루 카드 D-Day 일괄 계산 — 60초 TTL 캐시 (저장 시 무효화)
+  return withTtlCache("crew-regular-run-all", "all", 60_000, async () => {
+    const out = new Map<string, CrewRegularRunSchedule>();
+    try {
+      const db = getDb();
+      const { data, error } = await db
+        .from("crew_site_settings")
+        .select("key, value")
+        .like("key", `${CREW_REGULAR_RUN_SETTING_PREFIX}%`);
+      if (error) {
+        if (!isMissingTableError(error)) {
+          console.error("[crew-regular-run] load all failed", error.code, error.message);
+        }
+        return out;
+      }
+      for (const row of (data ?? []) as { key: string; value?: unknown }[]) {
+        if (typeof row.key !== "string" || !row.key.startsWith(CREW_REGULAR_RUN_SETTING_PREFIX)) continue;
+        const crewId = row.key.slice(CREW_REGULAR_RUN_SETTING_PREFIX.length);
+        if (!crewId) continue;
+        out.set(crewId, normalizeCrewRegularRunSetting(row.value));
       }
       return out;
+    } catch (error) {
+      console.error("[crew-regular-run] load all failed", error instanceof Error ? error.message : error);
+      return out;
     }
-    for (const row of (data ?? []) as { key: string; value?: unknown }[]) {
-      if (typeof row.key !== "string" || !row.key.startsWith(CREW_REGULAR_RUN_SETTING_PREFIX)) continue;
-      const crewId = row.key.slice(CREW_REGULAR_RUN_SETTING_PREFIX.length);
-      if (!crewId) continue;
-      out.set(crewId, normalizeCrewRegularRunSetting(row.value));
-    }
-    return out;
-  } catch (error) {
-    console.error("[crew-regular-run] load all failed", error instanceof Error ? error.message : error);
-    return out;
-  }
+  });
 }
 
 type WriteOutcome = { ok: true } | { ok: false; code: string | null; message: string };
@@ -132,6 +133,8 @@ export async function saveCrewRegularRunSchedule(
       console.error("[crew-regular-run] save failed", saved.code, saved.message);
       return { ok: false, error: STORAGE_UNAVAILABLE_MESSAGE, status: 503 };
     }
+    invalidateCrewSiteSetting(crewRegularRunSettingKey(crewId));
+    invalidateTtlCache("crew-regular-run-all", "all");
     return { ok: true, schedule };
   } catch (error) {
     console.error("[crew-regular-run] save failed", error instanceof Error ? error.message : error);
