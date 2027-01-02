@@ -795,6 +795,13 @@ export function PublicCalendarRsvp({
       // 게스트 · 기억된 이름 없음 → [카카오로 1초 참여] + [이름만 입력하고 참석] 미니 패널
       setGuestPromptKey(entry.key);
       setAskNameKey(null);
+      // 열린 패널의 카카오 버튼이 화면 밖이면 최소한으로 끌어올린다
+      requestAnimationFrame(() =>
+        window.setTimeout(() => {
+          const el = document.querySelector('[data-testid="public-entry-kakao-join"]');
+          if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 60),
+      );
       return;
     }
     // 로그인했지만 참여 체크에 쓸 수 있는 이름이 없음 → 이름 입력 폼
