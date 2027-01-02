@@ -1559,7 +1559,7 @@ export function CrewTrainingBoard({
                       data-focused={focusWeekday === day.weekday ? "true" : undefined}
                       className={`${focusWeekday === day.weekday ? "bg-blue-50/40 ring-1 ring-inset ring-blue-300 " : ""}${isOpen ? "bg-sky-50/40" : ""}`}
                     >
-                      {/* 1줄 요약 — 요일 · 날짜 · 정기런/훈련명 · 🙋N명(참여자 목록) · [참여] ↔ [✓ 참여] 1탭 토글 */}
+                      {/* 1줄 요약 — 요일 · 날짜 · 정기런/훈련명 · 🙋N명(참여자 목록) · [참여] 1탭 토글 (켜지면 폭 그대로 파란 불·노브 왼쪽) */}
                       <div className="flex items-center gap-1.5 px-2.5 py-1.5">
                         <button
                           type="button"

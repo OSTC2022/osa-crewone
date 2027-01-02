@@ -42,9 +42,11 @@ test("참여/취소 — 훈련표 요일 행·참여자 모달 하단 모두 캘
   assert.match(BOARD, /<RsvpSwitchToggle\s+testId=\{`signup-toggle-\$\{day\.weekday\}`\}/);
   assert.match(BOARD, /<RsvpSwitchToggle\s+testId="modal-signup-toggle"/);
   assert.match(BOARD, /testId="modal-signup-toggle"[\s\S]*?onToggle=\{\(\) => toggleSignup\(participantDay\)\}/);
-  // 라벨은 캘린더 스위치와 동일한 "참여" / "✓ 참여중"
-  assert.match(MESSAGES, /trainingBoard: \{[\s\S]*?toggleJoined: "✓ 참여중"/);
-  assert.match(MESSAGES, /trainingBoard: \{[\s\S]*?toggleJoined: "✓ Joined"/);
+  // 라벨은 캘린더 스위치와 동일 — 켜짐/꺼짐 모두 "참여" / "Join" (폭 고정, 켜짐은 파란 불·glow 로만)
+  assert.match(MESSAGES, /trainingBoard: \{[\s\S]*?toggleJoined: "참여"/);
+  assert.match(MESSAGES, /trainingBoard: \{[\s\S]*?toggleJoined: "Join"/);
+  assert.ok(!MESSAGES.includes("✓ 참여중"), "옛 긴 켜짐 라벨(✓ 참여중)이 남아 있음");
+  assert.ok(!MESSAGES.includes("✓ Joined"), "옛 긴 켜짐 라벨(✓ Joined)이 남아 있음");
 });
 
 test("출석 관리 — 별도 진입 버튼·체크리스트 모달·안내 문구를 제거하고, 출석 토글/데이터는 유지한다", () => {

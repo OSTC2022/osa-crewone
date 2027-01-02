@@ -3,7 +3,7 @@
  *   실행: npm run test:unit (또는 node --test scripts/crew-calendar-card.test.mjs)
  *
  *  · lib/crew-events.ts — buildCalendarParticipantList · buildUnifiedCalendarParticipantList · countUnifiedParticipants
- *  · components/rsvp-switch-toggle.tsx — 왼쪽 = 켜짐(ON · 파랑) · 오른쪽 = 꺼짐(OFF · 회색) 1탭 참여 스위치
+ *  · components/rsvp-switch-toggle.tsx — 왼쪽 = 켜짐(ON · 파랑 glow) · 오른쪽 = 꺼짐(OFF · 회색) · 켜짐/꺼짐 같은 폭·같은 라벨 "참여" 1탭 참여 스위치
  *  · components/crew-calendar-board.tsx — 별도 [👥 출석 관리] 제거(카드 하단 [👥 참여 N명] + 스위치 딱 2개),
  *     통합 명단 모달(운영진 이름 검색 추가 · ✕ → 예/아니요 확인 후 제외), 링크·수정 아이콘, 인플레이스 정기런 편집,
  *     헤더 3줄 초깔끔 구조 (카톡 공유 버튼·안내 문구 제거)
@@ -46,6 +46,7 @@ const { normalizeCrewCalendarShareSetting } = await import("../lib/crew-calendar
 
 const BOARD = fs.readFileSync(path.join(ROOT, "components/crew-calendar-board.tsx"), "utf8");
 const SWITCH = fs.readFileSync(path.join(ROOT, "components/rsvp-switch-toggle.tsx"), "utf8");
+const MESSAGES = fs.readFileSync(path.join(ROOT, "lib/i18n/messages.ts"), "utf8");
 
 /* ── ① 참여자 명단 행 목록 ── */
 
@@ -116,11 +117,23 @@ test("참여 스위치 — 왼쪽 = 켜짐(ON · 파랑) · 오른쪽 = 꺼짐(O
   assert.match(SWITCH, /aria-label=\{active \? ariaLabelCancel \?\? joinedLabel : ariaLabelJoin \?\? joinLabel\}/);
   // 노브 — 켜짐(active)이면 왼쪽(translate-x-0), 꺼짐이면 오른쪽(translate-x-[14px])
   assert.match(SWITCH, /active \? "translate-x-0 shadow-sm" : "translate-x-\[14px\] shadow-sm"/);
-  // 색 — 켜짐은 크루원 블루 트랙, 꺼짐은 회색 트랙 · 회색 글자
+  // 색 — 켜짐은 크루원 블루 트랙 + 은은한 glow(불 들어온 느낌), 꺼짐은 회색 트랙 · 회색 글자
   assert.match(SWITCH, /active \? "bg-white\/35" : "bg-slate-300"/);
-  assert.match(SWITCH, /"border-blue-600 bg-blue-600 text-white/);
+  assert.match(SWITCH, /"border-blue-600 bg-blue-600 text-white shadow-\[0_0_0_3px_rgba\(37,99,235,0\.16\),0_0_14px_rgba\(37,99,235,0\.55\)/);
   assert.match(SWITCH, /"border-slate-300 bg-white text-slate-600/);
   assert.match(SWITCH, /role="switch"[\s\S]*onToggle\(\)/);
+});
+
+test("참여 스위치 — 켜짐/꺼짐 라벨·폭 고정(\"참여\" / \"Join\") · 상태 차이는 색·glow·노브 위치 이팩트로만", () => {
+  // 라벨 계산은 그대로지만, 호출부가 넘기는 켜짐 라벨이 꺼짐 라벨과 같아야 폭이 커지지 않는다
+  assert.match(SWITCH, /const label = pending && pendingLabel \? pendingLabel : active \? joinedLabel : joinLabel;/);
+  assert.equal(KO.calBoard.joinSwitchOn, "참여");
+  assert.equal(KO.calBoard.joinSwitchOn, KO.calBoard.joinSwitchOff);
+  assert.equal(EN.calBoard.joinSwitchOn, "Join");
+  assert.equal(EN.calBoard.joinSwitchOn, EN.calBoard.joinSwitchOff);
+  // 옛 "✓ 참여중" 처럼 길이가 다른 켜짐 라벨이 남아 있지 않다
+  assert.ok(!SWITCH.includes("참여중") && !SWITCH.includes("✓"), "스위치에 긴 켜짐 라벨이 남아 있음");
+  assert.ok(!MESSAGES.includes("✓ 참여중"), "messages.ts 에 옛 켜짐 라벨이 남아 있음");
 });
 
 /* ── ③ 일정 카드 — 링크·수정 아이콘 · 참여자 명단 · 1탭 스위치 ── */
@@ -330,9 +343,9 @@ test("calBoard 새 문구 — KO/EN 키·자리표시자 일치 · EN 에 한글
     assert.deepEqual(placeholders(ko), placeholders(en), `calBoard.${key} placeholder 불일치`);
     assert.ok(!/[\uAC00-\uD7A3]/.test(en), `EN.calBoard.${key} 에 한글`);
   }
-  // 참여 스위치 라벨 — 꺼짐 "참여" · 켜짐 "✓ 참여중"
+  // 참여 스위치 라벨 — 꺼짐/켜짐 모두 "참여" (폭 고정, 켜짐은 파란 불·glow 로만)
   assert.equal(KO.calBoard.joinSwitchOff, "참여");
-  assert.equal(KO.calBoard.joinSwitchOn, "✓ 참여중");
+  assert.equal(KO.calBoard.joinSwitchOn, "참여");
   // 통합 명단 예/아니요 확인 문구
   assert.equal(KO.calBoard.participantRemoveYes, "예");
   assert.equal(KO.calBoard.participantRemoveNo, "아니요");
