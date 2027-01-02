@@ -167,6 +167,14 @@ export function RegularRunCard({
           <span data-testid="regular-run-card-days" className="truncate text-[11px] font-extrabold text-emerald-700">
             {formatMessage(rr.everyWeek, { days: daysLabel })}
           </span>
+          {schedule.time ? (
+            <span
+              data-testid="regular-run-card-time"
+              className="shrink-0 rounded-md bg-white/80 px-1.5 py-0.5 text-[10.5px] font-extrabold tabular-nums text-emerald-700"
+            >
+              🕒 {schedule.time}
+            </span>
+          ) : null}
           {schedule.repeatTraining ? (
             <span
               data-testid="regular-run-card-repeat"

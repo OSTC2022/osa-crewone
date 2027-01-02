@@ -148,6 +148,8 @@ export function CrewTrainingBoard({
   const { locale, m } = useI18n();
   const rb = m.trainingBoard;
   const wdLabel = (w: TrainingWeekday) => trainingWeekdayLabel(w, locale);
+  /** 🔁 아이콘 배지의 접근성 문구 — 글자 없이 아이콘만 보여 줄 때 읽어 준다 */
+  const weeklyRepeatLabel = locale === "en" ? "Weekly repeat" : "매주 반복";
   const crewId = initialBundle.crewId;
   const isGuest = Boolean(guestLoginHref);
   const [bundle, setBundle] = useState<TrainingWeekBundle>(initialBundle);
@@ -644,7 +646,7 @@ export function CrewTrainingBoard({
   }
 
   /** 저장 전 초안 검사 — 시간 스마트 포맷("1730"→"17:30")·지도 링크 검증, 실패 시 해당 요일을 펼치고 안내 */
-  function checkDraftForSave(): TrainingDayInput[] | null {
+  function checkDraftForSave(options?: { toast?: boolean }): TrainingDayInput[] | null {
     const checked = sanitizeTrainingDayInputs(draft);
     if (!checked.ok) {
       const { weekday, field, code } = checked.error;
@@ -658,18 +660,20 @@ export function CrewTrainingBoard({
             : rb.errMapLinkFormat;
       const day = weekday >= 0 && weekday <= 6 ? (weekday as TrainingWeekday) : null;
       if (day != null) setOpenEditorDay(day);
+      const fullText = day != null ? `${wdLabel(day)} · ${text}` : text;
       showMessage({
         type: "err",
-        text: day != null ? `${wdLabel(day)} · ${text}` : text,
+        text: fullText,
       });
+      if (options?.toast) showToast(fullText, "err");
       return null;
     }
     setDraft(checked.days);
     return checked.days;
   }
 
-  async function saveWeek() {
-    const days = checkDraftForSave();
+  async function saveWeek(options?: { toast?: boolean }) {
+    const days = checkDraftForSave(options);
     if (!days) return;
     setBusy("save-week");
     const result = await post<{ bundle: TrainingWeekBundle }>({
@@ -680,12 +684,15 @@ export function CrewTrainingBoard({
     setBusy(null);
     if (!result.ok) {
       showMessage({ type: "err", text: result.error });
+      if (options?.toast) showToast(result.error, "err");
       return;
     }
     setBundle(result.bundle);
     setDraft(draftFromBundle(result.bundle));
     setDirty(false);
     showMessage({ type: "ok", text: rb.msgWeekSaved });
+    // 요일 카드 우하단 [저장]처럼 화면 아래에서 누른 경우에도 바로 보이게 플로팅 토스트로도 알린다
+    if (options?.toast) showToast(rb.msgWeekSaved, "ok");
   }
 
   async function saveTemplate() {
@@ -1104,7 +1111,7 @@ export function CrewTrainingBoard({
                   data-testid="save-week-top"
                   className="btn-primary !h-8 !px-3.5 !py-0 !text-[12px]"
                   disabled={busy === "save-week"}
-                  onClick={saveWeek}
+                  onClick={() => void saveWeek()}
                 >
                   {busy === "save-week" ? m.common.saving : rb.saveSchedule}
                 </button>
@@ -1160,9 +1167,11 @@ export function CrewTrainingBoard({
                   {weeklyFixed ? (
                     <span
                       data-testid={`editor-day-weekly-${day.weekday}`}
-                      className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                      aria-label={weeklyRepeatLabel}
+                      title={weeklyRepeatLabel}
+                      className="shrink-0 text-[11px] leading-none text-blue-700"
                     >
-                      {rb.chipWeekly}
+                      🔁
                     </span>
                   ) : null}
                   {savedDay?.regular_run_skipped ? (
@@ -1184,7 +1193,12 @@ export function CrewTrainingBoard({
                     {hasContent ? firstLine || rb.rowTrainingFallback : rb.rowNoTraining}
                   </span>
                   {timeText ? (
-                    <span className="hidden shrink-0 text-[11px] font-bold tabular-nums text-blue-700 sm:inline">🕒 {timeText}</span>
+                    <span
+                      data-testid={`editor-day-time-${day.weekday}`}
+                      className="shrink-0 text-[11px] font-bold tabular-nums text-blue-700"
+                    >
+                      🕒 {timeText}
+                    </span>
                   ) : null}
                   {day.target_distance ? (
                     <span className="hidden shrink-0 text-[11px] font-bold text-slate-500 md:inline">🎯 {day.target_distance}</span>
@@ -1436,6 +1450,18 @@ export function CrewTrainingBoard({
                         </div>
                       ) : null}
                     </div>
+                    {/* 펼친 요일 카드 우측 하단 [저장] — 위로 스크롤하지 않고 바로 저장한다 */}
+                    <div className="flex items-center justify-end pt-0.5">
+                      <button
+                        type="button"
+                        data-testid={`day-save-${day.weekday}`}
+                        className="btn-primary !h-8 !px-3.5 !py-0 !text-[12px]"
+                        disabled={busy === "save-week"}
+                        onClick={() => void saveWeek({ toast: true })}
+                      >
+                        {busy === "save-week" ? m.common.saving : m.common.save}
+                      </button>
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -1449,7 +1475,7 @@ export function CrewTrainingBoard({
               data-testid="save-week-bottom"
               className="btn-primary !h-8 !px-3.5 !py-0 !text-[12px]"
               disabled={busy === "save-week"}
-              onClick={saveWeek}
+              onClick={() => void saveWeek()}
             >
               {busy === "save-week" ? m.common.saving : rb.saveSchedule}
             </button>
@@ -1522,6 +1548,11 @@ export function CrewTrainingBoard({
                   const firstLine = day.training_summary.trim().split("\n")[0] ?? "";
                   const isOpen = openDay === day.weekday;
                   const dayLabel = localizeWeekday(day.weekday_label, locale);
+                  const weeklyRegular = Boolean(
+                    day.is_regular_run &&
+                      hasRecurringRegularRun(bundle.regularRun) &&
+                      isRegularRunWeekday(bundle.regularRun, day.weekday),
+                  );
                   // 정기런 줄은 "🏃 정기런" 배지로 이미 보이므로 제목이 같은 말이면 겹쳐 쓰지 않는다
                   const summaryTitle = day.is_regular_run
                     ? firstLine && !/^(🏃\s*)?정기런$/.test(firstLine.trim())
@@ -1564,6 +1595,16 @@ export function CrewTrainingBoard({
                               {rb.chipRegular}
                             </span>
                           ) : null}
+                          {weeklyRegular ? (
+                            <span
+                              data-testid={`view-day-weekly-${day.weekday}`}
+                              aria-label={weeklyRepeatLabel}
+                              title={weeklyRepeatLabel}
+                              className="shrink-0 text-[11px] leading-none text-blue-700"
+                            >
+                              🔁
+                            </span>
+                          ) : null}
                           {summaryTitle ? (
                             <span
                               className="min-w-0 flex-1 truncate text-[12.5px] font-extrabold text-slate-900"
@@ -1575,7 +1616,10 @@ export function CrewTrainingBoard({
                             <span className="min-w-0 flex-1" />
                           )}
                           {timesLabel ? (
-                            <span className="hidden shrink-0 text-[10.5px] font-bold tabular-nums text-blue-700 sm:inline">
+                            <span
+                              data-testid={`view-day-time-${day.weekday}`}
+                              className="shrink-0 text-[10.5px] font-bold tabular-nums text-blue-700"
+                            >
                               🕒 {timesLabel}
                             </span>
                           ) : null}
@@ -1642,9 +1686,11 @@ export function CrewTrainingBoard({
                               {day.is_projected_regular_run ? (
                                 <span
                                   data-testid={`view-day-recurring-${day.weekday}`}
-                                  className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700"
+                                  aria-label={weeklyRepeatLabel}
+                                  title={weeklyRepeatLabel}
+                                  className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-blue-700"
                                 >
-                                  {rb.chipWeekly}
+                                  🔁
                                 </span>
                               ) : null}
                               {day.regular_run_customized ? (

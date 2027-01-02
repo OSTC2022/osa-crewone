@@ -305,7 +305,61 @@ function rowHasContent(row: RegularRunExistingRow): boolean {
   );
 }
 
-/** 훈련 내용이 가상 정기런 기본값과 같은지 (이번 주만 수정됨 / 그대로 인지 구분) */
+/**
+ * 실제 정기런 행(참여 신청 때 만들어졌거나 · 이번 주만 수정으로 저장된 행)의 **빈 칸만**
+ * 매주 정기런 설정 기본값으로 보충한 내용을 돌려준다.
+ *
+ *  · 설정에 기본 시간(20:00)·장소·지도 링크·메모가 있는데도 예전 행이 비어 있어
+ *    "설정엔 20:00 인데 훈련표·편집기엔 시간이 안 보이는" 문제를 막는다.
+ *  · 사용자가 그 주에 직접 넣은 값(비어 있지 않은 칸)은 그대로 존중한다 — 이번 주만 다른 시간도 유지.
+ *  · training_summary 는 비었으면 기본 내용으로 채우고, 제목 한 줄만 저장돼 있고 설정 메모가 빠졌으면 메모를 덧붙인다.
+ *  · "매주 같은 훈련 반복"이 켜져 있고 거리·페이스가 비었으면 그 기본값도 채운다 (설정 값이 있을 때만).
+ */
+export function resolveRegularRunDayContent(
+  day: RegularRunExistingRow,
+  schedule: CrewRegularRunSchedule,
+): RegularRunDayContent {
+  const base = regularRunDefaultContent(schedule);
+  const summary = (day.training_summary ?? "").trim();
+  const memo = schedule.memo.trim();
+  const baseFirstLine = base.training_summary.split("\n")[0]?.trim() ?? "";
+  let nextSummary = summary;
+  if (!summary) {
+    nextSummary = base.training_summary;
+  } else if (memo && base.training_summary.includes(memo) && summary === baseFirstLine && !summary.includes(memo)) {
+    // 제목(또는 반복 훈련 첫 줄)만 있고 설정 메모가 빠진 예전 기본 행 → 기본 내용으로 맞춘다
+    nextSummary = base.training_summary;
+  }
+  const dayTime = typeof day.training_time === "string" ? day.training_time.trim() : "";
+  const dayLocation = (day.location_label ?? "").trim();
+  const dayMap = (day.map_url ?? "").trim();
+  const dayDistance = (day.target_distance ?? "").trim();
+  const dayPace = (day.target_pace ?? "").trim();
+  return {
+    training_summary: nextSummary,
+    training_time: dayTime ? dayTime : base.training_time,
+    target_distance: dayDistance || base.target_distance,
+    target_pace: dayPace || base.target_pace,
+    location_label: dayLocation || base.location_label,
+    map_url: dayMap || base.map_url,
+  };
+}
+
+/** 저장된 실제 정기런 행이 비어 있는 기본값(시간·장소·지도 링크·메모 등)을 갖고 있어 보충이 필요한지 */
+export function needsRegularRunDefaults(day: RegularRunExistingRow, schedule: CrewRegularRunSchedule): boolean {
+  if (day.is_regular_run !== true) return false;
+  const resolved = resolveRegularRunDayContent(day, schedule);
+  return (
+    (day.training_summary ?? "").trim() !== resolved.training_summary.trim() ||
+    serializeTrainingTimes(day.training_time ?? null) !== serializeTrainingTimes(resolved.training_time) ||
+    (day.target_distance ?? "").trim() !== resolved.target_distance ||
+    (day.target_pace ?? "").trim() !== resolved.target_pace ||
+    (day.location_label ?? "").trim() !== resolved.location_label ||
+    (day.map_url ?? "").trim() !== resolved.map_url
+  );
+}
+
+/** 훈련 내용이 가상 정기런 기본값과 같은지 (이번 주만 수정됨 / 그대로 인지 구분) — 빈 칸은 기본값으로 보충해 비교 */
 export function isRegularRunDefaultContent(
   day: RegularRunExistingRow & { is_regular_run?: boolean | null; is_hidden?: boolean | null },
   schedule: CrewRegularRunSchedule,
@@ -313,13 +367,14 @@ export function isRegularRunDefaultContent(
   if (day.is_regular_run !== true) return false;
   if (day.is_hidden === true) return false;
   const base = regularRunDefaultContent(schedule);
+  const resolved = resolveRegularRunDayContent(day, schedule);
   return (
-    (day.training_summary ?? "").trim() === base.training_summary &&
-    serializeTrainingTimes(day.training_time ?? null) === serializeTrainingTimes(base.training_time) &&
-    (day.target_distance ?? "").trim() === base.target_distance &&
-    (day.target_pace ?? "").trim() === base.target_pace &&
-    (day.location_label ?? "").trim() === base.location_label &&
-    (day.map_url ?? "").trim() === base.map_url
+    resolved.training_summary.trim() === base.training_summary &&
+    serializeTrainingTimes(resolved.training_time ?? null) === serializeTrainingTimes(base.training_time) &&
+    resolved.target_distance === base.target_distance &&
+    resolved.target_pace === base.target_pace &&
+    resolved.location_label === base.location_label &&
+    resolved.map_url === base.map_url
   );
 }
 

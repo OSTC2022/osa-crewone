@@ -48,6 +48,7 @@ const {
   isRegularRunDefaultContent,
   isRegularRunScheduledOn,
   isRegularRunSkippedOn,
+  needsRegularRunDefaults,
   nextRegularRunDateOnOrAfter,
   normalizeCrewRegularRunSetting,
   projectRegularRunCalendarDates,
@@ -55,6 +56,7 @@ const {
   regularRunDefaultContent,
   regularRunDisplayTitle,
   regularRunHeadline,
+  resolveRegularRunDayContent,
   trainingWeekdayOfDateKey,
   withAutoCreatedDates,
   withSkippedDate,
@@ -216,6 +218,72 @@ test("실제 정기런 행이 있으면 그 행이 우선(가상 정기런을 �
   // 운영진이 숨긴 날은 가상 정기런을 띄우지 않는다
   const hiddenRow = { ...defaultContent, is_regular_run: false, is_hidden: true };
   assert.equal(decideRegularRunDay(SCHEDULE, "2026-12-29", hiddenRow).kind, "none");
+});
+
+test("기본 시간이 설정돼 있는데도 빈 시간·장소·지도 링크로 저장된 예전 정기런 행 — 설정 기본값으로 보충한다", () => {
+  // 실제 신고 사례: 매주 월·수 20:00 설정인데 기존 행은 훈련 내용만 '정기런'이고 시간이 비어 있다
+  const userSchedule = normalizeCrewRegularRunSetting({
+    enabled: true,
+    weekdays: [0, 2],
+    time: "20:00",
+    repeatTraining: true,
+  });
+  const staleRow = {
+    is_regular_run: true,
+    is_hidden: false,
+    training_summary: "정기런",
+    training_time: null,
+    target_distance: "",
+    target_pace: "",
+    location_label: "",
+    map_url: "",
+  };
+  // 비어 있는 기본값만 있는 행은 '이번 주만 수정'이 아니라 기본 정기런 그대로다
+  const decision = decideRegularRunDay(userSchedule, "2026-12-28", staleRow); // 월요일
+  assert.equal(decision.kind, "override");
+  assert.equal(decision.customized, false);
+  assert.equal(isRegularRunDefaultContent(staleRow, userSchedule), true);
+  assert.equal(needsRegularRunDefaults(staleRow, userSchedule), true);
+
+  const resolved = resolveRegularRunDayContent(staleRow, userSchedule);
+  assert.equal(resolved.training_summary, "정기런");
+  assert.equal(resolved.training_time, "20:00");
+  assert.equal(resolved.location_label, "");
+  assert.equal(resolved.map_url, "");
+
+  // 이미 20:00 이 저장된 행은 보충이 필요 없다
+  assert.equal(needsRegularRunDefaults({ ...staleRow, training_time: "20:00" }, userSchedule), false);
+
+  // 이번 주만 명시적으로 다른 시간을 넣은 행은 그 시간을 존중한다 (덮어쓰지 않는다)
+  const customTimeRow = { ...staleRow, training_time: "21:30" };
+  assert.equal(resolveRegularRunDayContent(customTimeRow, userSchedule).training_time, "21:30");
+  assert.equal(decideRegularRunDay(userSchedule, "2026-12-28", customTimeRow).customized, true);
+
+  // 내용은 직접 쓴 값 유지 · 비어 있는 시간·장소·지도 링크만 설정 기본값으로 채운다
+  const customSummaryRow = { ...staleRow, training_summary: "인터벌 800m×6" };
+  const mixed = resolveRegularRunDayContent(customSummaryRow, SCHEDULE);
+  assert.equal(mixed.training_summary, "인터벌 800m×6");
+  assert.equal(mixed.training_time, "19:00");
+  assert.equal(mixed.location_label, "오산 죽미령 평화공원");
+  assert.equal(mixed.target_distance, "10km");
+  assert.equal(mixed.target_pace, "5'30\"/km");
+
+  // 제목 한 줄만 저장돼 있고 설정 메모가 빠진 예전 행 — 메모를 덧붙인 기본 내용으로 보충
+  const noRepeat = normalizeCrewRegularRunSetting({ ...SCHEDULE, repeatTraining: false });
+  assert.equal(
+    resolveRegularRunDayContent({ ...staleRow, training_summary: "정기런" }, noRepeat).training_summary,
+    "정기런\n우천 시 실내 트랙",
+  );
+  // 내용이 아예 비어 있으면 기본 내용으로 채운다
+  assert.equal(
+    resolveRegularRunDayContent({ ...staleRow, training_summary: "" }, noRepeat).training_summary,
+    "정기런\n우천 시 실내 트랙",
+  );
+  // 직접 쓴 내용이 있으면 메모를 끼워 넣지 않는다
+  assert.equal(
+    resolveRegularRunDayContent({ ...staleRow, training_summary: "나이트런" }, noRepeat).training_summary,
+    "나이트런",
+  );
 });
 
 test("이번 주만 휴런 — 그 날짜 하루만 건너뛰고 다른 주·다른 요일은 그대로다", () => {

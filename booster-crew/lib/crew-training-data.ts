@@ -13,8 +13,10 @@ import {
   isRegularRunDefaultContent,
   isRegularRunScheduledOn,
   isRegularRunWeekday,
+  needsRegularRunDefaults,
   normalizeCrewRegularRunSetting,
   regularRunDefaultContent,
+  resolveRegularRunDayContent,
   trainingWeekdayOfDateKey,
   withAutoCreatedDates,
   withSkippedDate,
@@ -354,6 +356,15 @@ export async function loadTrainingWeekBundle(
   // 매주 정기런 고정 전개 — 저장된 행이 없는 고정 요일은 가상 정기런으로 채우고,
   // 같은 날 일반 훈련이 있으면 덮지 않고 병기(alongside), 이번 주 휴런은 skip 으로 표시한다.
   const regularRun = regularRunLoad.schedule;
+  /** 지난 주·최근 주 목록 불러오기에서도 정기런 행의 빈 기본값(시간·장소·지도 링크)을 설정 기본값으로 보충한다 */
+  const fillRegularRunDefaults = (day: TrainingDayInput): TrainingDayInput => {
+    const dateKey = day.schedule_date ?? "";
+    if (!hasRecurringRegularRun(regularRun) || !day.is_regular_run || !isRegularRunScheduledOn(regularRun, dateKey)) {
+      return day;
+    }
+    const content = resolveRegularRunDayContent(day, regularRun);
+    return { ...day, ...content };
+  };
   const daysWithRegularRun: TrainingDayView[] = days.map((day) => {
     if (!hasRecurringRegularRun(regularRun)) {
       return day.is_regular_run ? { ...day, regular_run_customized: false } : day;
@@ -386,13 +397,27 @@ export async function loadTrainingWeekBundle(
       }
       case "skip":
         return { ...day, regular_run_skipped: true, regular_run_alongside: null };
-      case "override":
+      case "override": {
+        // 예전에 만들어져 빈 시간·장소·지도 링크·메모만 남은 정기런 행도 설정 기본값을 채워 보여 준다
+        //  · 사용자가 그 주에 직접 넣은 값(비어 있지 않은 칸)은 그대로 둔다
+        const content = resolveRegularRunDayContent(day, regularRun);
         return {
           ...day,
+          training_summary: content.training_summary,
+          training_time: content.training_time,
+          target_distance: content.target_distance,
+          target_pace: content.target_pace,
+          location_label: content.location_label,
+          map_url: content.map_url,
+          map_href: resolveTrainingMapHref({
+            map_url: content.map_url,
+            location_label: content.location_label,
+          }),
           regular_run_skipped: false,
           regular_run_alongside: null,
           regular_run_customized: decision.customized,
         };
+      }
       case "alongside":
         return { ...day, regular_run_skipped: false, regular_run_alongside: decision.hint };
       default:
@@ -416,6 +441,7 @@ export async function loadTrainingWeekBundle(
     if (prevDaysError) console.error("[crew-training] load prev days", prevDaysError.message);
     const prevDays = ((prevDaysData ?? []) as CrewTrainingDayRow[])
       .map(toDayInput)
+      .map(fillRegularRunDefaults)
       .filter((day) => trainingDayHasContent(day) || day.is_hidden);
     if (prevDays.length > 0) {
       previousWritten = {
@@ -431,7 +457,7 @@ export async function loadTrainingWeekBundle(
   for (const row of (recentDaysRes.data ?? []) as CrewTrainingDayRow[]) {
     const dateKey = normalizeDateKey(row.schedule_date);
     if (!dateKey) continue;
-    const input = toDayInput(row);
+    const input = fillRegularRunDefaults(toDayInput(row));
     if (!trainingDayHasContent(input) && !input.is_hidden) continue;
     const ws = getMondayKeyForDateKey(dateKey);
     const list = recentGroups.get(ws) ?? [];
@@ -581,14 +607,24 @@ export async function saveTrainingWeek(
     schedule_date: addDays(weekStart, day.weekday),
   }));
   const payload = buildWeekPayload(merged);
+
+  // 매주 정기런 고정 — 가상 정기런 기본값 그대로인 날은 실제 행을 만들지 않는다(설정을 바꾸면 다음 주에도 바로 반영)
+  const { schedule: regularRun } = await loadCrewRegularRunSchedule(crewId);
   for (const day of payload) {
+    // 정기런 요일의 정기런 행 — 비어 있는 칸(시간·장소·지도 링크·메모)은 저장 때도 설정 기본값으로 채운다
+    if (day.schedule_date && day.is_regular_run && hasRecurringRegularRun(regularRun) && isRegularRunScheduledOn(regularRun, day.schedule_date)) {
+      const resolved = resolveRegularRunDayContent(day, regularRun);
+      day.training_summary = resolved.training_summary;
+      day.training_time = resolved.training_time;
+      day.target_distance = resolved.target_distance;
+      day.target_pace = resolved.target_pace;
+      day.location_label = resolved.location_label;
+      day.map_url = resolved.map_url;
+    }
     const mapCheck = normalizeMapLinkInput(day.map_url);
     if (!mapCheck.ok) return { ok: false, error: MAP_LINK_ERROR };
     day.map_url = mapCheck.value;
   }
-
-  // 매주 정기런 고정 — 가상 정기런 기본값 그대로인 날은 실제 행을 만들지 않는다(설정을 바꾸면 다음 주에도 바로 반영)
-  const { schedule: regularRun } = await loadCrewRegularRunSchedule(crewId);
 
   const db = getDb();
   const { data: existingData, error: existingError } = await db
@@ -618,6 +654,25 @@ export async function saveTrainingWeek(
       isRegularRunDefaultContent(day, regularRun)
     ) {
       // 가상 정기런을 그대로 둔 날 — 기존 행이 있으면 유지하고, 없으면 새로 만들지 않는다
+      //  · 다만 기존 정기런 행이 비어 있는 기본값(시간·장소·지도 링크·메모)을 갖고 있으면 기본값으로 채워 둔다
+      //    (참여·출석 기록은 그대로 — 내용 지문이 같아 초기화하지 않는다)
+      if (existing && existing.is_regular_run === true && needsRegularRunDefaults(existing, regularRun)) {
+        const resolved = resolveRegularRunDayContent(existing, regularRun);
+        upserts.push({
+          crew_id: crewId,
+          schedule_date: date,
+          weekday: day.weekday,
+          training_summary: resolved.training_summary,
+          training_time: resolved.training_time,
+          target_distance: resolved.target_distance,
+          target_pace: resolved.target_pace,
+          location_label: resolved.location_label,
+          map_url: resolved.map_url,
+          is_hidden: Boolean(existing.is_hidden),
+          is_regular_run: true,
+          updated_at: now,
+        });
+      }
       continue;
     }
     if (!trainingDayHasContent(day)) {
@@ -875,6 +930,46 @@ export async function saveRegularRunSchedule(
     else remainingAuto.push(dateKey);
   }
 
+  // 이번 주 + 앞날의 기존 정기런 행을 새 기본값에 맞춘다
+  //  · 예전 기본값 그대로인 행은 새 기본값으로 통째로 맞춘다 (저장된 행도 설정을 바꾸면 따라오게)
+  //  · 사용자가 일부 직접 넣은 행은 비어 있는 칸(기본 시간·장소·지도 링크·메모)만 새 기본값으로 보충한다
+  //  · 지난 주(이미 지난 주차) 행은 그대로 둔다
+  const currentWeekStart = getMondayKeyForDateKey(todayKey);
+  const { data: futureRegularRows, error: futureRowsError } = await db
+    .from("crew_training_days")
+    .select("*")
+    .eq("crew_id", crewId)
+    .eq("is_regular_run", true)
+    .eq("is_hidden", false)
+    .gte("schedule_date", currentWeekStart);
+  if (futureRowsError) {
+    console.error("[crew-training] future regular rows", futureRowsError.message);
+  } else {
+    for (const row of (futureRegularRows ?? []) as CrewTrainingDayRow[]) {
+      const dateKey = String(row.schedule_date ?? "").slice(0, 10);
+      if (!isRegularRunScheduledOn(next, dateKey)) continue;
+      // 이미 새 기본값 그대로 저장된 행(자동 생성 행 처리 포함)은 건너뛴다
+      if (!needsRegularRunDefaults(row, next) && isRegularRunDefaultContent(row, next)) continue;
+      const followsOldDefault = isRegularRunDefaultContent(row, previous);
+      if (!followsOldDefault && !needsRegularRunDefaults(row, next)) continue;
+      const content = followsOldDefault ? regularRunDefaultContent(next) : resolveRegularRunDayContent(row, next);
+      const { error: healError } = await db
+        .from("crew_training_days")
+        .update({
+          training_summary: content.training_summary,
+          training_time: content.training_time,
+          target_distance: content.target_distance,
+          target_pace: content.target_pace,
+          location_label: content.location_label,
+          map_url: content.map_url,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", row.id)
+        .eq("crew_id", crewId);
+      if (healError) console.error("[crew-training] future regular run fill", healError.message);
+    }
+  }
+
   const saved = await saveCrewRegularRunSchedule(crewId, { ...next, autoCreatedDates: remainingAuto });
   if (!saved.ok) return { ok: false, error: saved.error };
   revalidateCrewDdayCaches();
@@ -931,18 +1026,31 @@ export async function saveRegularRunWeekOverride(
   const loaded = await loadCrewRegularRunSchedule(crewId);
   const schedule = loaded.schedule;
   const summary = input.training_summary.trim().slice(0, 600) || schedule.title.trim() || "정기런";
-
-  const { error: upsertError } = await db.from("crew_training_days").upsert(
+  // 이번 주만 수정에서도 비어 있는 칸(시간·장소·지도 링크·메모)은 정기런 기본값을 채운다 — 직접 넣은 값은 그대로
+  const resolved = resolveRegularRunDayContent(
     {
-      crew_id: crewId,
-      schedule_date: scheduleDate,
-      weekday: trainingWeekdayOfDateKey(scheduleDate),
+      is_regular_run: true,
       training_summary: summary,
       training_time: time,
       target_distance: input.target_distance.trim().slice(0, 40),
       target_pace: input.target_pace.trim().slice(0, 40),
       location_label: input.location_label.trim().slice(0, 120),
       map_url: mapCheck.value.slice(0, 500),
+    },
+    schedule,
+  );
+
+  const { error: upsertError } = await db.from("crew_training_days").upsert(
+    {
+      crew_id: crewId,
+      schedule_date: scheduleDate,
+      weekday: trainingWeekdayOfDateKey(scheduleDate),
+      training_summary: resolved.training_summary,
+      training_time: resolved.training_time,
+      target_distance: resolved.target_distance,
+      target_pace: resolved.target_pace,
+      location_label: resolved.location_label,
+      map_url: resolved.map_url,
       is_hidden: false,
       is_regular_run: true,
       updated_at: new Date().toISOString(),
