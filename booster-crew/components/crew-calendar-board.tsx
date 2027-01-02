@@ -4,21 +4,20 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
-import { ElasticCalendarHandle } from "@/components/elastic-calendar-handle";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewModal } from "@/components/crew-modal";
 import { RegularRunSettingsModal } from "@/components/crew-regular-run-editor";
 import { MemberAvatar } from "@/components/member-avatar";
 import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { ShareLinkButton } from "@/components/share-link-button";
-import { useElasticCalendar } from "@/components/use-elastic-calendar";
 import { type CalendarParticipationState } from "@/lib/crew-attendance-sync";
-import { filterRowsByName, isWeekRowCollapsed, weekRowIndexForDate } from "@/lib/compact-ui";
 import {
-  ELASTIC_BOARD_CONFIG,
-  ELASTIC_ROW_COLLAPSE_CSS,
-  elasticPreviewLineCount,
-} from "@/lib/elastic-calendar";
+  filterRowsByName,
+  isWeekRowCollapsed,
+  toggleCalendarViewMode,
+  weekRowIndexForDate,
+  type CalendarViewMode,
+} from "@/lib/compact-ui";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
 import {
   CREW_EVENT_LOCATION_MAX,
@@ -45,7 +44,7 @@ import {
   type CrewGuestRsvp,
 } from "@/lib/crew-events";
 import { formatMessage, type Messages } from "@/lib/i18n/messages";
-import { formatShortDate, isDateKey, weekdayOfDateKey } from "@/lib/kst";
+import { addDaysToDateKey, formatShortDate, isDateKey, weekdayOfDateKey } from "@/lib/kst";
 import { getMondayKeyForDateKey, type TrainingWeekBundle } from "@/lib/training-shared";
 
 type EventForm = {
@@ -143,6 +142,23 @@ const CARD_ICON_BUTTON_CLASS =
 const HEADER_ICON_BUTTON_CLASS =
   "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 disabled:opacity-50";
 
+/** 작은 셰브론 — 달력 접기(위) / 펼쳐보기(아래) 토글 버튼 */
+function ChevronUp() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 15l-6-6-6 6" />
+    </svg>
+  );
+}
+
+function ChevronDown() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
 /** 링크 복사 아이콘(체인) — 헤더·카드 제목 줄 공용 */
 function CalendarLinkIcon() {
   return (
@@ -227,6 +243,8 @@ export function CrewCalendarBoard({
       .sort()[0];
     return firstWithItem ?? `${monthKey}-01`;
   });
+  /** 달력 보기 — month: 월 전체 6주 · week: 선택한 날짜가 속한 1주만 (달력 접기 ↔ 펼쳐보기) */
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>("month");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -256,8 +274,6 @@ export function CrewCalendarBoard({
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; t: number } | null>(null);
   const suppressClickRef = useRef(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  /** 고무줄 달력 — 핸들 드래그로 주(행) 높이를 늘리거나 선택 주 1주 뷰로 접는다 (localStorage 기억) */
-  const elasticCalendar = useElasticCalendar({ storageKey: "board", config: ELASTIC_BOARD_CONFIG });
 
   useEffect(() => {
     return () => {
@@ -275,7 +291,7 @@ export function CrewCalendarBoard({
   }, []);
 
   const loadMonth = useCallback(
-    async (targetMonthKey: string, opts?: { keepSelection?: boolean }) => {
+    async (targetMonthKey: string, opts?: { keepSelection?: boolean; selectDate?: string }) => {
       setLoading(true);
       setError(null);
       try {
@@ -297,6 +313,7 @@ export function CrewCalendarBoard({
         if (data.ddaySetting) setDdaySetting(data.ddaySetting);
         if (data.dday !== undefined) setDday(data.dday ?? null);
         setSelectedDate((prev) => {
+          if (opts?.selectDate && isDateKey(opts.selectDate) && opts.selectDate.startsWith(targetMonthKey)) return opts.selectDate;
           if (opts?.keepSelection && prev.startsWith(targetMonthKey)) return prev;
           if (nextMonth.todayKey.startsWith(targetMonthKey)) return nextMonth.todayKey;
           if (prev.startsWith(targetMonthKey)) return prev;
@@ -325,6 +342,21 @@ export function CrewCalendarBoard({
     void loadMonth(month.todayKey.slice(0, 7));
   }, [loadMonth, month.todayKey, loading]);
 
+  /** 주 단위 보기에서 이전 주 / 다음 주 — 선택 날짜를 7일씩 옮기고, 달을 넘으면 그 달을 불러온다 */
+  const goWeek = useCallback(
+    (delta: number) => {
+      if (loading) return;
+      const targetDate = addDaysToDateKey(selectedDate, delta * 7);
+      const targetMonth = targetDate.slice(0, 7);
+      if (targetMonth !== month.monthKey) {
+        void loadMonth(targetMonth, { selectDate: targetDate });
+      } else {
+        setSelectedDate(targetDate);
+      }
+    },
+    [loading, selectedDate, month.monthKey, loadMonth],
+  );
+
   /* ── 좌우 스와이프 (터치·마우스 포인터) ── */
   function handleGridPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -345,8 +377,9 @@ export function CrewCalendarBoard({
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 120);
-        if (dx < 0) goMonth(1);
-        else goMonth(-1);
+        const step = calendarView === "week" ? goWeek : goMonth;
+        if (dx < 0) step(1);
+        else step(-1);
       }
     };
     window.addEventListener("pointerup", onEnd);
@@ -354,16 +387,13 @@ export function CrewCalendarBoard({
   }
 
   const cells = useMemo(() => buildCalendarCells(month.monthKey, month.todayKey), [month.monthKey, month.todayKey]);
-  /** 42칸을 일요일 시작 7칸씩 6주로 나눈 것 — 고무줄 접힘(1주 뷰)에서는 선택한 날짜가 속한 1주만 펼친다 */
+  /** 42칸을 일요일 시작 7칸씩 6주(행)로 나눈 것 — 주 단위 보기에서는 선택한 날짜가 속한 1주만 펼친다 */
   const weeks = useMemo(() => {
     const out: (typeof cells)[] = [];
     for (let i = 0; i < cells.length; i += 7) out.push(cells.slice(i, i + 7));
     return out;
   }, [cells]);
-  const calendarView = elasticCalendar.mode === "collapsed" ? "week" : "month";
   const activeWeekRow = weekRowIndexForDate(cells, selectedDate);
-  /** 늘어난 한 주 높이에서 보여 줄 일정 제목 줄 수 — 기본 높이면 0줄(점만) */
-  const previewLines = elasticPreviewLineCount(elasticCalendar.rowPx);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CrewCalendarEventItem[]>();
@@ -1151,8 +1181,8 @@ export function CrewCalendarBoard({
           <button
             type="button"
             data-testid="calendar-prev"
-            aria-label={cb.prevMonth}
-            onClick={() => goMonth(-1)}
+            aria-label={calendarView === "week" ? cb.prevWeek : cb.prevMonth}
+            onClick={() => (calendarView === "week" ? goWeek(-1) : goMonth(-1))}
             disabled={loading}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
           >
@@ -1171,8 +1201,8 @@ export function CrewCalendarBoard({
           <button
             type="button"
             data-testid="calendar-next"
-            aria-label={cb.nextMonth}
-            onClick={() => goMonth(1)}
+            aria-label={calendarView === "week" ? cb.nextWeek : cb.nextMonth}
+            onClick={() => (calendarView === "week" ? goWeek(1) : goMonth(1))}
             disabled={loading}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
           >
@@ -1237,8 +1267,7 @@ export function CrewCalendarBoard({
               </div>
             ))}
           </div>
-          {/* 고무줄 달력 — 42칸을 6주(행)로 나눠 각 주 높이를 늘리고, 접힘(1주 뷰)에서는 grid-template-rows 0fr 로 접는다 */}
-          <div className="mt-0.5">
+          <div className="mt-0.5" data-testid="calendar-weeks" data-view={calendarView}>
             {weeks.map((week, weekIndex) => {
               const collapsed = isWeekRowCollapsed(calendarView, weekIndex, activeWeekRow);
               return (
@@ -1247,15 +1276,10 @@ export function CrewCalendarBoard({
                   data-testid={`calendar-week-row-${weekIndex}`}
                   data-collapsed={collapsed ? "true" : "false"}
                   aria-hidden={collapsed ? true : undefined}
-                  className={`grid overflow-hidden ${weekIndex > 0 ? "mt-1" : ""}`}
-                  style={{
-                    gridTemplateRows: collapsed ? "0fr" : "1fr",
-                    transition: elasticCalendar.isDragging ? "none" : ELASTIC_ROW_COLLAPSE_CSS,
-                  }}
+                  className={`grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out ${weekIndex > 0 && !collapsed ? "mt-1 sm:mt-1.5" : ""}`}
+                  style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
                 >
-                  <div
-                    className={`min-h-0 grid grid-cols-7 gap-1 sm:gap-1.5 ${collapsed ? "pointer-events-none" : ""}`}
-                  >
+                  <div className={`min-h-0 grid grid-cols-7 gap-1 sm:gap-1.5 ${collapsed ? "pointer-events-none" : ""}`}>
                     {week.map((cell) => {
                       const dayEvents = eventsByDate.get(cell.dateKey) ?? [];
                       const dayRaces = racesByDate.get(cell.dateKey) ?? [];
@@ -1263,11 +1287,6 @@ export function CrewCalendarBoard({
                       const hasAny = dayEvents.length + dayRaces.length + dayRegular.length > 0;
                       const isSelected = cell.dateKey === selectedDate;
                       const pinnedHere = dayEvents.some((ev) => ev.isPinnedDday);
-                      const previewItems = [
-                        ...dayEvents.map((ev) => ({ key: `e-${ev.id}-${ev.dateKey}`, label: ev.title })),
-                        ...dayRaces.map((rc) => ({ key: `r-${rc.id}`, label: rc.title })),
-                        ...dayRegular.map((run) => ({ key: `g-${run.id}`, label: run.summary })),
-                      ];
                       return (
                         <button
                           key={cell.dateKey}
@@ -1284,9 +1303,7 @@ export function CrewCalendarBoard({
                             if (suppressClickRef.current) return;
                             setSelectedDate(cell.dateKey);
                           }}
-                          // 고무줄 높이 — 래퍼(0fr↔1fr 접힘)의 그리드 아이템이 아니라 셀 버튼에 준다 (접힘이 0fr 로 실제로 접히도록)
-                          style={{ height: elasticCalendar.rowPx, transition: elasticCalendar.rowTransition }}
-                          className={`relative flex flex-col items-center justify-start overflow-hidden rounded-xl border pt-1.5 pb-1 transition-colors sm:rounded-2xl sm:pt-2 ${
+                          className={`relative flex h-[54px] flex-col items-center justify-start rounded-xl border pt-1.5 pb-1 transition-colors sm:h-[68px] sm:rounded-2xl sm:pt-2 ${
                             isSelected
                               ? "border-blue-500 bg-blue-50 ring-2 ring-blue-400/70"
                               : cell.inMonth
@@ -1295,7 +1312,7 @@ export function CrewCalendarBoard({
                           }`}
                         >
                           <span
-                            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums sm:text-[12.5px] ${
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] leading-none font-extrabold tabular-nums sm:text-[12.5px] ${
                               cell.isToday
                                 ? "bg-blue-600 text-white"
                                 : isSelected
@@ -1345,23 +1362,6 @@ export function CrewCalendarBoard({
                               ) : null}
                             </span>
                           ) : null}
-                          {/* 고무줄로 한 주를 늘리면 점 아래에 일정 제목을 한 줄씩 미리 보여 준다 */}
-                          {previewLines > 0 && previewItems.length > 0 ? (
-                            <span
-                              className="mt-0.5 flex w-full min-w-0 flex-col items-center gap-[1px] overflow-hidden px-0.5"
-                              data-testid={`calendar-cell-preview-${cell.dateKey}`}
-                              aria-hidden
-                            >
-                              {previewItems.slice(0, previewLines).map((item) => (
-                                <span
-                                  key={item.key}
-                                  className="block w-full truncate text-center text-[8.5px] leading-[13px] font-bold text-slate-600"
-                                >
-                                  {item.label}
-                                </span>
-                              ))}
-                            </span>
-                          ) : null}
                         </button>
                       );
                     })}
@@ -1372,20 +1372,21 @@ export function CrewCalendarBoard({
           </div>
         </div>
 
-        <ElasticCalendarHandle
-          testId="calendar-elastic-handle"
-          mode={elasticCalendar.mode}
-          isDragging={elasticCalendar.isDragging}
-          drag={elasticCalendar.drag}
-          labels={{
-            collapse: cb.calendarCollapse,
-            expand: cb.calendarExpand,
-            collapseReady: cb.calendarCollapseReady,
-            expandReady: cb.calendarExpandReady,
-            aria: cb.calendarHandleAria,
-          }}
-          {...elasticCalendar.handleProps}
-        />
+        {/* 달력 접기 ↔ 달력 펼쳐보기 — 캘린더 하단 중앙 버튼 1개 (선택한 날짜가 속한 1주 ↔ 월 전체) */}
+        <div className="mt-2 flex justify-center">
+          <button
+            type="button"
+            data-testid="calendar-view-toggle"
+            data-mode={calendarView}
+            aria-expanded={calendarView === "month"}
+            aria-label={cb.calendarHandleAria}
+            onClick={() => setCalendarView((prev) => toggleCalendarViewMode(prev))}
+            className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-white px-3 py-1 text-[11px] font-extrabold text-slate-500 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 active:scale-[0.98]"
+          >
+            {calendarView === "month" ? cb.calendarCollapse : cb.calendarExpand}
+            {calendarView === "month" ? <ChevronUp /> : <ChevronDown />}
+          </button>
+        </div>
 
         {error ? (
           <p role="alert" data-testid="calendar-error" className="relative mt-2 text-[11.5px] font-bold text-rose-600">
