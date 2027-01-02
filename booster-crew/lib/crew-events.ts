@@ -362,6 +362,58 @@ export function buildCalendarParticipantList(input: {
   return rows;
 }
 
+/** 통합 참여/출석 명단 1행 — 참여 신청 여부(signedUp)까지 함께 들고 있다 */
+export type CrewCalendarUnifiedParticipantRow = CrewCalendarParticipantRow & {
+  /** 직접 참여 스위치를 눌러 신청했는지 — false 면 운영진이 이름 검색으로 추가(출석 인정)한 크루원 */
+  signedUp: boolean;
+};
+
+/**
+ * 통합 참여/출석 명단 — [👥 참여 N명] 버튼 하나로 여는 명단 모달이 쓴다.
+ *  · 참여 신청한 크루원(신청 순서)을 먼저, 이어서 운영진이 출석으로만 추가한 크루원(출석 순서)을 붙인다
+ *  · 참여 신청·출석 어느 쪽에도 없으면 명단에 없다
+ */
+export function buildUnifiedCalendarParticipantList(input: {
+  signedUpMemberIds: readonly string[];
+  attendedMemberIds?: readonly string[] | null;
+  members: readonly CrewCalendarMember[];
+  unknownName?: string;
+}): CrewCalendarUnifiedParticipantRow[] {
+  const byId = new Map((input.members ?? []).map((m) => [m.id, m]));
+  const unknown = (input.unknownName ?? "").trim() || "크루원";
+  const rows: CrewCalendarUnifiedParticipantRow[] = buildCalendarParticipantList(input).map((row) => ({
+    ...row,
+    signedUp: true,
+  }));
+  const seen = new Set(rows.map((row) => row.id));
+  for (const rawId of input.attendedMemberIds ?? []) {
+    const id = String(rawId ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const member = byId.get(id);
+    const name = (member?.name ?? "").trim() || unknown;
+    rows.push({ id, name, crewRole: member?.crew_role ?? null, attended: true, signedUp: false });
+  }
+  return rows;
+}
+
+/** 통합 참여/출석 명단 인원 — 참여 신청 ∪ 출석 인정(중복 제외) */
+export function countUnifiedParticipants(
+  signedUpMemberIds: readonly string[] | null | undefined,
+  attendedMemberIds: readonly string[] | null | undefined,
+): number {
+  const ids = new Set<string>();
+  for (const rawId of signedUpMemberIds ?? []) {
+    const id = String(rawId ?? "").trim();
+    if (id) ids.add(id);
+  }
+  for (const rawId of attendedMemberIds ?? []) {
+    const id = String(rawId ?? "").trim();
+    if (id) ids.add(id);
+  }
+  return ids.size;
+}
+
 export type CrewCalendarRaceParticipant = {
   id: string;
   name: string;
