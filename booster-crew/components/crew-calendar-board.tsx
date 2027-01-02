@@ -1,24 +1,21 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { useI18n } from "@/components/i18n/locale-provider";
 import { CrewModal } from "@/components/crew-modal";
-import { KakaoShareCopyButton } from "@/components/kakao-share-copy-button";
+import { RegularRunSettingsModal } from "@/components/crew-regular-run-editor";
 import { MemberAvatar } from "@/components/member-avatar";
+import { RsvpSwitchToggle } from "@/components/rsvp-switch-toggle";
 import { ShareLinkButton } from "@/components/share-link-button";
 import {
   buildAttendanceChecklist,
   type CalendarParticipationState,
 } from "@/lib/crew-attendance-sync";
 import { buildCalendarShareUrl, clientShareOrigin } from "@/lib/share-links";
-import { type EntryRunInfo } from "@/lib/kakao-entry";
-import { pickCaptainNoticeRun } from "@/lib/captain-kakao-notice";
 import {
-  CALENDAR_WEEKDAY_LABELS,
   CREW_EVENT_LOCATION_MAX,
   CREW_EVENT_MEMO_MAX,
   CREW_EVENT_RECURRENCES,
@@ -26,9 +23,8 @@ import {
   CREW_EVENT_TITLE_MAX,
   CREW_EVENT_TYPES,
   buildCalendarCells,
-  crewEventRecurrenceLabel,
+  buildCalendarParticipantList,
   crewEventTypeMeta,
-  monthTitle,
   raceParticipantsSummary,
   raceSummaryLine,
   shiftMonthKey,
@@ -44,7 +40,7 @@ import {
 } from "@/lib/crew-events";
 import { formatMessage, type Messages } from "@/lib/i18n/messages";
 import { formatShortDate, isDateKey, weekdayOfDateKey } from "@/lib/kst";
-import { getMondayKeyForDateKey } from "@/lib/training-shared";
+import { getMondayKeyForDateKey, type TrainingWeekBundle } from "@/lib/training-shared";
 
 type EventForm = {
   id: string | null;
@@ -132,6 +128,43 @@ type AttendanceManageTarget = {
   title: string;
 };
 
+/** [👥 참여 N명] 버튼 → 참여자 명단 모달 대상 (운영진 출석 관리와 같은 구분) */
+type ParticipantTarget = AttendanceManageTarget;
+
+/** 제목 줄 우측 끝 아이콘 버튼(🔗 링크 · ✏️ 수정) 공통 모양 — 글자 없이 32×32 */
+const CARD_ICON_BUTTON_CLASS =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border p-0 text-[13px] leading-none transition active:scale-95 disabled:opacity-50";
+
+/** 헤더 우상단 아이콘 버튼 2개(공유 시트 · 링크 복사) — 글자 없이 32×32 원형 (주간 훈련표 헤더와 같은 모양) */
+const HEADER_ICON_BUTTON_CLASS =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-sky-50 hover:text-blue-700 disabled:opacity-50";
+
+/** 링크 복사 아이콘(체인) — 헤더·카드 제목 줄 공용 */
+function CalendarLinkIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+/** 공유 시트 아이콘(위로 내보내기) */
+function CalendarShareSheetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+      <path d="M16 6l-4-4-4 4" />
+      <path d="M12 2v13" />
+    </svg>
+  );
+}
+
+/** 복사 준비 중 — 아이콘 자리에 도는 스피너 */
+function CalendarShareBusyIcon() {
+  return <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />;
+}
+
 /**
  * 크루방 캘린더 — 월간 달력(좌우 스와이프 · < > · 오늘) + 선택 날짜 일정/참가 크루원 패널
  *  · 크루 일정(정모·번개·훈련·대회·기타, 운영진 추가·수정·삭제) + 크루원 대회 참가 + 정기런을 한 달력에 표시
@@ -213,6 +246,13 @@ export function CrewCalendarBoard({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState<string | null>(null);
+  /** 카드의 [👥 참여 N명]을 누르면 바로 열리는 참여자 명단 모달 */
+  const [participantTarget, setParticipantTarget] = useState<ParticipantTarget | null>(null);
+  /** 정기런 카드 ✏️ — 주간 훈련표로 이동하지 않고 이 자리에서 여는 편집 창 */
+  const [regularEditRun, setRegularEditRun] = useState<CrewCalendarRegularItem | null>(null);
+  const [regularBundle, setRegularBundle] = useState<TrainingWeekBundle | null>(null);
+  const [regularEditLoading, setRegularEditLoading] = useState(false);
+  const [regularEditError, setRegularEditError] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; t: number } | null>(null);
@@ -314,16 +354,6 @@ export function CrewCalendarBoard({
   }
 
   const cells = useMemo(() => buildCalendarCells(month.monthKey, month.todayKey), [month.monthKey, month.todayKey]);
-
-  /**
-   * [💬 카톡 공유] 문구용 — 이 달 데이터에서 '다음 정기런·일정' 1건과 지금 공개 참여 체크 인원을 고른다.
-   *  · 정기런이 우선(훈련표 정기런 행 + 정기런 일정) · 이 달에 남은 정기런이 없으면 다음 일정으로
-   *  · 인원은 공개 캘린더(/cal) 참여 체크와 같은 수(guestRsvps = crew_event_rsvps 행 수)
-   */
-  const kakaoNextRun = useMemo<EntryRunInfo | null>(() => {
-    if (isPublicView) return null;
-    return pickCaptainNoticeRun(month);
-  }, [isPublicView, month]);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CrewCalendarEventItem[]>();
@@ -450,6 +480,50 @@ export function CrewCalendarBoard({
       recurrence: ev.recurrence,
       recurrenceUntil: ev.recurrenceUntil ?? "",
     });
+  }
+
+  /* ── 정기런 카드 ✏️ — 주간 훈련표로 이동하지 않고, 이 자리에서 편집·저장·확인 ──
+   *   · 그 날짜가 속한 주의 훈련표 묶음(GET /api/crew/training)을 불러와
+   *     주간 훈련표의 '이번 주만 수정' 모달(RegularRunSettingsModal week 모드)을 그대로 연다
+   *     → 제목(요약)·시간(스마트 포맷)·거리·페이스·장소·지도 링크·메모·매주 정기런 설정까지 같은 검증·같은 저장 API
+   *   · 저장하면(onApplied) 캘린더 달을 다시 불러와 카드가 그 자리에서 바로 갱신된다 */
+  async function openRegularEdit(run: CrewCalendarRegularItem) {
+    setRegularEditRun(run);
+    setRegularBundle(null);
+    setRegularEditError(null);
+    setRegularEditLoading(true);
+    try {
+      const week = getMondayKeyForDateKey(run.dateKey);
+      const res = await fetch(
+        `/api/crew/training?crewId=${encodeURIComponent(crewId)}&week=${encodeURIComponent(week)}`,
+        { credentials: "same-origin", cache: "no-store" },
+      );
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; bundle?: TrainingWeekBundle }
+        | null;
+      if (!res.ok || !data || data.ok !== true || !data.bundle) {
+        throw new Error((uiLocale === "en" ? null : data?.error) || cb.regularEditLoadError);
+      }
+      setRegularBundle(data.bundle);
+    } catch (err) {
+      setRegularEditError(err instanceof Error ? err.message : cb.regularEditLoadError);
+    } finally {
+      setRegularEditLoading(false);
+    }
+  }
+
+  function closeRegularEdit() {
+    setRegularEditRun(null);
+    setRegularBundle(null);
+    setRegularEditError(null);
+    setRegularEditLoading(false);
+  }
+
+  /** 인플레이스 정기런 편집 저장 완료 — 달을 다시 불러와 캘린더 카드를 그 자리에서 갱신 */
+  function applyRegularEdit(bundle: TrainingWeekBundle) {
+    setRegularBundle(bundle);
+    void loadMonth(month.monthKey, { keepSelection: true });
+    router.refresh();
   }
 
   /* ── 딥링크(?event=) — 그 일정 카드로 스크롤 ── */
@@ -651,6 +725,27 @@ export function CrewCalendarBoard({
     : [];
   const attendanceMemberCount = (month.members ?? []).length;
 
+  /* ── 참여자 명단 모달 — 지금 달력 상태에서 바로 계산해 참여/취소 직후에도 최신 명단을 보여 준다 ── */
+  const participantRun =
+    participantTarget && participantTarget.kind === "regular"
+      ? (month.regularRuns.find((r) => r.id === participantTarget.id) ??
+        month.regularRuns.find((r) => r.dateKey === participantTarget.dateKey) ??
+        null)
+      : null;
+  const participantEvent =
+    participantTarget && participantTarget.kind === "event"
+      ? (month.events.find((e) => e.id === participantTarget.id && e.dateKey === participantTarget.dateKey) ?? null)
+      : null;
+  const participantParticipation = participantRun?.participation ?? participantEvent?.participation ?? null;
+  const participantRows = participantParticipation
+    ? buildCalendarParticipantList({
+        signedUpMemberIds: participantParticipation.signedUpMemberIds,
+        attendedMemberIds: participantParticipation.attendedMemberIds,
+        members: month.members ?? [],
+        unknownName: cb.participantUnknown,
+      })
+    : [];
+
   async function toggleCalendarAttendance(memberId: string) {
     const target = attendanceTarget;
     if (!target || attendanceBusy) return;
@@ -722,6 +817,22 @@ export function CrewCalendarBoard({
       showToast(cb.shareOffToast);
     } catch (err) {
       showToast(err instanceof Error ? err.message : cb.shareOffError);
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  /* ── 캘린더 공유 다시 켜기 (크루장·운영진) — 끈 뒤에 [공유 켜기] 칩으로 되돌린다 ── */
+  async function enableShare() {
+    if (shareBusy || isPublicView) return;
+    setShareBusy(true);
+    try {
+      const token = await ensureShareToken();
+      if (!token) throw new Error(cb.shareOnError);
+      setShareRsvpEnabled(true);
+      showToast(cb.shareOnToast);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : cb.shareOnError);
     } finally {
       setShareBusy(false);
     }
@@ -933,8 +1044,13 @@ export function CrewCalendarBoard({
     );
   }
 
-  /** 정기런 참여 줄 — 크루원 캘린더에서만: 참여/참여 취소 버튼 · 링크 복사 · 운영진 출석 관리 */
-  function renderRegularParticipationRow({
+  /**
+   * 일정 카드 하단 액션 줄 — 크루원 캘린더 전용(공개 미리보기에서는 숨김)
+   *   왼쪽: [👥 참여 N명] (누르면 바로 참여자 명단 모달) · ✅ 출석 N명(작게) · (운영진) [👥 출석 관리]
+   *   오른쪽 끝: [참여 / ✓ 참여중] 1탭 참여 스위치 — 한 번 누르면 참여, 한 번 더 누르면 취소
+   *   · 링크(🔗)는 제목 줄 우측 끝 아이콘으로 이동했고, 기존 [🏃 정기런 참여] 버튼은 이 스위치로 통합했다
+   */
+  function renderParticipationActions({
     kind,
     id,
     dateKey,
@@ -953,55 +1069,33 @@ export function CrewCalendarBoard({
     const testIdBase = kind === "regular" ? "calendar-regular" : "calendar-event-regular";
     return (
       <div
-        className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-100/70 pt-2.5"
+        className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-emerald-100/70 pt-2.5"
         data-testid={`${testIdBase}-participation-${id}`}
       >
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-extrabold">
-          <span
-            data-testid={`${testIdBase}-signup-count-${id}`}
-            className={p.signupCount > 0 ? "text-blue-700" : "text-slate-400"}
-          >
-            {uiLocale === "ko" ? <>👥 참여 {p.signupCount}명</> : formatMessage(cb.participants, { count: p.signupCount })}
-          </span>
-          <span
-            data-testid={`${testIdBase}-attended-count-${id}`}
-            className={p.attendedCount > 0 ? "text-emerald-700" : "text-slate-400"}
-          >
-            {uiLocale === "ko" ? <>✅ 출석 {p.attendedCount}명</> : formatMessage(cb.attended, { count: p.attendedCount })}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
           <button
             type="button"
-            data-testid={`${testIdBase}-join-${id}`}
-            data-signed-up={signedUp ? "true" : "false"}
-            aria-pressed={signedUp}
-            disabled={joinBusy !== null}
-            onClick={() => {
-              if (kind === "regular") {
-                const run = month.regularRuns.find((r) => r.id === id);
-                if (run) void toggleRegularSignup(run);
-              } else {
-                const ev = month.events.find((e) => e.id === id && e.dateKey === dateKey);
-                if (ev) void toggleEventSignup(ev);
-              }
-            }}
-            className={`inline-flex h-8 shrink-0 items-center justify-center rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 disabled:opacity-50 ${
-              signedUp
-                ? "border-blue-500 bg-blue-600 text-white hover:bg-blue-700"
-                : "border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100"
+            data-testid={`${testIdBase}-signup-count-${id}`}
+            data-count={p.signupCount}
+            aria-haspopup="dialog"
+            aria-label={formatMessage(cb.participantsAria, { count: p.signupCount })}
+            onClick={() => setParticipantTarget({ kind, id, dateKey, title })}
+            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-extrabold whitespace-nowrap transition active:scale-95 ${
+              p.signupCount > 0
+                ? "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100"
+                : "border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:text-blue-700"
             }`}
           >
-            {joinBusy === busyKey ? cb.joinBusy : signedUp ? cb.joinCancel : cb.joinRun}
+            {uiLocale === "ko" ? <>👥 참여 {p.signupCount}명</> : formatMessage(cb.participants, { count: p.signupCount })}
           </button>
-          <ShareLinkButton
-            testId={`${testIdBase}-share-${id}`}
-            url={calendarDeepUrl(shareToken, { date: dateKey, eventId: kind === "event" ? id : null })}
-            beforeUrl={() => deepUrlWithToken({ date: dateKey, eventId: kind === "event" ? id : null })}
-            label={cb.link}
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-            title={cb.copyRunLinkTitle}
-          />
+          {p.attendedCount > 0 ? (
+            <span
+              data-testid={`${testIdBase}-attended-count-${id}`}
+              className="inline-flex shrink-0 items-center text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
+            >
+              {uiLocale === "ko" ? <>✅ 출석 {p.attendedCount}명</> : formatMessage(cb.attended, { count: p.attendedCount })}
+            </span>
+          ) : null}
           {canManage ? (
             <button
               type="button"
@@ -1016,134 +1110,174 @@ export function CrewCalendarBoard({
             </button>
           ) : null}
         </div>
+        <RsvpSwitchToggle
+          testId={`${testIdBase}-join-${id}`}
+          active={signedUp}
+          pending={joinBusy === busyKey}
+          disabled={joinBusy !== null}
+          joinLabel={cb.joinSwitchOff}
+          joinedLabel={cb.joinSwitchOn}
+          pendingLabel={cb.joinBusy}
+          ariaLabelJoin={cb.joinSwitchAriaJoin}
+          ariaLabelCancel={cb.joinSwitchAriaCancel}
+          onToggle={() => {
+            if (kind === "regular") {
+              const run =
+                month.regularRuns.find((r) => r.id === id) ??
+                month.regularRuns.find((r) => r.dateKey === dateKey);
+              if (run) void toggleRegularSignup(run);
+            } else {
+              const ev = month.events.find((e) => e.id === id && e.dateKey === dateKey);
+              if (ev) void toggleEventSignup(ev);
+            }
+          }}
+        />
       </div>
     );
   }
 
   return (
     <div className="space-y-4" data-testid="crew-calendar-page" data-month={month.monthKey}>
-      {/* 캘린더 헤더 — 월 이동 · 오늘 · 일정 추가 */}
-      <section className="panel relative overflow-hidden p-4 sm:p-5">
+      {/* 캘린더 헤더 — 초깔끔 미니멀 (주간 훈련표 헤더와 같은 결)
+          1줄: [크루 캘린더] ................ [공유 시트 아이콘][링크 복사 아이콘] (글자 없음 · 32×32 원형)
+          2줄: [◀][2027년 1월][▶][오늘] .... [＋ 일정 추가]
+          3줄(운영진 전용): [참여 체크 받는 중][공유 끄기/켜기] 슬림 토글 칩 2개만 (카톡 공유 버튼은 우상단 공유 시트 아이콘으로 통합) */}
+      <section className="panel relative overflow-hidden p-3.5 sm:p-4">
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-blue-100/70 blur-3xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]">{cb.calendarTitle}</h2>
-            <p className="mt-1 text-[11.5px] text-slate-500">
-              {isPublicView
-                ? formatMessage(cb.calendarSubtitlePublic, { crew: month.crewName ?? (uiLocale === "en" ? "the crew" : "크루") })
-                : cb.calendarSubtitle}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                data-testid="calendar-prev"
-                aria-label={cb.prevMonth}
-                onClick={() => goMonth(-1)}
-                disabled={loading}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-              >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-              </button>
-              <span
-                data-testid="calendar-month-label"
-                className="inline-flex h-9 min-w-[100px] shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 px-2 text-[12.5px] font-extrabold whitespace-nowrap tabular-nums text-slate-800"
-              >
-                {uiLocale === "en"
-                  ? `${cb.months[Number(month.monthKey.slice(5, 7)) - 1]} ${month.monthKey.slice(0, 4)}`
-                  : formatMessage(cb.monthTitle, { year: month.monthKey.slice(0, 4), month: Number(month.monthKey.slice(5, 7)) })}
-              </span>
-              <button
-                type="button"
-                data-testid="calendar-next"
-                aria-label={cb.nextMonth}
-                onClick={() => goMonth(1)}
-                disabled={loading}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-              >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M9 6l6 6-6 6" />
-                </svg>
-              </button>
+        {/* 1줄 — 제목(아이콘·설명 문구 없음) + 우상단 아이콘 2개: 공유 시트(왼쪽) → 링크 복사(오른쪽) */}
+        <div className="relative flex items-center gap-1.5">
+          <h2
+            data-testid="calendar-title"
+            className="min-w-0 truncate text-[17px] font-extrabold tracking-tight text-slate-900 sm:text-[19px]"
+          >
+            {cb.calendarTitle}
+          </h2>
+          {!isPublicView ? (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <ShareLinkButton
+                testId="calendar-share-copy"
+                url={calendarDeepUrl(shareToken, {})}
+                beforeUrl={() => deepUrlWithToken({})}
+                label={<CalendarLinkIcon />}
+                busyLabel={<CalendarShareBusyIcon />}
+                ariaLabel={cb.shareCopyAria}
+                title={cb.copyMonthLinkTitle}
+                nativeShare
+                nativeFirst
+                nativeTestId="calendar-share-native-button"
+                nativeLabel={<CalendarShareSheetIcon />}
+                nativeAriaLabel={cb.shareNativeAria}
+                shareTitle={formatMessage(cb.shareTitle, { crew: month.crewName ?? (uiLocale === "en" ? "Crew" : "크루") })}
+                shareText={cb.shareText}
+                className={HEADER_ICON_BUTTON_CLASS}
+                nativeClassName={HEADER_ICON_BUTTON_CLASS}
+              />
             </div>
-            <button
-              type="button"
-              data-testid="calendar-today"
-              onClick={goToday}
-              disabled={loading || month.monthKey === todayKey.slice(0, 7)}
-              className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-45"
-            >
-              {cb.today}
-            </button>
-            {!isPublicView ? (
-              <>
-                <ShareLinkButton
-                  testId="calendar-share-copy"
-                  url={calendarDeepUrl(shareToken, {})}
-                  beforeUrl={() => deepUrlWithToken({})}
-                  label={cb.copyMonthLink}
-                  title={cb.copyMonthLinkTitle}
-                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-                />
-                {shareRsvpEnabled !== false ? (
-                  <KakaoShareCopyButton
-                    testId="calendar-kakao-share"
-                    crewName={month.crewName ?? ""}
-                    run={kakaoNextRun}
-                    url={calendarDeepUrl(shareToken, { date: kakaoNextRun?.dateKey ?? null })}
-                    beforeUrl={() => deepUrlWithToken({ date: kakaoNextRun?.dateKey ?? null })}
-                    locale={uiLocale}
-                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-[12px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:opacity-50"
-                  />
-                ) : null}
-                {shareToken && canDisableShare ? (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="calendar-rsvp-toggle"
-                      aria-pressed={shareRsvpEnabled}
-                      disabled={rsvpToggleBusy}
-                      onClick={() => void toggleShareRsvp()}
-                      title={cb.rsvpToggleTitle}
-                      className={`inline-flex h-9 shrink-0 items-center justify-center rounded-xl border px-2.5 text-[11.5px] font-bold whitespace-nowrap transition disabled:opacity-50 ${
-                        shareRsvpEnabled
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
-                          : "border-slate-200 bg-white text-slate-500 hover:border-sky-300 hover:text-blue-700"
-                      }`}
-                    >
-                      🙋 {uiLocale === "ko" ? "참여 체크" : "RSVP"} {shareRsvpEnabled ? cb.rsvpOn : cb.rsvpOff}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="calendar-share-disable"
-                      disabled={shareBusy}
-                      onClick={() => void disableShare()}
-                      title={cb.shareOffTitle}
-                      className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                    >
-                      {cb.shareOff}
-                    </button>
-                  </>
-                ) : null}
-              </>
-            ) : null}
-            {canManage ? (
-              <button
-                type="button"
-                data-testid="calendar-add-open"
-                onClick={() => openAdd()}
-                className="btn-primary !h-9 shrink-0 !px-3 !py-0 !text-[12px] whitespace-nowrap"
-              >
-                {cb.addEvent}
-              </button>
-            ) : null}
-          </div>
+          ) : null}
         </div>
 
-        {/* 범례 — 크루 일정 · 대회 참가 · 정기런 */}
+        {/* 2줄 — 월 이동 · 오늘 ...... 우측 ＋ 일정 추가 (한 줄에 쏙 들어가는 컴팩트 사이즈) */}
+        <div className="relative mt-2 flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            data-testid="calendar-prev"
+            aria-label={cb.prevMonth}
+            onClick={() => goMonth(-1)}
+            disabled={loading}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <span
+            data-testid="calendar-month-label"
+            className="inline-flex h-8 min-w-[96px] shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 px-1.5 text-[12px] font-extrabold whitespace-nowrap tabular-nums text-slate-800"
+          >
+            {uiLocale === "en"
+              ? `${cb.months[Number(month.monthKey.slice(5, 7)) - 1]} ${month.monthKey.slice(0, 4)}`
+              : formatMessage(cb.monthTitle, { year: month.monthKey.slice(0, 4), month: Number(month.monthKey.slice(5, 7)) })}
+          </span>
+          <button
+            type="button"
+            data-testid="calendar-next"
+            aria-label={cb.nextMonth}
+            onClick={() => goMonth(1)}
+            disabled={loading}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            data-testid="calendar-today"
+            onClick={goToday}
+            disabled={loading || month.monthKey === todayKey.slice(0, 7)}
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-white px-2 text-[11.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-45"
+          >
+            {cb.today}
+          </button>
+          {canManage ? (
+            <button
+              type="button"
+              data-testid="calendar-add-open"
+              onClick={() => openAdd()}
+              className="btn-primary ml-auto !h-8 shrink-0 !px-2.5 !py-0 !text-[11.5px] whitespace-nowrap"
+            >
+              {cb.addEvent}
+            </button>
+          ) : null}
+        </div>
+
+        {/* 3줄 (운영진 전용) — 공개 캘린더 참여 체크 · 공유 끄기/켜기 슬림 토글 칩 2개만 간결히 */}
+        {!isPublicView && canDisableShare ? (
+          <div className="relative mt-1.5 flex flex-wrap items-center gap-1.5" data-testid="calendar-share-controls">
+            {shareToken ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="calendar-rsvp-toggle"
+                  aria-pressed={shareRsvpEnabled}
+                  disabled={rsvpToggleBusy}
+                  onClick={() => void toggleShareRsvp()}
+                  title={cb.rsvpToggleTitle}
+                  className={`inline-flex h-7 shrink-0 items-center justify-center rounded-full border px-2.5 text-[10.5px] font-extrabold whitespace-nowrap transition disabled:opacity-50 ${
+                    shareRsvpEnabled
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
+                      : "border-slate-200 bg-white text-slate-500 hover:border-sky-300 hover:text-blue-700"
+                  }`}
+                >
+                  🙋 {uiLocale === "ko" ? "참여 체크" : "RSVP"} {shareRsvpEnabled ? cb.rsvpOn : cb.rsvpOff}
+                </button>
+                <button
+                  type="button"
+                  data-testid="calendar-share-disable"
+                  disabled={shareBusy}
+                  onClick={() => void disableShare()}
+                  title={cb.shareOffTitle}
+                  className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white px-2.5 text-[10.5px] font-extrabold whitespace-nowrap text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                >
+                  {cb.shareOff}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                data-testid="calendar-share-enable"
+                disabled={shareBusy}
+                onClick={() => void enableShare()}
+                title={cb.shareOnTitle}
+                className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-white px-2.5 text-[10.5px] font-extrabold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+              >
+                {cb.shareOn}
+              </button>
+            )}
+          </div>
+        ) : null}
+
+        {/* 범례 — 크루 일정 · 대회 참가 · 정기런 (우측 안내 문구 없음) */}
         <div className="relative mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] font-bold text-slate-500" data-testid="calendar-legend">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden />
@@ -1159,7 +1293,6 @@ export function CrewCalendarBoard({
             <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
             {cb.legendRun}
           </span>
-          <span className="ml-auto text-[10.5px] font-semibold text-slate-400">{cb.swipeHint}</span>
         </div>
 
         {/* 월간 달력 그리드 — 좌우 스와이프 */}
@@ -1326,7 +1459,8 @@ export function CrewCalendarBoard({
                     ev.isRegularRun ? "border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-white" : "border-sky-100 bg-white"
                   }`}
                 >
-                  <div className="flex flex-wrap items-start gap-2">
+                  <div className="flex items-start gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
                     <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${meta.chipClass}`}>
                       <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden />
                       {eventTypeLabel(ev.eventType, cb)}
@@ -1374,10 +1508,36 @@ export function CrewCalendarBoard({
                         </p>
                       ) : null}
                     </div>
+                    </div>
+                    {/* 제목 줄 우측 끝 — 글자 없는 🔗 링크 아이콘 · 운영진 ✏️ 수정 아이콘(이 자리에서 수정 모달) */}
+                    <div className="flex shrink-0 items-center gap-1">
+                      <ShareLinkButton
+                        testId={`calendar-event-share-${ev.id}-${ev.dateKey}`}
+                        url={calendarDeepUrl(isPublicView ? publicToken ?? null : shareToken, { date: ev.dateKey, eventId: ev.id })}
+                        beforeUrl={() => deepUrlWithToken({ date: ev.dateKey, eventId: ev.id })}
+                        label={<CalendarLinkIcon />}
+                        busyLabel={<CalendarShareBusyIcon />}
+                        ariaLabel={cb.copyLinkAria}
+                        className={`${CARD_ICON_BUTTON_CLASS} border-sky-200 bg-white text-blue-700 hover:border-blue-300 hover:bg-blue-50`}
+                        title={cb.copyEventLinkTitle}
+                      />
+                      {canManage ? (
+                        <button
+                          type="button"
+                          data-testid={`calendar-event-edit-${ev.id}`}
+                          aria-label={cb.edit}
+                          title={cb.edit}
+                          onClick={() => openEdit(ev)}
+                          className={`${CARD_ICON_BUTTON_CLASS} border-sky-200 bg-white text-slate-600 hover:border-sky-300 hover:bg-blue-50 hover:text-blue-700`}
+                        >
+                          ✏️
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   {renderGuestRsvps(ev.guestRsvps, `calendar-event-rsvps-${ev.id}-${ev.dateKey}`)}
                   {!isPublicView && ev.isRegularRun
-                    ? renderRegularParticipationRow({
+                    ? renderParticipationActions({
                         kind: "event",
                         id: ev.id,
                         dateKey: ev.dateKey,
@@ -1385,19 +1545,8 @@ export function CrewCalendarBoard({
                         participation: ev.participation,
                       })
                     : null}
-                  <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
-                    {ev.isRegularRun ? null : (
-                      <ShareLinkButton
-                        testId={`calendar-event-share-${ev.id}-${ev.dateKey}`}
-                        url={calendarDeepUrl(isPublicView ? publicToken ?? null : shareToken, { date: ev.dateKey, eventId: ev.id })}
-                        beforeUrl={() => deepUrlWithToken({ date: ev.dateKey, eventId: ev.id })}
-                        label={cb.link}
-                        className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold whitespace-nowrap text-blue-700 transition hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
-                        title={cb.copyEventLinkTitle}
-                      />
-                    )}
-                    {canManage ? (
-                      <>
+                  {canManage ? (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-sky-50 pt-2.5">
                       <button
                         type="button"
                         data-testid={`calendar-event-pin-${ev.id}`}
@@ -1413,14 +1562,6 @@ export function CrewCalendarBoard({
                       </button>
                       <button
                         type="button"
-                        data-testid={`calendar-event-edit-${ev.id}`}
-                        onClick={() => openEdit(ev)}
-                        className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-600 transition hover:border-sky-300 hover:text-blue-700"
-                      >
-                        {cb.edit}
-                      </button>
-                      <button
-                        type="button"
                         data-testid={`calendar-event-delete-${ev.id}`}
                         onClick={() => {
                           setDeleteError(null);
@@ -1430,9 +1571,8 @@ export function CrewCalendarBoard({
                       >
                         {cb.delete}
                       </button>
-                      </>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -1525,7 +1665,7 @@ export function CrewCalendarBoard({
                 data-projected={run.projected ? "true" : "false"}
                 className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/70 via-white to-white px-3.5 py-3"
               >
-                <div className="flex flex-wrap items-start gap-2">
+                <div className="flex items-start gap-2">
                   <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-700">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
                     {cb.regularRun}
@@ -1548,15 +1688,41 @@ export function CrewCalendarBoard({
                       {run.time ? <span>🕐 {run.time}</span> : null}
                       {run.location ? <span>📍 {run.location}</span> : null}
                       {run.targetDistance ? <span>🎯 {run.targetDistance}</span> : null}
+                      {run.pace ? <span>⚡ {run.pace}</span> : null}
                     </div>
                     {run.memo ? (
                       <p className="mt-1 text-[11.5px] font-semibold leading-snug text-slate-500">{run.memo}</p>
                     ) : null}
                   </div>
+                  {/* 제목 줄 우측 끝 — 글자 없는 🔗 링크 아이콘 · 운영진 ✏️ 수정 아이콘(주간 훈련표로 이동하지 않고 이 자리에서 편집) */}
+                  <div className="flex shrink-0 items-center gap-1">
+                    <ShareLinkButton
+                      testId={`calendar-regular-share-${run.id}`}
+                      url={calendarDeepUrl(isPublicView ? publicToken ?? null : shareToken, { date: run.dateKey })}
+                      beforeUrl={() => deepUrlWithToken({ date: run.dateKey })}
+                      label={<CalendarLinkIcon />}
+                      busyLabel={<CalendarShareBusyIcon />}
+                      ariaLabel={cb.copyLinkAria}
+                      title={cb.copyRunLinkTitle}
+                      className={`${CARD_ICON_BUTTON_CLASS} border-sky-200 bg-white text-blue-700 hover:border-blue-300 hover:bg-blue-50`}
+                    />
+                    {canManage && !isPublicView ? (
+                      <button
+                        type="button"
+                        data-testid={`calendar-regular-edit-${run.id}`}
+                        aria-label={cb.edit}
+                        title={cb.edit}
+                        onClick={() => void openRegularEdit(run)}
+                        className={`${CARD_ICON_BUTTON_CLASS} border-sky-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700`}
+                      >
+                        ✏️
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 {renderGuestRsvps(run.guestRsvps, `calendar-regular-rsvps-${run.id}-${run.dateKey}`)}
                 {!isPublicView
-                  ? renderRegularParticipationRow({
+                  ? renderParticipationActions({
                       kind: "regular",
                       id: run.id,
                       dateKey: run.dateKey,
@@ -1564,17 +1730,6 @@ export function CrewCalendarBoard({
                       participation: run.participation,
                     })
                   : null}
-                {canManage && !isPublicView ? (
-                  <div className="mt-2.5 flex justify-end border-t border-emerald-100/70 pt-2.5">
-                    <Link
-                      href={`/crews/${crewId}/training?week=${getMondayKeyForDateKey(run.dateKey)}&editDate=${run.dateKey}`}
-                      data-testid={`calendar-regular-edit-${run.id}`}
-                      className="inline-flex h-8 items-center rounded-lg border border-sky-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
-                    >
-                      {uiLocale === "en" ? "✏️ " + cb.edit : "✏️ 수정"}
-                    </Link>
-                  </div>
-                ) : null}
               </li>
             ))}
           </ul>
@@ -1950,6 +2105,159 @@ export function CrewCalendarBoard({
           </div>
         ) : null}
       </CrewModal>
+
+      {/* 참여자 명단 모달 — 카드의 [👥 참여 N명]을 누르면 바로 열린다 (참여 순서 · 출석 표시) */}
+      <CrewModal
+        open={participantTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setParticipantTarget(null);
+        }}
+        title={
+          participantTarget
+            ? formatMessage(cb.participantsModalTitle, { title: participantTarget.title })
+            : cb.participantsModalTitlePlain
+        }
+        description={participantTarget ? dateHeading(participantTarget.dateKey, uiLocale, cb) : undefined}
+        maxWidthClass="max-w-md"
+      >
+        {participantTarget ? (
+          <div className="space-y-3" data-testid="calendar-participants-modal">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-extrabold" data-testid="calendar-participants-summary">
+              <span className="rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
+                {uiLocale === "ko" ? (
+                  <>👥 참여 {participantParticipation?.signupCount ?? 0}명</>
+                ) : (
+                  formatMessage(cb.participants, { count: participantParticipation?.signupCount ?? 0 })
+                )}
+              </span>
+              <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                {uiLocale === "ko" ? (
+                  <>✅ 출석 {participantParticipation?.attendedCount ?? 0}명</>
+                ) : (
+                  formatMessage(cb.attended, { count: participantParticipation?.attendedCount ?? 0 })
+                )}
+              </span>
+            </div>
+            {participantRows.length === 0 ? (
+              <p
+                data-testid="calendar-participants-empty"
+                className="rounded-xl border border-dashed border-sky-100 bg-sky-50/40 px-3 py-5 text-center text-[12px] text-slate-500"
+              >
+                {cb.participantsEmpty}
+              </p>
+            ) : (
+              <ul className="max-h-[320px] space-y-1.5 overflow-y-auto" data-testid="calendar-participants-list">
+                {participantRows.map((row) => {
+                  const role = roleBadgeLabel(row.crewRole ?? "", cb);
+                  return (
+                    <li
+                      key={row.id}
+                      data-testid={`calendar-participant-row-${row.id}`}
+                      data-attended={row.attended ? "true" : "false"}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                        row.attended ? "border-emerald-200 bg-emerald-50/60" : "border-sky-100 bg-white"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <MemberAvatar name={row.name} avatarUrl={null} size={22} ring={false} hideName />
+                        <span className="truncate text-[12.5px] font-extrabold text-slate-900">{row.name}</span>
+                        {role ? (
+                          <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-slate-700">
+                            {role}
+                          </span>
+                        ) : null}
+                      </span>
+                      {row.attended ? (
+                        <span
+                          data-testid={`calendar-participant-attended-${row.id}`}
+                          className="shrink-0 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-emerald-700"
+                        >
+                          {cb.participantAttendedBadge}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                data-testid="calendar-participants-close"
+                onClick={() => setParticipantTarget(null)}
+                className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
+              >
+                {cb.close}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </CrewModal>
+
+      {/* 정기런 인플레이스 편집 — 주간 훈련표로 이동하지 않고 이 자리에서 수정·저장·확인
+           · 불러오는 동안/실패하면 안내 모달 · 다 불러오면 주간 훈련표의 '이번 주만 수정' 편집 창을 그대로 연다 */}
+      {regularEditRun ? (
+        regularBundle ? (
+          <RegularRunSettingsModal
+            request={{ mode: "week", dateKey: regularEditRun.dateKey }}
+            crewId={crewId}
+            weekStart={regularBundle.weekStart}
+            schedule={regularBundle.regularRun}
+            day={regularBundle.days.find((d) => d.schedule_date === regularEditRun.dateKey) ?? null}
+            places={regularBundle.library.places}
+            presets={regularBundle.library.presets}
+            onClose={closeRegularEdit}
+            onApplied={applyRegularEdit}
+            onBundle={applyRegularEdit}
+            onToast={(text) => showToast(text)}
+          />
+        ) : (
+          <CrewModal
+            open
+            onOpenChange={(open) => {
+              if (!open && !regularEditLoading) closeRegularEdit();
+            }}
+            title={cb.regularEditTitle}
+            description={regularEditRun.summary || cb.regularRun}
+            maxWidthClass="max-w-md"
+          >
+            <div className="space-y-3" data-testid="calendar-regular-edit-loading">
+              {regularEditError ? (
+                <>
+                  <p
+                    role="alert"
+                    data-testid="calendar-regular-edit-error"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12px] font-bold text-rose-600"
+                  >
+                    {regularEditError}
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={regularEditLoading}
+                      onClick={closeRegularEdit}
+                      className="btn-ghost !px-3.5 !py-2 !text-[12.5px]"
+                    >
+                      {cb.close}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="calendar-regular-edit-retry"
+                      disabled={regularEditLoading}
+                      onClick={() => void openRegularEdit(regularEditRun)}
+                      className="btn-primary !px-4 !py-2 !text-[12.5px]"
+                    >
+                      {cb.retry}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="py-6 text-center text-[12.5px] font-bold text-slate-500">{cb.regularEditLoading}</p>
+              )}
+            </div>
+          </CrewModal>
+        )
+      ) : null}
 
       {toast ? (
         <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4" role="status" aria-live="polite">
