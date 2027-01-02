@@ -179,7 +179,10 @@ export const getSeasonLogs = cache(async function getSeasonLogs(
     const { startKey, endKey } = seasonDateKeys(season);
     let query = db
       .from("crew_mileage_logs")
-      .select("*")
+      // 시즌 집계·목록은 raw_payload를 쓰지 않는다(CrewMileageLogRow 기준)
+      .select(
+        "id, crew_id, member_id, season_id, team_id, activity_date, distance_km, credited_km, season_counted_km, duration_seconds, activity_type, raw_activity_type, memo, source, garmin_summary_id, shoe_id, external_id, verification_status, rule_note, mileage_counted, created_at, updated_at",
+      )
       .eq("season_id", season.id)
       .eq("mileage_counted", true)
       .gte("activity_date", startKey)
