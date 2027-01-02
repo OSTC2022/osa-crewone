@@ -57,22 +57,22 @@ test.describe("크루방 예약 발행 (390×844)", () => {
     const res = await page.goto("/preview/room-scheduled?view=board", { waitUntil: "networkidle" });
     expect(res?.status(), "/preview/room-scheduled?view=board HTTP 200").toBe(200);
 
-    // 예약 대기 글 2건 — `⏰ 예약됨 · 1월 5일 (화) 09:00` 배지
-    const badges = page.locator('[data-testid="room-post-scheduled-preview-scheduled-notice"]');
+    // 예약 대기 글 2건 — `⏰ 예약됨 · 1월 5일 (화) 09:00` 배지 (데스크톱 표·모바일 목록이 함께 렌더되므로 :visible)
+    const badges = page.locator('[data-testid="room-post-scheduled-preview-scheduled-notice"]:visible');
     await expect(badges).toBeVisible();
     await expect(badges).toHaveText("⏰ 예약됨 · 1월 5일 (화) 09:00");
-    await expect(page.locator('[data-testid="room-post-scheduled-preview-scheduled-free"]')).toHaveText(
+    await expect(page.locator('[data-testid="room-post-scheduled-preview-scheduled-free"]:visible')).toHaveText(
       "⏰ 예약됨 · 1월 5일 (화) 09:00",
     );
 
     // 예약 대기 글이 고정·일반 글보다 위에 온다
-    const scheduledY = await page.locator('[data-testid="room-post-preview-scheduled-notice"]').boundingBox();
-    const pinnedY = await page.locator('[data-testid="room-post-preview-pinned"]').boundingBox();
-    const regularY = await page.locator('[data-testid="room-post-preview-free"]').boundingBox();
+    const scheduledY = await page.locator('[data-testid="room-post-preview-scheduled-notice"]:visible').boundingBox();
+    const pinnedY = await page.locator('[data-testid="room-post-preview-pinned"]:visible').boundingBox();
+    const regularY = await page.locator('[data-testid="room-post-preview-free"]:visible').boundingBox();
     expect(scheduledY && pinnedY && regularY).toBeTruthy();
     expect(scheduledY!.y).toBeLessThan(pinnedY!.y);
     expect(pinnedY!.y).toBeLessThan(regularY!.y);
-    await expect(page.locator('[data-testid="room-post-preview-scheduled-notice"]')).toHaveAttribute(
+    await expect(page.locator('[data-testid="room-post-preview-scheduled-notice"]:visible')).toHaveAttribute(
       "data-scheduled",
       "true",
     );
