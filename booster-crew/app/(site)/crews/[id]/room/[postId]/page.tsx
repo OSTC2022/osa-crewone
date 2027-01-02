@@ -4,8 +4,9 @@ import { notFound, redirect } from "next/navigation";
 import { PostDetail } from "@/components/post-detail";
 import Link from "next/link";
 
-import { getSession, isCrewAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isCrewManagerOrAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
 import { getCrewPostDetail } from "@/lib/room-data";
+import { isScheduledPostPending } from "@/lib/room-schedule";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
 import { getMessages } from "@/lib/i18n/messages";
@@ -61,11 +62,15 @@ export default async function RoomPostPage({
       </div>
     );
   }
+  const canManage = isCrewManagerOrAdmin(scoped.member);
+  // ⏰ 예약 대기 글은 크루장·운영진(및 총관리자)만 볼 수 있다 — 일반 크루원에게는 없는 글로 404
+  const scheduledPending = isScheduledPostPending(detail.post.scheduled_at);
+  if (scheduledPending && !canManage) notFound();
   const viewer = {
     memberId: session.member.id,
     name: session.member.name,
     isMember: true,
-    isCrewAdmin: isCrewAdmin(scoped.member),
+    isCrewAdmin: canManage,
   };
 
   return (
@@ -78,6 +83,7 @@ export default async function RoomPostPage({
       likedByMe={Boolean(viewer.memberId && detail.likedMemberIds.includes(viewer.memberId))}
       rsvps={detail.rsvps}
       viewer={viewer}
+      scheduledPending={scheduledPending}
     />
   );
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { PostForm } from "@/components/post-form";
-import { getSession, isCrewAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
+import { getSession, isCrewManagerOrAdmin, isPendingCrewMember, sessionMemberForCrew } from "@/lib/auth";
 import { isRoomCategory } from "@/lib/room";
 import { getDb } from "@/lib/supabase";
 import type { CrewRow } from "@/lib/types";
@@ -48,13 +48,15 @@ export default async function RoomPostNewPage({
     );
   }
 
+  const canManage = isCrewManagerOrAdmin(scoped.member);
   return (
     <PostForm
       mode="create"
       crewId={crew.id}
       crewName={crew.name}
       crewColor={crew.color}
-      canNotice={isCrewAdmin(scoped.member)}
+      canNotice={canManage}
+      canSchedule={canManage}
       initialCategory={isRoomCategory(sp.category) ? sp.category : undefined}
     />
   );

@@ -18,6 +18,7 @@ import {
   isMeetupCategory,
   roomCategoryMeta,
 } from "@/lib/room";
+import { formatScheduledPostWhen } from "@/lib/room-schedule";
 import type { CrewPostRow } from "@/lib/types";
 
 type CommentView = {
@@ -42,6 +43,8 @@ type Props = {
     isMember: boolean;
     isCrewAdmin: boolean;
   };
+  /** ⏰ 예약 대기 글 여부 — 서버(크루 운영진 화면)가 계산해 넘긴다 */
+  scheduledPending?: boolean;
 };
 
 export function PostDetail({
@@ -53,6 +56,7 @@ export function PostDetail({
   likedByMe: initialLiked,
   rsvps: initialRsvps,
   viewer,
+  scheduledPending = false,
 }: Props) {
   const router = useRouter();
   const { locale, m } = useI18n();
@@ -72,6 +76,24 @@ export function PostDetail({
   const [commentText, setCommentText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // ⏰ 지금 바로 발행 성공 시 배너를 즉시 걷어낸다
+  const [scheduleCleared, setScheduleCleared] = useState(false);
+  const isPendingScheduled = Boolean(scheduledPending && !scheduleCleared && post.scheduled_at);
+
+  async function publishPostNow() {
+    if (busy) return;
+    setError(null);
+    setBusy("publish");
+    try {
+      await api(`/api/room/posts/${post.id}`, "PATCH", { scheduledAt: "" });
+      setScheduleCleared(true);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : pd.errPublish);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   const joined = Boolean(viewer.memberId && rsvps.some((r) => r.memberId === viewer.memberId));
   const isPostAuthor = Boolean(viewer.memberId && post.author_id === viewer.memberId);
@@ -165,7 +187,7 @@ export function PostDetail({
     if (!content) return;
     setError(null);
     // 낙관적 반영 — 입력한 댓글이 즉시 목록에 보이고 입력창을 바로 비운다
-    const tempId = `tmp-${Date.now()}`;
+    const tempId = `tmp-${crypto.randomUUID()}`;
     const tempComment: CommentView = {
       id: tempId,
       authorId: viewer.memberId,
@@ -267,7 +289,40 @@ export function PostDetail({
               {pd.mustRead}
             </span>
           )}
+          {isPendingScheduled && post.scheduled_at && (
+            <span
+              data-testid="post-scheduled-badge"
+              className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 whitespace-nowrap text-blue-700"
+            >
+              {formatMessage(pd.scheduledBadge, { when: formatScheduledPostWhen(post.scheduled_at, locale) })}
+            </span>
+          )}
         </div>
+
+        {isPendingScheduled && (
+          <div
+            data-testid="post-scheduled-banner"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-3"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-extrabold text-blue-800">
+                {formatMessage(pd.scheduledBadge, { when: formatScheduledPostWhen(post.scheduled_at, locale) })}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{pd.scheduledNotice}</p>
+            </div>
+            {viewer.isCrewAdmin && (
+              <button
+                type="button"
+                data-testid="post-publish-now"
+                onClick={publishPostNow}
+                disabled={busy === "publish"}
+                className="btn-primary shrink-0 !px-3 !py-1.5 !text-[12px]"
+              >
+                {busy === "publish" ? pd.processing : pd.publishNow}
+              </button>
+            )}
+          </div>
+        )}
 
         <h1 className="mt-3 text-2xl font-extrabold leading-snug tracking-tight text-slate-900">
           {post.title}

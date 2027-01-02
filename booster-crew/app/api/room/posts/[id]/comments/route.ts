@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { jsonError, jsonOk, readJsonBody, requireSession, scopedApprovedMember, str } from "@/lib/api";
 import { checkCommentRateLimit } from "@/lib/anti-spam";
 import { isCrewManagerOrAdmin } from "@/lib/auth";
+import { isScheduledPostPending } from "@/lib/room-schedule";
 import { notifyMembers } from "@/lib/social";
 import { getDb } from "@/lib/supabase";
 import type { CrewPostCommentRow, CrewPostRow } from "@/lib/types";
@@ -26,6 +27,10 @@ export async function POST(
   const member = scopedApprovedMember(auth.session, post.crew_id);
   if (!member) {
     return jsonError("이 크루의 크루원만 댓글을 쓸 수 있습니다.", 403);
+  }
+  // ⏰ 예약 대기 글은 운영진만 댓글을 달 수 있다(일반 크루원에게는 없는 글로 응답)
+  if (isScheduledPostPending(post.scheduled_at) && !isCrewManagerOrAdmin(member)) {
+    return jsonError("글을 찾을 수 없습니다.", 404);
   }
 
   const body = await readJsonBody(request);
